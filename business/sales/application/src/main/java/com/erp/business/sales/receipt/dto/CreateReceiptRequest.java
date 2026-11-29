@@ -1,25 +1,35 @@
 package com.erp.business.sales.receipt.dto;
 
 import com.erp.business.sales.receipt.domain.PaymentMethod;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
- * Payload to record a customer receipt against an invoice.
+ * Payload to record a customer receipt against an invoice or as an advance / multi-invoice payment.
  *
- * <p>Tenant, company and the receipt number are supplied by the service from the
- * request context and the document counter, never from the body. The customer
- * snapshot is copied from the invoice.
+ * <p>Supports both:
+ * <ul>
+ *   <li>Single invoice settlement (legacy/convenience): supply {@code invoiceId} and {@code amount}.</li>
+ *   <li>Multi-invoice settlement or advance: supply {@code customerId}, {@code amount}, and optional {@code allocations}.</li>
+ * </ul>
  */
 public record CreateReceiptRequest(
 
-        @NotNull(message = "Invoice is required")
+        /** Legacy/shortcut: single invoice being settled. Null for multi-invoice or advance receipts. */
+        @Positive(message = "Invoice id must be positive")
         Long invoiceId,
+
+        /** Customer making the payment. Required when making multi-invoice or advance receipts. */
+        @Positive(message = "Customer id must be positive")
+        Long customerId,
 
         @NotNull(message = "Amount is required")
         @DecimalMin(value = "0.0001", message = "Amount must be greater than zero")
@@ -36,6 +46,10 @@ public record CreateReceiptRequest(
         String reference,
 
         @Size(max = 2000, message = "Notes must not exceed 2000 characters")
-        String notes
+        String notes,
+
+        /** Line-level invoice settlements for multi-invoice receipts. */
+        @Valid
+        List<ReceiptAllocationRequest> allocations
 ) {
 }

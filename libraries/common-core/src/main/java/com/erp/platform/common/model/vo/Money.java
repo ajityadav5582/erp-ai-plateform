@@ -143,7 +143,8 @@ public record Money(
      * @return a new Money instance with the percentage amount
      */
     public Money percentage(BigDecimal percentage) {
-        return multiply(percentage.divide(BigDecimal.valueOf(100)));
+        Objects.requireNonNull(percentage, "Percentage cannot be null");
+        return multiply(percentage.divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP));
     }
 
     /**

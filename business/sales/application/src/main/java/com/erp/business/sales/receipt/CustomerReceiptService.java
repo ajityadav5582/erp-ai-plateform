@@ -37,6 +37,12 @@ public interface CustomerReceiptService {
     Page<CustomerReceiptResponse> searchReceipts(Long tenantId, Long companyId, String term, Pageable pageable);
 
     /**
+     * Applies an unallocated customer advance payment balance towards an unpaid sales invoice.
+     */
+    CustomerReceiptResponse applyAdvance(Long tenantId, Long companyId,
+                                         com.erp.business.sales.receipt.dto.ApplyCustomerAdvanceRequest request);
+
+    /**
      * Cancels a posted receipt: reverses the payment against the invoice, in one
      * transaction.
      */

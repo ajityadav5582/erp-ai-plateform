@@ -1,5 +1,9 @@
 package com.erp.business.inventory.interfaces.rest;
 
+import com.erp.business.inventory.shared.security.InventoryPermissions;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+
 import com.erp.business.inventory.domain.TaxabilityType;
 import com.erp.business.inventory.items.ItemCsvService;
 import com.erp.business.inventory.items.ItemService;
@@ -35,6 +39,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/inventory/items")
 @RequiredArgsConstructor
+@RequiresModule({"INVENTORY", "SALES", "PROCUREMENT", "POS"})
 public class ItemController {
 
     private final ItemService itemService;
@@ -42,6 +47,7 @@ public class ItemController {
     private final BusinessContextAccessor context;
 
     @PostMapping
+    @RequiresPermission(InventoryPermissions.PRODUCT_CREATE)
     public ResponseEntity<ItemResponse> createItem(
             @Valid @RequestBody CreateItemRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -54,6 +60,7 @@ public class ItemController {
     }
 
     @GetMapping(value = "/csv/template", produces = "text/csv; charset=UTF-8")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<byte[]> downloadCsvTemplate() {
         byte[] csv = itemCsvService.generateTemplateCsv();
         return ResponseEntity.ok()
@@ -63,6 +70,7 @@ public class ItemController {
     }
 
     @GetMapping(value = "/csv/export", produces = "text/csv; charset=UTF-8")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<byte[]> exportItemsCsv() {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -74,6 +82,7 @@ public class ItemController {
     }
 
     @PostMapping(value = "/csv/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequiresPermission(InventoryPermissions.PRODUCT_CREATE)
     public ResponseEntity<ItemImportResult> importItemsCsv(
             @RequestParam("file") MultipartFile file) throws IOException {
         Long tenantId = context.getTenantId();
@@ -83,6 +92,7 @@ public class ItemController {
     }
 
     @GetMapping
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<Page<ItemListResponse>> listItems(Pageable pageable) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -91,6 +101,7 @@ public class ItemController {
     }
 
     @GetMapping("/search")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<Page<ItemListResponse>> searchItems(
             @RequestParam String query,
             Pageable pageable) {
@@ -101,6 +112,7 @@ public class ItemController {
     }
 
     @GetMapping("/active")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<Page<ItemListResponse>> listActiveItems(Pageable pageable) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -115,6 +127,7 @@ public class ItemController {
      * users are never offered a FINISHED_GOODS or SERVICE item to purchase.
      */
     @GetMapping("/purchasable")
+    @RequiresPermission(value = {InventoryPermissions.PRODUCT_VIEW, "PURCHASE_ORDER_VIEW", "PR_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<ItemListResponse>> listPurchasableItems(Pageable pageable) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -129,6 +142,7 @@ public class ItemController {
      * users are never offered a RAW_MATERIAL or CONSUMABLE item to sell.
      */
     @GetMapping("/sellable")
+    @RequiresPermission(value = {InventoryPermissions.PRODUCT_VIEW, "SALES_ORDER_VIEW", "SALES_INVOICE_VIEW", "POS_TRANSACTION_VIEW", "POS_SCAN"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<ItemListResponse>> listSellableItems(Pageable pageable) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -137,6 +151,7 @@ public class ItemController {
     }
 
     @GetMapping("/by-category/{categoryId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<Page<ItemListResponse>> listItemsByCategory(
             @PathVariable Long categoryId,
             Pageable pageable) {
@@ -147,6 +162,7 @@ public class ItemController {
     }
 
     @GetMapping("/by-taxability/{taxabilityType}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<Page<ItemListResponse>> listItemsByTaxability(
             @PathVariable TaxabilityType taxabilityType,
             Pageable pageable) {
@@ -157,6 +173,7 @@ public class ItemController {
     }
 
     @GetMapping("/by-sku/{sku}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<ItemResponse> getItemBySku(@PathVariable String sku) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -165,6 +182,7 @@ public class ItemController {
     }
 
     @GetMapping("/by-barcode/{barcode}")
+    @RequiresPermission(value = {InventoryPermissions.PRODUCT_VIEW, "POS_SCAN"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<ItemResponse> getItemByBarcode(@PathVariable String barcode) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -173,6 +191,7 @@ public class ItemController {
     }
 
     @GetMapping("/{itemId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
     public ResponseEntity<ItemResponse> getItemById(@PathVariable Long itemId) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -181,6 +200,7 @@ public class ItemController {
     }
 
     @PutMapping("/{itemId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_UPDATE)
     public ResponseEntity<ItemResponse> updateItem(
             @PathVariable Long itemId,
             @Valid @RequestBody UpdateItemRequest request) {
@@ -191,6 +211,7 @@ public class ItemController {
     }
 
     @PatchMapping("/{itemId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_UPDATE)
     public ResponseEntity<ItemResponse> patchItem(
             @PathVariable Long itemId,
             @Valid @RequestBody UpdateItemRequest request) {
@@ -201,6 +222,7 @@ public class ItemController {
     }
 
     @PostMapping("/{itemId}/activate")
+    @RequiresPermission(InventoryPermissions.PRODUCT_UPDATE)
     public ResponseEntity<ItemResponse> activateItem(@PathVariable Long itemId) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -209,6 +231,7 @@ public class ItemController {
     }
 
     @PostMapping("/{itemId}/deactivate")
+    @RequiresPermission(InventoryPermissions.PRODUCT_UPDATE)
     public ResponseEntity<ItemResponse> deactivateItem(@PathVariable Long itemId) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -217,6 +240,7 @@ public class ItemController {
     }
 
     @DeleteMapping("/{itemId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_DELETE)
     public ResponseEntity<Void> deleteItem(@PathVariable Long itemId) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();

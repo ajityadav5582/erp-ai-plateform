@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import type { PricePreview } from "@/services/pos-scan.service";
 import type { CartLine } from "@/hooks/use-pos-cart";
 import { formatPosCurrency as currency } from "@/lib/pos-format";
+import { useSelectedCompany } from "@/config/company-context";
 
 interface CartPanelProps {
   lines: CartLine[];
@@ -41,6 +42,9 @@ export function CartPanel({
   onClear,
   actions,
 }: CartPanelProps) {
+  const selectedCompany = useSelectedCompany();
+  const isVatApplicable = Boolean(selectedCompany?.vatRegistered);
+
   // The preview is authoritative: match each cart line to its priced line so the
   // on-screen amount equals what checkout persists. Falls back to the local
   // snapshot only for the instant before a preview round-trip lands.
@@ -176,7 +180,13 @@ export function CartPanel({
           <span>{currency(preview.subtotal)}</span>
         </div>
         <div className="flex justify-between">
-          <span className="text-muted-foreground">VAT</span>
+          <span className="text-muted-foreground">
+            {!isVatApplicable
+              ? "Tax (Non-VAT)"
+              : preview.vatTotal === 0 && preview.subtotal > 0
+              ? "Tax (Zero-Rated / Exempt)"
+              : "Nepal VAT (13%)"}
+          </span>
           <span>{currency(preview.vatTotal)}</span>
         </div>
         <Separator className="my-1" />

@@ -30,6 +30,15 @@ export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
   CANCELLED: "Cancelled",
 };
 
+export interface ReceiptAllocation {
+  id?: number;
+  invoiceId: number;
+  invoiceNumber?: string;
+  allocatedAmount: number;
+  discountAmount?: number;
+  notes?: string;
+}
+
 export interface CustomerReceipt {
   id: number;
   tenantId: number;
@@ -37,12 +46,14 @@ export interface CustomerReceipt {
   receiptNumber: string;
   fiscalYearId: number | null;
   branchId: number | null;
-  invoiceId: number;
-  invoiceNumber: string;
+  invoiceId?: number | null;
+  invoiceNumber?: string | null;
   customerId: number;
   customerCode: string;
   customerName: string;
   amount: number;
+  unallocatedAmount?: number;
+  allocations?: ReceiptAllocation[];
   paymentMethod: PaymentMethod;
   receiptDate: string;
   reference: string | null;
@@ -52,11 +63,21 @@ export interface CustomerReceipt {
 }
 
 export interface CreateReceiptRequest {
-  invoiceId: number;
+  invoiceId?: number;
+  customerId?: number;
   amount: number;
   paymentMethod: PaymentMethod;
   receiptDate: string;
   reference?: string;
+  notes?: string;
+  allocations?: ReceiptAllocation[];
+}
+
+export interface ApplyCustomerAdvanceRequest {
+  advanceReceiptId: number;
+  salesInvoiceId: number;
+  amountToApply: number;
+  discountAmount?: number;
   notes?: string;
 }
 
@@ -76,6 +97,21 @@ export const customerReceiptApi = api.injectEndpoints({
   endpoints: (build) => ({
     getReceipts: build.query<PageResponse<CustomerReceipt>, GetReceiptsParams | void>({
       query: (params) => ({ url: BASE_URL, method: "GET", params: params ?? {} }),
+      providesTags: (result) => [
+        ...(result?.content.map((r) => ({ type: "CustomerReceipt" as const, id: r.id })) ?? []),
+        "CustomerReceipt",
+      ],
+    }),
+
+    getReceiptsByCustomer: build.query<
+      PageResponse<CustomerReceipt>,
+      { customerId: number; page?: number; size?: number; sort?: string }
+    >({
+      query: ({ customerId, ...params }) => ({
+        url: `${BASE_URL}/by-customer`,
+        method: "GET",
+        params: { customerId, ...(params ?? {}) },
+      }),
       providesTags: (result) => [
         ...(result?.content.map((r) => ({ type: "CustomerReceipt" as const, id: r.id })) ?? []),
         "CustomerReceipt",
@@ -103,12 +139,19 @@ export const customerReceiptApi = api.injectEndpoints({
         "SalesInvoice",
       ],
     }),
+
+    applyAdvance: build.mutation<CustomerReceipt, ApplyCustomerAdvanceRequest>({
+      query: (body) => ({ url: `${BASE_URL}/apply-advance`, method: "POST", data: body }),
+      invalidatesTags: ["CustomerReceipt", "SalesInvoice"],
+    }),
   }),
 });
 
 export const {
   useGetReceiptsQuery,
+  useGetReceiptsByCustomerQuery,
   useGetReceiptQuery,
   useCreateReceiptMutation,
   useCancelReceiptMutation,
+  useApplyAdvanceMutation,
 } = customerReceiptApi;

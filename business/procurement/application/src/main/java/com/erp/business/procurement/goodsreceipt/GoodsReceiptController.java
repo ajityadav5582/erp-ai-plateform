@@ -1,5 +1,7 @@
 package com.erp.business.procurement.goodsreceipt;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.procurement.goodsreceipt.dto.CreateGoodsReceiptRequest;
 import com.erp.business.procurement.goodsreceipt.dto.GoodsReceiptResponse;
 import com.erp.business.procurement.purchaseorder.dto.PurchaseOrderDecisionRequest;
@@ -32,6 +34,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/api/v1/procurement/goods-receipts")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class GoodsReceiptController {
 
     private static final String BASE_PATH = "/api/v1/procurement/goods-receipts";
@@ -88,6 +91,23 @@ public class GoodsReceiptController {
             @PathVariable Long goodsReceiptId) {
 
         return ResponseEntity.ok(receiptService.retryStockPost(
+                context.getTenantId(), context.getCompanyId(), goodsReceiptId));
+    }
+
+    @PostMapping("/{goodsReceiptId}/landed-costs")
+    public ResponseEntity<com.erp.business.procurement.goodsreceipt.dto.LandedCostResponse> allocateLandedCosts(
+            @PathVariable Long goodsReceiptId,
+            @Valid @RequestBody com.erp.business.procurement.goodsreceipt.dto.AllocateLandedCostRequest request) {
+
+        return ResponseEntity.ok(receiptService.allocateLandedCosts(
+                context.getTenantId(), context.getCompanyId(), goodsReceiptId, request, currentUser()));
+    }
+
+    @GetMapping("/{goodsReceiptId}/landed-costs")
+    public ResponseEntity<com.erp.business.procurement.goodsreceipt.dto.LandedCostResponse> getLandedCosts(
+            @PathVariable Long goodsReceiptId) {
+
+        return ResponseEntity.ok(receiptService.getLandedCosts(
                 context.getTenantId(), context.getCompanyId(), goodsReceiptId));
     }
 

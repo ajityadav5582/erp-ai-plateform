@@ -15,6 +15,7 @@ import com.erp.business.inventory.interfaces.stock.StockMovementLineRequest;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -150,10 +151,20 @@ public class StockMovementServiceImpl implements StockMovementService {
 
         Instant when = request.movementDate() != null ? request.movementDate() : Instant.now();
         List<StockMovement> posted = new ArrayList<>();
-        for (StockMovementLineRequest line : request.lines()) {
+
+        // Sort lines deterministically by (warehouseId, itemId, uomCode) before acquiring row locks
+        // to prevent multi-row deadlocks when concurrent transactions process overlapping items.
+        List<StockMovementLineRequest> sortedLines = new ArrayList<>(request.lines());
+        sortedLines.sort(java.util.Comparator
+                .comparing(StockMovementLineRequest::warehouseId, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+                .thenComparing(StockMovementLineRequest::itemId, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+                .thenComparing(StockMovementLineRequest::uomCode, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())));
+
+        for (StockMovementLineRequest line : sortedLines) {
             Long unitId = resolveUnitId(tenantId, companyId, line.uomCode());
             posted.add(post(tenantId, companyId, type,
                     line.warehouseId(), line.itemId(), unitId, line.quantity(),
+                    line.unitCost(), line.batchNumber(), line.expiryDate(),
                     request.referenceType(), request.referenceId(), request.referenceNumber(),
                     when, request.postedBy(), request.notes()));
         }
@@ -167,7 +178,8 @@ public class StockMovementServiceImpl implements StockMovementService {
      * rejected here anyway.
      */
     private Long resolveUnitId(Long tenantId, Long companyId, String uomCode) {
-        return unitRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, uomCode)
+        String normalized = uomCode != null ? uomCode.trim().toUpperCase() : "";
+        return unitRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, normalized)
                 .map(Unit::getId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Unit '" + uomCode + "' not found in this company"));
@@ -290,6 +302,16 @@ public class StockMovementServiceImpl implements StockMovementService {
                                BigDecimal quantity,
                                String referenceType, Long referenceId, String referenceNumber,
                                Instant movementDate, String postedBy, String notes) {
+        return post(tenantId, companyId, type, warehouseId, itemId, unitId, quantity,
+                null, null, null, referenceType, referenceId, referenceNumber, movementDate, postedBy, notes);
+    }
+
+    private StockMovement post(Long tenantId, Long companyId, StockMovementType type,
+                               Long warehouseId, Long itemId, Long unitId,
+                               BigDecimal quantity,
+                               BigDecimal unitCost, String batchNumber, java.time.LocalDate expiryDate,
+                               String referenceType, Long referenceId, String referenceNumber,
+                               Instant movementDate, String postedBy, String notes) {
 
         if (quantity == null || quantity.signum() == 0) {
             throw new IllegalArgumentException("Movement quantity must be non-zero");
@@ -311,8 +333,26 @@ public class StockMovementServiceImpl implements StockMovementService {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Unit " + unitId + " not found in this company"));
 
+        // Determine effective unit cost for WAC tracking
+        BigDecimal effectiveCost = unitCost;
+        if (effectiveCost == null) {
+            if (type == StockMovementType.OUT || (type == StockMovementType.ADJUST && quantity.signum() < 0)) {
+                effectiveCost = balanceRepository
+                        .findByTenantIdAndCompanyIdAndWarehouseIdAndItemIdAndUnitId(
+                                tenantId, companyId, warehouseId, itemId, unitId)
+                        .map(StockBalance::getUnitCost)
+                        .filter(c -> c.signum() > 0)
+                        .orElse(item.getPurchasePrice() != null ? item.getPurchasePrice() : BigDecimal.ZERO);
+            } else if (item.getPurchasePrice() != null) {
+                effectiveCost = item.getPurchasePrice();
+            } else {
+                effectiveCost = BigDecimal.ZERO;
+            }
+        }
+
         StockMovement movement = StockMovement.create(
                 tenantId, companyId, type, warehouseId, itemId, unitId, quantity,
+                effectiveCost, batchNumber, expiryDate,
                 referenceType, referenceId, referenceNumber,
                 movementDate != null ? movementDate : Instant.now(),
                 postedBy, notes);
@@ -341,11 +381,18 @@ public class StockMovementServiceImpl implements StockMovementService {
                                 Long warehouseId, Long itemId, Long unitId,
                                 StockMovement movement, boolean allowNegativeStock,
                                 String itemSku, String warehouseCode) {
-        StockBalance balance = balanceRepository
-                .findByTenantIdAndCompanyIdAndWarehouseIdAndItemIdAndUnitId(
-                        tenantId, companyId, warehouseId, itemId, unitId)
-                .orElseGet(() -> balanceRepository.save(
-                        StockBalance.create(tenantId, companyId, warehouseId, itemId, unitId)));
+        StockBalance balance;
+        try {
+            balance = balanceRepository
+                    .findForUpdate(tenantId, companyId, warehouseId, itemId, unitId)
+                    .orElseGet(() -> balanceRepository.saveAndFlush(
+                            StockBalance.create(tenantId, companyId, warehouseId, itemId, unitId)));
+        } catch (DataIntegrityViolationException ex) {
+            log.debug("Concurrent stock balance creation detected for item {} in warehouse {}, reloading with lock", itemId, warehouseId);
+            balance = balanceRepository
+                    .findForUpdate(tenantId, companyId, warehouseId, itemId, unitId)
+                    .orElseThrow(() -> new IllegalStateException("Failed to load stock balance after concurrent creation", ex));
+        }
 
         boolean reducesOnHand = movement.getMovementType() == StockMovementType.OUT
                 || (movement.getMovementType() == StockMovementType.ADJUST
@@ -363,6 +410,13 @@ public class StockMovementServiceImpl implements StockMovementService {
             if (resultingAvailable.signum() < 0) {
                 throw new InsufficientStockException(
                         itemSku, warehouseCode, movement.getQuantity(), balance.getAvailableQty());
+            }
+        }
+
+        // Apply Moving Weighted Average Cost (WAC) on inbound movements
+        if (movement.isInbound() || (movement.getMovementType() == StockMovementType.ADJUST && movement.getSignedQuantity().signum() > 0)) {
+            if (movement.getUnitCost() != null && movement.getUnitCost().signum() > 0) {
+                balance.applyInboundCost(movement.getQuantity(), movement.getUnitCost());
             }
         }
 

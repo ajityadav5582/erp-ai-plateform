@@ -5,7 +5,8 @@ import com.erp.platform.identity.application.UserBranchService;
 import com.erp.platform.identity.application.dto.AssignBranchRequest;
 import com.erp.platform.identity.application.dto.UserBranchListResponse;
 import com.erp.platform.identity.application.dto.UserBranchResponse;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpStatus;
@@ -54,7 +55,7 @@ public class UserBranchController {
      * @return the created user-branch assignment
      */
     @PostMapping("/assign")
-    @RequirePermission("USER_BRANCH_CREATE")
+    @RequiresPermission(value = {IdentityPermissions.USER_UPDATE, "USER_BRANCH_CREATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserBranchResponse> assignBranch(@Valid @RequestBody AssignBranchRequest request) {
         UserBranchResponse response = userBranchService.assignBranch(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -69,7 +70,7 @@ public class UserBranchController {
      * @return no content
      */
     @DeleteMapping("/{userBranchId}")
-    @RequirePermission("USER_BRANCH_DELETE")
+    @RequiresPermission(value = {IdentityPermissions.USER_UPDATE, "USER_BRANCH_DELETE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Void> removeBranch(@PathVariable Long userBranchId) {
         userBranchService.removeBranch(userBranchId);
         return ResponseEntity.noContent().build();
@@ -86,7 +87,7 @@ public class UserBranchController {
      * @return the paginated list of branch assignments
      */
     @GetMapping("/user/{userId}")
-    @RequirePermission("USER_BRANCH_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_BRANCH_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserBranchListResponse> listUserBranches(
             @PathVariable Long userId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
@@ -106,7 +107,7 @@ public class UserBranchController {
      * @return the paginated list of user assignments
      */
     @GetMapping("/branch/{branchId}")
-    @RequirePermission("USER_BRANCH_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_BRANCH_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserBranchListResponse> listBranchUsers(
             @PathVariable Long branchId,
             @RequestParam(defaultValue = "0") @Min(0) int page,

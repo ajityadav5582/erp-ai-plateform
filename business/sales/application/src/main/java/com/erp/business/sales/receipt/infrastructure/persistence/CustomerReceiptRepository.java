@@ -2,9 +2,11 @@ package com.erp.business.sales.receipt.infrastructure.persistence;
 
 import com.erp.business.sales.receipt.domain.CustomerReceipt;
 import com.erp.business.sales.receipt.domain.ReceiptStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -21,6 +23,13 @@ public interface CustomerReceiptRepository extends JpaRepository<CustomerReceipt
 
     Optional<CustomerReceipt> findByTenantIdAndCompanyIdAndId(Long tenantId, Long companyId, Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM CustomerReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId AND r.id = :id")
+    Optional<CustomerReceipt> findByTenantIdAndCompanyIdAndIdForUpdate(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("id") Long id);
+
     Optional<CustomerReceipt> findByTenantIdAndCompanyIdAndReceiptNumber(
             Long tenantId, Long companyId, String receiptNumber);
 
@@ -35,6 +44,8 @@ public interface CustomerReceiptRepository extends JpaRepository<CustomerReceipt
     Page<CustomerReceipt> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId,
                                                                    Long customerId, Pageable pageable);
 
+    List<CustomerReceipt> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId, Long customerId);
+
     List<CustomerReceipt> findByTenantIdAndCompanyIdAndInvoiceIdAndStatus(
             Long tenantId, Long companyId, Long invoiceId, ReceiptStatus status);
 
@@ -46,4 +57,12 @@ public interface CustomerReceiptRepository extends JpaRepository<CustomerReceipt
                                          @Param("companyId") Long companyId,
                                          @Param("term") String term,
                                          Pageable pageable);
+
+    @Query("SELECT COALESCE(SUM(r.unallocatedAmount), 0) FROM CustomerReceipt r "
+            + "WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.customerId = :customerId AND r.status = 'POSTED' "
+            + "AND r.unallocatedAmount > 0")
+    java.math.BigDecimal sumUnallocatedAdvancesByCustomer(@Param("tenantId") Long tenantId,
+                                                          @Param("companyId") Long companyId,
+                                                          @Param("customerId") Long customerId);
 }

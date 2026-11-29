@@ -3,23 +3,28 @@
 import { useState } from "react";
 import type { Control, UseFormSetValue, UseFormWatch } from "react-hook-form";
 import {
-  Boxes,
+  Barcode,
   ChevronDown,
   Layers,
+  Loader2,
   Package,
+  Plus,
   Sparkles,
+  Tag,
+  UtensilsCrossed,
   Wrench,
   Zap,
 } from "lucide-react";
 import {
-  ITEM_TYPE_LABELS,
   TAXABILITY_TYPES,
   TAXABILITY_LABELS,
-  type ItemType,
 } from "@/services/item.service";
 import { useGetActiveCategoriesQuery } from "@/services/category.service";
 import { useGetActiveUnitsQuery } from "@/services/unit.service";
-import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
+import {
+  useGetActiveBrandsQuery,
+  useCreateBrandMutation,
+} from "@/services/brand.service";
 import { useSelectedCompany } from "@/config/company-context";
 
 import {
@@ -38,10 +43,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { toast } from "sonner";
+import { getApiErrorMessage } from "@/services/error-handler";
 import { type ItemFormValues } from "@/components/items/item-form";
 
 const NO_CATEGORY = "__none__";
+const NO_BRAND = "__none__";
 
 interface ItemFormFieldsProps {
   control: Control<ItemFormValues>;
@@ -59,69 +75,72 @@ export function ItemFormFields({
   isEdit = false,
 }: ItemFormFieldsProps) {
   const { data: categories = [] } = useGetActiveCategoriesQuery();
+  const { data: brands = [], isLoading: isLoadingBrands } = useGetActiveBrandsQuery();
+  const [createBrand, { isLoading: isCreatingBrand }] = useCreateBrandMutation();
   const { data: units = [] } = useGetActiveUnitsQuery();
-  const { data: activeWarehouses = [] } = useGetActiveWarehousesQuery();
   const selectedCompany = useSelectedCompany();
-  const businessType = selectedCompany?.businessType;
+  const businessType = selectedCompany?.businessType?.toUpperCase();
 
-  const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
+  // Simple collapsible for advanced / extra options
+  const [showMore, setShowMore] = useState(isEdit);
+  const [isAddBrandOpen, setIsAddBrandOpen] = useState(false);
+  const [newBrandName, setNewBrandName] = useState("");
+  const [newBrandCode, setNewBrandCode] = useState("");
 
   const currentType = watch("itemType") ?? "GOODS";
-  const taxabilityType = watch("taxabilityType");
+  const _taxabilityType = watch("taxabilityType");
   const isInventoryTracked = watch("isInventoryTracked");
-  const isBatchTracked = watch("isBatchTracked");
+  const _isBatchTracked = watch("isBatchTracked");
   const isSellable = watch("isSellable");
-  const isPurchasable = watch("isPurchasable");
+  const _isPurchasable = watch("isPurchasable");
 
-  const expiryTrackingEnabled = isInventoryTracked && isBatchTracked;
+  // Show "Raw Material" / "Kitchen Dish" options if company is hospitality, sweets, or manufacturing
+  const showRawMaterialOption =
+    businessType === "RESTAURANT" ||
+    businessType === "CAFE" ||
+    businessType === "HOTEL" ||
+    businessType === "SWEETS_RETAIL" ||
+    businessType === "MANUFACTURING";
 
-  // Handle archetype preset selection
-  const handleSelectArchetype = (type: ItemType) => {
+  // Simple item type selection handler
+  const handleSelectType = (type: "GOODS" | "SERVICE" | "RAW_MATERIAL" | "FINISHED_GOODS") => {
     if (!setValue || disabled) return;
 
-    setValue("itemType", type);
-
     if (type === "SERVICE") {
+      setValue("itemType", "SERVICE");
       setValue("isPurchasable", true);
-      // If the company is primarily a service provider, services are sellable by default
-      setValue("isSellable", businessType === "SERVICES");
+      setValue("isSellable", true);
       setValue("isInventoryTracked", false);
       setValue("isBatchTracked", false);
       setValue("isExpiryTracked", false);
       setValue("isComponent", false);
       setValue("isManufactured", false);
     } else if (type === "RAW_MATERIAL") {
+      setValue("itemType", "RAW_MATERIAL");
       setValue("isPurchasable", true);
       setValue("isSellable", false);
       setValue("isInventoryTracked", true);
       setValue("isComponent", true);
       setValue("isManufactured", false);
+      setValue("isBatchTracked", false);
+      setValue("isExpiryTracked", false);
     } else if (type === "FINISHED_GOODS") {
+      setValue("itemType", "FINISHED_GOODS");
       setValue("isPurchasable", false);
       setValue("isSellable", true);
-      setValue("isInventoryTracked", true);
+      setValue("isInventoryTracked", false);
       setValue("isComponent", false);
       setValue("isManufactured", true);
-    } else if (type === "CONSUMABLE") {
-      setValue("isPurchasable", true);
-      setValue("isSellable", false);
-      setValue("isInventoryTracked", true);
-      setValue("isComponent", false);
-      setValue("isManufactured", false);
+      setValue("isBatchTracked", false);
+      setValue("isExpiryTracked", false);
     } else {
-      // GOODS (Standard trading product)
+      // Standard Product (GOODS)
+      setValue("itemType", "GOODS");
       setValue("isPurchasable", true);
       setValue("isSellable", true);
       setValue("isInventoryTracked", true);
-      if (businessType === "PHARMACY") {
-        setValue("isBatchTracked", true);
-        setValue("isExpiryTracked", true);
-      } else {
-        setValue("isBatchTracked", false);
-        setValue("isExpiryTracked", false);
-      }
       setValue("isComponent", false);
-      setValue("isManufactured", false);
+      setValue("isManufactured", showRawMaterialOption);
     }
   };
 
@@ -137,103 +156,121 @@ export function ItemFormFields({
     setValue("sku", `${prefix}-${randomSuffix}`);
   };
 
+  const handleCreateBrandInline = async () => {
+    if (!newBrandName.trim()) {
+      toast.error("Brand name is required");
+      return;
+    }
+
+    try {
+      const created = await createBrand({
+        name: newBrandName.trim(),
+        code: newBrandCode.trim() || undefined,
+      }).unwrap();
+
+      toast.success(`Brand "${created.name}" created!`);
+      if (setValue) {
+        setValue("brandId", String(created.id));
+      }
+      setNewBrandName("");
+      setNewBrandCode("");
+      setIsAddBrandOpen(false);
+    } catch (err) {
+      toast.error("Failed to create brand", {
+        description: getApiErrorMessage(err),
+      });
+    }
+  };
+
   return (
-    <div className="space-y-6">
-      {/* ---------------- 1. Item Type Selector ---------------- */}
-      <div className="space-y-2">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-          <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            1. What type of item is this?
-          </label>
-          {businessType && (
-            <span className="text-[11px] font-medium text-primary">
-              {businessType === "SERVICES" && "💡 Service Mode: Pre-configured for services & overheads"}
-              {businessType === "PHARMACY" && "💡 Pharmacy Mode: Pre-configured with Batch & Expiry tracking"}
-              {(businessType === "RESTAURANT" || businessType === "CAFE") && "💡 F&B Mode: Raw Material for kitchen, Goods for menu items"}
-              {(businessType === "GENERAL_RETAIL" || businessType === "GROCERY" || businessType === "HARDWARE" || businessType === "SANITARY" || businessType === "CLOTHING") && "💡 Retail Mode: Inventory-tracked goods with barcode"}
-            </span>
-          )}
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          {/* Goods */}
+    <div className="space-y-4">
+      {/* ---------------- 1. Simple Item Type Selection ---------------- */}
+      <div className="space-y-1.5">
+        <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+          What are you adding? (सामानको प्रकार)
+        </label>
+        <div className={`grid grid-cols-2 gap-2 ${showRawMaterialOption ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
+          {/* Option 1: Product / Good */}
           <button
             type="button"
             disabled={disabled}
-            onClick={() => handleSelectArchetype("GOODS")}
-            className={`flex flex-col items-start p-3 rounded-xl border text-left transition-all ${
+            onClick={() => handleSelectType("GOODS")}
+            className={`flex items-center gap-2 p-2.5 rounded-lg border text-left transition-all ${
               currentType === "GOODS"
-                ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
-                : "border-border/80 hover:border-primary/40 hover:bg-muted/30"
+                ? "border-primary bg-primary/10 text-primary font-medium ring-1 ring-primary shadow-xs"
+                : "border-border/80 hover:bg-muted/50 text-foreground"
             }`}
           >
-            <div className="flex items-center gap-2 mb-1">
-              <Package className="size-4 text-primary" />
-              <span className="text-sm font-semibold text-foreground">Goods (सामान)</span>
+            <Package className="size-4 shrink-0 text-primary" />
+            <div className="min-w-0">
+              <span className="text-xs font-semibold block leading-tight">Product (सामान)</span>
+              <span className="text-[10px] text-muted-foreground block truncate">Purchased & sold merchandise</span>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Physical product bought, inventoried & sold to customers.
-            </p>
           </button>
 
-          {/* Service */}
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => handleSelectArchetype("SERVICE")}
-            className={`flex flex-col items-start p-3 rounded-xl border text-left transition-all ${
-              currentType === "SERVICE"
-                ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
-                : "border-border/80 hover:border-primary/40 hover:bg-muted/30"
-            }`}
-          >
-            <div className="flex items-center gap-2 mb-1">
-              <Zap className="size-4 text-amber-500" />
-              <span className="text-sm font-semibold text-foreground">Service / Expense</span>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Non-inventory service (IT SaaS, Rent, Maintenance, Utilities).
-            </p>
-          </button>
-
-          {/* Raw Material */}
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => handleSelectArchetype("RAW_MATERIAL")}
-            className={`flex flex-col items-start p-3 rounded-xl border text-left transition-all ${
-              currentType === "RAW_MATERIAL"
-                ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
-                : "border-border/80 hover:border-primary/40 hover:bg-muted/30"
-            }`}
-          >
-            <div className="flex items-center gap-2 mb-1">
-              <Wrench className="size-4 text-emerald-600 dark:text-emerald-400" />
-              <span className="text-sm font-semibold text-foreground">Raw Material</span>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Input ingredient / supply consumed in kitchen or production.
-            </p>
-          </button>
-        </div>
-
-        {/* Specialized Item Type Dropdown if needed */}
-        {currentType !== "GOODS" &&
-          currentType !== "SERVICE" &&
-          currentType !== "RAW_MATERIAL" && (
-            <div className="mt-2 flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Current specialized type:</span>
-              <Badge variant="secondary">{ITEM_TYPE_LABELS[currentType]}</Badge>
-            </div>
+          {/* Option 2: Kitchen / Prepared Dish (Shown for Hospitality / Sweets / Manufacturing) */}
+          {showRawMaterialOption && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => handleSelectType("FINISHED_GOODS")}
+              className={`flex items-center gap-2 p-2.5 rounded-lg border text-left transition-all ${
+                currentType === "FINISHED_GOODS"
+                  ? "border-primary bg-primary/10 text-primary font-medium ring-1 ring-primary shadow-xs"
+                  : "border-border/80 hover:bg-muted/50 text-foreground"
+              }`}
+            >
+              <UtensilsCrossed className="size-4 shrink-0 text-amber-600" />
+              <div className="min-w-0">
+                <span className="text-xs font-semibold block leading-tight">Kitchen / Dish (तयारी परिकार)</span>
+                <span className="text-[10px] text-muted-foreground block truncate">Dishes, sweets, tea made in kitchen</span>
+              </div>
+            </button>
           )}
+
+          {/* Option 3: Service */}
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => handleSelectType("SERVICE")}
+            className={`flex items-center gap-2 p-2.5 rounded-lg border text-left transition-all ${
+              currentType === "SERVICE"
+                ? "border-primary bg-primary/10 text-primary font-medium ring-1 ring-primary shadow-xs"
+                : "border-border/80 hover:bg-muted/50 text-foreground"
+            }`}
+          >
+            <Zap className="size-4 shrink-0 text-amber-500" />
+            <div className="min-w-0">
+              <span className="text-xs font-semibold block leading-tight">Service (सेवा)</span>
+              <span className="text-[10px] text-muted-foreground block truncate">Labour, delivery, fee</span>
+            </div>
+          </button>
+
+          {/* Option 4: Raw Material (Shown for Kitchen / Manufacturing) */}
+          {showRawMaterialOption && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => handleSelectType("RAW_MATERIAL")}
+              className={`flex items-center gap-2 p-2.5 rounded-lg border text-left transition-all ${
+                currentType === "RAW_MATERIAL"
+                  ? "border-primary bg-primary/10 text-primary font-medium ring-1 ring-primary shadow-xs"
+                  : "border-border/80 hover:bg-muted/50 text-foreground"
+              }`}
+            >
+              <Wrench className="size-4 shrink-0 text-emerald-600" />
+              <div className="min-w-0">
+                <span className="text-xs font-semibold block leading-tight">Raw Material (कच्चा पदार्थ)</span>
+                <span className="text-[10px] text-muted-foreground block truncate">Kitchen / recipe ingredient</span>
+              </div>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* ---------------- 2. Basic Identification ---------------- */}
-      <div className="space-y-3 rounded-xl border border-border/80 bg-muted/20 p-4">
-        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">
-          2. Basic Information
-        </label>
-
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+      {/* ---------------- 2. Basic Information ---------------- */}
+      <div className="rounded-xl border border-border/80 bg-card p-4 space-y-3 shadow-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {/* Item Name */}
           <FormField
             control={control}
@@ -241,12 +278,14 @@ export function ItemFormFields({
             render={({ field }) => (
               <FormItem className="sm:col-span-2">
                 <FormLabel className="text-xs font-medium">
-                  Item Name (English) <span className="text-destructive">*</span>
+                  Item Name <span className="text-destructive">*</span>
                 </FormLabel>
                 <FormControl>
                   <Input
-                    placeholder="e.g. Cloud Hosting, Wheat Flour, Mineral Water"
+                    placeholder="e.g. Paracetamol 500mg, Chicken Momo, Basmati Rice 25kg, Asian Paints 4L"
                     disabled={disabled}
+                    className="h-9"
+                    autoFocus={!isEdit}
                     {...field}
                   />
                 </FormControl>
@@ -255,7 +294,7 @@ export function ItemFormFields({
             )}
           />
 
-          {/* SKU / Code */}
+          {/* Item Code / SKU */}
           <FormField
             control={control}
             name="sku"
@@ -277,9 +316,9 @@ export function ItemFormFields({
                 </div>
                 <FormControl>
                   <Input
-                    placeholder="e.g. ITM-1001, SRV-0042"
+                    placeholder="e.g. ITM-1001"
                     disabled={disabled}
-                    className="font-mono text-xs uppercase"
+                    className="h-9 font-mono text-xs uppercase"
                     {...field}
                   />
                 </FormControl>
@@ -288,14 +327,14 @@ export function ItemFormFields({
             )}
           />
 
-          {/* Unit of Measure */}
+          {/* Primary Unit (UOM) */}
           <FormField
             control={control}
             name="uomId"
             render={({ field }) => (
               <FormItem>
                 <FormLabel className="text-xs font-medium">
-                  Primary Unit of Measure (UOM) <span className="text-destructive">*</span>
+                  Unit of Measure (UOM) <span className="text-destructive">*</span>
                 </FormLabel>
                 <Select
                   value={field.value ?? ""}
@@ -303,8 +342,8 @@ export function ItemFormFields({
                   disabled={disabled}
                 >
                   <FormControl>
-                    <SelectTrigger className="text-xs">
-                      <SelectValue placeholder="Select unit (Pcs, Kg, Month…)" />
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="Select Unit (Pcs, Plate, Kg, Strip, Box…)" />
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent className="max-h-56">
@@ -319,77 +358,13 @@ export function ItemFormFields({
               </FormItem>
             )}
           />
-
-          {/* Secondary / Packaging Unit */}
-          <FormField
-            control={control}
-            name="secondaryUomId"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-xs font-medium text-muted-foreground">
-                  Secondary / Packaging Unit (Optional)
-                </FormLabel>
-                <Select
-                  value={field.value || NO_CATEGORY}
-                  onValueChange={(val) => field.onChange(val === NO_CATEGORY ? "" : val)}
-                  disabled={disabled}
-                >
-                  <FormControl>
-                    <SelectTrigger className="text-xs">
-                      <SelectValue placeholder="e.g. Box, Carton, Pack" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent className="max-h-56">
-                    <SelectItem value={NO_CATEGORY}>
-                      <span className="text-muted-foreground">None (Base Unit Only)</span>
-                    </SelectItem>
-                    {units.map((unit) => (
-                      <SelectItem key={unit.id} value={String(unit.id)}>
-                        {unit.name} ({unit.code})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          {/* Conversion Factor */}
-          {Boolean(watch("secondaryUomId")) && (
-            <FormField
-              control={control}
-              name="conversionFactor"
-              render={({ field }) => (
-                <FormItem className="sm:col-span-2">
-                  <FormLabel className="text-xs font-medium">
-                    Packaging Conversion Factor <span className="text-destructive">*</span>
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0.0001}
-                      step="any"
-                      placeholder="e.g. 24 (1 Box = 24 Pcs)"
-                      disabled={disabled}
-                      {...field}
-                    />
-                  </FormControl>
-                  <p className="text-[11px] text-muted-foreground">
-                    Number of primary units contained in 1 secondary unit.
-                  </p>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
 
           {/* Category */}
           <FormField
             control={control}
             name="categoryId"
             render={({ field }) => (
-              <FormItem className="sm:col-span-2">
+              <FormItem>
                 <FormLabel className="text-xs font-medium text-muted-foreground">
                   Category (Optional)
                 </FormLabel>
@@ -401,8 +376,8 @@ export function ItemFormFields({
                   disabled={disabled}
                 >
                   <FormControl>
-                    <SelectTrigger className="text-xs">
-                      <SelectValue placeholder="Select a category" />
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="Select Category (Beverages, Food, Medicine…)" />
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent className="max-h-56">
@@ -420,180 +395,113 @@ export function ItemFormFields({
               </FormItem>
             )}
           />
+
+          {/* Barcode (Optional) */}
+          <FormField
+            control={control}
+            name="barcode"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                  <Barcode className="size-3 text-primary" />
+                  Barcode / EAN (Optional)
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="Scan or type barcode"
+                    disabled={disabled}
+                    className="h-9 font-mono text-xs"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
         </div>
       </div>
 
-      {/* ---------------- 3. Pricing & Tax ---------------- */}
-      <div className="space-y-3 rounded-xl border border-border/80 bg-muted/20 p-4">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">
-            3. Pricing & Tax Treatment
-          </label>
-        </div>
+      {/* ---------------- 3. Pricing & Taxes ---------------- */}
+      <div className="rounded-xl border border-border/80 bg-card p-4 space-y-3 shadow-xs">
+        <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide block">
+          Pricing & Tax (मूल्य तथा कर)
+        </label>
 
-        {/* For services: toggle whether service is also billed to clients */}
-        {currentType === "SERVICE" && (
-          <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 flex items-start gap-2.5">
-            <Checkbox
-              id="sellServiceToggle"
-              checked={isSellable}
-              onCheckedChange={(checked) => {
-                setValue?.("isSellable", Boolean(checked));
-              }}
-              disabled={disabled}
-              className="mt-0.5"
-            />
-            <div className="space-y-0.5">
-              <label
-                htmlFor="sellServiceToggle"
-                className="text-xs font-semibold text-foreground cursor-pointer"
-              >
-                I also bill / sell this service to my clients
-              </label>
-              <p className="text-[11px] text-muted-foreground">
-                Leave unchecked if this is strictly an internal overhead expense (e.g. Office Rent, Electricity, Server Cost).
-              </p>
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-          {/* Selling Price - visible only if sellable */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {/* Selling Price (Only if sellable) */}
           {isSellable && (
             <FormField
               control={control}
               name="sellingPrice"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-xs font-medium">
-                    Retail Selling Price (NPR) <span className="text-destructive">*</span>
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder="0.00"
-                      disabled={disabled}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-
-          {/* Wholesale Price */}
-          {isSellable && (
-            <FormField
-              control={control}
-              name="wholesalePrice"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs font-medium text-muted-foreground">
-                    Wholesale Price (NPR)
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder="0.00"
-                      disabled={disabled}
-                      {...field}
-                    />
-                  </FormControl>
-                  <p className="text-[11px] text-muted-foreground">
-                    Tiered rate for bulk / distributor orders.
-                  </p>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-
-          {/* Minimum Selling Price Floor */}
-          {isSellable && (
-            <FormField
-              control={control}
-              name="minSellingPrice"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs font-medium text-muted-foreground">
-                    Min Selling Price Floor (NPR)
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder="0.00"
-                      disabled={disabled}
-                      {...field}
-                    />
-                  </FormControl>
-                  <p className="text-[11px] text-muted-foreground">
-                    Safety floor to guard against excessive line discounts.
-                  </p>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-
-          {/* Purchase Price - always useful for purchasable items */}
-          {isPurchasable && (
-            <FormField
-              control={control}
-              name="purchasePrice"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs font-medium text-muted-foreground">
-                    Purchase / Cost Price (NPR)
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder="0.00"
-                      disabled={disabled}
-                      {...field}
-                    />
-                  </FormControl>
-                  <p className="text-[11px] text-muted-foreground">
-                    Default cost on Purchase Orders and Direct Invoices.
-                  </p>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-
-          {/* Selling Price VAT Inclusive Checkbox (only if selling price active) */}
-          {isSellable && (
-            <div className="sm:col-span-2">
-              <FormField
-                control={control}
-                name="isVatInclusive"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-center gap-2 space-y-0">
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                        disabled={disabled}
-                      />
-                    </FormControl>
-                    <FormLabel className="text-xs text-muted-foreground cursor-pointer font-normal">
-                      Selling price already includes VAT
+                  <div className="flex items-center justify-between">
+                    <FormLabel className="text-xs font-medium">
+                      Selling Price (NPR) <span className="text-destructive">*</span>
                     </FormLabel>
-                  </FormItem>
-                )}
-              />
-            </div>
+                    <FormField
+                      control={control}
+                      name="isVatInclusive"
+                      render={({ field: vatField }) => (
+                        <div className="flex items-center gap-1">
+                          <Checkbox
+                            id="vat-inc-simple"
+                            checked={vatField.value}
+                            onCheckedChange={vatField.onChange}
+                            disabled={disabled}
+                            className="size-3.5"
+                          />
+                          <label
+                            htmlFor="vat-inc-simple"
+                            className="text-[11px] text-muted-foreground cursor-pointer"
+                          >
+                            VAT Inc.
+                          </label>
+                        </div>
+                      )}
+                    />
+                  </div>
+                  <FormControl>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder="0.00"
+                      disabled={disabled}
+                      className="h-9"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           )}
+
+          {/* Cost / Purchase Price */}
+          <FormField
+            control={control}
+            name="purchasePrice"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-xs font-medium text-muted-foreground">
+                  Purchase Cost (NPR - Optional)
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    placeholder="0.00"
+                    disabled={disabled}
+                    className="h-9"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
           {/* VAT Treatment */}
           <FormField
@@ -617,7 +525,7 @@ export function ItemFormFields({
                   disabled={disabled}
                 >
                   <FormControl>
-                    <SelectTrigger className="text-xs">
+                    <SelectTrigger className="h-9 text-xs">
                       <SelectValue placeholder="Select VAT treatment" />
                     </SelectTrigger>
                   </FormControl>
@@ -633,183 +541,94 @@ export function ItemFormFields({
               </FormItem>
             )}
           />
-
-          {/* VAT Rate */}
-          <FormField
-            control={control}
-            name="vatRate"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-xs font-medium">VAT Rate (%)</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    placeholder="13.00"
-                    disabled={disabled || taxabilityType !== "TAXABLE"}
-                    {...field}
-                  />
-                </FormControl>
-                <p className="text-[11px] text-muted-foreground">
-                  {taxabilityType === "TAXABLE"
-                    ? "Nepal Standard VAT is 13%."
-                    : "Zero for Exempt or Zero-Rated supplies."}
-                </p>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
         </div>
       </div>
 
-      {/* ---------------- 3b. Opening Stock (Create only, when inventory tracked) ---------------- */}
-      {!isEdit && isInventoryTracked && (
-        <div className="rounded-xl border border-dashed border-primary/30 bg-primary/5 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Boxes className="size-4 text-primary" />
-              <h3 className="text-xs font-semibold text-primary">Opening Stock (Optional)</h3>
-            </div>
-            <span className="text-[11px] text-muted-foreground">Auto-records opening inventory balance</span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-            {/* Opening Warehouse */}
-            <FormField
-              control={control}
-              name="openingWarehouseId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs font-medium">
-                    Warehouse {watch("openingQuantity") && Number(watch("openingQuantity")) > 0 && <span className="text-destructive">*</span>}
-                  </FormLabel>
-                  <Select
-                    value={field.value ?? ""}
-                    onValueChange={field.onChange}
-                    disabled={disabled}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="text-xs">
-                        <SelectValue placeholder="Select warehouse" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {activeWarehouses.map((wh) => (
-                        <SelectItem key={wh.id} value={String(wh.id)}>
-                          {wh.name} ({wh.code})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            {/* Opening Quantity */}
-            <FormField
-              control={control}
-              name="openingQuantity"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs font-medium">Opening Quantity</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="any"
-                      placeholder="0"
-                      disabled={disabled}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            {/* Opening Cost / Valuation Price */}
-            <FormField
-              control={control}
-              name="openingCostPrice"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-xs font-medium">Valuation / Cost Price</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder={watch("purchasePrice") || "0.00"}
-                      disabled={disabled}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ---------------- 4. Additional Options (Collapsible) ---------------- */}
-      <div className="rounded-xl border border-border/80 bg-card overflow-hidden">
+      {/* ---------------- 4. More Options (Collapsible) ---------------- */}
+      <div className="rounded-xl border border-border/80 bg-card overflow-hidden shadow-xs">
         <button
           type="button"
-          onClick={() => setMoreOptionsOpen(!moreOptionsOpen)}
-          className="flex w-full items-center justify-between p-3.5 text-left text-xs font-semibold text-muted-foreground hover:bg-muted/30 transition-colors"
+          onClick={() => setShowMore(!showMore)}
+          className="flex w-full items-center justify-between p-3 text-left text-xs font-semibold text-foreground hover:bg-muted/40 transition-colors"
         >
           <div className="flex items-center gap-2">
-            <Layers className="size-4 text-muted-foreground" />
-            <span>Additional Details (Barcode, HS Code, Nepali Name, Stock Limits)</span>
+            <Layers className="size-4 text-primary" />
+            <span>Additional Details & Tracking (थप विवरण - ऐच्छिक)</span>
           </div>
           <ChevronDown
-            className={`size-4 transition-transform duration-200 ${
-              moreOptionsOpen ? "rotate-180" : ""
+            className={`size-4 text-muted-foreground transition-transform duration-200 ${
+              showMore ? "rotate-180" : ""
             }`}
           />
         </button>
 
-        {moreOptionsOpen && (
-          <div className="space-y-4 p-4 pt-1 border-t border-border/60">
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              {/* Barcode */}
+        {showMore && (
+          <div className="border-t border-border/60 p-4 space-y-4 bg-muted/10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {/* Brand with inline quick add */}
               <FormField
                 control={control}
-                name="barcode"
+                name="brandId"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-xs font-medium text-muted-foreground">
-                      Barcode
-                    </FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="Scan or enter barcode"
+                    <div className="flex items-center justify-between">
+                      <FormLabel className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                        <Tag className="size-3 text-primary" />
+                        Brand (ब्रान्ड)
+                      </FormLabel>
+                      <button
+                        type="button"
+                        onClick={() => setIsAddBrandOpen(true)}
                         disabled={disabled}
-                        {...field}
-                      />
-                    </FormControl>
+                        className="flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
+                      >
+                        <Plus className="size-3" />
+                        New
+                      </button>
+                    </div>
+                    <Select
+                      value={field.value || NO_BRAND}
+                      onValueChange={(val) => field.onChange(val === NO_BRAND ? "" : val)}
+                      disabled={disabled || isLoadingBrands}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="h-9 text-xs">
+                          <SelectValue placeholder="Select Brand" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent className="max-h-56">
+                        <SelectItem value={NO_BRAND}>
+                          <span className="text-muted-foreground">None</span>
+                        </SelectItem>
+                        {brands.map((b) => (
+                          <SelectItem key={b.id} value={String(b.id)}>
+                            {b.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <FormMessage />
                   </FormItem>
                 )}
               />
 
-              {/* HS Code */}
+              {/* Maximum Retail Price (MRP) */}
               <FormField
                 control={control}
-                name="hsCode"
+                name="mrp"
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel className="text-xs font-medium text-muted-foreground">
-                      HS / Customs Code
+                      MRP (अधिकतम खुद्रा मूल्य)
                     </FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="e.g. 1001.99.00"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        placeholder="0.00"
                         disabled={disabled}
+                        className="h-9"
                         {...field}
                       />
                     </FormControl>
@@ -825,57 +644,13 @@ export function ItemFormFields({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel className="text-xs font-medium text-muted-foreground">
-                      Item Name (नेपाली नाम)
+                      Nepali Name (नेपाली नाम)
                     </FormLabel>
                     <FormControl>
                       <Input
                         placeholder="वैकल्पिक नेपाली नाम"
                         disabled={disabled}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {/* MRP */}
-              <FormField
-                control={control}
-                name="mrp"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel className="text-xs font-medium text-muted-foreground">
-                      Maximum Retail Price (MRP)
-                    </FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        placeholder="0.00"
-                        disabled={disabled}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {/* Description */}
-              <FormField
-                control={control}
-                name="descriptionEn"
-                render={({ field }) => (
-                  <FormItem className="sm:col-span-2">
-                    <FormLabel className="text-xs font-medium text-muted-foreground">
-                      Description / Line Remarks
-                    </FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="Additional item specifications or notes"
-                        disabled={disabled}
+                        className="h-9"
                         {...field}
                       />
                     </FormControl>
@@ -885,132 +660,213 @@ export function ItemFormFields({
               />
             </div>
 
-            {/* Warehouse Stock Controls (Only for physical items) */}
-            {currentType !== "SERVICE" && (
-              <div className="space-y-3 pt-3 border-t border-border/60">
-                <div className="flex items-center gap-2">
-                  <Boxes className="size-4 text-muted-foreground" />
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    Warehouse & Stock Replenishment Limits
-                  </span>
-                </div>
+            {/* Usage & Tracking Checkboxes */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60">
+              <FormField
+                control={control}
+                name="isSellable"
+                render={({ field }) => (
+                  <FormItem className="flex items-start gap-2.5 space-y-0 rounded-lg border border-border/70 bg-card p-2.5">
+                    <FormControl className="mt-0.5">
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                        disabled={disabled}
+                      />
+                    </FormControl>
+                    <div>
+                      <FormLabel className="text-xs font-medium cursor-pointer block leading-tight">
+                        Can be Sold / Available in POS (बिक्री तथा POS मा उपलब्ध)
+                      </FormLabel>
+                      <span className="text-[10px] text-muted-foreground block mt-0.5">
+                        Item appears in billing, invoices & POS catalog
+                      </span>
+                    </div>
+                  </FormItem>
+                )}
+              />
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <FormField
+                control={control}
+                name="isPurchasable"
+                render={({ field }) => (
+                  <FormItem className="flex items-start gap-2.5 space-y-0 rounded-lg border border-border/70 bg-card p-2.5">
+                    <FormControl className="mt-0.5">
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={(checked) => {
+                          const val = Boolean(checked);
+                          field.onChange(val);
+                          if (!val && setValue) {
+                            setValue("isInventoryTracked", false);
+                          }
+                        }}
+                        disabled={disabled}
+                      />
+                    </FormControl>
+                    <div>
+                      <FormLabel className="text-xs font-medium cursor-pointer block leading-tight">
+                        Purchasable from Suppliers (सप्लायरबाट खरिद गरिने)
+                      </FormLabel>
+                      <span className="text-[10px] text-muted-foreground block mt-0.5">
+                        Uncheck for items prepared in-house (dishes, sweets)
+                      </span>
+                    </div>
+                  </FormItem>
+                )}
+              />
+
+              {currentType !== "SERVICE" && (
+                <>
                   <FormField
                     control={control}
-                    name="minStockLevel"
+                    name="isInventoryTracked"
                     render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-medium text-muted-foreground">
-                          Minimum Stock Level
-                        </FormLabel>
-                        <FormControl>
-                          <Input
-                            type="number"
-                            min={0}
-                            step="0.001"
-                            placeholder="0"
-                            disabled={disabled}
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={control}
-                    name="reorderLevel"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-medium text-muted-foreground">
-                          Reorder Point
-                        </FormLabel>
-                        <FormControl>
-                          <Input
-                            type="number"
-                            min={0}
-                            step="0.001"
-                            placeholder="0"
-                            disabled={disabled}
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={control}
-                    name="reorderQuantity"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-medium text-muted-foreground">
-                          Reorder Quantity
-                        </FormLabel>
-                        <FormControl>
-                          <Input
-                            type="number"
-                            min={0}
-                            step="0.001"
-                            placeholder="0"
-                            disabled={disabled}
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-
-                {/* Batch & Expiry checkboxes */}
-                <div className="flex flex-wrap gap-4 pt-1">
-                  <FormField
-                    control={control}
-                    name="isBatchTracked"
-                    render={({ field }) => (
-                      <FormItem className="flex items-center gap-2 space-y-0">
-                        <FormControl>
+                      <FormItem className="flex items-start gap-2.5 space-y-0 rounded-lg border border-border/70 bg-card p-2.5">
+                        <FormControl className="mt-0.5">
                           <Checkbox
                             checked={field.value}
                             onCheckedChange={field.onChange}
                             disabled={disabled}
                           />
                         </FormControl>
-                        <FormLabel className="text-xs font-normal text-muted-foreground cursor-pointer">
-                          Track Batch / Lot Numbers
-                        </FormLabel>
+                        <div>
+                          <FormLabel className="text-xs font-medium cursor-pointer block leading-tight">
+                            Track Stock Balance (स्टक मौज्दात राख्ने)
+                          </FormLabel>
+                          <span className="text-[10px] text-muted-foreground block mt-0.5">
+                            Deducts physical warehouse stock on sale
+                          </span>
+                        </div>
                       </FormItem>
                     )}
                   />
 
                   <FormField
                     control={control}
-                    name="isExpiryTracked"
+                    name="isBatchTracked"
                     render={({ field }) => (
-                      <FormItem className="flex items-center gap-2 space-y-0">
-                        <FormControl>
+                      <FormItem className="flex items-start gap-2.5 space-y-0 rounded-lg border border-border/70 bg-card p-2.5">
+                        <FormControl className="mt-0.5">
                           <Checkbox
-                            checked={expiryTrackingEnabled ? field.value : false}
-                            onCheckedChange={field.onChange}
-                            disabled={disabled || !expiryTrackingEnabled}
+                            checked={field.value}
+                            onCheckedChange={(checked) => {
+                              const val = Boolean(checked);
+                              field.onChange(val);
+                              if (!val) {
+                                setValue?.("isExpiryTracked", false);
+                              }
+                            }}
+                            disabled={disabled || !isInventoryTracked}
                           />
                         </FormControl>
-                        <FormLabel className="text-xs font-normal text-muted-foreground cursor-pointer">
-                          Track Expiry Dates (Requires Batch Tracking)
-                        </FormLabel>
+                        <div>
+                          <FormLabel className="text-xs font-medium cursor-pointer block leading-tight">
+                            Track Batch & Expiry (ब्याच तथा म्याद ट्र्याक गर्ने)
+                          </FormLabel>
+                          <span className="text-[10px] text-muted-foreground block mt-0.5">
+                            Requires batch number and expiration date
+                          </span>
+                        </div>
                       </FormItem>
                     )}
                   />
-                </div>
-              </div>
-            )}
+                </>
+              )}
+            </div>
+
+            {/* Description */}
+            <FormField
+              control={control}
+              name="descriptionEn"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs font-medium text-muted-foreground">
+                    Description / Notes
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="Optional remarks or specifications"
+                      disabled={disabled}
+                      className="h-9"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           </div>
         )}
       </div>
+
+      {/* ---------------- Inline Brand Creation Dialog ---------------- */}
+      <Dialog open={isAddBrandOpen} onOpenChange={setIsAddBrandOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Tag className="size-4" />
+              </div>
+              <div>
+                <DialogTitle>Add New Brand</DialogTitle>
+                <DialogDescription>
+                  Create a brand name for your items.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-foreground">
+                Brand Name <span className="text-destructive">*</span>
+              </label>
+              <Input
+                placeholder="e.g. Dabur, Samsung, Curex, Wai Wai"
+                value={newBrandName}
+                onChange={(e) => setNewBrandName(e.target.value)}
+                disabled={isCreatingBrand}
+                autoFocus
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                Brand Code (Optional)
+              </label>
+              <Input
+                placeholder="e.g. DBR, SMSG"
+                value={newBrandCode}
+                onChange={(e) => setNewBrandCode(e.target.value)}
+                disabled={isCreatingBrand}
+                className="font-mono text-xs uppercase"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsAddBrandOpen(false)}
+              disabled={isCreatingBrand}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleCreateBrandInline}
+              disabled={isCreatingBrand || !newBrandName.trim()}
+            >
+              {isCreatingBrand && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+              Create Brand
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

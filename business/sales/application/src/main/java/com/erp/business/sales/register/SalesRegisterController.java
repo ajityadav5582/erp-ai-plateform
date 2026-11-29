@@ -2,6 +2,7 @@ package com.erp.business.sales.register;
 
 import com.erp.business.sales.register.dto.SalesRegisterResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +23,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/v1/sales/register")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class SalesRegisterController {
 
     private final SalesRegisterService salesRegisterService;

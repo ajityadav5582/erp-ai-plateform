@@ -1,5 +1,6 @@
 package com.erp.business.sales.quotation.dto;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -22,6 +23,8 @@ public record SalesQuotationLineRequest(
         @DecimalMin(value = "0", message = "Unit price must not be negative")
         BigDecimal unitPrice,
 
+        @DecimalMin(value = "0.00", message = "Discount percentage must not be negative")
+        @DecimalMax(value = "100.00", message = "Discount percentage cannot exceed 100")
         BigDecimal discountPercentage,
 
         BigDecimal taxRate,

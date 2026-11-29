@@ -161,4 +161,51 @@ class PosTransactionHospitalityTest {
         assertEquals(new BigDecimal("65.0000"), tx.getVatAmount());
         assertEquals(new BigDecimal("615.0000"), tx.getTotalAmount());
     }
+
+    @Test
+    @DisplayName("Mixed basket (taxable + exempt) allocates discount proportionally without taxing exempt items")
+    void testMixedBasketProportionalDiscount() {
+        PosTransaction tx = PosTransaction.open(
+                1L, 1L, 1L, "WH-1", "Main Warehouse",
+                "cashier-1", "Cashier John",
+                LocalDate.now(), "2081-08-06",
+                1L, 1L, null, null, "Walk-in Customer", null,
+                null, "Mixed Items Order"
+        );
+        tx.assignScope(1L, 1L);
+        tx.setId(104L);
+        tx.setTaxInvoice(true);
+
+        // Line 1: Taxable item = Rs. 600
+        PosTransactionLine line1 = PosTransactionLine.of(
+                1, 101L, "COFFEE", "Brewed Coffee", null, "CUP",
+                new BigDecimal("2.000000"), new BigDecimal("300.0000"), BigDecimal.ZERO,
+                PosVatType.TAXABLE, new BigDecimal("13.00"), null
+        );
+        // Line 2: Exempt item = Rs. 400
+        PosTransactionLine line2 = PosTransactionLine.of(
+                2, 102L, "MILK", "Fresh Organic Milk", null, "LTR",
+                new BigDecimal("4.000000"), new BigDecimal("100.0000"), BigDecimal.ZERO,
+                PosVatType.EXEMPT, BigDecimal.ZERO, null
+        );
+        tx.addLine(line1);
+        tx.addLine(line2);
+
+        assertEquals(new BigDecimal("1000.0000"), tx.getSubtotalAmount());
+
+        // Apply Rs. 100 general discount and Rs. 50 service charge
+        // Taxable proportion = 600/1000 = 60% -> Taxable discount = Rs. 60
+        // Exempt proportion = 400/1000 = 40% -> Exempt discount = Rs. 40
+        // Net Taxable items = 600 - 60 = 540
+        // Net Exempt items = 400 - 40 = 360
+        // Taxable Base = Net Taxable (540) + Service Charge (50) = 590
+        // 13% VAT = 590 * 0.13 = 76.70
+        // Total = 590 + 76.70 + 360 = 1026.70
+        tx.applyHospitalityBilling(new BigDecimal("100.00"), "General Discount", new BigDecimal("50.00"));
+
+        assertEquals(new BigDecimal("590.0000"), tx.getTaxableAmount());
+        assertEquals(new BigDecimal("76.7000"), tx.getVatAmount());
+        assertEquals(new BigDecimal("360.0000"), tx.getExemptAmount());
+        assertEquals(new BigDecimal("1026.7000"), tx.getTotalAmount());
+    }
 }

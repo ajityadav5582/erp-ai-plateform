@@ -87,6 +87,10 @@ export interface ItemListResponse {
   nameNp: string | null;
   categoryId: number | null;
   categoryName: string | null;
+  brandId?: number | null;
+  brandName?: string | null;
+  genericName?: string | null;
+  rackLocation?: string | null;
   uomId: number;
   uomCode: string | null;
   secondaryUomCode?: string | null;
@@ -99,6 +103,15 @@ export interface ItemListResponse {
   minSellingPrice?: number | null;
   purchasePrice: number | null;
   mrp: number | null;
+  isPurchasable?: boolean;
+  isSellable?: boolean;
+  isComponent?: boolean;
+  isManufactured?: boolean;
+  isBatchTracked?: boolean;
+  isExpiryTracked?: boolean;
+  isPrescriptionRequired?: boolean;
+  isSerialTracked?: boolean;
+  warrantyMonths?: number;
   isActive: boolean;
 }
 
@@ -122,6 +135,10 @@ export interface Item extends ItemListResponse {
   isSellable: boolean;
   isComponent: boolean;
   isManufactured: boolean;
+  isPrescriptionRequired: boolean;
+  isSerialTracked: boolean;
+  warrantyMonths: number;
+  additionalBarcodes?: string[];
   minStockLevel: number | null;
   reorderLevel: number | null;
   reorderQuantity: number | null;
@@ -148,6 +165,9 @@ export interface CreateItemRequest {
   descriptionEn?: string;
   descriptionNp?: string;
   categoryId?: number;
+  brandId?: number;
+  genericName?: string;
+  rackLocation?: string;
   itemType?: ItemType;
   taxabilityType?: TaxabilityType;
   vatRate?: number;
@@ -164,6 +184,10 @@ export interface CreateItemRequest {
   isSellable?: boolean;
   isComponent?: boolean;
   isManufactured?: boolean;
+  isPrescriptionRequired?: boolean;
+  isSerialTracked?: boolean;
+  warrantyMonths?: number;
+  additionalBarcodes?: string[];
   minStockLevel?: number;
   reorderLevel?: number;
   reorderQuantity?: number;
@@ -195,6 +219,9 @@ export interface UpdateItemRequest {
   descriptionEn?: string;
   descriptionNp?: string;
   categoryId?: number;
+  brandId?: number;
+  genericName?: string;
+  rackLocation?: string;
   itemType?: ItemType;
   taxabilityType?: TaxabilityType;
   vatRate?: number;
@@ -211,6 +238,10 @@ export interface UpdateItemRequest {
   isSellable?: boolean;
   isComponent?: boolean;
   isManufactured?: boolean;
+  isPrescriptionRequired?: boolean;
+  isSerialTracked?: boolean;
+  warrantyMonths?: number;
+  additionalBarcodes?: string[];
   minStockLevel?: number;
   reorderLevel?: number;
   reorderQuantity?: number;
@@ -279,6 +310,15 @@ export const itemApi = api.injectEndpoints({
     getActiveItems: build.query<PageResponse<ItemListResponse>, GetItemsParams | void>({
       query: (params) => ({
         url: "/inventory/items/active",
+        method: "GET",
+        params: params ?? {},
+      }),
+      providesTags: ["Item"],
+    }),
+
+    getSellableItems: build.query<PageResponse<ItemListResponse>, GetItemsParams | void>({
+      query: (params) => ({
+        url: "/inventory/items/sellable",
         method: "GET",
         params: params ?? {},
       }),
@@ -392,6 +432,7 @@ export const {
   useGetItemBySkuQuery,
   useGetItemByBarcodeQuery,
   useGetActiveItemsQuery,
+  useGetSellableItemsQuery,
   useGetItemsByCategoryQuery,
   useGetItemsByTaxabilityQuery,
   useCreateItemMutation,

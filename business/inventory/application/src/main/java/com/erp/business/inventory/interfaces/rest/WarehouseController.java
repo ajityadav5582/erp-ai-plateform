@@ -1,5 +1,9 @@
 package com.erp.business.inventory.interfaces.rest;
 
+import com.erp.business.inventory.shared.security.InventoryPermissions;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.inventory.warehouse.dto.CreateWarehouseRequest;
 import com.erp.business.inventory.warehouse.dto.UpdateWarehouseRequest;
@@ -37,6 +41,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/inventory/warehouses")
 @RequiredArgsConstructor
+@RequiresModule({"INVENTORY", "SALES", "PROCUREMENT", "POS"})
 public class WarehouseController {
 
     private static final String BASE_PATH = "/api/v1/inventory/warehouses";
@@ -45,6 +50,7 @@ public class WarehouseController {
     private final BusinessContextAccessor context;
 
     @PostMapping
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_CREATE)
     public ResponseEntity<WarehouseResponse> createWarehouse(
             @Valid @RequestBody CreateWarehouseRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -67,6 +73,7 @@ public class WarehouseController {
      * refusing until one exists - turns ordinary setup order into a prerequisite.
      */
     @GetMapping("/default")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
     public ResponseEntity<WarehouseResponse> getOrCreateDefault(
             @RequestParam(required = false) Long branchId) {
 
@@ -76,42 +83,49 @@ public class WarehouseController {
 
     /** Promotes a warehouse to be the company default, demoting the previous one. */
     @PostMapping("/{id}/default")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_UPDATE)
     public ResponseEntity<WarehouseResponse> setDefaultWarehouse(@PathVariable Long id) {
         return ResponseEntity.ok(warehouseService.setDefaultWarehouse(
                 context.getTenantId(), context.getCompanyId(), id));
     }
 
     @GetMapping
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
     public ResponseEntity<Page<WarehouseResponse>> listWarehouses(Pageable pageable) {
         return ResponseEntity.ok(warehouseService.listWarehouses(
                 context.getTenantId(), context.getCompanyId(), pageable));
     }
 
     @GetMapping("/active")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
     public ResponseEntity<List<WarehouseResponse>> listActiveWarehouses() {
         return ResponseEntity.ok(warehouseService.listActiveWarehouses(
                 context.getTenantId(), context.getCompanyId()));
     }
 
     @GetMapping("/by-branch/{branchId}")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
     public ResponseEntity<List<WarehouseResponse>> listByBranch(@PathVariable Long branchId) {
         return ResponseEntity.ok(warehouseService.listWarehousesByBranch(
                 context.getTenantId(), context.getCompanyId(), branchId));
     }
 
     @GetMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
     public ResponseEntity<WarehouseResponse> getWarehouseById(@PathVariable Long id) {
         return ResponseEntity.ok(warehouseService.getWarehouseById(
                 context.getTenantId(), context.getCompanyId(), id));
     }
 
     @GetMapping("/by-code")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
     public ResponseEntity<WarehouseResponse> getWarehouseByCode(@RequestParam String code) {
         return ResponseEntity.ok(warehouseService.getWarehouseByCode(
                 context.getTenantId(), context.getCompanyId(), code));
     }
 
     @PutMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_UPDATE)
     public ResponseEntity<WarehouseResponse> updateWarehouse(
             @PathVariable Long id,
             @Valid @RequestBody UpdateWarehouseRequest request) {
@@ -120,6 +134,7 @@ public class WarehouseController {
     }
 
     @PatchMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_UPDATE)
     public ResponseEntity<WarehouseResponse> patchWarehouse(
             @PathVariable Long id,
             @Valid @RequestBody UpdateWarehouseRequest request) {
@@ -128,12 +143,14 @@ public class WarehouseController {
     }
 
     @PostMapping("/{id}/activate")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_UPDATE)
     public ResponseEntity<WarehouseResponse> activateWarehouse(@PathVariable Long id) {
         return ResponseEntity.ok(warehouseService.activateWarehouse(
                 context.getTenantId(), context.getCompanyId(), id));
     }
 
     @PostMapping("/{id}/deactivate")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_UPDATE)
     public ResponseEntity<WarehouseResponse> deactivateWarehouse(@PathVariable Long id) {
         return ResponseEntity.ok(warehouseService.deactivateWarehouse(
                 context.getTenantId(), context.getCompanyId(), id));

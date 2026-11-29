@@ -147,6 +147,7 @@ public interface ItemService {
         default Long getSecondaryUomId() { return null; }
         default String getSecondaryUomCode() { return null; }
         default BigDecimal getConversionFactor() { return null; }
+        default String getHsCode() { return null; }
     }
 
     /**

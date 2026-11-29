@@ -17,7 +17,18 @@ const nextConfig: NextConfig = {
     // trigger renders but the dropdown/panel never mounts). Keep importing
     // through the barrel; the bundle is small enough that the win from
     // tree-shaking is not worth a broken UI.
-    optimizePackageImports: ["next-themes", "lucide-react"],
+    optimizePackageImports: [
+      "next-themes",
+      "lucide-react",
+      "@reduxjs/toolkit",
+      "@tanstack/react-query",
+      "@dnd-kit/core",
+      "@dnd-kit/sortable",
+      "@hookform/resolvers",
+      "clsx",
+      "tailwind-merge",
+      "zod",
+    ],
     // Client-side Router Cache tuning.
     //
     // Every App Router navigation reads a cached RSC payload keyed by
@@ -34,13 +45,6 @@ const nextConfig: NextConfig = {
     },
     // optimizeCss: true requires 'critters' package - disabled for now
     // optimizeCss: true,
-  },
-  turbopack: {
-    resolveAlias: {
-      // Prevent duplicate bundling of commonly used packages
-      "lucide-react": "lucide-react",
-      "radix-ui": "radix-ui",
-    },
   },
   async headers() {
     return [

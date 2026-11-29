@@ -26,7 +26,7 @@ public class AccessDeniedException extends BaseApiException {
      * @since 1.0.0
      */
     public static AccessDeniedException forPermission(String requiredPermission) {
-        return new AccessDeniedException("Required permission: " + requiredPermission);
+        return new AccessDeniedException("Your role does not grant the permission '" + requiredPermission + "' required for this action. Ask an administrator to add it to your role.");
     }
 
     /**
@@ -37,7 +37,7 @@ public class AccessDeniedException extends BaseApiException {
      * @since 1.0.0
      */
     public static AccessDeniedException forAnyPermission(String... requiredPermissions) {
-        return new AccessDeniedException("Required any of permissions: " + String.join(", ", requiredPermissions));
+        return new AccessDeniedException("Your role does not grant any of the required permissions [" + String.join(", ", requiredPermissions) + "]. Ask an administrator to add it to your role.");
     }
 
     /**
@@ -48,6 +48,6 @@ public class AccessDeniedException extends BaseApiException {
      * @since 1.0.0
      */
     public static AccessDeniedException forAllPermissions(String... requiredPermissions) {
-        return new AccessDeniedException("Required all permissions: " + String.join(", ", requiredPermissions));
+        return new AccessDeniedException("Your role does not grant the required permissions [" + String.join(", ", requiredPermissions) + "]. Ask an administrator to add it to your role.");
     }
 }

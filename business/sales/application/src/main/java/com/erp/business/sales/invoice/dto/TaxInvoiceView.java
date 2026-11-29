@@ -47,8 +47,13 @@ public record TaxInvoiceView(
         String currency,
         List<TaxInvoiceLineView> lines,
         BigDecimal subtotal,
+        BigDecimal discountAmount,
+        BigDecimal taxableAmount,
+        BigDecimal exemptAmount,
         BigDecimal vatAmount,
         BigDecimal total,
+        String fiscalYear,
+        String paymentMethod,
         String qrPayload
 ) {
 }

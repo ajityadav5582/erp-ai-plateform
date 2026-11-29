@@ -1,0 +1,346 @@
+package com.erp.business.inventory.adjustment;
+
+import com.erp.business.inventory.adjustment.dto.CreateStockAdjustmentRequest;
+import com.erp.business.inventory.adjustment.dto.StockAdjustmentLineRequest;
+import com.erp.business.inventory.adjustment.dto.StockAdjustmentLineResponse;
+import com.erp.business.inventory.adjustment.dto.StockAdjustmentResponse;
+import com.erp.business.inventory.domain.AdjustmentType;
+import com.erp.business.inventory.domain.Item;
+import com.erp.business.inventory.domain.StockAdjustment;
+import com.erp.business.inventory.domain.StockAdjustmentLine;
+import com.erp.business.inventory.domain.StockAdjustmentStatus;
+import com.erp.business.inventory.domain.Unit;
+import com.erp.business.inventory.domain.Warehouse;
+import com.erp.business.inventory.infrastructure.persistence.ItemRepository;
+import com.erp.business.inventory.infrastructure.persistence.StockAdjustmentRepository;
+import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
+import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository;
+import com.erp.business.inventory.stock.StockMovementService;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.shared.numbering.DocumentNumberService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.erp.platform.shared.event.StockAdjustmentPostedEvent;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+@Transactional
+@Slf4j
+public class StockAdjustmentServiceImpl implements StockAdjustmentService {
+
+    private static final String DOCUMENT_TYPE = "STOCK_ADJUSTMENT";
+    private static final String NUMBER_PREFIX = "ADJ-";
+
+    private final StockAdjustmentRepository adjustmentRepository;
+    private final WarehouseRepository warehouseRepository;
+    private final ItemRepository itemRepository;
+    private final UnitRepository unitRepository;
+    private final StockMovementService stockMovementService;
+    private final DocumentNumberService documentNumberService;
+    private final BusinessContextAccessor context;
+    private final ApplicationEventPublisher eventPublisher;
+
+    public StockAdjustmentServiceImpl(
+            StockAdjustmentRepository adjustmentRepository,
+            WarehouseRepository warehouseRepository,
+            ItemRepository itemRepository,
+            UnitRepository unitRepository,
+            StockMovementService stockMovementService,
+            DocumentNumberService documentNumberService,
+            BusinessContextAccessor context) {
+        this(adjustmentRepository, warehouseRepository, itemRepository, unitRepository,
+                stockMovementService, documentNumberService, context, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public StockAdjustmentServiceImpl(
+            StockAdjustmentRepository adjustmentRepository,
+            WarehouseRepository warehouseRepository,
+            ItemRepository itemRepository,
+            UnitRepository unitRepository,
+            StockMovementService stockMovementService,
+            DocumentNumberService documentNumberService,
+            BusinessContextAccessor context,
+            ApplicationEventPublisher eventPublisher) {
+        this.adjustmentRepository = adjustmentRepository;
+        this.warehouseRepository = warehouseRepository;
+        this.itemRepository = itemRepository;
+        this.unitRepository = unitRepository;
+        this.stockMovementService = stockMovementService;
+        this.documentNumberService = documentNumberService;
+        this.context = context;
+        this.eventPublisher = eventPublisher;
+    }
+
+    @Override
+    public StockAdjustmentResponse createAdjustment(Long tenantId, Long companyId, CreateStockAdjustmentRequest request) {
+        Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.warehouseId())
+                .orElseThrow(() -> new IllegalArgumentException("Warehouse not found with ID: " + request.warehouseId()));
+
+        String periodKey = context.findFiscalYearId() != null
+                ? "FY" + context.findFiscalYearId() : "CY" + request.adjustmentDate().getYear();
+        String adjustmentNumber = documentNumberService.nextNumber(
+                tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
+
+        StockAdjustment adjustment = StockAdjustment.builder()
+                .adjustmentNumber(adjustmentNumber)
+                .warehouseId(warehouse.getId())
+                .adjustmentDate(request.adjustmentDate())
+                .reason(request.reason())
+                .notes(request.notes())
+                .status(StockAdjustmentStatus.DRAFT)
+                .build();
+        adjustment.assignScope(tenantId, companyId);
+
+        for (StockAdjustmentLineRequest lineReq : request.lines()) {
+            Item item = itemRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, lineReq.itemId())
+                    .orElseThrow(() -> new IllegalArgumentException("Item not found with ID: " + lineReq.itemId()));
+            Unit unit = unitRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, lineReq.unitId())
+                    .orElseThrow(() -> new IllegalArgumentException("Unit not found with ID: " + lineReq.unitId()));
+
+            BigDecimal cost = lineReq.unitCost() != null ? lineReq.unitCost()
+                    : (item.getPurchasePrice() != null ? item.getPurchasePrice() : BigDecimal.ZERO);
+
+            StockAdjustmentLine line = StockAdjustmentLine.of(
+                    item.getId(), unit.getId(), lineReq.adjustmentType(),
+                    lineReq.quantity(), cost, lineReq.notes());
+            line.assignScope(tenantId, companyId);
+            adjustment.addLine(line);
+        }
+
+        StockAdjustment saved = adjustmentRepository.save(adjustment);
+        return toResponse(saved, warehouse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public StockAdjustmentResponse getAdjustmentById(Long tenantId, Long companyId, Long id) {
+        StockAdjustment adj = loadAdjustment(tenantId, companyId, id);
+        Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, adj.getWarehouseId()).orElse(null);
+        return toResponse(adj, warehouse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public StockAdjustmentResponse getAdjustmentByNumber(Long tenantId, Long companyId, String adjustmentNumber) {
+        StockAdjustment adj = adjustmentRepository.findByTenantIdAndCompanyIdAndAdjustmentNumber(tenantId, companyId, adjustmentNumber)
+                .orElseThrow(() -> new IllegalArgumentException("Stock adjustment not found with number: " + adjustmentNumber));
+        Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, adj.getWarehouseId()).orElse(null);
+        return toResponse(adj, warehouse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<StockAdjustmentResponse> listAdjustments(Long tenantId, Long companyId, Pageable pageable) {
+        return adjustmentRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
+                .map(this::toResponseSummary);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<StockAdjustmentResponse> listAdjustmentsByWarehouse(Long tenantId, Long companyId, Long warehouseId, Pageable pageable) {
+        return adjustmentRepository.findByTenantIdAndCompanyIdAndWarehouseId(tenantId, companyId, warehouseId, pageable)
+                .map(this::toResponseSummary);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<StockAdjustmentResponse> listAdjustmentsByStatus(Long tenantId, Long companyId, StockAdjustmentStatus status, Pageable pageable) {
+        return adjustmentRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
+                .map(this::toResponseSummary);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<StockAdjustmentResponse> searchAdjustments(Long tenantId, Long companyId, String term, Pageable pageable) {
+        return adjustmentRepository.searchByNumber(tenantId, companyId, term, pageable)
+                .map(this::toResponseSummary);
+    }
+
+    @Override
+    public StockAdjustmentResponse postAdjustment(Long tenantId, Long companyId, Long id) {
+        StockAdjustment adj = loadAdjustment(tenantId, companyId, id);
+        adj.post(currentUser());
+        StockAdjustment saved = adjustmentRepository.save(adj);
+
+        // Apply physical stock movements
+        for (StockAdjustmentLine line : saved.getLines()) {
+            if (line.getAdjustmentType() == AdjustmentType.INCREASE) {
+                stockMovementService.postReceipt(
+                        tenantId, companyId, saved.getWarehouseId(),
+                        line.getItemId(), line.getUnitId(), line.getQuantity(),
+                        DOCUMENT_TYPE, saved.getId(), saved.getAdjustmentNumber(),
+                        Instant.now(), currentUser(), line.getNotes());
+            } else {
+                stockMovementService.reverseReceipt(
+                        tenantId, companyId, saved.getWarehouseId(),
+                        line.getItemId(), line.getUnitId(), line.getQuantity(),
+                        DOCUMENT_TYPE, saved.getId(), saved.getAdjustmentNumber(),
+                        Instant.now(), currentUser(), line.getNotes());
+            }
+        }
+
+        Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, saved.getWarehouseId()).orElse(null);
+        publishAdjustmentEvent(saved, warehouse);
+        return toResponse(saved, warehouse);
+    }
+
+    @Override
+    public StockAdjustmentResponse cancelAdjustment(Long tenantId, Long companyId, Long id) {
+        StockAdjustment adj = loadAdjustment(tenantId, companyId, id);
+        if (adj.getStatus() == StockAdjustmentStatus.POSTED) {
+            throw new IllegalStateException("Cannot cancel a POSTED adjustment. Create a counter-adjustment instead.");
+        }
+        adj.cancel(currentUser());
+        StockAdjustment saved = adjustmentRepository.save(adj);
+        Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, saved.getWarehouseId()).orElse(null);
+        publishAdjustmentEvent(saved, warehouse);
+        return toResponse(saved, warehouse);
+    }
+
+    private StockAdjustment loadAdjustment(Long tenantId, Long companyId, Long id) {
+        return adjustmentRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+                .orElseThrow(() -> new IllegalArgumentException("Stock adjustment not found with ID: " + id));
+    }
+
+    private StockAdjustmentResponse toResponse(StockAdjustment adj, Warehouse warehouse) {
+        List<Long> itemIds = adj.getLines().stream().map(StockAdjustmentLine::getItemId).toList();
+        List<Long> unitIds = adj.getLines().stream().map(StockAdjustmentLine::getUnitId).toList();
+
+        Map<Long, Item> itemMap = itemRepository.findAllById(itemIds).stream()
+                .collect(Collectors.toMap(Item::getId, i -> i));
+        Map<Long, Unit> unitMap = unitRepository.findAllById(unitIds).stream()
+                .collect(Collectors.toMap(Unit::getId, u -> u));
+
+        List<StockAdjustmentLineResponse> lineResponses = adj.getLines().stream()
+                .map(line -> {
+                    Item item = itemMap.get(line.getItemId());
+                    Unit unit = unitMap.get(line.getUnitId());
+                    return new StockAdjustmentLineResponse(
+                            line.getId(),
+                            line.getItemId(),
+                            item != null ? item.getSku() : null,
+                            item != null ? item.getNameEn() : null,
+                            line.getUnitId(),
+                            unit != null ? unit.getCode() : null,
+                            line.getAdjustmentType(),
+                            line.getQuantity(),
+                            line.getUnitCost(),
+                            line.getLineTotal(),
+                            line.getNotes()
+                    );
+                })
+                .toList();
+
+        return new StockAdjustmentResponse(
+                adj.getId(),
+                adj.getTenantId(),
+                adj.getCompanyId(),
+                adj.getAdjustmentNumber(),
+                adj.getWarehouseId(),
+                warehouse != null ? warehouse.getCode() : null,
+                warehouse != null ? warehouse.getName() : null,
+                adj.getAdjustmentDate(),
+                adj.getReason(),
+                adj.getStatus(),
+                adj.getTotalCost(),
+                adj.getNotes(),
+                adj.getPostedAt(),
+                adj.getPostedBy(),
+                adj.getCancelledAt(),
+                adj.getCancelledBy(),
+                lineResponses,
+                adj.getVersion()
+        );
+    }
+
+    private StockAdjustmentResponse toResponseSummary(StockAdjustment adj) {
+        return new StockAdjustmentResponse(
+                adj.getId(),
+                adj.getTenantId(),
+                adj.getCompanyId(),
+                adj.getAdjustmentNumber(),
+                adj.getWarehouseId(),
+                null,
+                null,
+                adj.getAdjustmentDate(),
+                adj.getReason(),
+                adj.getStatus(),
+                adj.getTotalCost(),
+                adj.getNotes(),
+                adj.getPostedAt(),
+                adj.getPostedBy(),
+                adj.getCancelledAt(),
+                adj.getCancelledBy(),
+                new ArrayList<>(),
+                adj.getVersion()
+        );
+    }
+
+    private String currentUser() {
+        return context.getUserId();
+    }
+
+    private void publishAdjustmentEvent(StockAdjustment adj, Warehouse warehouse) {
+        if (eventPublisher == null || adj == null) return;
+        try {
+            BigDecimal totalIncrease = BigDecimal.ZERO;
+            BigDecimal totalDecrease = BigDecimal.ZERO;
+            List<StockAdjustmentPostedEvent.StockAdjustmentLineDetail> lineDetails = new ArrayList<>();
+
+            for (StockAdjustmentLine line : adj.getLines()) {
+                BigDecimal lineTotal = line.getLineTotal() != null ? line.getLineTotal() : BigDecimal.ZERO;
+                if (line.getAdjustmentType() == AdjustmentType.INCREASE) {
+                    totalIncrease = totalIncrease.add(lineTotal);
+                } else {
+                    totalDecrease = totalDecrease.add(lineTotal);
+                }
+                lineDetails.add(new StockAdjustmentPostedEvent.StockAdjustmentLineDetail(
+                        line.getItemId(),
+                        null,
+                        null,
+                        line.getAdjustmentType() != null ? line.getAdjustmentType().name() : "DECREASE",
+                        line.getQuantity(),
+                        line.getUnitCost(),
+                        line.getLineTotal()
+                ));
+            }
+
+            String overallType = totalIncrease.compareTo(totalDecrease) >= 0 ? "INCREASE" : "DECREASE";
+            BigDecimal netAmount = totalIncrease.subtract(totalDecrease).abs();
+            if (netAmount.compareTo(BigDecimal.ZERO) == 0) {
+                netAmount = totalIncrease.signum() > 0 ? totalIncrease : totalDecrease;
+            }
+
+            eventPublisher.publishEvent(new StockAdjustmentPostedEvent(
+                    adj.getTenantId(),
+                    adj.getCompanyId(),
+                    adj.getId(),
+                    adj.getAdjustmentNumber(),
+                    adj.getAdjustmentDate(),
+                    adj.getWarehouseId(),
+                    warehouse != null ? warehouse.getName() : null,
+                    overallType,
+                    netAmount,
+                    adj.getReason() != null ? adj.getReason().name() : null,
+                    Instant.now(),
+                    currentUser(),
+                    lineDetails
+            ));
+        } catch (Exception ex) {
+            log.error("Failed to publish StockAdjustmentPostedEvent for adjustment {}", adj.getAdjustmentNumber(), ex);
+        }
+    }
+}
+

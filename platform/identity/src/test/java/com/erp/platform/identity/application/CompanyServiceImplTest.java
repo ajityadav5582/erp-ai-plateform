@@ -43,6 +43,9 @@ class CompanyServiceImplTest {
     @Mock
     private CompanyFiscalYearRepository companyFiscalYearRepository;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
     @InjectMocks
     private CompanyServiceImpl companyService;
 
@@ -129,6 +132,13 @@ class CompanyServiceImplTest {
         assertThat(captured.getCode()).isEqualTo("2081-82");
         assertThat(captured.isActive()).isTrue();
         assertThat(captured.getCalendarType()).isEqualTo(FiscalYearType.NEPALI_BS);
+
+        ArgumentCaptor<com.erp.platform.shared.event.CompanyCreatedEvent> eventCaptor = ArgumentCaptor.forClass(com.erp.platform.shared.event.CompanyCreatedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        com.erp.platform.shared.event.CompanyCreatedEvent publishedEvent = eventCaptor.getValue();
+        assertThat(publishedEvent.companyId()).isEqualTo(100L);
+        assertThat(publishedEvent.vatRegistered()).isTrue();
+        assertThat(publishedEvent.businessType()).isEqualTo("SERVICES");
     }
 
     @Test

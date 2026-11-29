@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -66,6 +67,7 @@ class PurchaseInvoiceThreeWayMatchToleranceTest {
         when(line.getId()).thenReturn(GRN_LINE_ID);
         when(line.getItemCode()).thenReturn("ITEM-01");
         when(line.getReceivedQuantity()).thenReturn(new BigDecimal("10.00"));
+        lenient().when(line.getUnitPrice()).thenReturn(new BigDecimal("100.00"));
         when(receipt.getLines()).thenReturn(List.of(line));
 
         when(receiptRepo.findByIdForUpdate(TENANT_ID, COMPANY_ID, GRN_ID)).thenReturn(Optional.of(receipt));
@@ -106,7 +108,7 @@ class PurchaseInvoiceThreeWayMatchToleranceTest {
         when(line.getId()).thenReturn(GRN_LINE_ID);
         when(line.getItemCode()).thenReturn("ITEM-01");
         when(line.getReceivedQuantity()).thenReturn(new BigDecimal("10.00"));
-        when(line.getUnitPrice()).thenReturn(new BigDecimal("100.00"));
+        lenient().when(line.getUnitPrice()).thenReturn(new BigDecimal("100.00"));
         when(receipt.getLines()).thenReturn(List.of(line));
 
         when(receiptRepo.findByIdForUpdate(TENANT_ID, COMPANY_ID, GRN_ID)).thenReturn(Optional.of(receipt));

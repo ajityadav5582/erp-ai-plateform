@@ -23,7 +23,7 @@ import com.erp.business.procurement.purchaserequisition.infrastructure.persisten
 import com.erp.business.procurement.purchaseorder.infrastructure.persistence.PurchaseOrderRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
-import com.erp.business.procurement.shared.infrastructure.persistence.DocumentSequenceRepository;
+import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.PurchaseRequisitionPermissions;
 import com.erp.business.procurement.workflow.WorkflowConfigurationService;
 import com.erp.platform.common.exception.ForbiddenException;
@@ -123,7 +123,7 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     private final PurchaseRequisitionOrderLinkRepository orderLinkRepository;
     private final PurchaseRequisitionApprovalPolicyRepository policyRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;
-    private final DocumentSequenceRepository sequenceRepository;
+    private final ProcurementDocumentSequenceRepository sequenceRepository;
     private final UnitService unitService;
 
     /**
@@ -1419,7 +1419,9 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
                         DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
-        return sequence.format(sequence.allocate(), PREFIX, NUMBER_WIDTH);
+        long allocated = sequence.allocate();
+        String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
     }
 
     /**

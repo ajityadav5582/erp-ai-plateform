@@ -126,6 +126,12 @@ public class SalesQuotationLine extends TenantScopedEntity<Long> {
     }
 
     public void recalculateAmount() {
+        if (this.discountPercentage != null && this.discountPercentage.compareTo(ONE_HUNDRED) > 0) {
+            throw new IllegalArgumentException("Discount percentage cannot exceed 100%");
+        }
+        if (this.discountPercentage != null && this.discountPercentage.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Discount percentage cannot be negative");
+        }
         BigDecimal gross = this.quantity.multiply(this.unitPrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         BigDecimal disc = this.discountPercentage != null && this.discountPercentage.compareTo(BigDecimal.ZERO) > 0
                 ? gross.multiply(this.discountPercentage).divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP)

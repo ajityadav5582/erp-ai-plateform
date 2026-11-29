@@ -395,7 +395,8 @@ export function CreateRoleDialog({ open, onOpenChange }: CreateRoleDialogProps) 
     } satisfies CreateRoleFormValues,
   });
 
-  const selectedPermissionIds = form.watch("permissionIds") || [];
+  const watchedPermissionIds = form.watch("permissionIds");
+  const selectedPermissionIds = useMemo(() => watchedPermissionIds || [], [watchedPermissionIds]);
   const currentRoleCode = form.watch("roleCode");
 
   // Reset form when dialog opens

@@ -42,7 +42,7 @@ import java.time.Instant;
  *
  * @since 1.0.0
  */
-@Entity
+@Entity(name = "SalesDocumentSequence")
 @Table(
         name = "sales_document_sequences",
         uniqueConstraints = @UniqueConstraint(
@@ -149,7 +149,7 @@ public class DocumentSequence {
      * @param width  the minimum zero-padded width
      * @return the formatted number, for example {@code SO-000042}
      */
-    public String format(long allocatedValue, String prefix, int width) {
+    public static String format(long allocatedValue, String prefix, int width) {
         return prefix + String.format("%0" + Math.max(width, 1) + "d", allocatedValue);
     }
 }

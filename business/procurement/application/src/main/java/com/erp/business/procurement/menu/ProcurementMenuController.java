@@ -1,5 +1,7 @@
 package com.erp.business.procurement.menu;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.business.procurement.shared.security.PurchaseOrderPermissions;
@@ -29,6 +31,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/procurement/menu")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class ProcurementMenuController {
 
     private final BusinessContextAccessor context;

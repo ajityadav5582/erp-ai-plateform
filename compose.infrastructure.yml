@@ -83,28 +83,17 @@ services:
     profiles: ["infrastructure"]
 
   # ===========================================================================
-  # Flyway - Database Migration
+  # Flyway - Database Migration (Unified: identity, platform, inventory)
   # ===========================================================================
 
   flyway:
     image: flyway/flyway:11.7.2-alpine
     container_name: erpai-flyway
-    restart: unless-stopped
+    restart: "no"
     environment:
       FLYWAY_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-erpai_platform}
       FLYWAY_USER: ${POSTGRES_USER:-erpai}
       FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:-erpai_dev_password}
-      FLYWAY_SCHEMAS: public
-      FLYWAY_DEFAULT_SCHEMA: public
-      FLYWAY_CREATE_SCHEMAS: "true"
-      FLYWAY_CLEAN_DISABLED: "true"
-      FLYWAY_BASELINE_ON_MIGRATE: "true"
-      FLYWAY_BASELINE_VERSION: "0"
-      FLYWAY_VALIDATE_ON_MIGRATE: "true"
-      FLYWAY_OUT_OF_ORDER: "false"
-      FLYWAY_PLACEHOLDER_REPLACEMENT: "true"
-      FLYWAY_LOCATIONS: "filesystem:infrastructure/postgres/flyway/${FLYWAY_SERVICE:-platform}"
-      FLYWAY_GROUP: "false"
     volumes:
       - ./infrastructure/postgres/flyway:/flyway/sql:ro
     networks:
@@ -113,11 +102,7 @@ services:
       postgres:
         condition: service_healthy
     profiles: ["infrastructure"]
-    command: >
-      -connectRetries=5
-      -baselineOnMigrate=true
-      -baselineVersion=1
-      migrate
+    entrypoint: ["/bin/sh", "/flyway/sql/migrate-all.sh"]
 
   # ===========================================================================
   # Cache
@@ -278,14 +263,17 @@ services:
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:9092
       SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
     ports:
-      - "8081:8081"
+      - "8088:8081"
     networks:
       - erpai-data-network
     depends_on:
       - kafka
+    profiles: ["infrastructure"]
 
   # ===========================================================================
-  # Identity Provider
+  # Identity Provider (Optional - Keycloak)
+  # Note: The platform uses platform:identity (JWT) on port 8081 by default.
+  # Keycloak is kept on port 8180 for SSO/Federation testing when needed.
   # ===========================================================================
 
   keycloak:
@@ -301,7 +289,7 @@ services:
       KC_LOG_LEVEL: ${KC_LOG_LEVEL:-DEBUG}
       KC_HOSTNAME: ${KC_HOSTNAME:-keycloak.localhost}
     ports:
-      - "8080:8080"
+      - "8180:8080"
     volumes:
       - keycloak_data:/opt/keycloak/data
       - ./infrastructure/docker/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
@@ -321,7 +309,7 @@ services:
         reservations:
           memory: 512M
           cpus: '0.25'
-    profiles: ["infrastructure"]
+    profiles: ["keycloak"]
 
   # ===========================================================================
   # Object Storage

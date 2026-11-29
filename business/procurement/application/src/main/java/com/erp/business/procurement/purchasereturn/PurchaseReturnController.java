@@ -1,5 +1,7 @@
 package com.erp.business.procurement.purchasereturn;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.procurement.purchasereturn.domain.PurchaseReturnStatus;
 import com.erp.business.procurement.purchasereturn.dto.CreatePurchaseReturnRequest;
 import com.erp.business.procurement.purchasereturn.dto.PurchaseReturnResponse;
@@ -30,6 +32,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/procurement/purchase-returns")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class PurchaseReturnController {
 
     private static final String BASE_PATH = "/api/v1/procurement/purchase-returns";

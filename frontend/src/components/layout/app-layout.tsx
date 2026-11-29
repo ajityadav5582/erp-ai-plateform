@@ -42,6 +42,7 @@ import { useGetSalesMenuQuery, getSalesIcon } from "@/services/sales-menu.servic
 import { useGetPosMenuQuery, getPosIcon } from "@/services/pos-menu.service";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
+import { checkPermissionMatch } from "@/hooks/use-permission";
 
 interface NavSubItem {
   title: string;
@@ -67,6 +68,8 @@ interface ActiveFiscalSelection {
   companyName: string;
   fiscalYearName: string;
   businessType: BusinessType | null;
+  enabledModules?: string[];
+  vatRegistered?: boolean | null;
 }
 
 const navigation: NavItem[] = [
@@ -82,6 +85,573 @@ const navigation: NavItem[] = [
         <rect x="3" y="14" width="7" height="7" />
       </svg>
     ),
+  },
+  {
+    title: "Master Data",
+    requiredPermission: undefined, // Controlled by children permissions
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <ellipse cx="12" cy="5" rx="9" ry="3" />
+        <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+        <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+      </svg>
+    ),
+    children: [
+      {
+        title: "Items",
+        href: "/items",
+        requiredPermission: "PRODUCT_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+            <line x1="12" y1="22.08" x2="12" y2="12" />
+          </svg>
+        ),
+      },
+      {
+        title: "Categories",
+        href: "/categories",
+        requiredPermission: "PRODUCT_CATEGORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2l10-2l10 2z" />
+            <path d="M6 10h.01" />
+            <path d="M10 10h.01" />
+            <path d="M14 10h.01" />
+            <path d="M18 10h.01" />
+          </svg>
+        ),
+      },
+      {
+        title: "Brands",
+        href: "/brands",
+        requiredPermission: "BRAND_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z" />
+            <circle cx="7" cy="7" r="1.5" />
+          </svg>
+        ),
+      },
+      {
+        title: "Units",
+        href: "/units",
+        requiredPermission: "UNIT_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3.5 3.5 L20.5 20.5 L20.5 9 L9 20.5 Z" />
+            <path d="M15 4 L20 9" />
+            <path d="M4 15 L9 20" />
+          </svg>
+        ),
+      },
+      {
+        title: "Warehouses",
+        href: "/warehouses",
+        requiredPermission: "WAREHOUSE_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+            <path d="M6 10h4" />
+            <path d="M14 10h4" />
+            <path d="M6 14h4" />
+            <path d="M14 14h4" />
+          </svg>
+        ),
+      },
+      {
+        title: "Suppliers",
+        href: "/suppliers",
+        requiredPermission: "VENDOR_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M1 3h15v13H1z" />
+            <path d="M16 8h4l3 3v5h-7V8z" />
+            <circle cx="5.5" cy="18.5" r="2.5" />
+            <circle cx="18.5" cy="18.5" r="2.5" />
+          </svg>
+        ),
+      },
+    ],
+  },
+  {
+    title: "Inventory",
+    requiredPermission: "INVENTORY_VIEW",
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+        <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+        <line x1="12" y1="22.08" x2="12" y2="12" />
+      </svg>
+    ),
+    children: [
+      {
+        title: "Stock on Hand",
+        href: "/stock",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 8h14l-1 12H6L5 8z" />
+            <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+          </svg>
+        ),
+      },
+      {
+        title: "Stock Ledger",
+        href: "/stock/ledger",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8 6h13" />
+            <path d="M8 12h13" />
+            <path d="M8 18h13" />
+            <path d="M3 6h.01" />
+            <path d="M3 12h.01" />
+            <path d="M3 18h.01" />
+          </svg>
+        ),
+      },
+      {
+        title: "Movement Summary",
+        href: "/stock/summary",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10" />
+            <line x1="12" y1="20" x2="12" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="14" />
+          </svg>
+        ),
+      },
+      {
+        title: "Stock Adjustments",
+        href: "/stock/adjustments",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+          </svg>
+        ),
+      },
+      {
+        title: "Stock Transfers",
+        href: "/stock/transfers",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8 3 4 7l4 4" />
+            <path d="M4 7h16" />
+            <path d="m16 21 4-4-4-4" />
+            <path d="M20 17H4" />
+          </svg>
+        ),
+      },
+      {
+        title: "Low Stock",
+        href: "/stock/low-stock",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        ),
+      },
+      {
+        title: "Stock Valuation",
+        href: "/stock/valuation",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v10" />
+            <path d="M9.5 9.5h5" />
+            <path d="M9.5 14.5h5" />
+          </svg>
+        ),
+      },
+      {
+        title: "Negative Stock",
+        href: "/stock/negative",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
+            <polyline points="17 18 23 18 23 12" />
+          </svg>
+        ),
+      },
+      {
+        title: "Stock Aging",
+        href: "/stock/aging",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 15.5 14" />
+          </svg>
+        ),
+      },
+    ],
+  },
+  {
+    title: "Procurement",
+    requiredPermission: "PR_VIEW",
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="8" cy="21" r="1" />
+        <circle cx="19" cy="21" r="1" />
+        <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
+      </svg>
+    ),
+    children: [
+      {
+        title: "Overview",
+        href: "/procurement",
+        requiredPermission: "PR_VIEW",
+        icon: getProcurementIcon("layout-dashboard"),
+      },
+      {
+        title: "Purchase Requisitions",
+        href: "/purchase-requisitions",
+        requiredPermission: "PR_VIEW",
+        icon: getProcurementIcon("file-text"),
+      },
+      {
+        title: "Purchase Orders",
+        href: "/purchase-orders",
+        requiredPermission: "PURCHASE_ORDER_VIEW",
+        icon: getProcurementIcon("shopping-cart"),
+      },
+      {
+        title: "Goods Receipts",
+        href: "/goods-receipts",
+        requiredPermission: "GOODS_RECEIPT_VIEW",
+        icon: getProcurementIcon("truck"),
+      },
+      {
+        title: "Purchase Invoices",
+        href: "/purchase-invoices",
+        requiredPermission: "PURCHASE_INVOICE_VIEW",
+        icon: getProcurementIcon("file-invoice"),
+      },
+      {
+        title: "Purchase Returns",
+        href: "/purchase-returns",
+        requiredPermission: "PURCHASE_INVOICE_VIEW",
+        icon: getProcurementIcon("rotate-ccw"),
+      },
+      {
+        title: "Supplier Payments",
+        href: "/supplier-payments",
+        requiredPermission: "SUPPLIER_PAYMENT_VIEW",
+        icon: getProcurementIcon("credit-card"),
+      },
+      {
+        title: "Workflow Configuration",
+        href: "/workflow-configuration",
+        requiredPermission: "PR_ADMIN",
+        icon: getProcurementIcon("settings"),
+      },
+    ],
+  },
+  {
+    title: "Sales",
+    requiredPermission: "CUSTOMER_VIEW",
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="12" y1="1" x2="12" y2="23" />
+        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+      </svg>
+    ),
+    children: [], // Will be populated dynamically from backend
+  },
+  {
+    title: "POS",
+    requiredPermission: "POS_SCAN",
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+        <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+        <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+        <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+        <path d="M7 8h10" />
+        <path d="M7 12h10" />
+        <path d="M7 16h6" />
+      </svg>
+    ),
+    children: [], // Will be populated dynamically from backend
+  },
+  {
+    title: "Manufacturing",
+    href: "/manufacturing",
+    requiredPermission: "MANUFACTURING_VIEW",
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+      </svg>
+    ),
+  },
+  {
+    title: "Finance",
+    requiredPermission: "FINANCE_VIEW",
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="12" y1="1" x2="12" y2="23" />
+        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+      </svg>
+    ),
+    children: [
+      {
+        title: "Chart of Accounts",
+        href: "/finance/chart-of-accounts",
+        requiredPermission: "FINANCE_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 3v18h18" />
+            <path d="M7 16h8" />
+            <path d="M7 11h12" />
+            <path d="M7 6h5" />
+          </svg>
+        ),
+      },
+      {
+        title: "Journal Vouchers",
+        href: "/finance/vouchers",
+        requiredPermission: "FINANCE_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="16" y1="13" x2="8" y2="13" />
+            <line x1="16" y1="17" x2="8" y2="17" />
+            <polyline points="10 9 9 9 8 9" />
+          </svg>
+        ),
+      },
+      {
+        title: "General Ledger",
+        href: "/finance/ledger",
+        requiredPermission: "FINANCE_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+        ),
+      },
+      {
+        title: "Bank Reconciliation",
+        href: "/finance/reconciliation",
+        requiredPermission: "FINANCE_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="3" y1="21" x2="21" y2="21" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+            <polyline points="5 6 12 3 19 6" />
+            <line x1="4" y1="10" x2="4" y2="21" />
+            <line x1="20" y1="10" x2="20" y2="21" />
+            <line x1="8" y1="14" x2="8" y2="17" />
+            <line x1="12" y1="14" x2="12" y2="17" />
+            <line x1="16" y1="14" x2="16" y2="17" />
+          </svg>
+        ),
+      },
+      {
+        title: "Financial Reports",
+        href: "/finance/reports",
+        requiredPermission: "FINANCE_REPORT",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10" />
+            <line x1="12" y1="20" x2="12" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="14" />
+          </svg>
+        ),
+      },
+      {
+        title: "Finance Settings",
+        href: "/finance/config",
+        requiredPermission: "FINANCE_UPDATE",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        ),
+      },
+    ],
+  },
+  {
+    title: "HR",
+    href: "/hr",
+    requiredPermission: "HR_VIEW",
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    ),
+  },
+  {
+    title: "Reports",
+    requiredPermission: "REPORTING_VIEW",
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="16" y1="13" x2="8" y2="13" />
+        <line x1="16" y1="17" x2="8" y2="17" />
+        <line x1="10" y1="9" x2="8" y2="9" />
+      </svg>
+    ),
+    children: [
+      {
+        title: "Reports Hub",
+        href: "/reports",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect width="7" height="9" x="3" y="3" rx="1" />
+            <rect width="7" height="5" x="14" y="3" rx="1" />
+            <rect width="7" height="9" x="14" y="12" rx="1" />
+            <rect width="7" height="5" x="3" y="16" rx="1" />
+          </svg>
+        ),
+      },
+      {
+        title: "General Sales Register",
+        href: "/reports/vat/sales-book?mode=general",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="16" y1="13" x2="8" y2="13" />
+            <line x1="16" y1="17" x2="8" y2="17" />
+          </svg>
+        ),
+      },
+      {
+        title: "VAT Sales Book (Annex 5)",
+        href: "/reports/vat/sales-book?mode=vat",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1Z" />
+            <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" />
+            <path d="M12 6v2m0 8v2" />
+          </svg>
+        ),
+      },
+      {
+        title: "Purchase Book (Annex 7)",
+        href: "/reports/vat/purchase-book",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+            <path d="M8 13h2" />
+            <path d="M14 13h2" />
+            <path d="M8 17h2" />
+            <path d="M14 17h2" />
+          </svg>
+        ),
+      },
+      {
+        title: "Credit Notes (Annex 9)",
+        href: "/reports/vat/annex-9",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <polyline points="12 18 15 15 12 12" />
+          </svg>
+        ),
+      },
+      {
+        title: "Debit Notes (Annex 7)",
+        href: "/reports/vat/annex-7",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <polyline points="12 12 9 15 12 18" />
+          </svg>
+        ),
+      },
+      {
+        title: "VAT Return (Annex 10)",
+        href: "/reports/vat/annex-10",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" />
+            <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" />
+            <path d="M7 21h10" />
+            <path d="M12 3v18" />
+            <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" />
+          </svg>
+        ),
+      },
+      {
+        title: "e-TDS Register (कर कट्टी)",
+        href: "/reports/tax/tds-register",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="9.5" y1="9.5" x2="9.51" y2="9.5" strokeWidth="3" />
+            <line x1="14.5" y1="14.5" x2="14.51" y2="14.5" strokeWidth="3" />
+            <line x1="8" y1="16" x2="16" y2="8" />
+          </svg>
+        ),
+      },
+      {
+        title: "Aged Receivables (उधारो असुली)",
+        href: "/reports/aging/receivables",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <polyline points="16 11 18 13 22 9" />
+          </svg>
+        ),
+      },
+      {
+        title: "Aged Payables (साहु भुक्तानी)",
+        href: "/reports/aging/payables",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect width="16" height="20" x="4" y="2" rx="2" />
+            <line x1="8" x2="16" y1="6" y2="6" />
+            <line x1="8" x2="16" y1="10" y2="10" />
+            <line x1="8" x2="12" y1="14" y2="14" />
+          </svg>
+        ),
+      },
+      {
+        title: "Sales Register (VAT-201)",
+        href: "/sales-register",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="12" y1="20" x2="12" y2="10" />
+            <line x1="18" y1="20" x2="18" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="16" />
+          </svg>
+        ),
+      },
+      {
+        title: "POS Auditor & Dossier",
+        href: "/pos/auditor",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+        ),
+      },
+    ],
   },
   {
     title: "Administrations",
@@ -160,317 +730,6 @@ const navigation: NavItem[] = [
       },
     ],
   },
-  {
-    title: "Finance",
-    href: "/finance",
-    requiredPermission: "ACCOUNTING_VIEW",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <line x1="12" y1="1" x2="12" y2="23" />
-        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-      </svg>
-    ),
-  },
-  {
-    title: "Master Data",
-    requiredPermission: "INVENTORY_VIEW",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-      </svg>
-    ),
-    children: [
-      {
-        title: "Categories",
-        href: "/categories",
-        requiredPermission: "PRODUCT_CATEGORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2l10-2l10 2z" />
-            <path d="M6 10h.01" />
-            <path d="M10 10h.01" />
-            <path d="M14 10h.01" />
-            <path d="M18 10h.01" />
-          </svg>
-        ),
-      },
-      {
-        title: "Warehouses",
-        href: "/warehouses",
-        requiredPermission: "WAREHOUSE_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-            <path d="M6 10h4" />
-            <path d="M14 10h4" />
-            <path d="M6 14h4" />
-            <path d="M14 14h4" />
-          </svg>
-        ),
-      },
-      {
-        title: "Suppliers",
-        href: "/suppliers",
-        requiredPermission: "VENDOR_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M1 3h15v13H1z" />
-            <path d="M16 8h4l3 3v5h-7V8z" />
-            <circle cx="5.5" cy="18.5" r="2.5" />
-            <circle cx="18.5" cy="18.5" r="2.5" />
-          </svg>
-        ),
-      },
-      {
-        title: "Units",
-        href: "/units",
-        requiredPermission: "INVENTORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3.5 3.5 L20.5 20.5 L20.5 9 L9 20.5 Z" />
-            <path d="M15 4 L20 9" />
-            <path d="M4 15 L9 20" />
-          </svg>
-        ),
-      },
-      {
-        title: "Items",
-        href: "/items",
-        requiredPermission: "PRODUCT_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-            <line x1="12" y1="22.08" x2="12" y2="12" />
-          </svg>
-        ),
-      },
-    ],
-  },
-  {
-    title: "Inventory",
-    requiredPermission: "INVENTORY_VIEW",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-        <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-        <line x1="12" y1="22.08" x2="12" y2="12" />
-      </svg>
-    ),
-    children: [
-      {
-        title: "Stock on Hand",
-        href: "/stock",
-        requiredPermission: "INVENTORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5 8h14l-1 12H6L5 8z" />
-            <path d="M9 8V6a3 3 0 0 1 6 0v2" />
-          </svg>
-        ),
-      },
-      {
-        title: "Stock Ledger",
-        href: "/stock/ledger",
-        requiredPermission: "INVENTORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M8 6h13" />
-            <path d="M8 12h13" />
-            <path d="M8 18h13" />
-            <path d="M3 6h.01" />
-            <path d="M3 12h.01" />
-            <path d="M3 18h.01" />
-          </svg>
-        ),
-      },
-      {
-        title: "Movement Summary",
-        href: "/stock/summary",
-        requiredPermission: "INVENTORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="18" y1="20" x2="18" y2="10" />
-            <line x1="12" y1="20" x2="12" y2="4" />
-            <line x1="6" y1="20" x2="6" y2="14" />
-          </svg>
-        ),
-      },
-      {
-        title: "Low Stock",
-        href: "/stock/low-stock",
-        requiredPermission: "INVENTORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-            <line x1="12" y1="9" x2="12" y2="13" />
-            <line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>
-        ),
-      },
-      {
-        title: "Stock Valuation",
-        href: "/stock/valuation",
-        requiredPermission: "INVENTORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v10" />
-            <path d="M9.5 9.5h5" />
-            <path d="M9.5 14.5h5" />
-          </svg>
-        ),
-      },
-      {
-        title: "Negative Stock",
-        href: "/stock/negative",
-        requiredPermission: "INVENTORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
-            <polyline points="17 18 23 18 23 12" />
-          </svg>
-        ),
-      },
-      {
-        title: "Stock Aging",
-        href: "/stock/aging",
-        requiredPermission: "INVENTORY_VIEW",
-        icon: ({ className }) => (
-          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="9" />
-            <polyline points="12 7 12 12 15.5 14" />
-          </svg>
-        ),
-      },
-    ],
-  },
-  {
-    title: "HR",
-    href: "/hr",
-    requiredPermission: "HR_VIEW",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-      </svg>
-    ),
-  },
-  {
-    title: "Manufacturing",
-    href: "/manufacturing",
-    requiredPermission: "MANUFACTURING_VIEW",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-      </svg>
-    ),
-  },
-  {
-    title: "Sales",
-    requiredPermission: "CUSTOMER_VIEW",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <line x1="12" y1="1" x2="12" y2="23" />
-        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-      </svg>
-    ),
-    children: [], // Will be populated dynamically from backend
-  },
-  {
-    title: "Procurement",
-    requiredPermission: "PR_VIEW",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="8" cy="21" r="1" />
-        <circle cx="19" cy="21" r="1" />
-        <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
-      </svg>
-    ),
-    children: [
-      {
-        title: "Overview",
-        href: "/procurement",
-        requiredPermission: "PR_VIEW",
-        icon: getProcurementIcon("layout-dashboard"),
-      },
-      {
-        title: "Purchase Requisitions",
-        href: "/purchase-requisitions",
-        requiredPermission: "PR_VIEW",
-        icon: getProcurementIcon("file-text"),
-      },
-      {
-        title: "Purchase Orders",
-        href: "/purchase-orders",
-        requiredPermission: "PURCHASE_ORDER_VIEW",
-        icon: getProcurementIcon("shopping-cart"),
-      },
-      {
-        title: "Goods Receipts",
-        href: "/goods-receipts",
-        requiredPermission: "GOODS_RECEIPT_VIEW",
-        icon: getProcurementIcon("truck"),
-      },
-      {
-        title: "Purchase Invoices",
-        href: "/purchase-invoices",
-        requiredPermission: "PURCHASE_INVOICE_VIEW",
-        icon: getProcurementIcon("file-invoice"),
-      },
-      {
-        title: "Purchase Returns",
-        href: "/purchase-returns",
-        requiredPermission: "PURCHASE_INVOICE_VIEW",
-        icon: getProcurementIcon("rotate-ccw"),
-      },
-      {
-        title: "Supplier Payments",
-        href: "/supplier-payments",
-        requiredPermission: "SUPPLIER_PAYMENT_VIEW",
-        icon: getProcurementIcon("credit-card"),
-      },
-      {
-        title: "Workflow Configuration",
-        href: "/workflow-configuration",
-        requiredPermission: "PR_ADMIN",
-        icon: getProcurementIcon("settings"),
-      },
-    ],
-  },
-  {
-    title: "POS",
-    requiredPermission: "POS_SCAN",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-        <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-        <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-        <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-        <path d="M7 8h10" />
-        <path d="M7 12h10" />
-        <path d="M7 16h6" />
-      </svg>
-    ),
-    children: [], // Will be populated dynamically from backend
-  },
-  {
-    title: "Reports",
-    href: "/reports",
-    requiredPermission: "REPORTING_VIEW",
-    icon: ({ className }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
-        <polyline points="14 2 14 8 20 8" />
-        <line x1="16" y1="13" x2="8" y2="13" />
-        <line x1="16" y1="17" x2="8" y2="17" />
-        <line x1="10" y1="9" x2="8" y2="9" />
-      </svg>
-    ),
-  },
 ];
 
 const CollapsibleNavItem = React.memo(function CollapsibleNavItem({
@@ -540,9 +799,28 @@ const AppSidebar = React.memo(function AppSidebar({
   selection: ActiveFiscalSelection;
 }) {
   const pathname = usePathname();
-  const { data: procurementMenu } = useGetProcurementMenuQuery(undefined, { skip: !selection });
-  const { data: salesMenu } = useGetSalesMenuQuery(undefined, { skip: !selection });
-  const { data: posMenu } = useGetPosMenuQuery(undefined, { skip: !selection });
+  const isModuleEnabled = React.useCallback(
+    (moduleName: string) => {
+      const activeModules = selection?.enabledModules;
+      if (!activeModules || activeModules.length === 0) return true;
+      return activeModules.includes(moduleName);
+    },
+    [selection?.enabledModules]
+  );
+
+  const isProcurementEnabled = isModuleEnabled("PROCUREMENT");
+  const isSalesEnabled = isModuleEnabled("SALES");
+  const isPosEnabled = isModuleEnabled("POS");
+
+  const { data: procurementMenu } = useGetProcurementMenuQuery(undefined, {
+    skip: !selection || !isProcurementEnabled,
+  });
+  const { data: salesMenu } = useGetSalesMenuQuery(undefined, {
+    skip: !selection || !isSalesEnabled,
+  });
+  const { data: posMenu } = useGetPosMenuQuery(undefined, {
+    skip: !selection || !isPosEnabled,
+  });
   const userPermissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const userRoles = useAppSelector((state) => state.auth.user?.roles ?? []);
 
@@ -556,89 +834,145 @@ const AppSidebar = React.memo(function AppSidebar({
     (permission: string | undefined) => {
       if (isAdmin) return true;
       if (!permission) return true;
-      return userPermissions.includes(permission);
+      return checkPermissionMatch(userPermissions, permission);
     },
     [userPermissions, isAdmin]
   );
 
-  // Filter navigation items based on user permissions
+  // Filter navigation items based on user permissions and company module subscriptions
   const filteredNavigation = React.useMemo(() => {
-    return navigation.filter((item) => {
-      // If no permission required, always show
-      if (!item.requiredPermission) return true;
-      // For parent items with children, show if any child is accessible
-      if (item.children && item.children.length > 0) {
+    return navigation
+      .filter((item) => {
+        // Modular Monolith configuration wrapping: hide unsubscribed modules
+        if (item.title === "POS" && !isModuleEnabled("POS")) return false;
+        if (item.title === "Sales" && !isModuleEnabled("SALES")) return false;
+        if (item.title === "Procurement" && !isModuleEnabled("PROCUREMENT")) return false;
+        if (
+          (item.title === "Inventory" ||
+            item.title === "Master Data" ||
+            item.title === "Items" ||
+            item.title === "Warehouses" ||
+            item.title === "Units" ||
+            item.title === "Brands") &&
+          !isModuleEnabled("INVENTORY")
+        ) {
+          return false;
+        }
+        if (item.title === "Finance" && !isModuleEnabled("FINANCE")) return false;
+
+        // Leaf items: check required permission directly
+        if (!item.children || item.children.length === 0) {
+          return hasPermission(item.requiredPermission);
+        }
+
+        // For parent items with children: show only if at least one child is accessible
         return item.children.some((child) => hasPermission(child.requiredPermission));
-      }
-      // For leaf items, check the required permission
-      return hasPermission(item.requiredPermission);
-    });
-  }, [hasPermission]);
+      })
+      .map((item) => {
+        if (!item.children) return item;
+        return {
+          ...item,
+          children: item.children.filter((child) => hasPermission(child.requiredPermission)),
+        };
+      });
+  }, [hasPermission, isModuleEnabled]);
 
   const isRestaurantOrHospitality = React.useMemo(() => {
     const bt = selection?.businessType;
     return bt === "RESTAURANT" || bt === "CAFE" || bt === "HOTEL";
   }, [selection?.businessType]);
 
-  // Build dynamic navigation with procurement menu from backend
+  // Build dynamic navigation with procurement, sales, and pos menus from backend, then prune empty parents
   const dynamicNavigation = React.useMemo(() => {
-    return filteredNavigation.map((item) => {
-      if (item.title === "Administrations" || item.title === "Administration") {
-        return {
-          ...item,
-          children: item.children?.filter((child) => {
+    return filteredNavigation
+      .map((item) => {
+        let children = item.children;
+        if (item.title === "Administrations" || item.title === "Administration") {
+          children = children?.filter((child) => {
             if (child.href === "/administrations/company-settings/pos") {
               return isRestaurantOrHospitality;
             }
-            return true;
-          }),
-        };
-      }
-      if (item.title === "Procurement" && procurementMenu?.items) {
-        return {
-          ...item,
-          children: procurementMenu.items.map((menuItem) => ({
-            title: menuItem.title,
-            href: menuItem.href,
-            icon: getProcurementIcon(menuItem.icon),
-            requiredPermission: menuItem.permission,
-          })),
-        };
-      }
-      if (item.title === "Sales" && salesMenu?.items) {
-        return {
-          ...item,
-          children: salesMenu.items.map((menuItem) => ({
-            title: menuItem.title,
-            href: menuItem.href,
-            icon: getSalesIcon(menuItem.icon),
-            requiredPermission: menuItem.permission,
-          })),
-        };
-      }
-      if (item.title === "POS" && posMenu?.items) {
-        const filteredPosItems = posMenu.items.filter((menuItem) => {
-          if (isRestaurantOrHospitality) {
-            // For hospitality/restaurant: show Restaurant Terminal, omit duplicate generic Terminal
-            return menuItem.href !== "/pos/terminal";
-          }
-          // For retail/grocery/general: show generic Terminal, omit Restaurant Terminal
-          return menuItem.href !== "/pos/restaurant";
-        });
+            return hasPermission(child.requiredPermission);
+          });
+        } else if (item.title === "Procurement" && procurementMenu?.items) {
+          children = procurementMenu.items
+            .map((menuItem) => ({
+              title: menuItem.title,
+              href: menuItem.href,
+              icon: getProcurementIcon(menuItem.icon),
+              requiredPermission: menuItem.permission,
+            }))
+            .filter((child) => hasPermission(child.requiredPermission));
+        } else if (item.title === "Sales" && salesMenu?.items) {
+          children = salesMenu.items
+            .map((menuItem) => ({
+              title: menuItem.title,
+              href: menuItem.href,
+              icon: getSalesIcon(menuItem.icon),
+              requiredPermission: menuItem.permission,
+            }))
+            .filter((child) => hasPermission(child.requiredPermission));
+        } else if (item.title === "POS" && posMenu?.items) {
+          const filteredPosItems = posMenu.items.filter((menuItem) => {
+            if (isRestaurantOrHospitality) {
+              // For hospitality/restaurant: show Restaurant Terminal, omit duplicate generic Terminal
+              return menuItem.href !== "/pos/terminal";
+            }
+            // For retail/grocery/general: show generic Terminal, omit Restaurant Terminal
+            return menuItem.href !== "/pos/restaurant";
+          });
 
-        return {
-          ...item,
-          children: filteredPosItems.map((menuItem) => ({
-            title: menuItem.title,
-            href: menuItem.href,
-            icon: getPosIcon(menuItem.icon),
-            requiredPermission: menuItem.permission,
-          })),
-        };
-      }
-      return item;
-    });
-  }, [filteredNavigation, procurementMenu, salesMenu, posMenu, isRestaurantOrHospitality]);
+          children = filteredPosItems
+            .map((menuItem) => ({
+              title: menuItem.title,
+              href: menuItem.href,
+              icon: getPosIcon(menuItem.icon),
+              requiredPermission: menuItem.permission,
+            }))
+            .filter((child) => hasPermission(child.requiredPermission));
+        } else if (item.title === "Reports") {
+          const isVatRegistered = selection?.vatRegistered !== false;
+          children = children?.filter((child) => {
+            if (!isVatRegistered) {
+              // For PAN-only companies, hide statutory VAT-only reports
+              const isStatutoryVatReport =
+                child.href === "/reports/vat/sales-book?mode=vat" ||
+                child.href === "/reports/vat/purchase-book" ||
+                child.href === "/reports/vat/annex-9" ||
+                child.href === "/reports/vat/annex-7" ||
+                child.href === "/reports/vat/annex-10" ||
+                child.href === "/sales-register";
+              if (isStatutoryVatReport) return false;
+            } else {
+              // For VAT-registered companies, hide the separate non-VAT sales register entry from sidebar
+              if (child.href === "/reports/vat/sales-book?mode=general") {
+                return false;
+              }
+            }
+            return true;
+          });
+        }
+
+        // Parent item with children: if all children were pruned, prune the parent completely
+        if (item.children) {
+          if (!children || children.length === 0) {
+            return null;
+          }
+          return {
+            ...item,
+            children,
+          };
+        }
+
+        // Leaf item: prune if user lacks the required permission
+        if (item.requiredPermission && !hasPermission(item.requiredPermission)) {
+          return null;
+        }
+
+        return item;
+      })
+      .filter((item): item is NavItem => item !== null);
+  }, [filteredNavigation, procurementMenu, salesMenu, posMenu, isRestaurantOrHospitality, hasPermission, selection?.vatRegistered]);
 
   return (
     <Sidebar collapsible="icon" variant="inset">
@@ -667,24 +1001,11 @@ const AppSidebar = React.memo(function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               {dynamicNavigation.map((item) => {
-                // Filter children by permission
-                const visibleChildren = item.children?.filter((child) => {
-                  if (!child.requiredPermission) return true;
-                  // For procurement children, permission is already filtered by backend
-                  if (item.title === "Procurement") return true;
-                  return true; // Will be filtered by PermissionGate in the link
-                });
-
-                // Skip parent items that have no visible children and no direct permission
-                if (item.children && (!visibleChildren || visibleChildren.length === 0)) {
-                  return null;
-                }
-
                 if (item.children) {
                   return (
                     <CollapsibleNavItem
                       key={item.title}
-                      item={{ ...item, children: visibleChildren }}
+                      item={item}
                       pathname={pathname}
                     />
                   );
@@ -733,6 +1054,29 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     pathname.startsWith("/forgot-password") ||
     pathname.startsWith("/reset-password");
   const isCompanySetupPage = pathname === "/companies" || pathname.startsWith("/companies/");
+  const isPosPage = pathname.startsWith("/pos/restaurant") || pathname.startsWith("/pos/terminal");
+  const [isPosKiosk, setIsPosKiosk] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!isPosPage) {
+      setIsPosKiosk(false);
+      return;
+    }
+    const checkKiosk = () => {
+      const saved = typeof window !== "undefined" ? localStorage.getItem("pos_restaurant_fullscreen") : null;
+      setIsPosKiosk(saved === "true");
+    };
+    checkKiosk();
+
+    const handleKioskEvent = (e: Event) => {
+      const customEvent = e as CustomEvent<{ isFullscreen: boolean }>;
+      setIsPosKiosk(Boolean(customEvent.detail?.isFullscreen));
+    };
+    window.addEventListener("pos:fullscreen-change", handleKioskEvent);
+    return () => {
+      window.removeEventListener("pos:fullscreen-change", handleKioskEvent);
+    };
+  }, [isPosPage]);
   const [fiscalSelectionReady, setFiscalSelectionReady] = React.useState(false);
   const [activeFiscalSelection, setActiveFiscalSelection] = React.useState<ActiveFiscalSelection | null>(null);
   const shouldResolveFiscalSelection = fiscalSelectionReady && activeFiscalSelection !== null && !isAuthPage && !isCompanySetupPage;
@@ -763,6 +1107,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
             companyName: candidate.companyName || "Selected company",
             fiscalYearName: candidate.fiscalYearName || "Active fiscal year",
             businessType: (candidate as { businessType?: BusinessType | null }).businessType ?? null,
+            enabledModules: (candidate as { enabledModules?: string[] }).enabledModules,
           };
         }
       }
@@ -775,17 +1120,20 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     // every time re-rendered the entire app shell (sidebar included) on each
     // navigation. Returning the previous reference when nothing changed makes
     // React bail out of the re-render instead.
-    setActiveFiscalSelection((previous) =>
-      previous &&
-      selection &&
-      previous.companyId === selection.companyId &&
-      previous.fiscalYearId === selection.fiscalYearId &&
-      previous.companyName === selection.companyName &&
-      previous.fiscalYearName === selection.fiscalYearName &&
-      previous.businessType === selection.businessType
-        ? previous
-        : selection
-    );
+    setActiveFiscalSelection((previous) => {
+      if (!previous || !selection) return selection;
+      const prevMods = previous.enabledModules ?? [];
+      const selMods = selection.enabledModules ?? [];
+      const modsMatch = prevMods.length === selMods.length && prevMods.every((m, idx) => m === selMods[idx]);
+      const isSame =
+        previous.companyId === selection.companyId &&
+        previous.fiscalYearId === selection.fiscalYearId &&
+        previous.companyName === selection.companyName &&
+        previous.fiscalYearName === selection.fiscalYearName &&
+        previous.businessType === selection.businessType &&
+        modsMatch;
+      return isSame ? previous : selection;
+    });
     setFiscalSelectionReady(true);
     if (!selection && !isCompanySetupPage) {
       router.replace("/companies");
@@ -797,18 +1145,29 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     const company = contextCompanies.find((item) => item.id === activeFiscalSelection.companyId);
     const fiscalYear = contextFiscalYears.find((item) => item.id === activeFiscalSelection.fiscalYearId);
     if (!company || !fiscalYear) return;
+
+    const targetModules = company.enabledModules ?? activeFiscalSelection.enabledModules ?? [];
+    const currentModules = activeFiscalSelection.enabledModules ?? [];
+    const modulesMatch =
+      currentModules.length === targetModules.length &&
+      currentModules.every((m, idx) => m === targetModules[idx]);
+
     if (
       company.companyName === activeFiscalSelection.companyName &&
       fiscalYear.name === activeFiscalSelection.fiscalYearName &&
-      (activeFiscalSelection.businessType ?? null) === (company.businessType ?? null)
-    )
+      (activeFiscalSelection.businessType ?? null) === (company.businessType ?? null) &&
+      modulesMatch
+    ) {
       return;
+    }
 
     const resolvedSelection = {
       ...activeFiscalSelection,
       companyName: company.companyName,
       fiscalYearName: fiscalYear.name,
       businessType: company.businessType ?? activeFiscalSelection.businessType,
+      enabledModules: company.enabledModules ?? activeFiscalSelection.enabledModules,
+      vatRegistered: company.vatRegistered ?? activeFiscalSelection.vatRegistered,
     };
     setActiveFiscalSelection(resolvedSelection);
     window.localStorage.setItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY, JSON.stringify(resolvedSelection));
@@ -852,8 +1211,25 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     return <div className="min-h-screen bg-background" />;
   }
 
+  if (isPosKiosk && isPosPage) {
+    return (
+      <CompanyProvider
+        company={{
+          id: activeFiscalSelection.companyId,
+          name: activeFiscalSelection.companyName,
+          businessType: activeFiscalSelection.businessType,
+          vatRegistered: contextCompanies.find((c) => c.id === activeFiscalSelection.companyId)?.vatRegistered ?? activeFiscalSelection.vatRegistered ?? null,
+        }}
+      >
+        <div key={pathname} className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950">
+          {children}
+        </div>
+      </CompanyProvider>
+    );
+  }
+
   return (
-    <SidebarProvider defaultOpen>
+    <SidebarProvider defaultOpen={!isPosPage}>
       <AppSidebar selection={activeFiscalSelection!} />
       <main
         data-slot="sidebar-inset"
@@ -864,31 +1240,34 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
         )}
       >
         <SiteHeaderWithControls breadcrumbs={breadcrumbs} selection={activeFiscalSelection} />
-        <div className="flex flex-col gap-3 border-b border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <div className="min-w-0">
-            <p className="truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">{activeFiscalSelection.companyName}</p>
-            <p className="mt-1 text-sm text-muted-foreground">Current fiscal year: <span className="font-medium text-primary">{activeFiscalSelection.fiscalYearName}</span></p>
+        {!isPosPage && (
+          <div className="flex flex-col gap-3 border-b border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+            <div className="min-w-0">
+              <p className="truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">{activeFiscalSelection.companyName}</p>
+              <p className="mt-1 text-sm text-muted-foreground">Current fiscal year: <span className="font-medium text-primary">{activeFiscalSelection.fiscalYearName}</span></p>
+            </div>
+            <Link
+              href={`/companies/${activeFiscalSelection.companyId}/fiscal-years`}
+              className="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground sm:h-9 sm:w-auto"
+            >
+              Switch fiscal year
+            </Link>
           </div>
-          <Link
-            href={`/companies/${activeFiscalSelection.companyId}/fiscal-years`}
-            className="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground sm:h-9 sm:w-auto"
-          >
-            Switch fiscal year
-          </Link>
-        </div>
+        )}
         <div className="flex flex-1 flex-col">
-          <div className="px-4 py-3 sm:px-6 lg:px-8">
-            {breadcrumbs && breadcrumbs.length > 0 && (
+          {!isPosPage && breadcrumbs && breadcrumbs.length > 0 && (
+            <div className="px-4 py-3 sm:px-6 lg:px-8">
               <Breadcrumb items={breadcrumbs} />
-            )}
-          </div>
-          <Separator />
+            </div>
+          )}
+          {!isPosPage && <Separator />}
           <div className="flex flex-1 flex-col">
              <CompanyProvider
                company={{
                  id: activeFiscalSelection.companyId,
                  name: activeFiscalSelection.companyName,
                  businessType: activeFiscalSelection.businessType,
+                 vatRegistered: contextCompanies.find((c) => c.id === activeFiscalSelection.companyId)?.vatRegistered ?? activeFiscalSelection.vatRegistered ?? null,
                }}
             >
               {/*
@@ -915,7 +1294,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
             </CompanyProvider>
           </div>
         </div>
-        <SiteFooter />
+        {!isPosPage && <SiteFooter />}
       </main>
     </SidebarProvider>
   );

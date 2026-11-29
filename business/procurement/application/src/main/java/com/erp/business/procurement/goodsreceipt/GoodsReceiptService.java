@@ -64,6 +64,14 @@ public interface GoodsReceiptService {
      */
     GoodsReceiptResponse retryStockPost(Long tenantId, Long companyId, Long id);
 
+    com.erp.business.procurement.goodsreceipt.dto.LandedCostResponse allocateLandedCosts(
+            Long tenantId, Long companyId, Long goodsReceiptId,
+            com.erp.business.procurement.goodsreceipt.dto.AllocateLandedCostRequest request,
+            String actor);
+
+    com.erp.business.procurement.goodsreceipt.dto.LandedCostResponse getLandedCosts(
+            Long tenantId, Long companyId, Long goodsReceiptId);
+
     GoodsReceiptResponse getById(Long tenantId, Long companyId, Long id);
 
     /**

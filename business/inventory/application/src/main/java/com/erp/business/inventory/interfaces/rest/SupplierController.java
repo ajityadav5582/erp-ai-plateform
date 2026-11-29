@@ -1,5 +1,9 @@
 package com.erp.business.inventory.interfaces.rest;
 
+import com.erp.business.inventory.shared.security.InventoryPermissions;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.inventory.supplier.dto.SupplierCreateRequest;
 import com.erp.business.inventory.supplier.dto.SupplierResponse;
@@ -25,12 +29,14 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/api/v1/inventory/suppliers")
 @RequiredArgsConstructor
+@RequiresModule({"PROCUREMENT", "INVENTORY"})
 public class SupplierController {
 
     private final SupplierService supplierService;
     private final BusinessContextAccessor context;
 
     @PostMapping
+    @RequiresPermission(InventoryPermissions.VENDOR_CREATE)
     public ResponseEntity<SupplierResponse> createSupplier(
             @Valid @RequestBody SupplierCreateRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -43,6 +49,7 @@ public class SupplierController {
     }
 
     @GetMapping
+    @RequiresPermission(InventoryPermissions.VENDOR_VIEW)
     public ResponseEntity<Page<SupplierResponse>> listSuppliers(Pageable pageable) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -51,6 +58,7 @@ public class SupplierController {
     }
 
     @GetMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.VENDOR_VIEW)
     public ResponseEntity<SupplierResponse> getSupplierById(@PathVariable Long id) {
         Long tenantId = context.getTenantId();
         SupplierResponse response = supplierService.getSupplierById(tenantId, id);
@@ -58,6 +66,7 @@ public class SupplierController {
     }
 
     @GetMapping("/by-code")
+    @RequiresPermission(InventoryPermissions.VENDOR_VIEW)
     public ResponseEntity<SupplierResponse> getSupplierByCode(@RequestParam String code) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -66,6 +75,7 @@ public class SupplierController {
     }
 
     @PutMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.VENDOR_UPDATE)
     public ResponseEntity<SupplierResponse> updateSupplier(
             @PathVariable Long id,
             @Valid @RequestBody SupplierUpdateRequest request) {
@@ -75,6 +85,7 @@ public class SupplierController {
     }
 
     @PatchMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.VENDOR_UPDATE)
     public ResponseEntity<SupplierResponse> patchSupplier(
             @PathVariable Long id,
             @Valid @RequestBody SupplierUpdateRequest request) {
@@ -84,6 +95,7 @@ public class SupplierController {
     }
 
     @PostMapping("/{id}/activate")
+    @RequiresPermission(InventoryPermissions.VENDOR_UPDATE)
     public ResponseEntity<SupplierResponse> activateSupplier(@PathVariable Long id) {
         Long tenantId = context.getTenantId();
         SupplierResponse response = supplierService.activateSupplier(tenantId, id);
@@ -91,6 +103,7 @@ public class SupplierController {
     }
 
     @PostMapping("/{id}/deactivate")
+    @RequiresPermission(InventoryPermissions.VENDOR_UPDATE)
     public ResponseEntity<SupplierResponse> deactivateSupplier(@PathVariable Long id) {
         Long tenantId = context.getTenantId();
         SupplierResponse response = supplierService.deactivateSupplier(tenantId, id);
@@ -98,6 +111,7 @@ public class SupplierController {
     }
 
     @DeleteMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.VENDOR_DELETE)
     public ResponseEntity<Void> deleteSupplier(@PathVariable Long id) {
         Long tenantId = context.getTenantId();
         supplierService.deleteSupplier(tenantId, id);

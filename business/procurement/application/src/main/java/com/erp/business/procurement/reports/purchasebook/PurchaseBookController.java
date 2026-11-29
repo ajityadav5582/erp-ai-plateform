@@ -1,6 +1,7 @@
 package com.erp.business.procurement.reports.purchasebook;
 
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -17,9 +18,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 
-@RestController
+@RestController("procurementPurchaseBookController")
 @RequestMapping("/api/v1/procurement/reports/purchase-book")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class PurchaseBookController {
 
     private final PurchaseBookService service;
@@ -54,7 +56,7 @@ public class PurchaseBookController {
         Long cid = companyId != null ? companyId : context.getCompanyId();
         byte[] bytes = service.exportExcel(tenantId, cid, fiscalYearId, startDateNp, endDateNp, supplierId);
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=purchase-book-annex7.xlsx")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=purchase-book-annex8.xlsx")
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(bytes);
     }
@@ -71,7 +73,7 @@ public class PurchaseBookController {
         Long cid = companyId != null ? companyId : context.getCompanyId();
         String csv = service.exportCsv(tenantId, cid, fiscalYearId, startDateNp, endDateNp, supplierId);
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=purchase-book-annex7.csv")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=purchase-book-annex8.csv")
                 .contentType(MediaType.TEXT_PLAIN)
                 .body(csv);
     }

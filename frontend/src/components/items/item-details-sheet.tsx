@@ -24,6 +24,10 @@ import {
   Boxes,
   Percent,
   Banknote,
+  Tag,
+  Pill,
+  MapPin,
+  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -108,16 +112,27 @@ export function ItemDetailsSheet({
 
   const trackingFlags = item
     ? [
-        item.isInventoryTracked ? "Inventory tracked" : null,
+        item.isInventoryTracked ? "Inventory tracked" : "Non-inventory",
         item.isBatchTracked ? "Batch tracked" : null,
         item.isExpiryTracked ? "Expiry tracked" : null,
+        item.isPrescriptionRequired ? "Rx Prescription Required" : null,
+        item.isSerialTracked ? "Serial / IMEI Tracked" : null,
         item.isVatInclusive ? "VAT inclusive" : null,
+      ].filter(Boolean)
+    : [];
+
+  const operationalRoles = item
+    ? [
+        item.isPurchasable ? "Purchasable" : null,
+        item.isSellable ? "Sellable" : null,
+        item.isComponent ? "Recipe / BOM Component" : null,
+        item.isManufactured ? "Manufactured Output" : null,
       ].filter(Boolean)
     : [];
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="overflow-y-auto sm:max-w-lg">
+      <SheetContent className="overflow-y-auto sm:max-w-lg md:max-w-xl">
         <SheetHeader className="sticky top-0 z-10 border-b border-border bg-background">
           <SheetTitle>Item Details</SheetTitle>
           <SheetDescription>
@@ -151,11 +166,46 @@ export function ItemDetailsSheet({
                 <p className="truncate font-mono text-sm text-muted-foreground">
                   {item.sku}
                 </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <ItemStatusBadge isActive={item.isActive} />
                   <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
                     {formatItemType(item.itemType)}
                   </span>
+                  {item.brandName && (
+                    <span className="inline-flex items-center rounded-full bg-violet-500/10 px-2.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-400">
+                      Brand: {item.brandName}
+                    </span>
+                  )}
+                  {item.isPurchasable && (
+                    <span className="inline-flex items-center rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400">
+                      Purchasable
+                    </span>
+                  )}
+                  {item.isSellable && (
+                    <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      Sellable
+                    </span>
+                  )}
+                  {item.isComponent && (
+                    <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                      Ingredient
+                    </span>
+                  )}
+                  {item.isManufactured && (
+                    <span className="inline-flex items-center rounded-full bg-purple-500/10 px-2 py-0.5 text-[11px] font-medium text-purple-700 dark:text-purple-400">
+                      Manufactured
+                    </span>
+                  )}
+                  {item.isPrescriptionRequired && (
+                    <span className="inline-flex items-center rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-400">
+                      Rx Required
+                    </span>
+                  )}
+                  {item.isSerialTracked && (
+                    <span className="inline-flex items-center rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-400">
+                      Serial Tracked
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -210,8 +260,39 @@ export function ItemDetailsSheet({
             <div className="space-y-3 text-sm">
               <DetailRow
                 icon={<Barcode className="size-4" />}
-                label="Barcode"
+                label="Primary Barcode"
                 value={item.barcode}
+              />
+              {item.additionalBarcodes && item.additionalBarcodes.length > 0 && (
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 shrink-0 text-muted-foreground">
+                    <Barcode className="size-4" />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <span className="text-muted-foreground">Secondary Barcodes: </span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {item.additionalBarcodes.map((bc) => (
+                        <span
+                          key={bc}
+                          className="font-mono text-xs rounded-md bg-muted px-2 py-0.5 border border-border/80"
+                        >
+                          {bc}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+              <DetailRow icon={<Tag className="size-4" />} label="Brand" value={item.brandName} />
+              <DetailRow
+                icon={<Pill className="size-4" />}
+                label="Generic Formulation (DDA)"
+                value={item.genericName}
+              />
+              <DetailRow
+                icon={<MapPin className="size-4" />}
+                label="Rack / Shelf Location"
+                value={item.rackLocation}
               />
               <DetailRow icon={<Hash className="size-4" />} label="HS Code" value={item.hsCode} />
               <DetailRow
@@ -248,6 +329,13 @@ export function ItemDetailsSheet({
                   }
                 />
               )}
+              {item.warrantyMonths && item.warrantyMonths > 0 ? (
+                <DetailRow
+                  icon={<ShieldCheck className="size-4" />}
+                  label="Warranty Period"
+                  value={`${item.warrantyMonths} Months`}
+                />
+              ) : null}
               <DetailRow
                 icon={<Package className="size-4" />}
                 label="Description"
@@ -329,15 +417,34 @@ export function ItemDetailsSheet({
                 value={item.reorderQuantity}
               />
               {trackingFlags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {trackingFlags.map((flag) => (
-                    <span
-                      key={flag}
-                      className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
-                    >
-                      {flag}
-                    </span>
-                  ))}
+                <div className="space-y-1 pt-1">
+                  <span className="text-xs font-medium text-muted-foreground">Tracking & Compliance:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {trackingFlags.map((flag) => (
+                      <span
+                        key={flag}
+                        className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+                      >
+                        {flag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {operationalRoles.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <span className="text-xs font-medium text-muted-foreground">Business Roles:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {operationalRoles.map((role) => (
+                      <span
+                        key={role}
+                        className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                      >
+                        {role}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

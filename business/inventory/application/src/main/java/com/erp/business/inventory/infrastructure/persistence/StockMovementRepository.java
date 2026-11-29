@@ -119,24 +119,30 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                              AND sm2.movement_date < :from
                        ), 0) AS openingQuantity,
                        COALESCE(SUM(
-                           CASE sm.movement_type
-                               WHEN 'IN' THEN sm.quantity
-                               WHEN 'RELEASE' THEN sm.quantity
-                               ELSE 0
-                           END
+                           CASE WHEN sm.movement_date >= :from THEN
+                               CASE sm.movement_type
+                                   WHEN 'IN' THEN sm.quantity
+                                   WHEN 'RELEASE' THEN sm.quantity
+                                   ELSE 0
+                               END
+                           ELSE 0 END
                        ), 0) AS totalIn,
                        COALESCE(SUM(
-                           CASE sm.movement_type
-                               WHEN 'OUT' THEN sm.quantity
-                               WHEN 'RESERVE' THEN sm.quantity
-                               ELSE 0
-                           END
+                           CASE WHEN sm.movement_date >= :from THEN
+                               CASE sm.movement_type
+                                   WHEN 'OUT' THEN sm.quantity
+                                   WHEN 'RESERVE' THEN sm.quantity
+                                   ELSE 0
+                               END
+                           ELSE 0 END
                        ), 0) AS totalOut,
                        COALESCE(SUM(
-                           CASE sm.movement_type
-                               WHEN 'ADJUST' THEN sm.quantity
-                               ELSE 0
-                           END
+                           CASE WHEN sm.movement_date >= :from THEN
+                               CASE sm.movement_type
+                                   WHEN 'ADJUST' THEN sm.quantity
+                                   ELSE 0
+                               END
+                           ELSE 0 END
                        ), 0) AS totalAdjust,
                        COALESCE((
                            SELECT COALESCE(SUM(
@@ -163,7 +169,6 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                 WHERE sm.tenant_id = :tenantId
                   AND sm.company_id = :companyId
                   AND (:warehouseId IS NULL OR sm.warehouse_id = :warehouseId)
-                  AND sm.movement_date >= :from
                   AND sm.movement_date <= :to
                 GROUP BY sm.item_id, i.sku, i.name_en, sm.warehouse_id, w.code, w.name, sm.unit_id, u.code
                 ORDER BY i.sku, w.code, u.code

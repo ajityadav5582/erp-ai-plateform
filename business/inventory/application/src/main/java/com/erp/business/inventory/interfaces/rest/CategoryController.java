@@ -1,5 +1,9 @@
 package com.erp.business.inventory.interfaces.rest;
 
+import com.erp.business.inventory.shared.security.InventoryPermissions;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+
 import com.erp.business.inventory.categories.CategoryService;
 import com.erp.business.inventory.categories.dto.CategoryListResponse;
 import com.erp.business.inventory.categories.dto.CategoryResponse;
@@ -53,6 +57,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/inventory/categories")
 @RequiredArgsConstructor
+@RequiresModule({"INVENTORY", "SALES", "POS"})
 public class CategoryController {
 
     private final CategoryService categoryService;
@@ -66,6 +71,7 @@ public class CategoryController {
      * @return 201 Created with the created category and a {@code Location} header
      */
     @PostMapping
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_CREATE)
     public ResponseEntity<CategoryResponse> createCategory(
             @Valid @RequestBody CreateCategoryRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -84,6 +90,7 @@ public class CategoryController {
      * @return 200 OK with a page of categories
      */
     @GetMapping
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_VIEW)
     public ResponseEntity<Page<CategoryListResponse>> listCategories(Pageable pageable) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -98,6 +105,7 @@ public class CategoryController {
      * @return 200 OK with the category
      */
     @GetMapping("/{categoryId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_VIEW)
     public ResponseEntity<CategoryResponse> getCategoryById(@PathVariable Long categoryId) {
         Long tenantId = context.getTenantId();
         CategoryResponse response = categoryService.getCategoryById(tenantId, categoryId);
@@ -111,6 +119,7 @@ public class CategoryController {
      * @return 200 OK with the category
      */
     @GetMapping("/by-slug")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_VIEW)
     public ResponseEntity<CategoryResponse> getCategoryBySlug(@RequestParam String slug) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -124,6 +133,7 @@ public class CategoryController {
      * @return 200 OK with the list of root categories
      */
     @GetMapping("/roots")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_VIEW)
     public ResponseEntity<List<CategoryListResponse>> listRootCategories() {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -138,6 +148,7 @@ public class CategoryController {
      * @return 200 OK with the list of child categories
      */
     @GetMapping("/children")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_VIEW)
     public ResponseEntity<List<CategoryListResponse>> listChildCategories(@RequestParam Long parentId) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -151,6 +162,7 @@ public class CategoryController {
      * @return 200 OK with the list of active categories
      */
     @GetMapping("/active")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_VIEW)
     public ResponseEntity<List<CategoryListResponse>> listActiveCategories() {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -166,6 +178,7 @@ public class CategoryController {
      * @return 200 OK with the updated category
      */
     @PutMapping("/{categoryId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_UPDATE)
     public ResponseEntity<CategoryResponse> updateCategory(
             @PathVariable Long categoryId,
             @Valid @RequestBody UpdateCategoryRequest request) {
@@ -185,6 +198,7 @@ public class CategoryController {
      * @return 200 OK with the updated category
      */
     @PatchMapping("/{categoryId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_UPDATE)
     public ResponseEntity<CategoryResponse> patchCategory(
             @PathVariable Long categoryId,
             @Valid @RequestBody UpdateCategoryRequest request) {
@@ -201,6 +215,7 @@ public class CategoryController {
      * @return 200 OK with the moved category
      */
     @PostMapping("/{categoryId}/move")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_UPDATE)
     public ResponseEntity<CategoryResponse> moveCategory(
             @PathVariable Long categoryId,
             @RequestParam(required = false) Long newParentId) {
@@ -216,6 +231,7 @@ public class CategoryController {
      * @return 200 OK with the activated category
      */
     @PostMapping("/{categoryId}/activate")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_UPDATE)
     public ResponseEntity<CategoryResponse> activateCategory(@PathVariable Long categoryId) {
         Long tenantId = context.getTenantId();
         CategoryResponse response = categoryService.activateCategory(tenantId, categoryId);
@@ -229,6 +245,7 @@ public class CategoryController {
      * @return 200 OK with the deactivated category
      */
     @PostMapping("/{categoryId}/deactivate")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_UPDATE)
     public ResponseEntity<CategoryResponse> deactivateCategory(@PathVariable Long categoryId) {
         Long tenantId = context.getTenantId();
         CategoryResponse response = categoryService.deactivateCategory(tenantId, categoryId);
@@ -242,6 +259,7 @@ public class CategoryController {
      * @return 200 OK with the list of categories from root to target
      */
     @GetMapping("/{categoryId}/path")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_VIEW)
     public ResponseEntity<List<CategoryResponse>> getCategoryHierarchyPath(@PathVariable Long categoryId) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -256,6 +274,7 @@ public class CategoryController {
      * @return 204 No Content
      */
     @DeleteMapping("/{categoryId}")
+    @RequiresPermission(InventoryPermissions.PRODUCT_CATEGORY_DELETE)
     public ResponseEntity<Void> deleteCategory(@PathVariable Long categoryId) {
         Long tenantId = context.getTenantId();
         categoryService.deleteCategory(tenantId, categoryId);

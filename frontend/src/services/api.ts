@@ -24,6 +24,7 @@ export interface ApiError {
     message?: string;
     path?: string;
     timestamp?: string;
+    fieldErrors?: Record<string, string>;
   };
   error: string;
 }
@@ -114,8 +115,14 @@ export const api = createApi({
     "Branch",
     "Tenant",
     "Finance",
+    "ChartOfAccounts",
+    "JournalVoucher",
+    "GeneralLedger",
+    "FinancialReports",
+    "FinanceConfig",
     "Inventory",
     "Category",
+    "Brand",
     "Supplier",
     "Unit",
     "Item",
@@ -148,6 +155,14 @@ export const api = createApi({
     "Province",
     "District",
     "LocalLevel",
+    "SalesBook",
+    "CreditNotes",
+    "PurchaseBook",
+    "VatReturn",
+    "StockAdjustment",
+    "StockTransfer",
+    "StockMovement",
+    "StockBalance",
   ],
   endpoints: () => ({}),
 });

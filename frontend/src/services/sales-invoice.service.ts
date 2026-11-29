@@ -84,6 +84,7 @@ export interface SalesInvoice {
 /** The printable IRD tax-invoice view (mandatory fields + QR payload). */
 export interface TaxInvoiceLineView {
   lineNumber: number;
+  hsCode?: string | null;
   itemCode: string;
   itemName: string;
   uomCode: string;
@@ -111,8 +112,13 @@ export interface TaxInvoiceView {
   currency: string;
   lines: TaxInvoiceLineView[];
   subtotal: number;
+  discountAmount?: number;
+  taxableAmount?: number;
+  exemptAmount?: number;
   vatAmount: number;
   total: number;
+  fiscalYear?: string;
+  paymentMethod?: string;
   qrPayload: string;
 }
 
@@ -140,6 +146,7 @@ export interface CreateDirectSalesInvoiceRequest {
   customerId?: number | null;
   customerName?: string | null;
   customerPanNumber?: string | null;
+  branchId?: number | null;
   warehouseId?: number | null;
   invoiceDate: string;
   dueDate?: string | null;

@@ -5,7 +5,8 @@ import com.erp.platform.identity.application.dto.AssignRoleRequest;
 import com.erp.platform.identity.application.dto.RemoveRoleRequest;
 import com.erp.platform.identity.application.dto.UserRoleListResponse;
 import com.erp.platform.identity.application.dto.UserRoleResponse;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.identity.domain.exception.RoleNotFoundException;
 import com.erp.platform.identity.domain.exception.UserNotFoundException;
 import jakarta.validation.Valid;
@@ -43,7 +44,7 @@ public class UserRoleController {
      * @return 201 Created with the created assignment and a {@code Location} header
      */
     @PostMapping
-    @RequirePermission("USER_ROLE_CREATE")
+    @RequiresPermission(value = {IdentityPermissions.USER_UPDATE, "USER_ROLE_CREATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserRoleResponse> assignRole(
             @Valid @RequestBody AssignRoleRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -60,7 +61,7 @@ public class UserRoleController {
      * @return 204 No Content
      */
     @DeleteMapping
-    @RequirePermission("USER_ROLE_DELETE")
+    @RequiresPermission(value = {IdentityPermissions.USER_UPDATE, "USER_ROLE_DELETE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Void> removeRole(@Valid @RequestBody RemoveRoleRequest request) {
         userRoleService.removeRole(request);
         return ResponseEntity.noContent().build();
@@ -73,7 +74,7 @@ public class UserRoleController {
      * @return 200 OK with the assignment
      */
     @GetMapping("/{id}")
-    @RequirePermission("USER_ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_ROLE_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserRoleResponse> getUserRoleById(@PathVariable Long id) {
         UserRoleResponse response = userRoleService.getUserRoleById(id);
         return ResponseEntity.ok(response);
@@ -87,7 +88,7 @@ public class UserRoleController {
      * @return 200 OK with a page of assignments
      */
     @GetMapping("/by-user")
-    @RequirePermission("USER_ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_ROLE_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserRoleListResponse> listUserRoles(
             @RequestParam Long userId,
             Pageable pageable) {
@@ -103,7 +104,7 @@ public class UserRoleController {
      * @return 200 OK with a page of assignments
      */
     @GetMapping("/by-role")
-    @RequirePermission("USER_ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_ROLE_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserRoleListResponse> listRoleUsers(
             @RequestParam Long roleId,
             Pageable pageable) {
@@ -118,7 +119,7 @@ public class UserRoleController {
      * @return 200 OK with the primary role assignment, or 404 if none
      */
     @GetMapping("/primary")
-    @RequirePermission("USER_ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_ROLE_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserRoleResponse> getPrimaryRole(@RequestParam Long userId) {
         UserRoleResponse response = userRoleService.getPrimaryRole(userId);
         if (response == null) {
@@ -135,7 +136,7 @@ public class UserRoleController {
      * @return 200 OK with true/false
      */
     @GetMapping("/has-role")
-    @RequirePermission("USER_ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_ROLE_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Boolean> hasRole(
             @RequestParam Long userId,
             @RequestParam Long roleId) {
@@ -150,7 +151,7 @@ public class UserRoleController {
      * @return 200 OK with the list of active roles
      */
     @GetMapping("/active")
-    @RequirePermission("USER_ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_ROLE_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserRoleListResponse> listActiveRoles(@RequestParam Long userId) {
         var activeRoles = userRoleService.listActiveRoles(userId);
         UserRoleListResponse response = UserRoleListResponse.of(

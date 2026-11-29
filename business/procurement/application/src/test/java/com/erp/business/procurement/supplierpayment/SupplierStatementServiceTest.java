@@ -7,7 +7,7 @@ import com.erp.business.procurement.purchaseinvoice.infrastructure.persistence.P
 import com.erp.business.procurement.purchasereturn.domain.PurchaseReturn;
 import com.erp.business.procurement.purchasereturn.domain.PurchaseReturnStatus;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnRepository;
-import com.erp.business.procurement.shared.infrastructure.persistence.DocumentSequenceRepository;
+import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.supplierpayment.domain.PaymentMethod;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPayment;
 import com.erp.business.procurement.supplierpayment.dto.SupplierStatementResponse;
@@ -42,7 +42,7 @@ class SupplierStatementServiceTest {
     @Mock
     private PurchaseReturnRepository purchaseReturnRepository;
     @Mock
-    private DocumentSequenceRepository sequenceRepository;
+    private ProcurementDocumentSequenceRepository sequenceRepository;
     @Mock
     private SupplierService supplierService;
 

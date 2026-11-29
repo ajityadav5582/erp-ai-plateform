@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { CheckCircle2, Printer } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import { Badge } from "@/components/ui/badge";
 import {
   POS_PAYMENT_METHOD_LABELS,
   type PosReceipt,
@@ -80,12 +82,23 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
               </>
             )}
             <p className="font-semibold text-xs tracking-wider uppercase">
-              {transaction.isTaxInvoice ? "कर बिजक (TAX INVOICE)" : "संक्षिप्त कर बिजक (CASH BILL)"}
+              {!fullCompany?.vatRegistered
+                ? "नगद बिल (CASH BILL)"
+                : transaction.isTaxInvoice
+                ? "कर बिजक (TAX INVOICE)"
+                : "संक्षिप्त कर बिजक (ABBREVIATED TAX INVOICE)"}
             </p>
             {transaction.printCount && transaction.printCount > 1 && (
               <p className="text-xs font-bold text-red-600 print:text-black uppercase tracking-wider">
                 प्रतिलिपि / COPY (Copy #{transaction.printCount - 1})
               </p>
+            )}
+            {transaction.transactionNumber?.startsWith("OFF-REC") && (
+              <div className="my-1">
+                <Badge variant="outline" className="border-amber-500/50 bg-amber-50 text-amber-700 text-[10px]">
+                  अफलाइन बिजक (OFFLINE RECEIPT - PENDING CLOUD SYNC)
+                </Badge>
+              </div>
             )}
             <p className="text-base font-bold font-mono">{transaction.transactionNumber}</p>
             <p className="text-xs text-muted-foreground">
@@ -137,7 +150,13 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
             <span>{currency(transaction.taxableAmount)}</span>
           </div>
           <div className="flex justify-between text-xs">
-            <span className="text-muted-foreground">VAT (13%)</span>
+            <span className="text-muted-foreground">
+              {transaction.vatAmount > 0
+                ? "VAT (13%)"
+                : fullCompany?.vatRegistered
+                ? "Tax (Zero-Rated / Exempt)"
+                : "Tax (Non-VAT 0%)"}
+            </span>
             <span>{currency(transaction.vatAmount)}</span>
           </div>
           <div className="flex justify-between text-base font-bold border-t border-b border-dashed py-1">
@@ -161,6 +180,24 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
               )}
             </div>
           )}
+
+          {/* IRD Verification QR Code */}
+          <div className="flex flex-col items-center justify-center pt-2 pb-1">
+            <div className="bg-white p-1 rounded border border-border print:border-black/30 shadow-2xs">
+              <QRCodeSVG
+                value={
+                  fullCompany?.panNumber
+                    ? `https://taxpayer.ird.gov.np/verify?pan=${fullCompany.panNumber}&bill=${transaction.transactionNumber}&fy=${transaction.fiscalYearId || "2081/82"}`
+                    : `${fullCompany?.companyName || "ERP"}|${transaction.transactionNumber}|${transaction.totalAmount}|${transaction.transactionDateNp}`
+                }
+                size={72}
+                level="M"
+              />
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1 font-mono">
+              Scan to verify at IRD Portal
+            </p>
+          </div>
 
           <p className="text-center text-xs text-muted-foreground pt-1">
             ** Thank You, Visit Again! **

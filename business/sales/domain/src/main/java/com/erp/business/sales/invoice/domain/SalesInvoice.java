@@ -385,6 +385,43 @@ public class SalesInvoice extends TenantScopedEntity<Long> {
     }
 
     /**
+     * Records a credit note (Sales Return) against this invoice, reducing the balance amount.
+     */
+    public void recordCreditNote(BigDecimal amount) {
+        if (status == SalesInvoiceStatus.DRAFT || status == SalesInvoiceStatus.CANCELLED) {
+            throw new IllegalStateException("Cannot apply a credit note to an invoice in status " + status);
+        }
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Credit note amount must be greater than zero");
+        }
+        BigDecimal deduction = amount.min(this.balanceAmount);
+        this.balanceAmount = this.balanceAmount.subtract(deduction).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        if (this.balanceAmount.signum() == 0) {
+            this.status = SalesInvoiceStatus.PAID;
+        } else if (this.balanceAmount.compareTo(this.totalAmount) < 0) {
+            this.status = SalesInvoiceStatus.PARTIALLY_PAID;
+        }
+    }
+
+    /**
+     * Reverses a credit note on Sales Return cancellation.
+     */
+    public void reverseCreditNote(BigDecimal amount) {
+        if (status == SalesInvoiceStatus.DRAFT || status == SalesInvoiceStatus.CANCELLED) {
+            throw new IllegalStateException("Cannot reverse a credit note on an invoice in status " + status);
+        }
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Credit note amount must be greater than zero");
+        }
+        BigDecimal maxRestorable = this.totalAmount.subtract(this.paidAmount).subtract(this.balanceAmount);
+        BigDecimal restoration = amount.min(maxRestorable);
+        this.balanceAmount = this.balanceAmount.add(restoration).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        if (this.balanceAmount.compareTo(this.totalAmount.subtract(this.paidAmount)) >= 0) {
+            this.status = this.paidAmount.signum() > 0 ? SalesInvoiceStatus.PARTIALLY_PAID : SalesInvoiceStatus.ISSUED;
+        }
+    }
+
+    /**
      * Reverses a previously applied payment (a cancelled customer receipt) and
      * re-derives the state. Refused if it would take the paid amount below zero.
      */

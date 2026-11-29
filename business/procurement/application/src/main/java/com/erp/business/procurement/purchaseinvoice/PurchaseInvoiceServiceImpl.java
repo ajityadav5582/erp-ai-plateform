@@ -28,7 +28,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.context.ApplicationEventPublisher;
+import com.erp.platform.shared.event.PurchaseInvoicePostedEvent;
+
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -50,7 +54,6 @@ import java.util.List;
  * disagree.
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
 
@@ -60,6 +63,35 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     private final SupplierService supplierService;
     private final TaxRateService taxRateService;
     private final GoodsReceiptService goodsReceiptService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    public PurchaseInvoiceServiceImpl(
+            PurchaseInvoiceRepository invoiceRepository,
+            GoodsReceiptRepository receiptRepository,
+            ItemService itemService,
+            SupplierService supplierService,
+            TaxRateService taxRateService,
+            GoodsReceiptService goodsReceiptService) {
+        this(invoiceRepository, receiptRepository, itemService, supplierService, taxRateService, goodsReceiptService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PurchaseInvoiceServiceImpl(
+            PurchaseInvoiceRepository invoiceRepository,
+            GoodsReceiptRepository receiptRepository,
+            ItemService itemService,
+            SupplierService supplierService,
+            TaxRateService taxRateService,
+            GoodsReceiptService goodsReceiptService,
+            ApplicationEventPublisher eventPublisher) {
+        this.invoiceRepository = invoiceRepository;
+        this.receiptRepository = receiptRepository;
+        this.itemService = itemService;
+        this.supplierService = supplierService;
+        this.taxRateService = taxRateService;
+        this.goodsReceiptService = goodsReceiptService;
+        this.eventPublisher = eventPublisher;
+    }
 
     @Override
     @Transactional
@@ -201,7 +233,9 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                     "Invoice " + request.invoiceNumber() + " has a total of zero and nothing to pay");
         }
 
-        return toResponse(invoiceRepository.saveAndFlush(invoice));
+        PurchaseInvoice saved = invoiceRepository.saveAndFlush(invoice);
+        publishInvoiceEvent(saved);
+        return toResponse(saved);
     }
 
     private PurchaseInvoiceResponse createDirectInvoice(Long tenantId, Long companyId,
@@ -249,7 +283,9 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                     "Invoice " + request.invoiceNumber() + " has a total of zero and nothing to pay");
         }
 
-        return toResponse(invoiceRepository.saveAndFlush(invoice));
+        PurchaseInvoice saved = invoiceRepository.saveAndFlush(invoice);
+        publishInvoiceEvent(saved);
+        return toResponse(saved);
     }
 
     private PurchaseInvoiceLine buildDirectLine(PurchaseInvoice invoice,
@@ -534,5 +570,56 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                 invoice.getCancellationReason(),
                 invoice.getCreatedAt(),
                 lines);
+    }
+
+    private void publishInvoiceEvent(PurchaseInvoice invoice) {
+        if (eventPublisher == null || invoice == null) return;
+        try {
+            BigDecimal taxable = BigDecimal.ZERO;
+            BigDecimal nonTaxable = BigDecimal.ZERO;
+            List<PurchaseInvoicePostedEvent.PurchaseInvoiceLineDetail> lineDetails = new ArrayList<>();
+            for (PurchaseInvoiceLine line : invoice.getLines()) {
+                if (line.getTaxRate() != null && line.getTaxRate().compareTo(BigDecimal.ZERO) > 0) {
+                    taxable = taxable.add(line.getLineAmount());
+                } else {
+                    nonTaxable = nonTaxable.add(line.getLineAmount());
+                }
+                lineDetails.add(new PurchaseInvoicePostedEvent.PurchaseInvoiceLineDetail(
+                        line.getItemId(),
+                        line.getItemCode(),
+                        line.getItemName(),
+                        line.getQuantity(),
+                        line.getUnitPrice(),
+                        line.getTaxRate(),
+                        line.taxAmount(),
+                        line.getLineAmount()
+                ));
+            }
+
+            eventPublisher.publishEvent(new PurchaseInvoicePostedEvent(
+                    invoice.getTenantId(),
+                    invoice.getCompanyId(),
+                    invoice.getId(),
+                    invoice.getInvoiceNumber(),
+                    invoice.getInvoiceDate(),
+                    invoice.getSupplierId(),
+                    invoice.getSupplierCode(),
+                    invoice.getSupplierName(),
+                    invoice.getSupplierTaxId(),
+                    invoice.getSubtotalAmount(),
+                    taxable,
+                    nonTaxable,
+                    invoice.getTaxAmount(),
+                    invoice.getTdsAmount(),
+                    invoice.getNetPayableAmount(),
+                    invoice.getTotalAmount(),
+                    invoice.getInvoiceType() != null ? invoice.getInvoiceType().name() : "GOODS_RECEIPT",
+                    Instant.now(),
+                    "system",
+                    lineDetails
+            ));
+        } catch (Exception ex) {
+            log.error("Failed to publish PurchaseInvoicePostedEvent for invoice {}", invoice.getInvoiceNumber(), ex);
+        }
     }
 }

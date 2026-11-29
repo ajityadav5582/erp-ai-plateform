@@ -122,7 +122,36 @@ public class Company extends OptimisticLock<Long> {
     @Column(name = "qr_code_url", length = 500)
     private String qrCodeUrl;
 
+    @Column(name = "enabled_modules", nullable = false)
+    @Builder.Default
+    private String enabledModules = "FINANCE,SALES,PROCUREMENT,POS,INVENTORY,REPORTS";
+
     // ==================== Domain Methods ====================
+
+    /**
+     * Checks if a specific business module (e.g., POS, FINANCE, PROCUREMENT) is enabled for this company.
+     */
+    public boolean isModuleEnabled(String moduleName) {
+        if (this.enabledModules == null || this.enabledModules.isBlank() || moduleName == null) {
+            return true;
+        }
+        return java.util.Arrays.stream(this.enabledModules.split(","))
+                .map(String::trim)
+                .anyMatch(m -> m.equalsIgnoreCase(moduleName.trim()));
+    }
+
+    /**
+     * Returns the list of enabled modules for subscription-based modular navigation.
+     */
+    public java.util.List<String> getEnabledModulesList() {
+        if (this.enabledModules == null || this.enabledModules.isBlank()) {
+            return java.util.List.of("FINANCE", "SALES", "PROCUREMENT", "POS", "INVENTORY");
+        }
+        return java.util.Arrays.stream(this.enabledModules.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+    }
 
     /**
      * Activates the company, making it operational.

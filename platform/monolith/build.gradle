@@ -1,0 +1,102 @@
+plugins {
+    id 'org.springframework.boot' version '3.3.4'
+    id 'io.spring.dependency-management'
+    id 'java'
+}
+
+group = 'com.erp.platform'
+version = '1.0.0-SNAPSHOT'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+repositories {
+    mavenCentral()
+    maven { url "https://repo.spring.io/milestone" }
+    maven { url "https://repo.spring.io/snapshot" }
+}
+
+dependencyManagement {
+    imports {
+        mavenBom "org.springframework.boot:spring-boot-dependencies:${springBootVersion}"
+        mavenBom "org.springframework.modulith:spring-modulith-bom:1.2.4"
+    }
+}
+
+dependencies {
+    // Common Libraries
+    implementation project(':libraries:common-core')
+    implementation project(':libraries:common-nepali-date')
+    implementation project(':libraries:common-data')
+    implementation project(':libraries:common-events')
+    implementation project(':libraries:common-security')
+    implementation project(':libraries:common-validation')
+    implementation project(':libraries:common-observability')
+
+    // Platform Modules
+    implementation project(':platform:shared')
+    implementation project(':platform:identity')
+    implementation project(':platform:tenant')
+
+    // Business Modules
+    implementation project(':business:inventory:interfaces')
+    implementation project(':business:inventory:domain')
+    implementation project(':business:inventory:application')
+
+    implementation project(':business:procurement:interfaces')
+    implementation project(':business:procurement:domain')
+    implementation project(':business:procurement:application')
+
+    implementation project(':business:sales:interfaces')
+    implementation project(':business:sales:domain')
+    implementation project(':business:sales:application')
+
+    implementation project(':business:pos:domain')
+    implementation project(':business:pos:application')
+
+    implementation project(':business:finance:interfaces')
+    implementation project(':business:finance:domain')
+    implementation project(':business:finance:application')
+
+    implementation project(':business:reports:application')
+
+    // Integration
+    implementation project(':integration')
+
+    // Spring Boot Starters
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+
+    // Spring Modulith
+    implementation 'org.springframework.modulith:spring-modulith-starter-core'
+
+    // Database
+    implementation "org.postgresql:postgresql:${postgresqlVersion}"
+    implementation "org.flywaydb:flyway-core:${flywayVersion}"
+    implementation "org.flywaydb:flyway-database-postgresql:${flywayVersion}"
+
+    // Lombok
+    compileOnly "org.projectlombok:lombok:${lombokVersion}"
+    annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
+
+    // Testing
+    testImplementation project(':libraries:common-testing')
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.modulith:spring-modulith-starter-test'
+    testImplementation "com.h2database:h2:${h2Version}"
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+}
+
+tasks.named('bootJar') {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+

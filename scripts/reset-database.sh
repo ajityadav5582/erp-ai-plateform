@@ -16,8 +16,32 @@ if ! command -v docker >/dev/null 2>&1; then
     exit 1
 fi
 if ! docker ps --format '{{.Names}}' | grep -Fxq "$CONTAINER"; then
-    echo "Error: PostgreSQL container '$CONTAINER' is not running." >&2
-    exit 1
+    echo "PostgreSQL container '$CONTAINER' is not running. Attempting to start it..."
+    if docker ps -a --format '{{.Names}}' | grep -Fxq "$CONTAINER"; then
+        echo "Found existing container '$CONTAINER'. Starting..."
+        docker start "$CONTAINER" >/dev/null
+    else
+        echo "Starting '$CONTAINER' via Docker Compose..."
+        if [ -f "compose.base.yml" ] && [ -f "compose.infrastructure.yml" ]; then
+            docker compose -f compose.base.yml -f compose.infrastructure.yml --profile infrastructure up -d postgres 2>/dev/null || docker compose up -d postgres
+        else
+            docker compose up -d postgres
+        fi
+    fi
+
+    echo "Waiting for PostgreSQL to be ready..."
+    for i in $(seq 1 30); do
+        if docker exec "$CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1; then
+            echo "PostgreSQL is ready."
+            break
+        fi
+        sleep 1
+    done
+
+    if ! docker ps --format '{{.Names}}' | grep -Fxq "$CONTAINER"; then
+        echo "Error: Failed to start PostgreSQL container '$CONTAINER'." >&2
+        exit 1
+    fi
 fi
 
 echo "This will permanently delete all data in database '$DB_NAME' and recreate its tables."
@@ -41,43 +65,16 @@ SELECT format('DROP DATABASE IF EXISTS %I WITH (FORCE)', :'db_name') \gexec
 SELECT format('CREATE DATABASE %I', :'db_name') \gexec
 SQL
 
-echo "Applying identity Flyway migrations..."
+echo "Applying unified Flyway migrations (identity, platform, inventory)..."
 docker run --rm --network host \
-    -v "$ROOT/infrastructure/postgres/flyway/identity:/flyway/sql/identity:ro" \
-    flyway/flyway:11.7.2-alpine \
-    -url="jdbc:postgresql://localhost:$DB_PORT/$DB_NAME" \
-    -user="$DB_USER" \
-    -password="$DB_PASS" \
-    -table=identity_flyway_schema_history \
-    -validateMigrationNaming=true \
-    -locations="filesystem:/flyway/sql/identity" \
-    migrate
-
-echo "Applying platform Flyway migrations..."
-docker run --rm --network host \
+    --entrypoint /bin/sh \
     -v "$ROOT/infrastructure/postgres/flyway:/flyway/sql:ro" \
+    -e POSTGRES_HOST=localhost \
+    -e POSTGRES_PORT="$DB_PORT" \
+    -e POSTGRES_DB="$DB_NAME" \
+    -e POSTGRES_USER="$DB_USER" \
+    -e POSTGRES_PASSWORD="$DB_PASS" \
     flyway/flyway:11.7.2-alpine \
-    -url="jdbc:postgresql://localhost:$DB_PORT/$DB_NAME" \
-    -user="$DB_USER" \
-    -password="$DB_PASS" \
-    -baselineOnMigrate=true \
-    -baselineVersion=0 \
-    -validateMigrationNaming=true \
-    -locations="filesystem:/flyway/sql/platform" \
-    migrate
-
-echo "Applying inventory Flyway migrations..."
-docker run --rm --network host \
-    -v "$ROOT/infrastructure/postgres/flyway:/flyway/sql:ro" \
-    flyway/flyway:11.7.2-alpine \
-    -url="jdbc:postgresql://localhost:$DB_PORT/$DB_NAME" \
-    -user="$DB_USER" \
-    -password="$DB_PASS" \
-    -baselineOnMigrate=true \
-    -baselineVersion=0 \
-    -table=inventory_flyway_schema_history \
-    -validateMigrationNaming=true \
-    -locations="filesystem:/flyway/sql/inventory" \
-    migrate
+    /flyway/sql/migrate-all.sh
 
 echo "Database '$DB_NAME' has been reset and identity, platform, and inventory migrations were applied."

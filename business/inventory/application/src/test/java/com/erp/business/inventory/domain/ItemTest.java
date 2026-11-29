@@ -400,4 +400,87 @@ class ItemTest {
             assertThat(secondaryQty).isEqualByComparingTo("5.0000");
         }
     }
+
+    @Nested
+    @DisplayName("Tier 1 & Tier 2 Nepal enhancements")
+    class NepalTier1AndTier2Enhancements {
+
+        @Test
+        @DisplayName("enforces Nepal MRP guardrail: selling price cannot exceed MRP")
+        void rejectsSellingPriceExceedingMrp() {
+            Item item = newItem();
+
+            assertThatIllegalArgumentException()
+                    .isThrownBy(() -> item.applyChanges(Item.ItemChanges.builder()
+                            .sellingPrice(new BigDecimal("150.00"))
+                            .mrp(new BigDecimal("100.00"))
+                            .build()))
+                    .withMessageContaining("MRP");
+        }
+
+        @Test
+        @DisplayName("allows selling price less than or equal to MRP")
+        void allowsSellingPriceAtOrBelowMrp() {
+            Item item = newItem();
+
+            item.applyChanges(Item.ItemChanges.builder()
+                    .sellingPrice(new BigDecimal("95.00"))
+                    .mrp(new BigDecimal("100.00"))
+                    .build());
+
+            assertThat(item.getSellingPrice()).isEqualByComparingTo("95.00");
+            assertThat(item.getMrp()).isEqualByComparingTo("100.00");
+        }
+
+        @Test
+        @DisplayName("applies pharmacy fields (generic name, rack location, prescription required)")
+        void appliesPharmacyFields() {
+            Item item = newItem();
+
+            item.applyChanges(Item.ItemChanges.builder()
+                    .genericName("Paracetamol 500mg")
+                    .rackLocation("Rack A-2, Shelf 3")
+                    .isPrescriptionRequired(true)
+                    .build());
+
+            assertThat(item.getGenericName()).isEqualTo("Paracetamol 500mg");
+            assertThat(item.getRackLocation()).isEqualTo("Rack A-2, Shelf 3");
+            assertThat(item.getIsPrescriptionRequired()).isTrue();
+        }
+
+        @Test
+        @DisplayName("applies serial tracking and warranty months")
+        void appliesSerialTrackingAndWarranty() {
+            Item item = newItem();
+
+            item.applyChanges(Item.ItemChanges.builder()
+                    .isSerialTracked(true)
+                    .warrantyMonths(24)
+                    .build());
+
+            assertThat(item.getIsSerialTracked()).isTrue();
+            assertThat(item.getWarrantyMonths()).isEqualTo(24);
+        }
+
+        @Test
+        @DisplayName("manages multiple barcodes cleanly")
+        void managesMultipleBarcodes() {
+            Item item = newItem();
+
+            ItemBarcode b1 = ItemBarcode.create(TENANT_ID, COMPANY_ID, item, "8901234567890", null, "CARTON", false);
+            ItemBarcode b2 = ItemBarcode.create(TENANT_ID, COMPANY_ID, item, "8901234567891", null, "PIECE", false);
+
+            item.addBarcode(b1);
+            item.addBarcode(b2);
+
+            assertThat(item.getAdditionalBarcodes()).hasSize(2);
+
+            item.removeBarcode(b1);
+            assertThat(item.getAdditionalBarcodes()).hasSize(1);
+            assertThat(item.getAdditionalBarcodes().iterator().next().getBarcode()).isEqualTo("8901234567891");
+
+            item.clearAdditionalBarcodes();
+            assertThat(item.getAdditionalBarcodes()).isEmpty();
+        }
+    }
 }

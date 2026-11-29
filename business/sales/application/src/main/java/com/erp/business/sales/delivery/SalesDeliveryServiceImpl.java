@@ -19,9 +19,12 @@ import com.erp.business.sales.delivery.mapper.SalesDeliveryMapper;
 import com.erp.business.sales.salesorder.SalesOrderService;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
-import com.erp.business.sales.shared.numbering.DocumentNumberService;
+import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesDeliveryPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
+import com.erp.platform.shared.event.SalesDeliveryCompletedEvent;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -52,16 +55,19 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     private final ItemService itemService;
     private final StockMovementService stockMovementService;
     private final SalesDeliveryMapper deliveryMapper;
-    private final DocumentNumberService documentNumberService;
+    private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
+    private final ApplicationEventPublisher eventPublisher;
 
+    @Autowired
     public SalesDeliveryServiceImpl(SalesDeliveryRepository deliveryRepository,
                                     SalesOrderService salesOrderService,
                                     ItemService itemService,
                                     StockMovementService stockMovementService,
                                     SalesDeliveryMapper deliveryMapper,
-                                    DocumentNumberService documentNumberService,
-                                    BusinessContextAccessor context) {
+                                    SalesDocumentNumberService documentNumberService,
+                                    BusinessContextAccessor context,
+                                    ApplicationEventPublisher eventPublisher) {
         this.deliveryRepository = deliveryRepository;
         this.salesOrderService = salesOrderService;
         this.itemService = itemService;
@@ -69,6 +75,18 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
         this.deliveryMapper = deliveryMapper;
         this.documentNumberService = documentNumberService;
         this.context = context;
+        this.eventPublisher = eventPublisher;
+    }
+
+    public SalesDeliveryServiceImpl(SalesDeliveryRepository deliveryRepository,
+                                    SalesOrderService salesOrderService,
+                                    ItemService itemService,
+                                    StockMovementService stockMovementService,
+                                    SalesDeliveryMapper deliveryMapper,
+                                    SalesDocumentNumberService documentNumberService,
+                                    BusinessContextAccessor context) {
+        this(deliveryRepository, salesOrderService, itemService, stockMovementService,
+                deliveryMapper, documentNumberService, context, null);
     }
 
     @Override
@@ -189,7 +207,7 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
         SalesDelivery saved = deliveryRepository.save(delivery);
 
         // Issue the outbound stock, then advance the order's delivery progress.
-        stockMovementService.postIssue(buildStockRequest(saved));
+        StockMovementBatchResponse stockResponse = stockMovementService.postIssue(buildStockRequest(saved));
         // If the order-progress update below fails and the delivery rolls back, the
         // stock was already issued in Inventory - reverse it. Idempotent by
         // (SALES_DELIVERY, id, IN).
@@ -205,6 +223,15 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
             salesOrderService.recordDelivery(tenantId, companyId, saved.getSalesOrderId(),
                     line.getSalesOrderLineNumber(), line.getQuantity());
         }
+
+        if (eventPublisher != null && stockResponse != null && stockResponse.totalCost() != null && stockResponse.totalCost().signum() > 0) {
+            eventPublisher.publishEvent(new SalesDeliveryCompletedEvent(
+                    tenantId, companyId, saved.getId(), saved.getDeliveryNumber(),
+                    saved.getDeliveryDate(), saved.getSalesOrderId(), saved.getSoNumber(),
+                    saved.getCustomerId(), saved.getCustomerName(), stockResponse.totalCost()
+            ));
+        }
+
         return deliveryMapper.toResponse(saved);
     }
 
@@ -258,7 +285,8 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     private StockReceiptRequest buildStockRequest(SalesDelivery delivery) {
         List<StockMovementLineRequest> stockLines = delivery.getLines().stream()
                 .map(line -> new StockMovementLineRequest(
-                        delivery.getWarehouseId(), line.getItemId(), line.getUomCode(), line.getQuantity()))
+                        delivery.getWarehouseId(), line.getItemId(), line.getUomCode(), line.getQuantity(),
+                        null, line.getBatchNumber(), line.getExpiryDate()))
                 .toList();
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, delivery.getId(), delivery.getDeliveryNumber(),

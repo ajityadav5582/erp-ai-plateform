@@ -22,7 +22,6 @@ import {
   Wine,
   ChefHat,
   Cake,
-  Clock,
   Banknote,
   CreditCard,
   Wallet,
@@ -34,7 +33,15 @@ import {
   LayoutGrid,
   Store,
   DoorOpen,
+  Maximize2,
+  Minimize2,
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -72,10 +79,12 @@ import { useSelectedCompany } from "@/config/company-context";
 import { useAppSelector } from "@/store/hooks";
 import { axiosInstance } from "@/services/http-client";
 import { useGetMyOpenPosSessionsQuery, useOpenPosSessionMutation } from "@/services/pos-session.service";
+import { SessionCloseModal } from "@/components/pos/session-close-modal";
 import { useGetPosRegistersQuery } from "@/services/pos-register.service";
 import { useCheckoutMutation, type PosPaymentMethod, type CheckoutRequest } from "@/services/pos-transaction.service";
 import { useGetActiveCustomersQuery } from "@/services/customer.service";
-import { useGetActiveItemsQuery } from "@/services/item.service";
+import { useGetSellableItemsQuery } from "@/services/item.service";
+import { useGetCompanyQuery } from "@/services/company.service";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -89,6 +98,19 @@ type OrderLine = {
   modifiers?: string;
   modifierPrice?: number;
   course?: number;
+  taxabilityType?: string | null;
+  vatRate?: number | null;
+};
+
+type TableCartState = {
+  orderLines: OrderLine[];
+  waiter?: string;
+  orderNotes?: string;
+  customerPhone?: string;
+  deliveryPartner?: string;
+  deliveryAddress?: string;
+  deliveryCharge?: number;
+  tokenNumber?: string;
 };
 
 type CompletedReceiptState = {
@@ -149,9 +171,65 @@ const statusLabel = (status: PosTable["status"]) => {
   }
 };
 
+
+function resolveDefaultCourse(categoryName?: string | null, itemName?: string | null): number {
+  const cat = (categoryName || "").toLowerCase();
+  const name = (itemName || "").toLowerCase();
+  const text = `${cat} ${name}`;
+
+  // Course 3: Desserts / Sweets / Bakery / Ice Cream / Cold Treats
+  if (
+    text.includes("dessert") ||
+    text.includes("sweet") ||
+    text.includes("ice cream") ||
+    text.includes("bakery") ||
+    text.includes("cake") ||
+    text.includes("pastry") ||
+    text.includes("mithai") ||
+    text.includes("halwa") ||
+    text.includes("gulab") ||
+    text.includes("rasgulla") ||
+    text.includes("rasbari") ||
+    text.includes("jalebi") ||
+    text.includes("kheer") ||
+    text.includes("laddu") ||
+    text.includes("barfi") ||
+    text.includes("peda")
+  ) {
+    return 3;
+  }
+
+  // Course 1: Starters / Snacks / Appetizers / Soups / Salads / Chaat
+  if (
+    text.includes("starter") ||
+    text.includes("snack") ||
+    text.includes("appetizer") ||
+    text.includes("soup") ||
+    text.includes("salad") ||
+    text.includes("chaat") ||
+    text.includes("samosa") ||
+    text.includes("pakoda") ||
+    text.includes("kachori") ||
+    text.includes("fry") ||
+    text.includes("tikka") ||
+    text.includes("kebab") ||
+    text.includes("momo") ||
+    text.includes("rolls") ||
+    text.includes("chhoila") ||
+    text.includes("sekuwa")
+  ) {
+    return 1;
+  }
+
+  // Course 2: Mains (Curries, Rice, Thali, Bread, Naan, Noodles, Pizza, Burger, Pasta)
+  return 2;
+}
+
 export default function RestaurantPosTerminalPage() {
   const capabilities = usePosCapabilities();
   const selectedCompany = useSelectedCompany();
+  const { data: companyDetails } = useGetCompanyQuery(selectedCompany?.id ?? 0, { skip: !selectedCompany?.id });
+  const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered ?? companyDetails?.vatRegistered);
   const tenantId = useAppSelector((s) => s.auth.tenantId);
   const [settings, setSettings] = React.useState<Record<string, boolean>>({
     dineIn: true,
@@ -178,6 +256,31 @@ export default function RestaurantPosTerminalPage() {
   const [kdsLines, setKdsLines] = React.useState<Record<number, KitchenOrderLine[]>>({});
   const [kdsFilter, setKdsFilter] = React.useState<"ALL" | "PENDING" | "PREPARING" | "READY">("ALL");
   const [kdsStationFilter, setKdsStationFilter] = React.useState<string>("ALL");
+  const [kdsSoundEnabled, setKdsSoundEnabled] = React.useState<boolean>(true);
+  const knownKdsOrderIdsRef = React.useRef<Set<number>>(new Set());
+  const isKdsInitializedRef = React.useRef<boolean>(false);
+
+  const playKitchenChime = React.useCallback(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1760, ctx.currentTime + 0.15);
+      gain.gain.setValueAtTime(0.3, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.4);
+    } catch {
+      // Ignore audio policy restriction if user has not interacted yet
+    }
+  }, []);
 
   const [search, setSearch] = React.useState("");
   const [orderLines, setOrderLines] = React.useState<OrderLine[]>([]);
@@ -188,20 +291,237 @@ export default function RestaurantPosTerminalPage() {
   const [deliveryAddress, setDeliveryAddress] = React.useState<string>("");
   const [deliveryCharge, setDeliveryCharge] = React.useState<number>(0);
   const [isOnline, setIsOnline] = React.useState<boolean>(true);
-  const [selectedCourse, setSelectedCourse] = React.useState<number>(1);
+  const [isFullscreen, setIsFullscreen] = React.useState(false);
+  const [isTablesCollapsed, setIsTablesCollapsed] = React.useState(false);
+
+  // Restore fullscreen / kiosk preference
+  React.useEffect(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("pos_restaurant_fullscreen");
+      if (saved === "true") {
+        setIsFullscreen(true);
+      }
+    }
+  }, []);
+
+  const toggleFullscreen = React.useCallback(async () => {
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        localStorage.setItem("pos_restaurant_fullscreen", String(next));
+        window.dispatchEvent(new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: next } }));
+        if (next) {
+          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
+        } else {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          }
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  // Listen for native fullscreen change (e.g. user pressed Esc)
+  React.useEffect(() => {
+    const handleFullscreenChange = () => {
+      const isNative = Boolean(document.fullscreenElement);
+      if (!isNative && isFullscreen) {
+        setIsFullscreen(false);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("pos_restaurant_fullscreen", "false");
+          window.dispatchEvent(new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: false } }));
+        }
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, [isFullscreen]);
+
+  // Back Office return helper
+  const handleBackOffice = React.useCallback(() => {
+    if (isFullscreen) {
+      setIsFullscreen(false);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("pos_restaurant_fullscreen", "false");
+        window.dispatchEvent(new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: false } }));
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+    }
+  }, [isFullscreen]);
+
+  // Hotkey listener (F11 or Alt+F toggles full-screen kiosk mode, Alt+T toggles floor tables panel)
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F11" || (e.altKey && (e.key === "f" || e.key === "F"))) {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if (e.altKey && (e.key === "t" || e.key === "T")) {
+        e.preventDefault();
+        setIsTablesCollapsed((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [toggleFullscreen]);
+
   const [sendingKot, setSendingKot] = React.useState(false);
   const [guestCount, setGuestCount] = React.useState<number>(2);
   const [waiter, setWaiter] = React.useState<string>("");
   const [orderNotes, setOrderNotes] = React.useState<string>("");
+
+  // Per-Table & Per-Mode Cart Isolation State
+  const [tableCarts, setTableCarts] = React.useState<Record<string, TableCartState>>({});
+  const tableCartsRef = React.useRef<Record<string, TableCartState>>({});
+  tableCartsRef.current = tableCarts;
+
+  const selectedTableRef = React.useRef<PosTable | null>(selectedTable);
+  selectedTableRef.current = selectedTable;
+
+  const orderModeRef = React.useRef(orderMode);
+  orderModeRef.current = orderMode;
+
+  const orderLinesRef = React.useRef<OrderLine[]>(orderLines);
+  orderLinesRef.current = orderLines;
+
+  const waiterRef = React.useRef(waiter);
+  waiterRef.current = waiter;
+
+  const orderNotesRef = React.useRef(orderNotes);
+  orderNotesRef.current = orderNotes;
+
+  const tokenNumberRef = React.useRef(tokenNumber);
+  tokenNumberRef.current = tokenNumber;
+
+  const customerPhoneRef = React.useRef(customerPhone);
+  customerPhoneRef.current = customerPhone;
+
+  const deliveryPartnerRef = React.useRef(deliveryPartner);
+  deliveryPartnerRef.current = deliveryPartner;
+
+  const deliveryAddressRef = React.useRef(deliveryAddress);
+  deliveryAddressRef.current = deliveryAddress;
+
+  const deliveryChargeRef = React.useRef(deliveryCharge);
+  deliveryChargeRef.current = deliveryCharge;
+
+  const getCartKey = React.useCallback(
+    (table: PosTable | null, mode: "dine-in" | "takeaway" | "delivery") => {
+      if (mode === "dine-in" && table) {
+        return `table_${table.id}`;
+      }
+      return `mode_${mode}`;
+    },
+    []
+  );
+
+  const handleClearCurrentCart = React.useCallback(() => {
+    const key = getCartKey(selectedTableRef.current, orderModeRef.current);
+    setOrderLines([]);
+    setCurrentBill(null);
+    setOrderNotes("");
+    setWaiter("");
+    setTableCarts((prev) => {
+      const updated = { ...prev };
+      delete updated[key];
+      tableCartsRef.current = updated;
+      if (selectedCompany?.id) {
+        try {
+          localStorage.setItem(
+            `pos_restaurant_table_carts_${selectedCompany.id}`,
+            JSON.stringify(updated)
+          );
+        } catch {}
+      }
+      return updated;
+    });
+    setTokenNumber("");
+    setCustomerPhone("");
+    setDeliveryAddress("");
+    setDeliveryCharge(0);
+    toast.info("Cart cleared");
+  }, [getCartKey, selectedCompany?.id]);
+
+  const handleSwitchOrderMode = React.useCallback(
+    (newMode: "dine-in" | "takeaway" | "delivery") => {
+      if (newMode === orderMode && (newMode !== "dine-in" || selectedTable)) return;
+
+      // 1. Save current cart before switching
+      const prevKey = getCartKey(selectedTableRef.current, orderModeRef.current);
+      const prevLines = orderLinesRef.current;
+      const prevWaiter = waiterRef.current;
+      const prevNotes = orderNotesRef.current;
+
+      const latestCarts = { ...tableCartsRef.current };
+      if (prevLines.length > 0 || prevWaiter || prevNotes) {
+        latestCarts[prevKey] = {
+          orderLines: prevLines,
+          waiter: prevWaiter,
+          orderNotes: prevNotes,
+          customerPhone: customerPhoneRef.current,
+          deliveryPartner: deliveryPartnerRef.current,
+          deliveryAddress: deliveryAddressRef.current,
+          deliveryCharge: deliveryChargeRef.current,
+          tokenNumber: tokenNumberRef.current,
+        };
+      } else {
+        delete latestCarts[prevKey];
+      }
+      setTableCarts(latestCarts);
+      tableCartsRef.current = latestCarts;
+      if (selectedCompany?.id) {
+        try {
+          localStorage.setItem(
+            `pos_restaurant_table_carts_${selectedCompany.id}`,
+            JSON.stringify(latestCarts)
+          );
+        } catch {}
+      }
+
+      // 2. Set new mode
+      setOrderMode(newMode);
+      if (newMode !== "dine-in") {
+        setSelectedTable(null);
+        setCurrentBill(null);
+      }
+
+      // 3. Restore target mode cart
+      const nextKey =
+        newMode === "dine-in" && selectedTableRef.current
+          ? `table_${selectedTableRef.current.id}`
+          : `mode_${newMode}`;
+      const targetDraft = latestCarts[nextKey];
+      setOrderLines(targetDraft?.orderLines ?? []);
+      setWaiter(targetDraft?.waiter ?? "");
+      setOrderNotes(targetDraft?.orderNotes ?? "");
+      setTokenNumber(targetDraft?.tokenNumber ?? "");
+      setCustomerPhone(targetDraft?.customerPhone ?? "");
+      setDeliveryAddress(targetDraft?.deliveryAddress ?? "");
+      setDeliveryCharge(targetDraft?.deliveryCharge ?? 0);
+      if (targetDraft?.deliveryPartner) {
+        setDeliveryPartner(targetDraft.deliveryPartner);
+      }
+    },
+    [getCartKey, orderMode, selectedCompany?.id, selectedTable]
+  );
   const [isPaymentOpen, setIsPaymentOpen] = React.useState(false);
   const [idempotencyKey, setIdempotencyKey] = React.useState<string | null>(null);
   const [checkingOut, setCheckingOut] = React.useState(false);
-  const { data: openSessions } = useGetMyOpenPosSessionsQuery();
+  const { data: openSessions, refetch: refetchSessions } = useGetMyOpenPosSessionsQuery();
   const session = openSessions?.[0] ?? null;
   const [isSessionModalOpen, setIsSessionModalOpen] = React.useState(false);
+  const [isCloseSessionOpen, setIsCloseSessionOpen] = React.useState(false);
   const [sessionRegisterId, setSessionRegisterId] = React.useState<string>("");
   const [openingCashAmount, setOpeningCashAmount] = React.useState<string>("0");
   const { data: registersData } = useGetPosRegistersQuery({ status: "ACTIVE", size: 50 });
+  const activeBranchId = React.useMemo(() => {
+    const reg = registersData?.content.find((r) => r.id === session?.registerId);
+    return session?.branchId ?? reg?.branchId ?? null;
+  }, [registersData, session]);
   const [openPosSession, { isLoading: isOpeningSession }] = useOpenPosSessionMutation();
 
   const handleOpenSessionSubmit = async (e: React.FormEvent) => {
@@ -262,8 +582,51 @@ export default function RestaurantPosTerminalPage() {
   const [customDiscountValue, setCustomDiscountValue] = React.useState<string>("");
   const [discountReason, setDiscountReason] = React.useState<string>("");
   const [applyServiceCharge, setApplyServiceCharge] = React.useState<boolean>(true);
-  const [applyVat, setApplyVat] = React.useState<boolean>(true);
+  const [applyVat, setApplyVat] = React.useState<boolean>(false);
+
+  const [posConfig, setPosConfig] = React.useState<{
+    serviceChargePercent?: number;
+    enabledPaymentMethods?: string | null;
+    cashRounding?: boolean;
+    tipHandling?: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    setApplyVat(isCompanyVatRegistered);
+  }, [isCompanyVatRegistered]);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = React.useState<PosPaymentMethod>("CASH");
+
+  const availablePaymentMethods = React.useMemo(() => {
+    const rawList = [
+      { id: "CASH" as const, label: "Cash", icon: Banknote },
+      { id: "DIGITAL_WALLET" as const, label: "Fonepay / QR", icon: Wallet },
+      { id: "CARD" as const, label: "Card", icon: CreditCard },
+      { id: "ROOM_CHARGE" as const, label: "Room Charge", icon: Building2 },
+      { id: "SPLIT" as const, label: "Split", icon: Split },
+    ];
+    if (!posConfig?.enabledPaymentMethods) {
+      return rawList;
+    }
+    const enabled = posConfig.enabledPaymentMethods
+      .split(",")
+      .map((s) => s.trim().toUpperCase());
+    const filtered = rawList.filter(
+      (m) =>
+        enabled.includes(m.id) ||
+        (enabled.includes("OTHER") && (m.id === "ROOM_CHARGE" || m.id === "SPLIT"))
+    );
+    return filtered.length > 0 ? filtered : rawList;
+  }, [posConfig?.enabledPaymentMethods]);
+
+  React.useEffect(() => {
+    const firstMethod = availablePaymentMethods[0];
+    if (
+      firstMethod &&
+      !availablePaymentMethods.some((m) => m.id === selectedPaymentMethod)
+    ) {
+      setSelectedPaymentMethod(firstMethod.id);
+    }
+  }, [availablePaymentMethods, selectedPaymentMethod]);
   const [amountTenderedInput, setAmountTenderedInput] = React.useState<string>("");
   const [settlementRef, setSettlementRef] = React.useState<string>("");
   const [roomNumber, setRoomNumber] = React.useState<string>("");
@@ -278,21 +641,21 @@ export default function RestaurantPosTerminalPage() {
   const [isReceiptDialogOpen, setIsReceiptDialogOpen] = React.useState<boolean>(false);
 
   const { data: quickItems } = useGetPosQuickItemGridQuery(0);
-  const { data: catalogData } = useGetActiveItemsQuery({ size: 100 });
+  const { data: catalogData } = useGetSellableItemsQuery({ size: 200 });
   const [selectedCategory, setSelectedCategory] = React.useState<string>("ALL");
   const [scanItem] = useLazyScanPosItemQuery();
 
   const loadTables = React.useCallback(async () => {
     setLoadingTables(true);
     try {
-      const res = await posRestaurantService.listTables();
+      const res = await posRestaurantService.listTables(activeBranchId);
       setTables(res.data ?? []);
     } catch {
       toast.error("Failed to load tables");
     } finally {
       setLoadingTables(false);
     }
-  }, []);
+  }, [activeBranchId]);
 
   const loadKitchenOrders = React.useCallback(async (tableId: number) => {
     try {
@@ -303,56 +666,157 @@ export default function RestaurantPosTerminalPage() {
     }
   }, []);
 
-  const loadCurrentBill = React.useCallback(async (tableId: number) => {
-    setLoadingBill(true);
-    try {
-      const res = await posRestaurantService.getTableCurrentBill(tableId);
-      const bill = res.data ?? null;
-      setCurrentBill(bill);
-      if (bill && bill.lines.length > 0) {
-        setOrderLines(
-          bill.lines.map((l) => ({
-            itemId: l.itemId,
-            name: l.itemName,
-            price: l.unitPrice - (l.modifierPrice || 0),
-            qty: l.quantity,
-            isExistingKot: true,
-            station: l.station || undefined,
-            modifiers: l.modifiers || undefined,
-            modifierPrice: l.modifierPrice || 0,
-          }))
-        );
-        if (bill.waiter) {
+  const loadCurrentBill = React.useCallback(
+    async (tableId: number, cachedDraft?: TableCartState) => {
+      setLoadingBill(true);
+      try {
+        const res = await posRestaurantService.getTableCurrentBill(tableId);
+        const bill = res.data ?? null;
+        setCurrentBill(bill);
+
+        const kotLines: OrderLine[] =
+          bill && bill.lines.length > 0
+            ? bill.lines.map((l) => {
+                const catItem = catalogData?.content?.find((it) => it.id === l.itemId);
+                return {
+                  itemId: l.itemId,
+                  name: l.itemName,
+                  price: l.unitPrice - (l.modifierPrice || 0),
+                  qty: l.quantity,
+                  isExistingKot: true,
+                  station: l.station || undefined,
+                  modifiers: l.modifiers || undefined,
+                  modifierPrice: l.modifierPrice || 0,
+                  taxabilityType: isCompanyVatRegistered
+                    ? l.taxabilityType || catItem?.taxabilityType || "TAXABLE"
+                    : "EXEMPT",
+                  vatRate:
+                    isCompanyVatRegistered &&
+                    (l.taxabilityType || catItem?.taxabilityType || "TAXABLE") === "TAXABLE"
+                      ? catItem?.vatRate ?? 13
+                      : 0,
+                };
+              })
+            : [];
+
+        // Check draft lines for this table (items added to cart that haven't been fired to KOT yet)
+        const draft = cachedDraft ?? tableCartsRef.current[`table_${tableId}`];
+        const draftLines = (draft?.orderLines ?? []).filter((l) => !l.isExistingKot);
+
+        // Combined KOT lines and uncommitted draft lines
+        const mergedLines = [...kotLines, ...draftLines];
+        setOrderLines(mergedLines);
+
+        if (draft?.waiter) {
+          setWaiter(draft.waiter);
+        } else if (bill?.waiter) {
           setWaiter(bill.waiter);
         }
-      } else {
-        setCurrentBill(null);
-        setOrderLines([]);
+
+        if (draft?.orderNotes) {
+          setOrderNotes(draft.orderNotes);
+        }
+      } catch {
+        // Fallback to draft lines if backend request fails
+        const draft = cachedDraft ?? tableCartsRef.current[`table_${tableId}`];
+        if (draft?.orderLines && draft.orderLines.length > 0) {
+          setOrderLines(draft.orderLines);
+          if (draft.waiter) setWaiter(draft.waiter);
+          if (draft.orderNotes) setOrderNotes(draft.orderNotes);
+        } else {
+          setCurrentBill(null);
+          setOrderLines([]);
+        }
+      } finally {
+        setLoadingBill(false);
       }
-    } catch {
-      setCurrentBill(null);
-    } finally {
-      setLoadingBill(false);
-    }
-  }, []);
+    },
+    [catalogData?.content, isCompanyVatRegistered]
+  );
 
   const handleSelectTable = React.useCallback(
-    (table: PosTable) => {
+    async (table: PosTable) => {
+      // 1. Synchronously persist current cart before switching
+      const prevKey = getCartKey(selectedTableRef.current, orderModeRef.current);
+      const prevLines = orderLinesRef.current;
+      const prevWaiter = waiterRef.current;
+      const prevNotes = orderNotesRef.current;
+      const prevPhone = customerPhoneRef.current;
+      const prevPartner = deliveryPartnerRef.current;
+      const prevAddress = deliveryAddressRef.current;
+      const prevCharge = deliveryChargeRef.current;
+      const prevToken = tokenNumberRef.current;
+
+      const latestCarts = { ...tableCartsRef.current };
+      if (prevLines.length > 0 || prevWaiter || prevNotes) {
+        latestCarts[prevKey] = {
+          orderLines: prevLines,
+          waiter: prevWaiter,
+          orderNotes: prevNotes,
+          customerPhone: prevPhone,
+          deliveryPartner: prevPartner,
+          deliveryAddress: prevAddress,
+          deliveryCharge: prevCharge,
+          tokenNumber: prevToken,
+        };
+      } else {
+        delete latestCarts[prevKey];
+      }
+      setTableCarts(latestCarts);
+      tableCartsRef.current = latestCarts;
+      if (selectedCompany?.id) {
+        try {
+          localStorage.setItem(
+            `pos_restaurant_table_carts_${selectedCompany.id}`,
+            JSON.stringify(latestCarts)
+          );
+        } catch {}
+      }
+
+      // 2. Set new table and mode
       setSelectedTable(table);
       setOrderMode("dine-in");
+
+      // 3. Immediately switch cart to target table's cached draft to prevent race conditions
+      const targetDraft = latestCarts[`table_${table.id}`];
+      setOrderLines(targetDraft?.orderLines ?? []);
+      setWaiter(targetDraft?.waiter ?? "");
+      setOrderNotes(targetDraft?.orderNotes ?? "");
+
+      // 4. Load kitchen orders and current bill from server (and merge with target draft)
       loadKitchenOrders(table.id);
-      loadCurrentBill(table.id);
+      await loadCurrentBill(table.id, targetDraft);
+
       if (typeof window !== "undefined" && window.innerWidth < 1024) {
         setMobileSection("menu");
       }
     },
-    [loadKitchenOrders, loadCurrentBill]
+    [getCartKey, loadKitchenOrders, loadCurrentBill, selectedCompany?.id]
   );
 
   const loadKds = React.useCallback(async () => {
     try {
       const res = await posRestaurantService.listAllKitchenOrders(kdsStationFilter);
       const orders = res.data ?? [];
+
+      // Detect newly arrived KOT tickets to chime alert the kitchen
+      if (isKdsInitializedRef.current) {
+        const newOrders = orders.filter(
+          (o) => o.status === "PENDING" && !knownKdsOrderIdsRef.current.has(o.id)
+        );
+        if (newOrders.length > 0) {
+          if (kdsSoundEnabled) {
+            playKitchenChime();
+          }
+          const sample = newOrders[0];
+          const ticketLabel = sample ? (sample.kotNumber || `KOT #${sample.id}`) : "Order";
+          toast.info(`🔔 New Kitchen Order! ${ticketLabel} received (${newOrders.length} new)`);
+        }
+      } else {
+        isKdsInitializedRef.current = true;
+      }
+      knownKdsOrderIdsRef.current = new Set(orders.map((o) => o.id));
+
       setKdsOrders(orders);
       const linesMap: Record<number, KitchenOrderLine[]> = {};
       await Promise.all(
@@ -369,7 +833,7 @@ export default function RestaurantPosTerminalPage() {
     } catch {
       toast.error("Failed to load kitchen orders");
     }
-  }, [kdsStationFilter]);
+  }, [kdsStationFilter, kdsSoundEnabled, playKitchenChime]);
 
   const loadModifierPresets = React.useCallback(async () => {
     try {
@@ -393,11 +857,20 @@ export default function RestaurantPosTerminalPage() {
     axiosInstance
       .get("/pos/company-config", { params: { tenantId, companyId } })
       .then((res) => {
-        if (res.data?.restaurantSettings) {
-          try {
-            setSettings(JSON.parse(res.data.restaurantSettings));
-          } catch {
-            // keep defaults
+        if (res.data) {
+          setPosConfig({
+            serviceChargePercent: res.data.serviceChargePercent,
+            enabledPaymentMethods: res.data.enabledPaymentMethods,
+            cashRounding: res.data.cashRounding,
+            tipHandling: res.data.tipHandling,
+          });
+          if (res.data.restaurantSettings) {
+            try {
+              const parsed = JSON.parse(res.data.restaurantSettings);
+              setSettings((prev) => ({ ...prev, ...parsed }));
+            } catch {
+              // keep defaults
+            }
           }
         }
       })
@@ -407,11 +880,33 @@ export default function RestaurantPosTerminalPage() {
   }, [selectedCompany?.id, tenantId]);
 
   React.useEffect(() => {
+    if (orderMode === "dine-in" && settings.dineIn === false) {
+      if (settings.takeaway !== false) {
+        handleSwitchOrderMode("takeaway");
+      } else if (settings.delivery === true) {
+        handleSwitchOrderMode("delivery");
+      }
+    } else if (orderMode === "takeaway" && settings.takeaway === false) {
+      if (settings.dineIn !== false) {
+        handleSwitchOrderMode("dine-in");
+      } else if (settings.delivery === true) {
+        handleSwitchOrderMode("delivery");
+      }
+    } else if (orderMode === "delivery" && !settings.delivery) {
+      if (settings.dineIn !== false) {
+        handleSwitchOrderMode("dine-in");
+      } else if (settings.takeaway !== false) {
+        handleSwitchOrderMode("takeaway");
+      }
+    }
+  }, [settings.dineIn, settings.takeaway, settings.delivery]);
+
+  React.useEffect(() => {
     if (activeTab === "kds") {
       loadKds();
       const interval = setInterval(() => {
         loadKds();
-      }, 10000);
+      }, 5000);
       return () => clearInterval(interval);
     }
   }, [activeTab, loadKds]);
@@ -441,56 +936,89 @@ export default function RestaurantPosTerminalPage() {
     };
   }, []);
 
-  // Restore local draft cart if present on load / company switch
+  // Restore per-table and mode draft carts on company load
   React.useEffect(() => {
     if (!selectedCompany?.id) return;
-    const storageKey = `pos_restaurant_draft_${selectedCompany.id}`;
+    const storageKey = `pos_restaurant_table_carts_${selectedCompany.id}`;
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.orderLines) && parsed.orderLines.length > 0 && orderLines.length === 0 && !selectedTable) {
-          setOrderLines(parsed.orderLines);
-          if (parsed.orderMode) setOrderMode(parsed.orderMode);
-          if (parsed.tokenNumber) setTokenNumber(parsed.tokenNumber);
-          if (parsed.customerPhone) setCustomerPhone(parsed.customerPhone);
-          if (parsed.deliveryPartner) setDeliveryPartner(parsed.deliveryPartner);
-          if (parsed.deliveryAddress) setDeliveryAddress(parsed.deliveryAddress);
-          if (parsed.deliveryCharge) setDeliveryCharge(parsed.deliveryCharge);
-          toast.info("Restored uncommitted draft cart from local backup");
+        if (parsed && typeof parsed === "object") {
+          setTableCarts(parsed);
+          tableCartsRef.current = parsed;
+
+          // If currently in a mode or table, restore its lines
+          const initialKey = getCartKey(selectedTableRef.current, orderModeRef.current);
+          if (parsed[initialKey]?.orderLines && orderLinesRef.current.length === 0) {
+            setOrderLines(parsed[initialKey].orderLines);
+            if (parsed[initialKey].waiter) setWaiter(parsed[initialKey].waiter);
+            if (parsed[initialKey].orderNotes) setOrderNotes(parsed[initialKey].orderNotes);
+          }
         }
       }
     } catch {
       // ignore
     }
-  }, [selectedCompany?.id]);
+  }, [selectedCompany?.id, getCartKey]);
 
-  // Persist local draft cart on change
+  // Synchronize active cart changes into tableCarts & localStorage
   React.useEffect(() => {
     if (!selectedCompany?.id) return;
-    const storageKey = `pos_restaurant_draft_${selectedCompany.id}`;
-    try {
-      const pendingUnsaved = orderLines.filter((l) => !l.isExistingKot);
-      if (pendingUnsaved.length > 0) {
-        localStorage.setItem(
-          storageKey,
-          JSON.stringify({
-            orderLines: pendingUnsaved,
-            orderMode,
-            tokenNumber,
-            customerPhone,
-            deliveryPartner,
-            deliveryAddress,
-            deliveryCharge,
-          })
-        );
-      } else {
-        localStorage.removeItem(storageKey);
+    const key = getCartKey(selectedTable, orderMode);
+    setTableCarts((prev) => {
+      const existing = prev[key];
+      if (
+        existing &&
+        existing.orderLines === orderLines &&
+        existing.waiter === waiter &&
+        existing.orderNotes === orderNotes &&
+        existing.customerPhone === customerPhone &&
+        existing.deliveryPartner === deliveryPartner &&
+        existing.deliveryAddress === deliveryAddress &&
+        existing.deliveryCharge === deliveryCharge &&
+        existing.tokenNumber === tokenNumber
+      ) {
+        return prev;
       }
-    } catch {
-      // ignore
-    }
-  }, [orderLines, orderMode, tokenNumber, customerPhone, deliveryPartner, deliveryAddress, deliveryCharge, selectedCompany?.id]);
+      const updated = { ...prev };
+      if (orderLines.length > 0 || waiter || orderNotes || customerPhone || deliveryAddress) {
+        updated[key] = {
+          orderLines,
+          waiter,
+          orderNotes,
+          customerPhone,
+          deliveryPartner,
+          deliveryAddress,
+          deliveryCharge,
+          tokenNumber,
+        };
+      } else {
+        delete updated[key];
+      }
+      tableCartsRef.current = updated;
+      try {
+        localStorage.setItem(
+          `pos_restaurant_table_carts_${selectedCompany.id}`,
+          JSON.stringify(updated)
+        );
+      } catch {}
+      return updated;
+    });
+  }, [
+    orderLines,
+    waiter,
+    orderNotes,
+    customerPhone,
+    deliveryPartner,
+    deliveryAddress,
+    deliveryCharge,
+    tokenNumber,
+    selectedTable,
+    orderMode,
+    selectedCompany?.id,
+    getCartKey,
+  ]);
 
   const floors = React.useMemo(() => {
     const sections = new Set<string>();
@@ -511,11 +1039,26 @@ export default function RestaurantPosTerminalPage() {
       defaultPrice: number | null;
       category: string;
       isQuickItem: boolean;
+      taxabilityType?: string | null;
+      vatRate?: number | null;
+      defaultCourse: number;
     }> = [];
     const seenIds = new Set<number>();
 
     (quickItems ?? []).forEach((q) => {
+      const catItem = catalogData?.content?.find((it) => it.id === q.itemId);
+      // Skip non-sellable raw materials or consumables if mistakenly mapped
+      if (
+        catItem &&
+        (catItem.isSellable === false ||
+          catItem.itemType === "RAW_MATERIAL" ||
+          catItem.itemType === "CONSUMABLE")
+      ) {
+        return;
+      }
       seenIds.add(q.itemId);
+      const taxability = catItem?.taxabilityType ?? "TAXABLE";
+      const isTaxable = isCompanyVatRegistered && taxability === "TAXABLE";
       list.push({
         id: `quick-${q.id}`,
         itemId: q.itemId,
@@ -525,26 +1068,41 @@ export default function RestaurantPosTerminalPage() {
         defaultPrice: q.defaultPrice,
         category: "Quick Picks",
         isQuickItem: true,
+        taxabilityType: isCompanyVatRegistered ? taxability : "EXEMPT",
+        vatRate: isTaxable ? (catItem?.vatRate ?? 13) : 0,
+        defaultCourse: resolveDefaultCourse(catItem?.categoryName, q.itemName),
       });
     });
 
-    (catalogData?.content ?? []).forEach((it) => {
-      if (!seenIds.has(it.id)) {
-        list.push({
-          id: `catalog-${it.id}`,
-          itemId: it.id,
-          itemName: it.nameEn,
-          itemCode: it.sku,
-          uomCode: it.uomCode,
-          defaultPrice: it.sellingPrice,
-          category: it.categoryName || "General",
-          isQuickItem: false,
-        });
-      }
-    });
+    (catalogData?.content ?? [])
+      .filter(
+        (it) =>
+          it.isSellable !== false &&
+          it.itemType !== "RAW_MATERIAL" &&
+          it.itemType !== "CONSUMABLE"
+      )
+      .forEach((it) => {
+        if (!seenIds.has(it.id)) {
+          const taxability = it.taxabilityType ?? "TAXABLE";
+          const isTaxable = isCompanyVatRegistered && taxability === "TAXABLE";
+          list.push({
+            id: `catalog-${it.id}`,
+            itemId: it.id,
+            itemName: it.nameEn,
+            itemCode: it.sku,
+            uomCode: it.uomCode,
+            defaultPrice: it.sellingPrice,
+            category: it.categoryName || "General",
+            isQuickItem: false,
+            taxabilityType: isCompanyVatRegistered ? taxability : "EXEMPT",
+            vatRate: isTaxable ? (it.vatRate ?? 13) : 0,
+            defaultCourse: resolveDefaultCourse(it.categoryName, it.nameEn),
+          });
+        }
+      });
 
     return list;
-  }, [quickItems, catalogData?.content]);
+  }, [quickItems, catalogData?.content, isCompanyVatRegistered]);
 
   const categories = React.useMemo(() => {
     const cats = new Set<string>();
@@ -574,35 +1132,55 @@ export default function RestaurantPosTerminalPage() {
     });
   }, [displayItems, search, selectedCategory]);
 
-  if (!capabilities.orderTypes || !capabilities.serviceSelection) {
-    return (
-      <div className="container mx-auto p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Restaurant POS not available</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-muted-foreground">
-              This company is not configured for restaurant operations.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  const addToOrder = async (item: { itemId: number; itemName: string; itemCode: string; defaultPrice: number | null }) => {
+  const addToOrder = async (item: {
+    itemId: number;
+    itemName: string;
+    itemCode: string;
+    defaultPrice: number | null;
+    taxabilityType?: string | null;
+    vatRate?: number | null;
+    defaultCourse?: number;
+  }) => {
     let price = item.defaultPrice;
+    let taxType = item.taxabilityType || "TAXABLE";
+    let vRate = item.vatRate;
     if (price == null) {
       try {
         const scanned = await scanItem(item.itemCode).unwrap();
         price = scanned.unitPrice;
+        taxType = scanned.vatType;
+        vRate = scanned.vatRate;
       } catch {
         price = 0;
       }
     }
+    const isTaxable = isCompanyVatRegistered && taxType === "TAXABLE";
+    if (!isTaxable) {
+      vRate = 0;
+      if (!isCompanyVatRegistered) {
+        taxType = "EXEMPT";
+      }
+    }
+    const targetCourse = item.defaultCourse || 1;
+
+    // Auto-occupy if table was currently marked FREE
+    if (selectedTable && selectedTable.status === "FREE") {
+      posRestaurantService.occupy(selectedTable.id).then((res) => {
+        const updated: PosTable = {
+          ...selectedTable,
+          status: "OCCUPIED" as const,
+          currentSessionId: res.data?.id ?? selectedTable.currentSessionId,
+        };
+        setSelectedTable(updated);
+        selectedTableRef.current = updated;
+        loadTables();
+      }).catch(() => {});
+    }
+
     setOrderLines((prev) => {
-      const existing = prev.find((l) => l.itemId === item.itemId && !l.isExistingKot && !l.modifiers);
+      const existing = prev.find(
+        (l) => l.itemId === item.itemId && !l.isExistingKot && !l.modifiers
+      );
       if (existing) {
         return prev.map((l) => (l === existing ? { ...l, qty: l.qty + 1 } : l));
       }
@@ -614,8 +1192,10 @@ export default function RestaurantPosTerminalPage() {
           price: price ?? 0,
           qty: 1,
           isExistingKot: false,
-          course: selectedCourse,
+          course: targetCourse,
           modifierPrice: 0,
+          taxabilityType: taxType,
+          vatRate: vRate,
         },
       ];
     });
@@ -636,6 +1216,20 @@ export default function RestaurantPosTerminalPage() {
   // Subtotal incorporates modifierPrice add-ons
   const rawSubtotal = orderLines.reduce((s, l) => s + (l.price + (l.modifierPrice || 0)) * l.qty, 0);
 
+  // Partition into taxable vs non-taxable base based on company VAT status and item taxability
+  let taxableSubtotal = 0;
+  let nonTaxableSubtotal = 0;
+
+  orderLines.forEach((line) => {
+    const lineTotal = (line.price + (line.modifierPrice || 0)) * line.qty;
+    const taxType = (line.taxabilityType || "TAXABLE").toUpperCase();
+    if (isCompanyVatRegistered && taxType === "TAXABLE") {
+      taxableSubtotal += lineTotal;
+    } else {
+      nonTaxableSubtotal += lineTotal;
+    }
+  });
+
   // Live Hospitality Calculation
   let computedDiscount = 0;
   if (discountType === "5%") computedDiscount = rawSubtotal * 0.05;
@@ -644,12 +1238,35 @@ export default function RestaurantPosTerminalPage() {
   else if (discountType === "CUSTOM") computedDiscount = Number(customDiscountValue) || 0;
   computedDiscount = Math.min(computedDiscount, rawSubtotal);
 
-  const netAfterDiscount = Math.max(0, rawSubtotal - computedDiscount);
-  const serviceChargeAmount = applyServiceCharge ? netAfterDiscount * 0.10 : 0;
-  const taxableBase = netAfterDiscount + serviceChargeAmount;
-  const vatAmount = applyVat ? taxableBase * 0.13 : 0;
+  const taxableRatio = rawSubtotal > 0 ? taxableSubtotal / rawSubtotal : 0;
+  const discountOnTaxable = computedDiscount * taxableRatio;
+  const netTaxableAfterDiscount = Math.max(0, taxableSubtotal - discountOnTaxable);
+  const netNonTaxableAfterDiscount = Math.max(0, nonTaxableSubtotal - (computedDiscount - discountOnTaxable));
+  const netAfterDiscount = netTaxableAfterDiscount + netNonTaxableAfterDiscount;
+
+  const configuredScPercent =
+    posConfig?.serviceChargePercent != null ? Number(posConfig.serviceChargePercent) : 10;
+  const serviceChargeAmount =
+    applyServiceCharge && configuredScPercent > 0
+      ? Math.round(((netAfterDiscount * configuredScPercent) / 100) * 100) / 100
+      : 0;
+
+  let vatAmount = 0;
+  let taxableBase = 0;
+  if (isCompanyVatRegistered && applyVat && taxableSubtotal > 0) {
+    const serviceChargeOnTaxable = netAfterDiscount > 0
+      ? serviceChargeAmount * (netTaxableAfterDiscount / netAfterDiscount)
+      : 0;
+    taxableBase = netTaxableAfterDiscount + serviceChargeOnTaxable;
+    vatAmount = Math.round(taxableBase * 0.13 * 100) / 100;
+  }
+
   const effectiveDeliveryCharge = orderMode === "delivery" ? Number(deliveryCharge) || 0 : 0;
-  const finalPayableTotal = Math.round((taxableBase + vatAmount + effectiveDeliveryCharge) * 100) / 100;
+  const unroundedPayableTotal =
+    Math.round((netAfterDiscount + serviceChargeAmount + vatAmount + effectiveDeliveryCharge) * 100) / 100;
+  const applyCashRounding = (posConfig?.cashRounding ?? true) && selectedPaymentMethod === "CASH";
+  const finalPayableTotal = applyCashRounding ? Math.round(unroundedPayableTotal) : unroundedPayableTotal;
+  const cashRoundingDifference = Math.round((finalPayableTotal - unroundedPayableTotal) * 100) / 100;
 
   // Tender & change calculations
   const tenderedVal = Number(amountTenderedInput);
@@ -738,11 +1355,16 @@ export default function RestaurantPosTerminalPage() {
   const handleOccupy = async () => {
     if (!selectedTable) return;
     try {
-      await posRestaurantService.occupy(selectedTable.id);
+      const res = await posRestaurantService.occupy(selectedTable.id);
       toast.success(`Table ${selectedTable.tableNumber} occupied`);
+      const updated: PosTable = {
+        ...selectedTable,
+        status: "OCCUPIED" as const,
+        currentSessionId: res.data?.id ?? selectedTable.currentSessionId,
+      };
+      setSelectedTable(updated);
+      selectedTableRef.current = updated;
       await loadTables();
-      const updated = tables.find((t) => t.id === selectedTable.id);
-      if (updated) setSelectedTable(updated);
     } catch {
       toast.error("Failed to occupy table");
     }
@@ -753,7 +1375,23 @@ export default function RestaurantPosTerminalPage() {
     try {
       await posRestaurantService.free(selectedTable.id);
       toast.success(`Table ${selectedTable.tableNumber} freed`);
+      const freeKey = `table_${selectedTable.id}`;
+      setTableCarts((prev) => {
+        const updated = { ...prev };
+        delete updated[freeKey];
+        tableCartsRef.current = updated;
+        if (selectedCompany?.id) {
+          try {
+            localStorage.setItem(
+              `pos_restaurant_table_carts_${selectedCompany.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {}
+        }
+        return updated;
+      });
       setSelectedTable(null);
+      selectedTableRef.current = null;
       setCurrentBill(null);
       setOrderLines([]);
       await loadTables();
@@ -765,8 +1403,11 @@ export default function RestaurantPosTerminalPage() {
   const handleMarkOrdered = async () => {
     if (!selectedTable) return;
     try {
-      await posRestaurantService.markOrdered(selectedTable.id);
+      const res = await posRestaurantService.markOrdered(selectedTable.id);
       toast.success("Table marked ordered");
+      const updated = res.data ?? { ...selectedTable, status: "ORDERED" as const };
+      setSelectedTable(updated);
+      selectedTableRef.current = updated;
       await loadTables();
     } catch {
       toast.error("Failed to update table");
@@ -776,8 +1417,11 @@ export default function RestaurantPosTerminalPage() {
   const handleMarkCleaning = async () => {
     if (!selectedTable) return;
     try {
-      await posRestaurantService.markCleaning(selectedTable.id);
+      const res = await posRestaurantService.markCleaning(selectedTable.id);
       toast.success("Table marked cleaning");
+      const updated = res.data ?? { ...selectedTable, status: "CLEANING" as const };
+      setSelectedTable(updated);
+      selectedTableRef.current = updated;
       await loadTables();
     } catch {
       toast.error("Failed to update table");
@@ -786,7 +1430,7 @@ export default function RestaurantPosTerminalPage() {
 
   const handleBootstrapTables = async () => {
     try {
-      const res = await posRestaurantService.bootstrapTables();
+      const res = await posRestaurantService.bootstrapTables(activeBranchId);
       toast.success(`Bootstrapped ${res.data?.length ?? 10} default tables`);
       await loadTables();
     } catch {
@@ -819,10 +1463,16 @@ export default function RestaurantPosTerminalPage() {
     setSavingTable(true);
     try {
       if (editingTableId != null) {
-        await posRestaurantService.updateTable(editingTableId, tableForm);
+        await posRestaurantService.updateTable(editingTableId, {
+          ...tableForm,
+          branchId: activeBranchId ?? undefined,
+        });
         toast.success("Table updated");
       } else {
-        await posRestaurantService.createTable(tableForm);
+        await posRestaurantService.createTable({
+          ...tableForm,
+          branchId: activeBranchId ?? undefined,
+        });
         toast.success("Table created");
       }
       setIsTableModalOpen(false);
@@ -840,8 +1490,24 @@ export default function RestaurantPosTerminalPage() {
     try {
       await posRestaurantService.deleteTable(tableId);
       toast.success("Table deleted");
+      const delKey = `table_${tableId}`;
+      setTableCarts((prev) => {
+        const updated = { ...prev };
+        delete updated[delKey];
+        tableCartsRef.current = updated;
+        if (selectedCompany?.id) {
+          try {
+            localStorage.setItem(
+              `pos_restaurant_table_carts_${selectedCompany.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {}
+        }
+        return updated;
+      });
       if (selectedTable?.id === tableId) {
         setSelectedTable(null);
+        selectedTableRef.current = null;
         setCurrentBill(null);
         setOrderLines([]);
       }
@@ -861,12 +1527,34 @@ export default function RestaurantPosTerminalPage() {
       toast.success(`Table ${selectedTable.tableNumber} shifted successfully`);
       setIsTransferOpen(false);
       setTargetTransferTableId("");
+
+      const fromKey = `table_${selectedTable.id}`;
+      const toKey = `table_${toId}`;
+      setTableCarts((prev) => {
+        const updated = { ...prev };
+        if (updated[fromKey]) {
+          updated[toKey] = updated[fromKey];
+          delete updated[fromKey];
+        }
+        tableCartsRef.current = updated;
+        if (selectedCompany?.id) {
+          try {
+            localStorage.setItem(
+              `pos_restaurant_table_carts_${selectedCompany.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {}
+        }
+        return updated;
+      });
+
       await loadTables();
       const updatedTarget = tables.find((t) => t.id === toId);
       if (updatedTarget) {
         handleSelectTable(updatedTarget);
       } else {
         setSelectedTable(null);
+        selectedTableRef.current = null;
         setCurrentBill(null);
       }
     } catch (err: unknown) {
@@ -886,12 +1574,40 @@ export default function RestaurantPosTerminalPage() {
       toast.success(`Table ${selectedTable.tableNumber} merged successfully`);
       setIsMergeOpen(false);
       setTargetMergeTableId("");
+
+      const fromKey = `table_${selectedTable.id}`;
+      const intoKey = `table_${intoId}`;
+      setTableCarts((prev) => {
+        const updated = { ...prev };
+        if (updated[fromKey]) {
+          const fromLines = updated[fromKey].orderLines ?? [];
+          const intoLines = updated[intoKey]?.orderLines ?? [];
+          updated[intoKey] = {
+            orderLines: [...intoLines, ...fromLines],
+            waiter: updated[intoKey]?.waiter || updated[fromKey]?.waiter,
+            orderNotes: [updated[intoKey]?.orderNotes, updated[fromKey]?.orderNotes].filter(Boolean).join("; "),
+          };
+          delete updated[fromKey];
+        }
+        tableCartsRef.current = updated;
+        if (selectedCompany?.id) {
+          try {
+            localStorage.setItem(
+              `pos_restaurant_table_carts_${selectedCompany.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {}
+        }
+        return updated;
+      });
+
       await loadTables();
       const updatedTarget = tables.find((t) => t.id === intoId);
       if (updatedTarget) {
         handleSelectTable(updatedTarget);
       } else {
         setSelectedTable(null);
+        selectedTableRef.current = null;
         setCurrentBill(null);
       }
     } catch (err: unknown) {
@@ -911,7 +1627,7 @@ export default function RestaurantPosTerminalPage() {
     setCustomDiscountValue("");
     setDiscountReason("");
     setApplyServiceCharge(true);
-    setApplyVat(true);
+    setApplyVat(isCompanyVatRegistered);
     setSelectedPaymentMethod("CASH");
     setAmountTenderedInput("");
     setSettlementRef("");
@@ -1037,46 +1753,95 @@ export default function RestaurantPosTerminalPage() {
 
       setIsPaymentOpen(false);
       setIsReceiptDialogOpen(true);
+
+      const settledKey = getCartKey(selectedTable, orderMode);
+      setTableCarts((prev) => {
+        const updated = { ...prev };
+        delete updated[settledKey];
+        tableCartsRef.current = updated;
+        if (selectedCompany?.id) {
+          try {
+            localStorage.setItem(
+              `pos_restaurant_table_carts_${selectedCompany.id}`,
+              JSON.stringify(updated)
+            );
+          } catch {}
+        }
+        return updated;
+      });
+
       setOrderLines([]);
       setCurrentBill(null);
       setSelectedTable(null);
+      selectedTableRef.current = null;
       setIdempotencyKey(null);
-      if (selectedCompany?.id) {
-        localStorage.removeItem(`pos_restaurant_draft_${selectedCompany.id}`);
-      }
       setTokenNumber("");
       setCustomerPhone("");
       setDeliveryAddress("");
       setDeliveryCharge(0);
       await loadTables();
     } catch (error) {
+      const errObj = error as { data?: { message?: string; code?: string; fieldErrors?: Record<string, string> }; message?: string };
       const msg =
-        (error as { data?: { message?: string }; message?: string })?.data?.message ||
-        (error as { message?: string })?.message ||
-        "Checkout failed";
-      toast.error(msg);
+        errObj?.data?.message ||
+        errObj?.message ||
+        "Checkout failed. Please check your session and payment details.";
+      toast.error(msg, { duration: 6000 });
     } finally {
       setCheckingOut(false);
     }
   };
 
+  if (!capabilities.orderTypes || !capabilities.serviceSelection) {
+    return (
+      <div className="container mx-auto p-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Restaurant POS not available</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-muted-foreground">
+              This company is not configured for restaurant operations.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   return (
-    <div className="dark flex h-[calc(100dvh-4rem)] flex-col bg-slate-950 text-slate-100 selection:bg-blue-600 selection:text-white">
+    <div
+      className={cn(
+        "dark flex flex-col bg-slate-950 text-slate-100 selection:bg-blue-600 selection:text-white transition-all duration-150",
+        isFullscreen
+          ? "fixed inset-0 z-50 h-screen w-screen overflow-hidden"
+          : "h-[calc(100dvh-3.5rem)] overflow-hidden"
+      )}
+    >
       {/* Top Navbar */}
-      <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-4 py-2">
-        <div className="flex gap-2">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between border-b border-slate-800 bg-slate-900 px-3 sm:px-4 py-2 gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none min-w-0">
+          <Link
+            href="/pos/registers"
+            onClick={handleBackOffice}
+            className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition-colors border border-slate-700 shrink-0"
+            title="Return to ERP Back-Office"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 text-slate-300" />
+            <span className="inline">Back Office</span>
+          </Link>
           {settings.tableManagement && (
             <button
               onClick={() => {
                 setActiveTab("floor");
                 setMobileSection("tables");
               }}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              className={`flex items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors shrink-0 ${
                 activeTab === "floor" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
               }`}
             >
               <LayoutGrid className="h-4 w-4" />
-              Floor View
+              <span>Floor View</span>
             </button>
           )}
           <button
@@ -1084,32 +1849,61 @@ export default function RestaurantPosTerminalPage() {
               setActiveTab("menu");
               setMobileSection("menu");
             }}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            className={`flex items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors shrink-0 ${
               activeTab === "menu" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
             }`}
           >
             <Store className="h-4 w-4" />
-            Menu & Counter
+            <span>Menu & Counter</span>
           </button>
           {settings.kds && (
             <button
               onClick={() => setActiveTab("kds")}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              className={`flex items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors shrink-0 ${
                 activeTab === "kds" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
               }`}
             >
               <ChefHat className="h-4 w-4" />
-              Kitchen Display (KDS)
+              <span className="hidden sm:inline">Kitchen Display</span> (KDS)
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Fullscreen Kiosk Mode Button */}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={toggleFullscreen}
+            className="h-8 px-2.5 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium gap-1.5 shadow-xs"
+            title="Toggle Fullscreen Kiosk Mode (F11 or Alt+F)"
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5 text-blue-400" />
+                <span className="hidden sm:inline">Exit Fullscreen</span>
+                <span className="text-[10px] text-slate-400 font-mono hidden md:inline">(F11)</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Full Screen</span>
+                <span className="text-[10px] text-slate-400 font-mono hidden md:inline">(F11)</span>
+              </>
+            )}
+          </Button>
+
           {/* POS Session Status Indicator */}
           {session ? (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-950/40 border-emerald-500/40 text-emerald-400" title={`Register #${session.registerId} - Active Shift`}>
+            <button
+              type="button"
+              onClick={() => setIsCloseSessionOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-950/40 border-emerald-500/40 text-emerald-400 hover:bg-emerald-900/50 hover:border-emerald-400 transition-colors cursor-pointer"
+              title={`Register #${session.registerId} - Shift #${session.id}. Click to close shift and count cash drawer.`}
+            >
               <span className="flex h-2 w-2 rounded-full bg-emerald-400" />
-              <span>Shift #{session.id} (Open)</span>
-            </div>
+              <span>Shift #{session.id}</span>
+              <span className="text-[10px] text-emerald-300/80 border-l border-emerald-500/30 pl-1.5 ml-0.5">End Shift</span>
+            </button>
           ) : (
             <Button
               size="sm"
@@ -1118,18 +1912,18 @@ export default function RestaurantPosTerminalPage() {
               className="h-7 text-xs border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 font-medium"
             >
               <DoorOpen className="mr-1 h-3.5 w-3.5 text-amber-400" />
-              Open Shift / Session
+              Open Shift
             </Button>
           )}
 
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-slate-900 border-slate-700">
+          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-slate-900 border-slate-700">
             {isOnline ? (
               <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
             ) : (
               <span className="flex h-2 w-2 rounded-full bg-amber-400" />
             )}
             <span className={isOnline ? "text-emerald-400" : "text-amber-400"}>
-              {isOnline ? "Online" : "Offline (Local Draft)"}
+              {isOnline ? "Online" : "Offline"}
             </span>
           </div>
           {tables.length === 0 && (
@@ -1140,7 +1934,7 @@ export default function RestaurantPosTerminalPage() {
               className="h-8 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
             >
               <Sparkles className="mr-1.5 h-3.5 w-3.5 text-amber-400" />
-              Bootstrap Tables
+              <span className="hidden sm:inline">Bootstrap Tables</span>
             </Button>
           )}
           <Button
@@ -1150,7 +1944,7 @@ export default function RestaurantPosTerminalPage() {
             className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-xs"
           >
             <Plus className="mr-1 h-3.5 w-3.5" />
-            Add Table
+            <span className="hidden sm:inline">Add Table</span>
           </Button>
         </div>
       </div>
@@ -1163,7 +1957,7 @@ export default function RestaurantPosTerminalPage() {
               type="button"
               onClick={() => setMobileSection("tables")}
               className={cn(
-                "flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-semibold transition-all",
+                "flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition-all",
                 mobileSection === "tables"
                   ? "bg-blue-600 text-white shadow-xs"
                   : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
@@ -1177,7 +1971,7 @@ export default function RestaurantPosTerminalPage() {
             type="button"
             onClick={() => setMobileSection("menu")}
             className={cn(
-              "flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-semibold transition-all",
+              "flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition-all",
               mobileSection === "menu"
                 ? "bg-blue-600 text-white shadow-xs"
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
@@ -1190,180 +1984,259 @@ export default function RestaurantPosTerminalPage() {
             type="button"
             onClick={() => setMobileSection("cart")}
             className={cn(
-              "flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-semibold transition-all",
+              "flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition-all relative",
               mobileSection === "cart"
                 ? "bg-blue-600 text-white shadow-xs"
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
             )}
           >
             <ShoppingCart className="h-3.5 w-3.5" />
-            <span>Cart {orderLines.length > 0 ? `(${orderLines.length})` : ""}</span>
+            <span>Cart</span>
+            {orderLines.length > 0 && (
+              <span className="ml-1 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">
+                {orderLines.reduce((acc, l) => acc + l.qty, 0)}
+              </span>
+            )}
           </button>
         </div>
       )}
 
       {(activeTab === "floor" || activeTab === "menu") && (
-        <div className="flex flex-1 flex-col lg:flex-row overflow-hidden">
+        <div className="flex flex-1 flex-col lg:flex-row overflow-hidden min-h-0">
           {/* Left: Floor & Tables */}
           {settings.tableManagement && activeTab === "floor" && (
-            <aside className={cn(
-              "w-full shrink-0 overflow-y-auto border-b border-slate-800 bg-slate-900 p-4 lg:w-72 lg:border-b-0 lg:border-r",
-              mobileSection !== "tables" && "hidden lg:block"
-            )}>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">Floor</h2>
-              <Select value={floor} onValueChange={setFloor}>
-                <SelectTrigger className="h-8 w-36 bg-slate-800 border-slate-700 text-slate-100">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {floors.map((f) => (
-                    <SelectItem key={f} value={f}>
-                      {f === "all" ? "All Floors" : f}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {loadingTables ? (
-              <p className="text-sm text-slate-400">Loading tables…</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
-                {filteredTables.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => handleSelectTable(t)}
-                    className={`rounded-lg border p-3 text-left transition-all ${statusColor(t.status)} ${
-                      selectedTable?.id === t.id ? "ring-2 ring-blue-400 ring-offset-1 ring-offset-slate-950" : ""
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-sm">{t.tableNumber}</span>
-                      <span className="text-[10px] opacity-75">{t.capacity}P</span>
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-xs font-medium">
-                      <span>{statusLabel(t.status)}</span>
-                      {t.section && <span className="text-[10px] opacity-60 truncate max-w-[65px]">{t.section}</span>}
-                    </div>
-                  </button>
-                ))}
-                {filteredTables.length === 0 && (
-                  <div className="col-span-full py-6 text-center">
-                    <p className="text-sm text-slate-400">No tables configured.</p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={handleBootstrapTables}
-                      className="mt-3 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
-                    >
-                      <Sparkles className="mr-1.5 h-3.5 w-3.5 text-amber-400" />
-                      Seed Default Tables
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Selected Table Actions Card */}
-            {selectedTable && (
-              <div className="mt-4 rounded-lg border border-slate-700 bg-slate-800/90 p-3 text-xs shadow-md">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-slate-100">{selectedTable.tableNumber}</span>
-                  <div className="flex items-center gap-1">
+            <>
+              {/* Collapsed Table Strip (Desktop/Laptop) */}
+              {isTablesCollapsed && (
+                <div className="hidden lg:flex flex-col items-center justify-between border-r border-slate-800 bg-slate-900 py-3 px-1.5 w-12 shrink-0">
+                  <div className="flex flex-col items-center gap-3">
                     <Button
                       size="icon"
                       variant="ghost"
-                      className="h-6 w-6 text-slate-400 hover:text-slate-100"
-                      onClick={() => handleOpenEditTable(selectedTable)}
+                      onClick={() => setIsTablesCollapsed(false)}
+                      className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800"
+                      title="Expand Floor Tables (Alt+T)"
                     >
-                      <Edit className="h-3 w-3" />
+                      <ChevronRight className="h-4 w-4 text-blue-400" />
                     </Button>
-                    {selectedTable.status === "FREE" && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-6 w-6 text-slate-400 hover:text-red-400"
-                        onClick={() => handleDeleteTable(selectedTable.id)}
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
-                    )}
+                    <div className="rotate-90 origin-center whitespace-nowrap text-[11px] font-semibold text-slate-400 tracking-wider uppercase mt-6">
+                      Tables
+                    </div>
                   </div>
+                  {selectedTable && (
+                    <div
+                      onClick={() => setIsTablesCollapsed(false)}
+                      className="cursor-pointer rounded border border-blue-500/40 bg-blue-950/40 p-1 text-center"
+                      title={`Active Table: ${selectedTable.tableNumber}`}
+                    >
+                      <span className="text-[10px] font-bold text-blue-400 font-mono">{selectedTable.tableNumber}</span>
+                    </div>
+                  )}
                 </div>
-                <div className="mt-1 grid grid-cols-2 gap-1 text-[11px] text-slate-400">
-                  <p>Status: <span className="font-semibold text-slate-200">{statusLabel(selectedTable.status)}</span></p>
-                  <p>Capacity: <span className="font-semibold text-slate-200">{selectedTable.capacity} Seats</span></p>
-                  <p className="col-span-2">Section: <span className="font-semibold text-slate-200">{selectedTable.section || "Main Floor"}</span></p>
+              )}
+
+              {/* Full / Expanded Tables Sidebar */}
+              <aside
+                className={cn(
+                  "w-full shrink-0 overflow-y-auto border-b border-slate-800 bg-slate-900 p-3 lg:p-4 lg:w-60 xl:w-72 lg:border-b-0 lg:border-r",
+                  isTablesCollapsed && "lg:hidden",
+                  mobileSection !== "tables" && "hidden lg:block"
+                )}
+              >
+                <div className="mb-3 flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wide text-slate-400 truncate">
+                      Floor
+                    </h2>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => setIsTablesCollapsed(true)}
+                      className="hidden lg:flex h-6 w-6 text-slate-400 hover:text-white hover:bg-slate-800"
+                      title="Collapse Tables Panel (Alt+T)"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                  <Select value={floor} onValueChange={setFloor}>
+                    <SelectTrigger className="h-7 sm:h-8 w-28 sm:w-32 bg-slate-800 border-slate-700 text-slate-100 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {floors.map((f) => (
+                        <SelectItem key={f} value={f}>
+                          {f === "all" ? "All Floors" : f}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
-                <div className="mt-3 flex flex-wrap gap-1.5 pt-2 border-t border-slate-700">
-                  {selectedTable.status === "FREE" && (
-                    <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium" onClick={handleOccupy}>
-                      Occupy
-                    </Button>
-                  )}
-                  {(selectedTable.status === "OCCUPIED" || selectedTable.status === "ORDERED" || selectedTable.status === "BILLING") && (
-                    <>
-                      {selectedTable.status === "OCCUPIED" && (
+                {loadingTables ? (
+                  <p className="text-sm text-slate-400">Loading tables…</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
+                    {filteredTables.map((t) => {
+                      const cartKey = `table_${t.id}`;
+                      const cartInfo = tableCarts[cartKey];
+                      const activeItemCount = cartInfo?.orderLines?.reduce((sum, l) => sum + l.qty, 0) || 0;
+                      const activeTotal =
+                        cartInfo?.orderLines?.reduce(
+                          (sum, l) => sum + (l.price + (l.modifierPrice || 0)) * l.qty,
+                          0
+                        ) || 0;
+                      const hasActiveDraft = activeItemCount > 0;
+
+                      return (
+                        <button
+                          key={t.id}
+                          onClick={() => handleSelectTable(t)}
+                          className={`rounded-lg border p-2 sm:p-2.5 text-left transition-all relative ${statusColor(t.status)} ${
+                            selectedTable?.id === t.id ? "ring-2 ring-blue-400 ring-offset-1 ring-offset-slate-950 shadow-md" : ""
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs sm:text-sm">{t.tableNumber}</span>
+                            <div className="flex items-center gap-1">
+                              {hasActiveDraft && (
+                                <span className="flex items-center gap-0.5 rounded-full bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-500/40">
+                                  <ShoppingCart className="h-2.5 w-2.5" />
+                                  {activeItemCount}
+                                </span>
+                              )}
+                              <span className="text-[10px] opacity-75">{t.capacity}P</span>
+                            </div>
+                          </div>
+                          <div className="mt-1 flex items-center justify-between text-xs font-medium">
+                            <span className="text-[11px] truncate max-w-[65px]">{statusLabel(t.status)}</span>
+                            {hasActiveDraft ? (
+                              <span className="text-[10px] font-mono text-emerald-300 font-semibold truncate">
+                                Rs. {activeTotal.toFixed(0)}
+                              </span>
+                            ) : (
+                              t.section && <span className="text-[10px] opacity-60 truncate max-w-[55px]">{t.section}</span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {filteredTables.length === 0 && (
+                      <div className="col-span-full py-6 text-center">
+                        <p className="text-sm text-slate-400">No tables configured.</p>
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-7 text-xs border border-violet-500/60 bg-violet-950/40 text-violet-200 hover:bg-violet-900/60 hover:text-white font-medium"
-                          onClick={handleMarkOrdered}
+                          onClick={handleBootstrapTables}
+                          className="mt-3 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
                         >
-                          Mark Ordered
+                          <Sparkles className="mr-1.5 h-3.5 w-3.5 text-amber-400" />
+                          Seed Default Tables
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Selected Table Actions Card */}
+                {selectedTable && (
+                  <div className="mt-4 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 sm:p-3 text-xs shadow-md">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-100">{selectedTable.tableNumber}</span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-6 w-6 text-slate-400 hover:text-slate-100"
+                          onClick={() => handleOpenEditTable(selectedTable)}
+                        >
+                          <Edit className="h-3 w-3" />
+                        </Button>
+                        {selectedTable.status === "FREE" && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6 text-slate-400 hover:text-red-400"
+                            onClick={() => handleDeleteTable(selectedTable.id)}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-1 grid grid-cols-2 gap-1 text-[11px] text-slate-400">
+                      <p>Status: <span className="font-semibold text-slate-200">{statusLabel(selectedTable.status)}</span></p>
+                      <p>Capacity: <span className="font-semibold text-slate-200">{selectedTable.capacity} Seats</span></p>
+                      <p className="col-span-2">Section: <span className="font-semibold text-slate-200">{selectedTable.section || "Main Floor"}</span></p>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-1 pt-2 border-t border-slate-700">
+                      {selectedTable.status === "FREE" && (
+                        <Button size="sm" className="h-7 px-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium" onClick={handleOccupy}>
+                          Occupy
                         </Button>
                       )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs border border-blue-500/60 bg-blue-950/40 text-blue-200 hover:bg-blue-900/60 hover:text-white font-medium"
-                        onClick={() => setIsTransferOpen(true)}
-                      >
-                        <ArrowRightLeft className="mr-1 h-3 w-3" />
-                        Shift
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs border border-purple-500/60 bg-purple-950/40 text-purple-200 hover:bg-purple-900/60 hover:text-white font-medium"
-                        onClick={() => setIsMergeOpen(true)}
-                      >
-                        <Merge className="mr-1 h-3 w-3" />
-                        Merge
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs border border-amber-500/60 bg-amber-950/40 text-amber-200 hover:bg-amber-900/60 hover:text-white font-medium"
-                        onClick={handleMarkCleaning}
-                      >
-                        Cleaning
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 text-xs border border-red-500/40 bg-red-950/20 text-red-300 hover:bg-red-900/40 hover:text-red-100 font-medium"
-                        onClick={handleFree}
-                      >
-                        Free
-                      </Button>
-                    </>
-                  )}
-                  {selectedTable.status === "CLEANING" && (
-                    <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium" onClick={handleFree}>
-                      Mark Available
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )}
-          </aside>
+                      {(selectedTable.status === "OCCUPIED" || selectedTable.status === "ORDERED" || selectedTable.status === "BILLING") && (
+                        <>
+                          {selectedTable.status === "OCCUPIED" && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs border border-violet-500/60 bg-violet-950/40 text-violet-200 hover:bg-violet-900/60 hover:text-white font-medium"
+                              onClick={handleMarkOrdered}
+                            >
+                              Mark Ordered
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs border border-blue-500/60 bg-blue-950/40 text-blue-200 hover:bg-blue-900/60 hover:text-white font-medium"
+                            onClick={() => setIsTransferOpen(true)}
+                          >
+                            <ArrowRightLeft className="mr-1 h-3 w-3" />
+                            Shift
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs border border-purple-500/60 bg-purple-950/40 text-purple-200 hover:bg-purple-900/60 hover:text-white font-medium"
+                            onClick={() => setIsMergeOpen(true)}
+                          >
+                            <Merge className="mr-1 h-3 w-3" />
+                            Merge
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs border border-amber-500/60 bg-amber-950/40 text-amber-200 hover:bg-amber-900/60 hover:text-white font-medium"
+                            onClick={handleMarkCleaning}
+                          >
+                            Cleaning
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs border border-red-500/40 bg-red-950/20 text-red-300 hover:bg-red-900/40 hover:text-red-100 font-medium"
+                            onClick={handleFree}
+                          >
+                            Free
+                          </Button>
+                        </>
+                      )}
+                      {selectedTable.status === "CLEANING" && (
+                        <Button size="sm" className="h-7 px-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium" onClick={handleFree}>
+                          Mark Available
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </aside>
+            </>
           )}
 
           {/* Center: Menu Catalogue */}
-          <main className={cn("flex-1 overflow-y-auto p-4", mobileSection !== "menu" && "hidden lg:block")}>
+          <main className={cn("flex-1 overflow-y-auto p-3 sm:p-4 min-w-0", mobileSection !== "menu" && "hidden lg:block")}>
             <div className="mb-3 flex items-center gap-2">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -1371,19 +2244,19 @@ export default function RestaurantPosTerminalPage() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search food, beverages & bar items…"
-                  className="pl-9 bg-slate-800 border-slate-700 text-slate-100"
+                  className="pl-9 bg-slate-800 border-slate-700 text-slate-100 h-8 sm:h-9 text-xs sm:text-sm"
                 />
               </div>
             </div>
 
             {/* Category Filter Pills */}
             {categories.length > 1 && (
-              <div className="mb-4 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+              <div className="mb-3 sm:mb-4 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                 {categories.map((cat) => (
                   <button
                     key={cat}
                     onClick={() => setSelectedCategory(cat)}
-                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                    className={`shrink-0 rounded-full px-2.5 sm:px-3 py-1 text-xs font-medium transition-colors ${
                       selectedCategory === cat
                         ? "bg-blue-600 text-white shadow-sm font-semibold"
                         : "bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200 border border-slate-700"
@@ -1395,7 +2268,14 @@ export default function RestaurantPosTerminalPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            <div
+              className={cn(
+                "grid gap-2 sm:gap-2.5",
+                isTablesCollapsed || activeTab === "menu"
+                  ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+                  : "grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+              )}
+            >
               {filteredItems.map((q) => (
                 <button
                   key={q.id}
@@ -1405,27 +2285,32 @@ export default function RestaurantPosTerminalPage() {
                       itemName: q.itemName,
                       itemCode: q.itemCode,
                       defaultPrice: q.defaultPrice,
+                      taxabilityType: q.taxabilityType,
+                      vatRate: q.vatRate,
+                      defaultCourse: q.defaultCourse,
                     })
                   }
-                  className="group rounded-lg border border-slate-700 bg-slate-800/80 p-3 text-left transition-all hover:border-blue-500 hover:bg-slate-800 flex flex-col justify-between"
+                  className="group rounded-lg border border-slate-700 bg-slate-800/80 p-2.5 sm:p-3 text-left transition-all hover:border-blue-500 hover:bg-slate-800 flex flex-col justify-between min-h-[96px] shadow-xs active:scale-[0.98]"
                 >
-                  <div>
+                  <div className="w-full">
                     <div className="flex items-start justify-between gap-1">
-                      <span className="font-semibold text-sm group-hover:text-blue-300 line-clamp-2">
+                      <span className="font-semibold text-xs sm:text-sm group-hover:text-blue-300 line-clamp-2 leading-snug" title={q.itemName}>
                         {q.itemName}
                       </span>
-                      {q.isQuickItem && (
-                        <span className="shrink-0 text-[10px] text-amber-400 font-semibold" title="Quick Pick">★</span>
-                      )}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {q.isQuickItem && (
+                          <span className="shrink-0 text-[10px] text-amber-400 font-semibold" title="Quick Pick">★</span>
+                        )}
+                      </div>
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
-                      {q.uomCode && <span>{q.uomCode}</span>}
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+                      {q.uomCode && <span className="font-mono text-[10px] uppercase opacity-75">{q.uomCode}</span>}
                       {q.category && q.category !== "Quick Picks" && (
-                        <span className="truncate max-w-[90px] text-[10px] text-slate-500">• {q.category}</span>
+                        <span className="truncate max-w-[100px] text-[10px] text-slate-400 opacity-75">• {q.category}</span>
                       )}
                     </div>
                   </div>
-                  <div className="mt-3 text-sm font-bold text-emerald-400">
+                  <div className="mt-2 text-xs sm:text-sm font-bold text-emerald-400 font-mono">
                     {q.defaultPrice != null && q.defaultPrice > 0 ? `Rs. ${q.defaultPrice.toFixed(2)}` : "Rs. (catalog)"}
                   </div>
                 </button>
@@ -1484,34 +2369,53 @@ export default function RestaurantPosTerminalPage() {
           </main>
 
           {/* Right: Current Order / Live Table Bill */}
-          <aside className={cn(
-            "w-full shrink-0 overflow-y-auto border-t border-slate-800 bg-slate-900 p-4 lg:w-80 lg:border-t-0 lg:border-l",
-            mobileSection !== "cart" && "hidden lg:block"
-          )}>
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShoppingCart className="h-4 w-4 text-slate-400" />
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
-                  {selectedTable ? `Bill: Table ${selectedTable.tableNumber}` : "Order Cart"}
-                </h2>
+          <aside
+            className={cn(
+              "w-full shrink-0 border-t border-slate-800 bg-slate-900 lg:w-[380px] xl:w-[420px] 2xl:w-[460px] lg:border-t-0 lg:border-l flex flex-col h-full min-h-0 overflow-hidden",
+              mobileSection !== "cart" && "hidden lg:flex"
+            )}
+          >
+            {/* Cart Header */}
+            <div className="shrink-0 p-3 sm:p-3.5 pb-2.5 border-b border-slate-800 bg-slate-900/95 flex items-center justify-between">
+              <div className="flex items-center gap-2 min-w-0">
+                {/* Mobile Back Button to Menu */}
+                <button
+                  type="button"
+                  onClick={() => setMobileSection("menu")}
+                  className="lg:hidden flex items-center justify-center h-7 w-7 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 mr-0.5 shrink-0"
+                  title="Back to Menu Catalogue"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 shrink-0">
+                    <ShoppingCart className="h-3.5 w-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-200 truncate">
+                      {selectedTable
+                        ? `Table ${selectedTable.tableNumber}`
+                        : orderMode === "takeaway"
+                        ? "Takeaway Order"
+                        : orderMode === "delivery"
+                        ? "Delivery Order"
+                        : "Order Cart"}
+                    </h2>
+                    {selectedTable && (
+                      <span className={cn("text-[10px] font-medium block truncate", selectedTable.status === "FREE" ? "text-slate-400" : "text-amber-400")}>
+                        {statusLabel(selectedTable.status)} · {selectedTable.capacity} Seats
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 {orderLines.length > 0 && (
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-6 px-1.5 text-[11px] text-slate-400 hover:text-red-400"
-                    onClick={() => {
-                      setOrderLines([]);
-                      setCurrentBill(null);
-                      if (selectedCompany?.id) {
-                        localStorage.removeItem(`pos_restaurant_draft_${selectedCompany.id}`);
-                      }
-                      setTokenNumber("");
-                      setCustomerPhone("");
-                      setDeliveryAddress("");
-                      setDeliveryCharge(0);
-                    }}
+                    className="h-7 px-2 text-xs text-slate-400 hover:text-red-400 hover:bg-red-950/20"
+                    onClick={handleClearCurrentCart}
                     title="Clear Cart"
                   >
                     Clear
@@ -1521,471 +2425,495 @@ export default function RestaurantPosTerminalPage() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-6 w-6 text-slate-400 hover:text-slate-100"
+                    className="h-7 w-7 text-slate-400 hover:text-slate-100 hover:bg-slate-800"
                     onClick={() => loadCurrentBill(selectedTable.id)}
                     title="Refresh Table Bill"
                   >
-                    <RefreshCw className={`h-3 w-3 ${loadingBill ? "animate-spin" : ""}`} />
+                    <RefreshCw className={`h-3.5 w-3.5 ${loadingBill ? "animate-spin" : ""}`} />
                   </Button>
                 )}
               </div>
             </div>
 
-            {/* Order Mode & Course Selector */}
-            <div className="mb-3 space-y-1.5">
-              <div className="flex gap-1.5 bg-slate-900 p-1 rounded-lg border border-slate-800">
-                <button
-                  onClick={() => setOrderMode("dine-in")}
-                  className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
-                    orderMode === "dine-in" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
-                  }`}
-                >
-                  Dine-in
-                </button>
-                <button
-                  onClick={() => {
-                    setOrderMode("takeaway");
-                    setSelectedTable(null);
-                    setCurrentBill(null);
-                  }}
-                  className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
-                    orderMode === "takeaway" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
-                  }`}
-                >
-                  Takeaway
-                </button>
-                <button
-                  onClick={() => {
-                    setOrderMode("delivery");
-                    setSelectedTable(null);
-                    setCurrentBill(null);
-                  }}
-                  className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
-                    orderMode === "delivery" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
-                  }`}
-                >
-                  Delivery
-                </button>
-              </div>
-
-              {/* Course Selection */}
-              <div className="flex items-center gap-1 bg-slate-800/80 p-1 rounded-md text-[11px]">
-                <Clock className="h-3 w-3 text-slate-400 ml-1" />
-                <span className="text-slate-400 font-medium mr-1">Course:</span>
-                {[
-                  { num: 1, label: "1: Starters" },
-                  { num: 2, label: "2: Mains" },
-                  { num: 3, label: "3: Desserts" },
-                ].map((c) => (
+            {/* Upper Config / Mode Strip */}
+            <div className="shrink-0 max-h-[30vh] overflow-y-auto px-3 sm:px-4 py-2.5 space-y-2 border-b border-slate-800/80 bg-slate-900/60">
+              {/* Order Mode Selector */}
+              <div className="flex gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                {settings.dineIn !== false && (
                   <button
-                    key={c.num}
-                    onClick={() => setSelectedCourse(c.num)}
-                    className={`flex-1 rounded px-1.5 py-0.5 text-center font-medium transition-colors ${
-                      selectedCourse === c.num ? "bg-blue-500 text-white" : "text-slate-400 hover:text-slate-200"
+                    type="button"
+                    onClick={() => handleSwitchOrderMode("dine-in")}
+                    className={`flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
+                      orderMode === "dine-in" ? "bg-blue-600 text-white shadow-xs" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
                     }`}
                   >
-                    {c.label}
+                    <UtensilsCrossed className="h-3.5 w-3.5" />
+                    <span>Dine-in</span>
                   </button>
-                ))}
+                )}
+                {settings.takeaway !== false && (
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchOrderMode("takeaway")}
+                    className={`flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
+                      orderMode === "takeaway" ? "bg-blue-600 text-white shadow-xs" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
+                    }`}
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    <span>Takeaway</span>
+                  </button>
+                )}
+                {settings.delivery === true && (
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchOrderMode("delivery")}
+                    className={`flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
+                      orderMode === "delivery" ? "bg-blue-600 text-white shadow-xs" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
+                    }`}
+                  >
+                    <Bike className="h-3.5 w-3.5" />
+                    <span>Delivery</span>
+                  </button>
+                )}
               </div>
-            </div>
 
-            {/* Takeaway Quick Counter Card */}
-            {orderMode === "takeaway" && (
-              <div className="mb-3 space-y-2 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs">
-                <div className="flex items-center justify-between text-slate-200 font-semibold">
-                  <span className="flex items-center gap-1.5">
-                    <ShoppingBag className="h-3.5 w-3.5 text-blue-400" />
-                    Takeaway Counter Pickup
-                  </span>
-                  <Badge variant="outline" className="border-blue-500/40 bg-blue-500/10 text-blue-300 text-[10px]">
-                    Quick Token
-                  </Badge>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-[10px] text-slate-400">Token # (Auto/Manual)</Label>
-                    <Input
-                      value={tokenNumber}
-                      onChange={(e) => setTokenNumber(e.target.value)}
-                      placeholder="e.g. TK-012"
-                      className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
-                    />
+              {/* Takeaway Quick Counter Card */}
+              {orderMode === "takeaway" && (
+                <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs">
+                  <div className="flex items-center justify-between text-slate-200 font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      <ShoppingBag className="h-3.5 w-3.5 text-blue-400" />
+                      Takeaway Counter Pickup
+                    </span>
+                    <Badge variant="outline" className="border-blue-500/40 bg-blue-500/10 text-blue-300 text-[10px]">
+                      Quick Token
+                    </Badge>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-[10px] text-slate-400">Customer Phone</Label>
-                    <Input
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="98xxxxxxxx"
-                      className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
-                    />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-slate-400">Token # (Auto/Manual)</Label>
+                      <Input
+                        value={tokenNumber}
+                        onChange={(e) => setTokenNumber(e.target.value)}
+                        placeholder="e.g. TK-012"
+                        className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-slate-400">Customer Phone</Label>
+                      <Input
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="98xxxxxxxx"
+                        className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Delivery Platform & Rider Card */}
-            {orderMode === "delivery" && (
-              <div className="mb-3 space-y-2 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs">
-                <div className="flex items-center justify-between text-slate-200 font-semibold">
-                  <span className="flex items-center gap-1.5">
-                    <Bike className="h-3.5 w-3.5 text-emerald-400" />
-                    Delivery Order Details
-                  </span>
-                  <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-[10px]">
-                    Platform Dispatch
-                  </Badge>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-slate-400">Platform / Rider</Label>
-                  <div className="flex flex-wrap gap-1">
-                    {["Pathao Food", "Foodmandu", "Bhojdeals", "In-House Rider", "Other"].map((partner) => (
-                      <button
-                        key={partner}
-                        type="button"
-                        onClick={() => setDeliveryPartner(partner)}
-                        className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                          deliveryPartner === partner
-                            ? "bg-emerald-600 text-white"
-                            : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-700"
-                        }`}
-                      >
-                        {partner}
-                      </button>
-                    ))}
+              {/* Delivery Platform & Rider Card */}
+              {orderMode === "delivery" && (
+                <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs">
+                  <div className="flex items-center justify-between text-slate-200 font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      <Bike className="h-3.5 w-3.5 text-emerald-400" />
+                      Delivery Order Details
+                    </span>
+                    <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-[10px]">
+                      Platform Dispatch
+                    </Badge>
                   </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <Label className="text-[10px] text-slate-400">Customer Phone</Label>
+                    <Label className="text-[10px] text-slate-400">Platform / Rider</Label>
+                    <div className="flex flex-wrap gap-1">
+                      {["Pathao Food", "Foodmandu", "Bhojdeals", "In-House Rider", "Other"].map((partner) => (
+                        <button
+                          key={partner}
+                          type="button"
+                          onClick={() => setDeliveryPartner(partner)}
+                          className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                            deliveryPartner === partner
+                              ? "bg-emerald-600 text-white"
+                              : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-700"
+                          }`}
+                        >
+                          {partner}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-slate-400">Customer Phone</Label>
+                      <Input
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="98xxxxxxxx"
+                        className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-slate-400">Delivery Fee (Rs.)</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={deliveryCharge || ""}
+                        onChange={(e) => setDeliveryCharge(Number(e.target.value) || 0)}
+                        placeholder="0"
+                        className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] text-slate-400">Drop Address / Landmark</Label>
                     <Input
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="98xxxxxxxx"
-                      className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                      value={deliveryAddress}
+                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      placeholder="e.g. Jhamsikhel, near St. Mary's School"
+                      className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-[10px] text-slate-400">Delivery Fee (Rs.)</Label>
+                </div>
+              )}
+
+              {/* Live Active KOT Accumulation Banner */}
+              {currentBill && currentBill.lines.length > 0 && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                  <div className="flex items-center justify-between font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      <Receipt className="h-3.5 w-3.5 text-amber-400" />
+                      Accumulated Table Bill
+                    </span>
+                    <span>Rs. {currentBill.subtotal.toFixed(2)}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-300">
+                    {currentBill.kotCount} KOT(s) active · Waiter: {currentBill.waiter || "—"}
+                  </p>
+                </div>
+              )}
+
+              {orderMode === "dine-in" && selectedTable && (
+                <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-200">Table {selectedTable.tableNumber}</span>
+                    <Badge variant="outline" className={statusColor(selectedTable.status)}>
+                      {statusLabel(selectedTable.status)}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Users className="h-3.5 w-3.5 text-slate-400" />
                     <Input
                       type="number"
-                      min={0}
-                      value={deliveryCharge || ""}
-                      onChange={(e) => setDeliveryCharge(Number(e.target.value) || 0)}
-                      placeholder="0"
-                      className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                      min={1}
+                      value={guestCount}
+                      onChange={(e) => setGuestCount(Number(e.target.value) || 1)}
+                      className="h-7 w-16 bg-slate-900 border-slate-700 text-slate-100 font-mono"
                     />
+                    <span className="text-slate-400">guests</span>
                   </div>
+                  {settings.waiterAssignment && (
+                    <div className="flex items-center gap-2">
+                      <User className="h-3.5 w-3.5 text-slate-400" />
+                      <Input
+                        value={waiter}
+                        onChange={(e) => setWaiter(e.target.value)}
+                        placeholder="Waiter Name"
+                        className="h-7 bg-slate-900 border-slate-700 text-slate-100"
+                      />
+                    </div>
+                  )}
+                  {settings.orderNotes && (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        value={orderNotes}
+                        onChange={(e) => setOrderNotes(e.target.value)}
+                        placeholder="Order / Kitchen notes"
+                        className="h-7 bg-slate-900 border-slate-700 text-slate-100"
+                      />
+                    </div>
+                  )}
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-slate-400">Drop Address / Landmark</Label>
-                  <Input
-                    value={deliveryAddress}
-                    onChange={(e) => setDeliveryAddress(e.target.value)}
-                    placeholder="e.g. Jhamsikhel, near St. Mary's School"
-                    className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs"
-                  />
-                </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            {/* Live Active KOT Accumulation Banner */}
-            {currentBill && currentBill.lines.length > 0 && (
-              <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
-                <div className="flex items-center justify-between font-semibold">
-                  <span className="flex items-center gap-1.5">
-                    <Receipt className="h-3.5 w-3.5 text-amber-400" />
-                    Accumulated Table Bill
-                  </span>
-                  <span>Rs. {currentBill.subtotal.toFixed(2)}</span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-slate-300">
-                  {currentBill.kotCount} KOT(s) active · Waiter: {currentBill.waiter || "—"}
-                </p>
-              </div>
-            )}
-
-            {orderMode === "dine-in" && selectedTable && (
-              <div className="mb-3 space-y-2 rounded-lg border border-slate-700 bg-slate-800 p-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-200">Table {selectedTable.tableNumber}</span>
-                  <Badge variant="outline" className={statusColor(selectedTable.status)}>
-                    {statusLabel(selectedTable.status)}
-                  </Badge>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Users className="h-3.5 w-3.5 text-slate-400" />
-                  <Input
-                    type="number"
-                    min={1}
-                    value={guestCount}
-                    onChange={(e) => setGuestCount(Number(e.target.value) || 1)}
-                    className="h-7 w-16 bg-slate-900 border-slate-700 text-slate-100"
-                  />
-                  <span className="text-slate-400">guests</span>
-                </div>
-                {settings.waiterAssignment && (
-                  <div className="flex items-center gap-2">
-                    <User className="h-3.5 w-3.5 text-slate-400" />
-                    <Input
-                      value={waiter}
-                      onChange={(e) => setWaiter(e.target.value)}
-                      placeholder="Waiter Name"
-                      className="h-7 bg-slate-900 border-slate-700 text-slate-100"
-                    />
-                  </div>
-                )}
-                {settings.orderNotes && (
-                  <div className="flex items-center gap-2">
-                    <Input
-                      value={orderNotes}
-                      onChange={(e) => setOrderNotes(e.target.value)}
-                      placeholder="Order / Kitchen notes"
-                      className="h-7 bg-slate-900 border-slate-700 text-slate-100"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Cart Order Lines */}
-            <div className="space-y-2 max-h-[38vh] overflow-y-auto pr-1">
+            {/* Cart Order Lines - Single-Line POS Ticket Rows */}
+            <div className="flex-1 overflow-y-auto min-h-0 px-3 sm:px-4 py-2.5 space-y-1.5">
               {orderLines.map((line, idx) => (
-                <div key={`${line.itemId}-${idx}`} className="rounded-md border border-slate-700 bg-slate-800 p-2 text-xs">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-sm font-medium text-slate-200">{line.name}</span>
+                <div
+                  key={`${line.itemId}-${idx}`}
+                  className="group rounded-md border border-slate-800/80 bg-slate-800/50 hover:bg-slate-800 hover:border-slate-700 p-1.5 sm:p-2 text-xs transition-colors shadow-2xs"
+                >
+                  {/* Main Row: Stepper | Item Name + Status | Price | Action Icons */}
+                  <div className="flex items-center gap-2">
+                    {/* Stepper */}
+                    <div className="flex items-center rounded border border-slate-700 bg-slate-900/90 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => updateQty(idx, -1)}
+                        className="h-6 w-6 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 active:scale-95 rounded-l transition-colors"
+                        title="Decrease quantity"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="w-6 text-center font-bold font-mono text-xs text-slate-100">
+                        {line.qty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateQty(idx, 1)}
+                        className="h-6 w-6 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 active:scale-95 rounded-r transition-colors"
+                        title="Increase quantity"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    {/* Item Name & Details */}
+                    <div className="flex-1 min-w-0 pr-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-semibold text-xs sm:text-sm text-slate-100 truncate" title={line.name}>
+                          {line.name}
+                        </span>
                         {line.isExistingKot ? (
-                          <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-amber-500/50 text-amber-300">
-                            KOT
+                          <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-amber-500/50 text-amber-300 bg-amber-950/30 font-medium shrink-0">
+                            Sent
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-emerald-500/50 text-emerald-300">
+                          <span className="text-[9px] font-bold text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-1 py-0 rounded shrink-0">
                             New
-                          </Badge>
+                          </span>
                         )}
                         {line.station && (
-                          <span className="text-[9px] text-slate-400 font-mono">[{line.station}]</span>
+                          <span className="text-[9px] text-slate-400 font-mono opacity-75 shrink-0 hidden sm:inline">
+                            [{line.station}]
+                          </span>
                         )}
                       </div>
-                      {line.modifiers && (
-                        <p className="mt-0.5 text-[11px] text-amber-300/90 font-medium">
-                          {line.modifiers}
-                        </p>
-                      )}
                     </div>
-                    <div className="flex items-center gap-1">
+
+                    {/* Line Price */}
+                    <div className="text-right shrink-0">
+                      <span className="text-xs sm:text-sm font-bold font-mono text-slate-100">
+                        Rs. {((line.price + (line.modifierPrice || 0)) * line.qty).toFixed(2)}
+                      </span>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex items-center gap-0.5 shrink-0">
                       {!line.isExistingKot && (
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="h-5 w-5 text-slate-400 hover:text-blue-300"
+                          className="h-6 w-6 text-slate-400 hover:text-blue-300 hover:bg-slate-700/60"
                           onClick={() => handleOpenModifierDialog(idx)}
                           title="Modifiers & Add-ons"
                         >
                           <SlidersHorizontal className="h-3 w-3" />
                         </Button>
                       )}
-                      <button onClick={() => removeLine(idx)} className="text-slate-400 hover:text-red-400">
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => removeLine(idx)}
+                        className="h-6 w-6 text-slate-400 hover:text-red-400 hover:bg-red-950/30"
+                        title="Remove Item"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
                     </div>
                   </div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <div className="flex items-center gap-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-6 w-6 p-0 border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-bold shrink-0"
-                        onClick={() => updateQty(idx, -1)}
-                      >
-                        <Minus className="h-3 w-3" />
-                      </Button>
-                      <span className="w-6 text-center text-sm font-semibold">{line.qty}</span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-6 w-6 p-0 border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-bold shrink-0"
-                        onClick={() => updateQty(idx, 1)}
-                      >
-                        <Plus className="h-3 w-3" />
-                      </Button>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-sm font-semibold text-slate-100">
-                        Rs. {((line.price + (line.modifierPrice || 0)) * line.qty).toFixed(2)}
-                      </span>
-                      {line.modifierPrice != null && line.modifierPrice > 0 && (
-                        <span className="block text-[10px] text-emerald-400">
-                          (incl. +Rs. {line.modifierPrice} add-on)
+
+                  {/* Subline for Modifiers (only shown if modifiers exist) */}
+                  {line.modifiers && (
+                    <div className="mt-1 pt-1 border-t border-slate-750/50 flex items-center justify-between text-[11px] text-slate-400 pl-8">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="text-amber-300/90 font-medium truncate">
+                          ↳ {line.modifiers}
+                          {line.modifierPrice ? ` (+Rs. ${line.modifierPrice})` : ""}
                         </span>
-                      )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               ))}
               {orderLines.length === 0 && (
-                <p className="text-center py-6 text-xs text-slate-400">No items on this bill.</p>
-              )}
-            </div>
-
-            {/* Hospitality Summary */}
-            <div className="mt-4 space-y-1.5 border-t border-slate-700 pt-3 text-xs">
-              <div className="flex justify-between text-slate-400">
-                <span>Food & Drink Subtotal</span>
-                <span>Rs. {rawSubtotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Service Charge (10%)</span>
-                <span>Rs. {serviceChargeAmount.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Nepal VAT (13%)</span>
-                <span>Rs. {vatAmount.toFixed(2)}</span>
-              </div>
-              {orderMode === "delivery" && effectiveDeliveryCharge > 0 && (
-                <div className="flex justify-between text-slate-400">
-                  <span>Delivery Fee ({deliveryPartner})</span>
-                  <span>Rs. {effectiveDeliveryCharge.toFixed(2)}</span>
-                </div>
-              )}
-              <div className="flex justify-between font-bold text-slate-100 text-sm pt-1.5 border-t border-slate-800">
-                <span>Total Amount</span>
-                <span className="text-emerald-400 font-mono text-base">Rs. {finalPayableTotal.toFixed(2)}</span>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="mt-4 space-y-2">
-              {!session && (
-                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200 space-y-1.5">
-                  <div className="flex items-center justify-between font-semibold">
-                    <span className="flex items-center gap-1.5">
-                      <DoorOpen className="h-4 w-4 text-amber-400" />
-                      Register Session Closed
-                    </span>
+                <div className="flex flex-col items-center justify-center py-12 text-center text-slate-400">
+                  <div className="h-12 w-12 rounded-full bg-slate-800/80 border border-slate-700/60 flex items-center justify-center mb-2.5 text-slate-400">
+                    <ShoppingCart className="h-6 w-6 opacity-60" />
                   </div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
-                    POS transactions require an active shift session to balance the cash drawer.
+                  <p className="text-sm font-semibold text-slate-200">No items on this bill</p>
+                  <p className="text-xs text-slate-400 mt-1 max-w-[220px]">
+                    Tap any dish, beverage or quick pick from the menu to start order.
                   </p>
-                  <Button
-                    size="sm"
-                    className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white font-medium"
-                    onClick={() => setIsSessionModalOpen(true)}
-                  >
-                    Open Session to Enable Checkout
-                  </Button>
                 </div>
               )}
+            </div>
 
-              <Button
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                disabled={orderLines.length === 0 || !session || checkingOut}
-                onClick={handleOpenSettlement}
-                title={
-                  !session
-                    ? "Open a register shift session first"
-                    : orderLines.length === 0
-                    ? "Add items or select an active table to checkout"
-                    : "Settle Bill & Print Tax Invoice"
-                }
-              >
-                <Receipt className="mr-1.5 h-4 w-4" />
-                Settle Bill / Checkout
-              </Button>
+            {/* Hospitality Summary & Actions Footer (PINNED TO BOTTOM) */}
+            <div className="shrink-0 border-t border-slate-800 bg-slate-900/95 p-3 sm:p-4 space-y-2.5 shadow-lg">
+              <div className="space-y-1 text-xs">
+                <div className="flex justify-between text-slate-400">
+                  <span>Food & Drink Subtotal</span>
+                  <span className="font-mono">Rs. {rawSubtotal.toFixed(2)}</span>
+                </div>
+                {configuredScPercent > 0 && (
+                  <div className="flex justify-between text-slate-400">
+                    <span>Service Charge ({configuredScPercent}%)</span>
+                    <span className="font-mono">Rs. {serviceChargeAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                {isCompanyVatRegistered && taxableSubtotal > 0 && applyVat ? (
+                  <div className="flex justify-between text-slate-400">
+                    <span>Nepal VAT (13%)</span>
+                    <span className="font-mono">Rs. {vatAmount.toFixed(2)}</span>
+                  </div>
+                ) : (
+                  <div className="flex justify-between text-slate-500">
+                    <span>Tax {!isCompanyVatRegistered ? "(Non-VAT / PAN)" : "(Zero-Rated / Exempt)"}</span>
+                    <span className="font-mono">Rs. 0.00</span>
+                  </div>
+                )}
+                {orderMode === "delivery" && effectiveDeliveryCharge > 0 && (
+                  <div className="flex justify-between text-slate-400">
+                    <span>Delivery Fee ({deliveryPartner})</span>
+                    <span className="font-mono">Rs. {effectiveDeliveryCharge.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-bold text-slate-100 text-sm pt-2 border-t border-slate-800 items-baseline">
+                  <span className="text-xs uppercase tracking-wide text-slate-300">Total Payable</span>
+                  <span className="text-emerald-400 font-mono text-base sm:text-lg font-bold">
+                    Rs. {finalPayableTotal.toFixed(2)}
+                  </span>
+                </div>
+              </div>
 
-              {settings.kot && (
+              {/* Action Buttons */}
+              <div className="space-y-2 pt-1">
+                {!session && (
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200 space-y-1.5">
+                    <div className="flex items-center justify-between font-semibold">
+                      <span className="flex items-center gap-1.5">
+                        <DoorOpen className="h-4 w-4 text-amber-400" />
+                        Register Session Closed
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      POS transactions require an active shift session to balance the cash drawer.
+                    </p>
+                    <Button
+                      size="sm"
+                      className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white font-medium"
+                      onClick={() => setIsSessionModalOpen(true)}
+                    >
+                      Open Session to Enable Checkout
+                    </Button>
+                  </div>
+                )}
+
                 <Button
-                  className="w-full bg-blue-600 hover:bg-blue-700"
-                  disabled={
-                    pendingLines.length === 0 ||
-                    sendingKot ||
-                    (orderMode === "dine-in" && !selectedTable)
+                  className="w-full h-10 sm:h-11 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-sm shadow-md transition-all rounded-lg flex items-center justify-center gap-2"
+                  disabled={orderLines.length === 0 || !session || checkingOut}
+                  onClick={handleOpenSettlement}
+                  title={
+                    !session
+                      ? "Open a register shift session first"
+                      : orderLines.length === 0
+                      ? "Add items or select an active table to checkout"
+                      : isCompanyVatRegistered
+                      ? "Settle Bill & Print Tax Invoice"
+                      : "Settle Bill & Print Cash Bill"
                   }
-                  onClick={async () => {
-                    if (sendingKot || pendingLines.length === 0) return;
-                    if (orderMode === "dine-in" && !selectedTable) return;
-                    setSendingKot(true);
-                    const lines = pendingLines.map((l) => ({
-                      itemId: l.itemId,
-                      itemName: l.name,
-                      quantity: l.qty,
-                      notes: orderNotes.trim() || null,
-                      course: l.course || selectedCourse,
-                      station: l.station || undefined,
-                      modifiers: l.modifiers || null,
-                      modifierPrice: l.modifierPrice || 0,
-                    }));
-                    try {
-                      if (orderMode === "takeaway" || orderMode === "delivery") {
-                        const res = await posRestaurantService.fireGeneralKitchenOrder(waiter || null, lines, {
-                          orderType: orderMode.toUpperCase(),
-                          tokenNumber: tokenNumber.trim() || undefined,
-                          deliveryPartner: orderMode === "delivery" ? deliveryPartner : undefined,
-                          customerPhone: customerPhone.trim() || undefined,
-                        });
-                        if (res.data?.tokenNumber) {
-                          setTokenNumber(res.data.tokenNumber);
-                        }
-                        setOrderLines((prev) => prev.map((l) => ({ ...l, isExistingKot: true })));
-                        if (res.data?.id) {
-                          handleViewTicket(res.data.id);
-                        }
-                      } else if (selectedTable) {
-                        const res = await posRestaurantService.fireKitchenOrder(selectedTable.id, waiter || null, lines);
-                        await posRestaurantService.markOrdered(selectedTable.id);
-                        await loadKitchenOrders(selectedTable.id);
-                        await loadCurrentBill(selectedTable.id);
-                        if (res.data?.id) {
-                          handleViewTicket(res.data.id);
-                        }
-                      }
-                      toast.success(`Fired KOT with ${pendingLines.length} item(s)`);
-                      setOrderNotes("");
-                      await loadTables();
-                    } catch {
-                      toast.error("Failed to send order to kitchen");
-                    } finally {
-                      setSendingKot(false);
-                    }
-                  }}
                 >
-                  <UtensilsCrossed className="mr-1.5 h-4 w-4" />
-                  {sendingKot
-                    ? "Firing KOT…"
-                    : pendingLines.length > 0
-                    ? `Send to Kitchen (${pendingLines.length} new)`
-                    : "Send to Kitchen"}
+                  <Receipt className="h-4 w-4" />
+                  Settle Bill / Checkout
                 </Button>
-              )}
 
-              <Button
-                variant="outline"
-                className="w-full h-8 text-xs border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-red-400 font-medium"
-                disabled={orderLines.length === 0}
-                onClick={() => {
-                  setOrderLines([]);
-                  setCurrentBill(null);
-                  if (selectedCompany?.id) {
-                    localStorage.removeItem(`pos_restaurant_draft_${selectedCompany.id}`);
-                  }
-                  setTokenNumber("");
-                  setCustomerPhone("");
-                  setDeliveryAddress("");
-                  setDeliveryCharge(0);
-                }}
-              >
-                Clear Cart
-              </Button>
+                {settings.kot && (
+                  <Button
+                    className="w-full h-9 sm:h-10 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold text-xs sm:text-sm rounded-lg shadow-xs flex items-center justify-center gap-2"
+                    disabled={
+                      pendingLines.length === 0 ||
+                      sendingKot ||
+                      (orderMode === "dine-in" && !selectedTable)
+                    }
+                    onClick={async () => {
+                      if (sendingKot || pendingLines.length === 0) return;
+                      if (orderMode === "dine-in" && !selectedTable) return;
+                      setSendingKot(true);
+                      const lines = pendingLines.map((l) => ({
+                        itemId: l.itemId,
+                        itemName: l.name,
+                        quantity: l.qty,
+                        notes: orderNotes.trim() || null,
+                        course: l.course || 1,
+                        station: l.station || undefined,
+                        modifiers: l.modifiers || null,
+                        modifierPrice: l.modifierPrice || 0,
+                      }));
+                      try {
+                        if (orderMode === "takeaway" || orderMode === "delivery") {
+                          const res = await posRestaurantService.fireGeneralKitchenOrder(waiter || null, lines, {
+                            orderType: orderMode.toUpperCase(),
+                            tokenNumber: tokenNumber.trim() || undefined,
+                            deliveryPartner: orderMode === "delivery" ? deliveryPartner : undefined,
+                            customerPhone: customerPhone.trim() || undefined,
+                          });
+                          if (res.data?.tokenNumber) {
+                            setTokenNumber(res.data.tokenNumber);
+                          }
+                          setOrderLines((prev) => prev.map((l) => ({ ...l, isExistingKot: true })));
+                          if (res.data?.id) {
+                            handleViewTicket(res.data.id);
+                          }
+                        } else if (selectedTable) {
+                          const res = await posRestaurantService.fireKitchenOrder(selectedTable.id, waiter || null, lines);
+                          await posRestaurantService.markOrdered(selectedTable.id);
+                          await loadKitchenOrders(selectedTable.id);
+                          await loadCurrentBill(selectedTable.id);
+                          if (res.data?.id) {
+                            handleViewTicket(res.data.id);
+                          }
+                        }
+                        toast.success(`Fired KOT with ${pendingLines.length} item(s)`);
+                        setOrderNotes("");
+                        await loadTables();
+                      } catch (err: unknown) {
+                        const msg =
+                          (err as { data?: { message?: string }; message?: string })?.data?.message ||
+                          (err as { message?: string })?.message ||
+                          "Failed to send order to kitchen";
+                        toast.error(msg);
+                      } finally {
+                        setSendingKot(false);
+                      }
+                    }}
+                  >
+                    <UtensilsCrossed className="h-4 w-4" />
+                    {sendingKot
+                      ? "Firing KOT…"
+                      : pendingLines.length > 0
+                      ? `Send to Kitchen (${pendingLines.length} new)`
+                      : "Send to Kitchen"}
+                  </Button>
+                )}
+
+                <Button
+                  variant="outline"
+                  className="w-full h-7 sm:h-8 text-xs border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-red-400 font-medium rounded-lg"
+                  disabled={orderLines.length === 0}
+                  onClick={handleClearCurrentCart}
+                >
+                  Clear Cart
+                </Button>
+              </div>
             </div>
           </aside>
         </div>
       )}
 
       {/* Mobile Floating Cart Summary Bar */}
-      {(activeTab === "floor" || activeTab === "menu") && (
+      {(activeTab === "floor" || activeTab === "menu") && mobileSection !== "cart" && (
         <div className="lg:hidden p-3 bg-slate-900/95 backdrop-blur border-t border-slate-800 flex items-center justify-between z-20 shrink-0">
           <div className="min-w-0 pr-2">
             <p className="text-[11px] text-slate-400 font-medium truncate">
@@ -1994,7 +2922,7 @@ export default function RestaurantPosTerminalPage() {
                 : orderMode === "takeaway"
                 ? "Takeaway Counter"
                 : "Delivery Order"}
-              {orderLines.length > 0 ? ` · ${orderLines.length} item(s)` : ""}
+              {orderLines.length > 0 ? ` · ${orderLines.reduce((acc, l) => acc + l.qty, 0)} item(s)` : ""}
             </p>
             <p className="text-sm font-bold text-emerald-400 font-mono">
               Rs. {finalPayableTotal.toFixed(2)}
@@ -2004,10 +2932,10 @@ export default function RestaurantPosTerminalPage() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => setMobileSection(mobileSection === "cart" ? "menu" : "cart")}
+              onClick={() => setMobileSection("cart")}
               className="h-8 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
             >
-              {mobileSection === "cart" ? "View Menu" : `View Cart (${orderLines.length})`}
+              View Cart {orderLines.length > 0 ? `(${orderLines.reduce((acc, l) => acc + l.qty, 0)})` : ""}
             </Button>
             <Button
               size="sm"
@@ -2068,15 +2996,51 @@ export default function RestaurantPosTerminalPage() {
                 {f === "ALL" ? "All Orders" : f === "PENDING" ? "New KOT" : f}
               </button>
             ))}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={loadKds}
-              className="ml-auto text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
-            >
-              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-              Refresh KDS
-            </Button>
+            <div className="ml-auto flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const nextState = !kdsSoundEnabled;
+                  setKdsSoundEnabled(nextState);
+                  if (nextState) playKitchenChime();
+                  toast.info(nextState ? "Kitchen audio chime enabled" : "Kitchen audio chime muted");
+                }}
+                className={`text-xs border ${
+                  kdsSoundEnabled
+                    ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/40"
+                    : "border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700"
+                }`}
+                title={kdsSoundEnabled ? "Chime enabled. Click to mute." : "Chime muted. Click to enable."}
+              >
+                {kdsSoundEnabled ? (
+                  <>
+                    <Volume2 className="mr-1.5 h-3.5 w-3.5 text-emerald-400" />
+                    Chime Active
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="mr-1.5 h-3.5 w-3.5 text-slate-400" />
+                    Muted
+                  </>
+                )}
+              </Button>
+
+              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border bg-slate-900 border-slate-750 text-slate-300">
+                <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>Live (5s)</span>
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={loadKds}
+                className="text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              >
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                Refresh
+              </Button>
+            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -2215,7 +3179,11 @@ export default function RestaurantPosTerminalPage() {
               Settle Bill {selectedTable ? `- Table ${selectedTable.tableNumber}` : "(Takeaway / Quick Order)"}
             </DialogTitle>
             <DialogDescription className="text-slate-400">
-              {customerPan.trim().length === 9 ? "Official B2B Tax Invoice (कर विजक)" : "Abbreviated Restaurant Cash Bill"}
+              {!isCompanyVatRegistered
+                ? "Restaurant Cash Bill (नगद बिल - Non-VAT Business)"
+                : customerPan.trim().length === 9
+                ? "Official B2B Tax Invoice (कर बिजक)"
+                : "Abbreviated Restaurant Cash Bill (संक्षिप्त कर बिजक)"}
             </DialogDescription>
           </DialogHeader>
 
@@ -2247,7 +3215,9 @@ export default function RestaurantPosTerminalPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="cust-pan" className="text-xs text-slate-300">Buyer PAN (9 Digits for Tax Invoice)</Label>
+                <Label htmlFor="cust-pan" className="text-xs text-slate-300">
+                  Buyer PAN (9 Digits{isCompanyVatRegistered ? " for Tax Invoice" : ""})
+                </Label>
                 <Input
                   id="cust-pan"
                   value={customerPan}
@@ -2325,31 +3295,36 @@ export default function RestaurantPosTerminalPage() {
 
               {/* Service Charge & VAT Checkboxes */}
               <div className="pt-2 border-t border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="sc-toggle"
-                      checked={applyServiceCharge}
-                      onCheckedChange={(c) => setApplyServiceCharge(!!c)}
-                    />
-                    <Label htmlFor="sc-toggle" className="text-xs text-slate-300 cursor-pointer">
-                      Nepal Hospitality Service Charge (10%)
-                    </Label>
+                {configuredScPercent > 0 && (
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="sc-toggle"
+                        checked={applyServiceCharge}
+                        onCheckedChange={(c) => setApplyServiceCharge(!!c)}
+                      />
+                      <Label htmlFor="sc-toggle" className="text-xs text-slate-300 cursor-pointer">
+                        Nepal Hospitality Service Charge ({configuredScPercent}%)
+                      </Label>
+                    </div>
+                    <span className="font-mono text-slate-300">
+                      + Rs. {serviceChargeAmount.toFixed(2)}
+                    </span>
                   </div>
-                  <span className="font-mono text-slate-300">
-                    + Rs. {serviceChargeAmount.toFixed(2)}
-                  </span>
-                </div>
+                )}
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2">
                     <Checkbox
                       id="vat-toggle"
-                      checked={applyVat}
+                      checked={applyVat && isCompanyVatRegistered && taxableSubtotal > 0}
+                      disabled={!isCompanyVatRegistered || taxableSubtotal === 0}
                       onCheckedChange={(c) => setApplyVat(!!c)}
                     />
-                    <Label htmlFor="vat-toggle" className="text-xs text-slate-300 cursor-pointer">
+                    <Label htmlFor="vat-toggle" className={cn("text-xs text-slate-300 cursor-pointer", (!isCompanyVatRegistered || taxableSubtotal === 0) && "opacity-60 cursor-not-allowed")}>
                       Nepal Value Added Tax (13% VAT)
+                      {!isCompanyVatRegistered && <span className="ml-1 text-[10px] text-amber-400 font-normal">(Non-VAT Business)</span>}
+                      {isCompanyVatRegistered && taxableSubtotal === 0 && <span className="ml-1 text-[10px] text-sky-400 font-normal">(Zero-Rated / Exempt Items)</span>}
                     </Label>
                   </div>
                   <span className="font-mono text-slate-300">
@@ -2366,6 +3341,14 @@ export default function RestaurantPosTerminalPage() {
               )}
 
               {/* Grand Total */}
+              {applyCashRounding && cashRoundingDifference !== 0 && (
+                <div className="flex justify-between text-xs text-slate-400 pt-1 border-t border-slate-800">
+                  <span>Cash Rounding (Paisa adjustment)</span>
+                  <span className="font-mono">
+                    {cashRoundingDifference > 0 ? "+" : ""}Rs. {cashRoundingDifference.toFixed(2)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-sm font-bold text-slate-100 pt-2 border-t border-slate-700">
                 <span className="text-emerald-400 text-base">Grand Total Due</span>
                 <span className="text-emerald-400 text-lg font-mono">Rs. {finalPayableTotal.toFixed(2)}</span>
@@ -2378,13 +3361,7 @@ export default function RestaurantPosTerminalPage() {
                 Select Payment Mode
               </Label>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {[
-                  { id: "CASH" as const, label: "Cash", icon: Banknote },
-                  { id: "DIGITAL_WALLET" as const, label: "Fonepay / QR", icon: Wallet },
-                  { id: "CARD" as const, label: "Card", icon: CreditCard },
-                  { id: "ROOM_CHARGE" as const, label: "Room Charge", icon: Building2 },
-                  { id: "SPLIT" as const, label: "Split", icon: Split },
-                ].map((m) => {
+                {availablePaymentMethods.map((m) => {
                   const Icon = m.icon;
                   const isSelected = selectedPaymentMethod === m.id;
                   return (
@@ -2593,7 +3570,7 @@ export default function RestaurantPosTerminalPage() {
               onClick={handleExecuteCheckout}
               className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
             >
-              {checkingOut ? "Settling Bill…" : "Settle & Print Tax Invoice"}
+              {checkingOut ? "Settling Bill…" : isCompanyVatRegistered ? "Settle & Print Tax Invoice" : "Settle & Print Cash Bill"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2625,7 +3602,7 @@ export default function RestaurantPosTerminalPage() {
                   Hospitality POS · Nepal IRD Compliant
                 </p>
                 <p className="text-[11px] font-bold text-slate-800 mt-1">
-                  {completedTx.isTaxInvoice ? "*** TAX INVOICE (कर विजक) ***" : "*** CASH BILL ***"}
+                  {completedTx.isTaxInvoice ? "*** TAX INVOICE (कर बिजक) ***" : "*** CASH BILL (नगद बिल) ***"}
                 </p>
                 {completedTx.printCount && completedTx.printCount > 1 && (
                   <p className="text-[10px] font-bold text-red-600 print:text-black uppercase tracking-wider mt-0.5">
@@ -2701,14 +3678,19 @@ export default function RestaurantPosTerminalPage() {
                 )}
                 {(completedTx.serviceChargeAmount ?? 0) > 0 && (
                   <div className="flex justify-between">
-                    <span>Service Charge (10%):</span>
+                    <span>Service Charge:</span>
                     <span>+ Rs. {Number(completedTx.serviceChargeAmount).toFixed(2)}</span>
                   </div>
                 )}
-                {(completedTx.vatAmount ?? 0) > 0 && (
+                {(completedTx.vatAmount ?? 0) > 0 ? (
                   <div className="flex justify-between">
                     <span>VAT (13%):</span>
                     <span>+ Rs. {Number(completedTx.vatAmount).toFixed(2)}</span>
+                  </div>
+                ) : (
+                  <div className="flex justify-between text-slate-500 text-[10px]">
+                    <span>Tax ({isCompanyVatRegistered ? "Zero-Rated / Exempt 0%" : "Non-VAT 0%"}):</span>
+                    <span>Rs. 0.00</span>
                   </div>
                 )}
                 {(completedTx.deliveryCharge ?? 0) > 0 && (
@@ -3184,6 +4166,17 @@ export default function RestaurantPosTerminalPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* POS Session Close & Cash Drawer Reconciliation Modal */}
+      <SessionCloseModal
+        open={isCloseSessionOpen}
+        onOpenChange={setIsCloseSessionOpen}
+        session={session}
+        onClosed={() => {
+          setIsCloseSessionOpen(false);
+          void refetchSessions();
+        }}
+      />
     </div>
   );
 }

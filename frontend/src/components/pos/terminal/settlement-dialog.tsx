@@ -28,6 +28,10 @@ import {
 import { useGetActiveCustomersQuery } from "@/services/customer.service";
 import { formatPosCurrency } from "@/lib/pos-format";
 import { computeNepalTax } from "@/lib/pos-tax";
+import { useSelectedCompany } from "@/config/company-context";
+import { useAppSelector } from "@/store/hooks";
+import { useQuery } from "@tanstack/react-query";
+import { axiosInstance } from "@/services/http-client";
 import { cn } from "@/lib/utils";
 
 const WALK_IN = "walk-in";
@@ -36,6 +40,9 @@ interface SettlementDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   total: number;
+  subtotal?: number;
+  vatTotal?: number;
+  nonTaxableAmount?: number;
   isSubmitting: boolean;
   onConfirm: (payment: {
     paymentMethod: PosPaymentMethod;
@@ -48,7 +55,16 @@ interface SettlementDialogProps {
   }) => void;
 }
 
-export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onConfirm }: SettlementDialogProps) {
+export function SettlementDialog({
+  open,
+  onOpenChange,
+  total,
+  subtotal,
+  vatTotal: _vatTotal,
+  nonTaxableAmount,
+  isSubmitting,
+  onConfirm,
+}: SettlementDialogProps) {
   const { data: customers, isLoading: customersLoading } = useGetActiveCustomersQuery(undefined, { skip: !open });
   const [method, setMethod] = React.useState<PosPaymentMethod>("CASH");
   const [tendered, setTendered] = React.useState("");
@@ -59,21 +75,61 @@ export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onCo
   const [nonTaxable, setNonTaxable] = React.useState(0);
   const [customerSearch, setCustomerSearch] = React.useState("");
 
+  const selectedCompany = useSelectedCompany();
+  const tenantId = useAppSelector((s) => s.auth.tenantId);
+  const companyId = selectedCompany?.id;
+
+  const { data: posConfig } = useQuery({
+    queryKey: ["pos-company-config", companyId, tenantId],
+    queryFn: async () => {
+      if (!companyId || !tenantId) return null;
+      try {
+        const res = await axiosInstance.get(
+          `/pos/company-config?tenantId=${tenantId}&companyId=${companyId}`
+        );
+        return res.data;
+      } catch {
+        return null;
+      }
+    },
+    enabled: !!companyId && !!tenantId && open,
+  });
+
+  const availableMethods = React.useMemo(() => {
+    if (!posConfig?.enabledPaymentMethods) {
+      return POS_PAYMENT_METHODS;
+    }
+    const enabled = (posConfig.enabledPaymentMethods as string)
+      .split(",")
+      .map((s: string) => s.trim().toUpperCase());
+    const filtered = POS_PAYMENT_METHODS.filter((m) => enabled.includes(m));
+    return filtered.length > 0 ? filtered : POS_PAYMENT_METHODS;
+  }, [posConfig?.enabledPaymentMethods]);
+
+  const isVatApplicable = Boolean(selectedCompany?.vatRegistered);
+  const baseSubtotal = subtotal ?? total;
+
   React.useEffect(() => {
     if (open) {
-      setMethod("CASH");
+      setMethod(availableMethods[0] || "CASH");
       setTendered("");
       setReference("");
       setCustomerId(WALK_IN);
       setCustomerPan("");
       setDiscount(0);
-      setNonTaxable(0);
+      setNonTaxable(!isVatApplicable ? baseSubtotal : (nonTaxableAmount ?? 0));
       setCustomerSearch("");
     }
-  }, [open]);
+  }, [open, isVatApplicable, baseSubtotal, nonTaxableAmount, availableMethods]);
+
+  React.useEffect(() => {
+    if (!availableMethods.includes(method)) {
+      setMethod(availableMethods[0] || "CASH");
+    }
+  }, [availableMethods, method]);
 
   const isWalkIn = customerId === WALK_IN;
-  const customerList = customers ?? [];
+  const customerList = React.useMemo(() => customers ?? [], [customers]);
   const selectedCustomer = customerList.find((c) => String(c.id) === customerId);
 
   const filteredCustomers = React.useMemo(() => {
@@ -87,12 +143,17 @@ export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onCo
     ).slice(0, 50);
   }, [customerList, customerSearch]);
 
+  const tax = computeNepalTax(baseSubtotal, discount, nonTaxable, isVatApplicable ? 0.13 : 0);
+  const isCashRoundingEnabled = posConfig?.cashRounding ?? true;
+  const rawDue = tax.taxable + tax.vat + tax.nonTaxable;
+  const effectiveDue = isCashRoundingEnabled && method === "CASH" ? Math.round(rawDue) : Math.round(rawDue * 100) / 100;
+  const roundOff = Math.round((effectiveDue - rawDue) * 100) / 100;
+
   const tenderedValue = Number(tendered);
   const hasTendered = tendered.trim() !== "" && Number.isFinite(tenderedValue);
-  const change = hasTendered ? Math.max(tenderedValue - total, 0) : 0;
-  const isShort = hasTendered && tenderedValue < total;
-
-  const tax = computeNepalTax(total, discount, nonTaxable, 0.13);
+  const change = hasTendered ? Math.max(tenderedValue - effectiveDue, 0) : 0;
+  const isShort = hasTendered && tenderedValue < effectiveDue;
+  const isCreditBlocked = method === "CREDIT" && isWalkIn;
 
   const submit = React.useCallback(() => {
     onConfirm({
@@ -130,7 +191,7 @@ export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onCo
     return () => window.removeEventListener("keydown", handler);
   }, [open, isSubmitting, isShort, submit]);
 
-  const isTaxInvoice = customerPan.trim().length === 9;
+  const isTaxInvoice = isVatApplicable && customerPan.trim().length === 9;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -138,7 +199,11 @@ export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onCo
         <DialogHeader>
           <DialogTitle>Settlement</DialogTitle>
           <DialogDescription>
-            {isTaxInvoice ? "Tax Invoice (कर विजक)" : "Abbreviated / Cash Invoice"}
+            {!isVatApplicable
+              ? "Cash Invoice / Bill (नगद बिल - Non-VAT Business)"
+              : isTaxInvoice
+              ? "Tax Invoice (कर बिजक)"
+              : "Abbreviated Tax Invoice (संक्षिप्त कर बिजक)"}
           </DialogDescription>
         </DialogHeader>
 
@@ -182,19 +247,32 @@ export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onCo
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="customer-pan">Buyer PAN (9 digits)</Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="customer-pan">Buyer PAN (9 digits)</Label>
+              {total >= 10000 && !customerPan && (
+                <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                  ⚠️ Required for bills ≥ Rs. 10,000 (IRD Rule 17)
+                </span>
+              )}
+            </div>
             <Input
               id="customer-pan"
               value={customerPan}
-              onChange={(e) => setCustomerPan(e.target.value)}
+              onChange={(e) => setCustomerPan(e.target.value.replace(/\D/g, ""))}
               placeholder="123456789"
               maxLength={9}
+              className={customerPan && customerPan.length !== 9 ? "border-amber-500 focus-visible:ring-amber-500" : ""}
             />
+            {customerPan && customerPan.length !== 9 && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                Nepal IRD PAN must be exactly 9 numeric digits ({customerPan.length}/9 entered).
+              </p>
+            )}
           </div>
 
           {/* Method selector */}
           <div className="grid grid-cols-2 gap-2">
-            {POS_PAYMENT_METHODS.map((option) => (
+            {availableMethods.map((option) => (
               <Button
                 key={option}
                 type="button"
@@ -218,10 +296,24 @@ export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onCo
             <div className="flex justify-between"><span>Gross Total</span><span>{formatPosCurrency(tax.grossTotal)}</span></div>
             <div className="flex justify-between"><span>Discount</span><span>{formatPosCurrency(tax.discount)}</span></div>
             <div className="flex justify-between"><span>Non-Taxable</span><span>{formatPosCurrency(tax.nonTaxable)}</span></div>
-            <div className="flex justify-between"><span>Taxable (13% base)</span><span>{formatPosCurrency(tax.taxable)}</span></div>
-            <div className="flex justify-between"><span>VAT (13%)</span><span>{formatPosCurrency(tax.vat)}</span></div>
-            <div className="flex justify-between"><span>Round-off</span><span>{formatPosCurrency(tax.roundOff)}</span></div>
-            <div className="flex justify-between font-bold"><span>Grand Net Payable</span><span>{formatPosCurrency(tax.grandTotal)}</span></div>
+            {isVatApplicable ? (
+              tax.taxable > 0 ? (
+                <>
+                  <div className="flex justify-between"><span>Taxable (13% base)</span><span>{formatPosCurrency(tax.taxable)}</span></div>
+                  <div className="flex justify-between"><span>Nepal VAT (13%)</span><span>{formatPosCurrency(tax.vat)}</span></div>
+                </>
+              ) : (
+                <div className="flex justify-between text-sky-400">
+                  <span>Tax</span><span>Zero-Rated / Exempt (0%)</span>
+                </div>
+              )
+            ) : (
+              <div className="flex justify-between text-muted-foreground">
+                <span>Tax</span><span>Non-VAT / Cash Bill (PAN Only 0%)</span>
+              </div>
+            )}
+            <div className="flex justify-between"><span>Round-off</span><span>{formatPosCurrency(roundOff)}</span></div>
+            <div className="flex justify-between font-bold"><span>Grand Net Payable</span><span>{formatPosCurrency(effectiveDue)}</span></div>
           </div>
 
           {/* Discount / non-taxable inputs */}
@@ -311,6 +403,25 @@ export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onCo
             </div>
           )}
 
+          {method === "CREDIT" && (
+            <div className={cn("rounded-lg p-3 text-xs border space-y-1.5", isWalkIn ? "bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300" : "bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300")}>
+              <div className="font-semibold flex items-center gap-1.5">
+                <span>Credit Sale (उधारो बिक्री)</span>
+              </div>
+              {isWalkIn ? (
+                <p>⚠️ Please select a registered customer above. Credit sales cannot be issued to anonymous walk-in customers.</p>
+              ) : (
+                <div className="space-y-0.5">
+                  <p>Customer: <span className="font-semibold">{selectedCustomer?.name}</span></p>
+                  {selectedCustomer?.creditLimit !== undefined && (
+                    <p>Credit Limit: <span className="font-mono font-semibold">NPR {Number(selectedCustomer.creditLimit || 0).toLocaleString()}</span></p>
+                  )}
+                  <p className="text-[11px] opacity-80">This bill will be recorded against the customer&apos;s Accounts Receivable balance.</p>
+                </div>
+              )}
+            </div>
+          )}
+
           {method === "DIGITAL_WALLET" && (
             <div className="rounded-lg border p-3 text-center text-sm text-muted-foreground">
               Dynamic QR for Rs {tax.grandTotal.toFixed(2)} (counter + bill trace) would render here.
@@ -328,7 +439,7 @@ export function SettlementDialog({ open, onOpenChange, total, isSubmitting, onCo
           >
             Cancel
           </Button>
-          <Button type="button" onClick={submit} disabled={isSubmitting || isShort} className="bg-primary text-primary-foreground font-semibold">
+          <Button type="button" onClick={submit} disabled={isSubmitting || isShort || isCreditBlocked} className="bg-primary text-primary-foreground font-semibold">
             {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Complete sale
           </Button>

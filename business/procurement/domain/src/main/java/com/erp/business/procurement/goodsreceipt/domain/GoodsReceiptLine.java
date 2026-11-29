@@ -146,8 +146,37 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
     @Column(name = "warehouse_id")
     private Long warehouseId;
 
+    @Column(name = "batch_number", length = 100)
+    private String batchNumber;
+
+    @Column(name = "expiry_date")
+    private LocalDate expiryDate;
+
+    @NotNull(message = "Landed cost allocated is required")
+    @Column(name = "landed_cost_allocated", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal landedCostAllocated = BigDecimal.ZERO.setScale(4);
+
+    @NotNull(message = "Effective unit cost is required")
+    @Column(name = "effective_unit_cost", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal effectiveUnitCost = BigDecimal.ZERO.setScale(4);
+
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
+
+    public void allocateLandedCost(BigDecimal extraCost) {
+        if (extraCost == null || extraCost.signum() < 0) {
+            extraCost = BigDecimal.ZERO;
+        }
+        this.landedCostAllocated = extraCost.setScale(4, RoundingMode.HALF_UP);
+        if (this.receivedQuantity != null && this.receivedQuantity.signum() > 0) {
+            BigDecimal perUnitExtra = this.landedCostAllocated.divide(this.receivedQuantity, 4, RoundingMode.HALF_UP);
+            this.effectiveUnitCost = (this.unitPrice != null ? this.unitPrice : BigDecimal.ZERO).add(perUnitExtra).setScale(4, RoundingMode.HALF_UP);
+        } else {
+            this.effectiveUnitCost = this.unitPrice != null ? this.unitPrice : BigDecimal.ZERO;
+        }
+    }
 
     /** Owning receipt. Written by the aggregate root only. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -237,6 +266,12 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
     public static GoodsReceiptLine fromOrderLine(int lineNumber, PurchaseOrderLine orderLine,
                                                   BigDecimal receivedQuantity, Long warehouseId,
                                                   String remarks) {
+        return fromOrderLine(lineNumber, orderLine, receivedQuantity, warehouseId, remarks, null, null);
+    }
+
+    public static GoodsReceiptLine fromOrderLine(int lineNumber, PurchaseOrderLine orderLine,
+                                                  BigDecimal receivedQuantity, Long warehouseId,
+                                                  String remarks, String batchNumber, LocalDate expiryDate) {
 
         BigDecimal outstanding = orderLine.outstandingQuantity();
         if (outstanding.signum() <= 0) {
@@ -277,7 +312,11 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                 .receivedQuantity(quantity)
                 .unitPrice(orderLine.getUnitPrice())
                 .lineAmount(netAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP))
+                .landedCostAllocated(BigDecimal.ZERO.setScale(4))
+                .effectiveUnitCost(orderLine.getUnitPrice().setScale(4, RoundingMode.HALF_UP))
                 .warehouseId(warehouseId)
+                .batchNumber(batchNumber)
+                .expiryDate(expiryDate)
                 .remarks(remarks)
                 .build();
     }

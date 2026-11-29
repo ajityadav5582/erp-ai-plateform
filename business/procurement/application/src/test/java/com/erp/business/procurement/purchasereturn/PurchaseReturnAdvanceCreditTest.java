@@ -15,7 +15,7 @@ import com.erp.business.procurement.purchasereturn.dto.PurchaseReturnResponse;
 import com.erp.business.procurement.purchasereturn.dto.ReturnDecisionRequest;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnLineRepository;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnRepository;
-import com.erp.business.procurement.shared.infrastructure.persistence.DocumentSequenceRepository;
+import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPayment;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPaymentStatus;
 import com.erp.business.procurement.supplierpayment.infrastructure.persistence.SupplierPaymentRepository;
@@ -50,7 +50,7 @@ class PurchaseReturnAdvanceCreditTest {
     @Mock
     private GoodsReceiptRepository receiptRepository;
     @Mock
-    private DocumentSequenceRepository sequenceRepository;
+    private ProcurementDocumentSequenceRepository sequenceRepository;
     @Mock
     private StockMovementService stockMovementService;
     @Mock

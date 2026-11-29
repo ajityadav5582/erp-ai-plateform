@@ -50,6 +50,30 @@ public class VatReturnServiceImpl implements VatReturnService {
             outputVat = outputVat.add(bd(r.get("vat_amount")));
         }
 
+        // Incorporate retail POS transactions that were not converted to wholesale B2B invoices
+        try {
+            List<Map<String, Object>> posSales = jdbc.queryForList(
+                    "SELECT pt.total_amount, pt.taxable_amount, pt.exempt_amount, pt.zero_rated_amount, pt.vat_amount, pt.transaction_date, pt.status " +
+                            "FROM pos_transactions pt " +
+                            "WHERE pt.tenant_id = ? AND pt.company_id = ? AND pt.status = 'COMPLETED' " +
+                            "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id)",
+                    tenantId, companyId);
+            for (Map<String, Object> r : posSales) {
+                LocalDate d = toLocalDate(r.get("transaction_date"));
+                if (d == null) continue;
+                NepaliDate nd;
+                try { nd = NepaliDateConverter.fromAd(d); } catch (Exception e) { continue; }
+                if (nd.month() != nepaliMonth) continue;
+                totalSales = totalSales.add(bd(r.get("total_amount")));
+                taxExemptSales = taxExemptSales.add(bd(r.get("exempt_amount")));
+                zeroRatedExports = zeroRatedExports.add(bd(r.get("zero_rated_amount")));
+                taxableSales = taxableSales.add(bd(r.get("taxable_amount")));
+                outputVat = outputVat.add(bd(r.get("vat_amount")));
+            }
+        } catch (Exception ignored) {
+            // Allows standalone operation when pos_transactions is not queried
+        }
+
         List<Map<String, Object>> sreturns = jdbc.queryForList(
                 "SELECT vat_amount, return_date FROM sales_returns WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?",
                 tenantId, companyId, fiscalYearId);

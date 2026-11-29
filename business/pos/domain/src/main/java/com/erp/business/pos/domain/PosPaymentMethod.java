@@ -33,6 +33,9 @@ public enum PosPaymentMethod {
     /** Split payment across multiple tenders (e.g. cash + wallet). */
     SPLIT,
 
+    /** On-account customer credit (उधारो) — recorded against customer AR ledger. */
+    CREDIT,
+
     /** Any other method; the reference field should describe it. */
     OTHER
 }

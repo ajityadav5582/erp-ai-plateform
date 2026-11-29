@@ -1,5 +1,7 @@
 package com.erp.business.pos.session;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.pos.domain.PosSessionStatus;
 import com.erp.business.pos.session.dto.CloseSessionRequest;
 import com.erp.business.pos.session.dto.OpenSessionRequest;
@@ -34,6 +36,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/pos/sessions")
 @RequiredArgsConstructor
+@RequiresModule("POS")
 public class PosSessionController {
 
     private static final String BASE_PATH = "/api/v1/pos/sessions";

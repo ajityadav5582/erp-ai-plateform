@@ -66,10 +66,10 @@ public class MasterFiscalYear {
     @Column(name = "is_active", nullable = false, columnDefinition = "boolean default true")
     private Boolean isActive = true;
 
-    @Column(name = "created_at", columnDefinition = "timestamptz default CURRENT_TIMESTAMP")
+    @Column(name = "created_at")
     private Instant createdAt;
 
-    @Column(name = "updated_at", columnDefinition = "timestamptz default CURRENT_TIMESTAMP")
+    @Column(name = "updated_at")
     private Instant updatedAt;
 
     public static MasterFiscalYear create(

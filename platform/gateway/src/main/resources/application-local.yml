@@ -74,7 +74,7 @@ spring:
         - id: pos-service-local
           uri: ${POS_SERVICE_URI:http://localhost:8086}
           predicates:
-            - Path=/api/v1/pos/**
+            - Path=/api/v1/pos/**, /ws/pos/**
           filters:
             - name: Retry
               args:
@@ -87,6 +87,18 @@ spring:
           uri: ${REPORTS_SERVICE_URI:http://localhost:8090}
           predicates:
             - Path=/api/v1/reports/**
+          filters:
+            - name: Retry
+              args:
+                retries: 2
+                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE
+                methods: GET,POST,PUT,DELETE,PATCH
+
+        # Finance Service (localhost:8087) - MUST precede identity catch-all
+        - id: finance-service-local
+          uri: ${FINANCE_SERVICE_URI:http://localhost:8087}
+          predicates:
+            - Path=/api/v1/finance/**
           filters:
             - name: Retry
               args:
@@ -150,6 +162,13 @@ spring:
             - Path=/v3/api-docs/reports/**, /v3/api-docs/reports
           filters:
             - RewritePath=/v3/api-docs/reports(/?.*), /v3/api-docs$1
+
+        - id: finance-docs-local
+          uri: ${FINANCE_SERVICE_URI:http://localhost:8087}
+          predicates:
+            - Path=/v3/api-docs/finance/**, /v3/api-docs/finance
+          filters:
+            - RewritePath=/v3/api-docs/finance(/?.*), /v3/api-docs$1
 
         # Health check passthrough
         - id: health-check-local

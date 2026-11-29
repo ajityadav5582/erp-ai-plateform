@@ -1,9 +1,11 @@
 package com.erp.business.inventory.infrastructure.persistence;
 
 import com.erp.business.inventory.domain.StockBalance;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,6 +24,16 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
 
     Optional<StockBalance> findByTenantIdAndCompanyIdAndWarehouseIdAndItemIdAndUnitId(
             Long tenantId, Long companyId, Long warehouseId, Long itemId, Long unitId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT sb FROM StockBalance sb WHERE sb.tenantId = :tenantId AND sb.companyId = :companyId " +
+            "AND sb.warehouseId = :warehouseId AND sb.itemId = :itemId AND sb.unitId = :unitId")
+    Optional<StockBalance> findForUpdate(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("warehouseId") Long warehouseId,
+            @Param("itemId") Long itemId,
+            @Param("unitId") Long unitId);
 
     @Query(nativeQuery = true,
             value = """

@@ -43,7 +43,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Hibernate {@code ddl-auto}, so only a real engine can confirm they execute and filter.
  * An embedded H2 would reject that SQL, hence Testcontainers.
  */
-@DataJpaTest
+@DataJpaTest(
+        excludeAutoConfiguration = {
+                org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration.class,
+                org.springframework.boot.autoconfigure.security.servlet.SecurityFilterAutoConfiguration.class,
+                org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration.class
+        },
+        excludeFilters = @org.springframework.context.annotation.ComponentScan.Filter(
+                type = org.springframework.context.annotation.FilterType.ASSIGNABLE_TYPE,
+                classes = com.erp.business.inventory.config.SecurityConfig.class
+        )
+)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 class StockReportRepositoryTest {
@@ -77,6 +87,9 @@ class StockReportRepositoryTest {
 
     @SuppressWarnings("removal")
     @MockBean private com.erp.platform.business.context.BusinessContextAccessor businessContextAccessor;
+
+    @SuppressWarnings("removal")
+    @MockBean private org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource;
 
     @SuppressWarnings("removal")
     @MockBean private com.erp.platform.shared.infrastructure.persistence.DocumentSequenceRepository documentSequenceRepository;

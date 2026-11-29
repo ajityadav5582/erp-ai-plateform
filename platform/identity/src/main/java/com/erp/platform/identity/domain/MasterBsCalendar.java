@@ -83,10 +83,10 @@ public class MasterBsCalendar {
     @JoinColumn(name = "master_fiscal_year_id")
     private MasterFiscalYear masterFiscalYear;
 
-    @Column(name = "created_at", columnDefinition = "timestamptz default CURRENT_TIMESTAMP")
+    @Column(name = "created_at")
     private Instant createdAt;
 
-    @Column(name = "updated_at", columnDefinition = "timestamptz default CURRENT_TIMESTAMP")
+    @Column(name = "updated_at")
     private Instant updatedAt;
 
     public static MasterBsCalendar create(

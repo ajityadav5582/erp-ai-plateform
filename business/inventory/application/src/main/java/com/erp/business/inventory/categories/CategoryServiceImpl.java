@@ -99,9 +99,14 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<CategoryListResponse> listRootCategories(Long tenantId, Long companyId) {
-        return categoryRepository.findByTenantIdAndCompanyIdAndParentIsNull(tenantId, companyId).stream()
+        List<Category> list = categoryRepository.findByTenantIdAndCompanyIdAndParentIsNull(tenantId, companyId);
+        if (list.isEmpty()) {
+            seedDefaultCategory(tenantId, companyId);
+            list = categoryRepository.findByTenantIdAndCompanyIdAndParentIsNull(tenantId, companyId);
+        }
+        return list.stream()
                 .map(categoryMapper::toListResponse)
                 .collect(Collectors.toList());
     }
@@ -115,11 +120,35 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<CategoryListResponse> listActiveCategories(Long tenantId, Long companyId) {
-        return categoryRepository.findByTenantIdAndCompanyIdAndIsActiveTrue(tenantId, companyId).stream()
+        List<Category> list = categoryRepository.findByTenantIdAndCompanyIdAndIsActiveTrue(tenantId, companyId);
+        if (list.isEmpty()) {
+            seedDefaultCategory(tenantId, companyId);
+            list = categoryRepository.findByTenantIdAndCompanyIdAndIsActiveTrue(tenantId, companyId);
+        }
+        return list.stream()
                 .map(categoryMapper::toListResponse)
                 .collect(Collectors.toList());
+    }
+
+    private void seedDefaultCategory(Long tenantId, Long companyId) {
+        if (tenantId == null || companyId == null) {
+            return;
+        }
+        try {
+            if (!categoryRepository.existsByTenantIdAndCompanyIdAndSlug(tenantId, companyId, "general")) {
+                Category cat = Category.builder()
+                        .name("General")
+                        .slug("general")
+                        .description("Default General Category")
+                        .isActive(true)
+                        .build();
+                cat.assignScope(tenantId, companyId);
+                categoryRepository.save(cat);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -291,9 +320,13 @@ public class CategoryServiceImpl implements CategoryService {
      */
     private boolean wouldCreateCycle(Category category, Long candidateId) {
         Category current = category.getParent();
-        while (current != null) {
-            if (current.getId() != null && current.getId().equals(candidateId)) {
-                return true;
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        int depth = 0;
+        while (current != null && depth++ < 50) {
+            if (current.getId() != null) {
+                if (current.getId().equals(candidateId) || !visited.add(current.getId())) {
+                    return true;
+                }
             }
             current = current.getParent();
         }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { skipToken } from "@reduxjs/toolkit/query";
 import {
   Building2,
@@ -19,21 +20,29 @@ import {
   Info,
   Loader2,
   CreditCard,
+  LayoutDashboard,
+  Landmark,
+  Plus,
+  Store,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
   useGetCompanyQuery,
   useUpdateCompanyMutation,
+  useLazyGetCompanyFiscalYearsQuery,
   type BusinessType,
   type CompanyType,
   type FiscalYearType,
 } from "@/services/company.service";
+import { useGetAccountsQuery } from "@/services/finance.service";
 import {
   useGetProvincesQuery,
   useGetDistrictsByProvinceQuery,
@@ -44,6 +53,7 @@ import {
 } from "@/services/geography.service";
 import { useAppSelector } from "@/store/hooks";
 import PosRestaurantSettingsTab from "@/components/companies/pos-restaurant-settings-tab";
+import { CompanyFiscalYearsPanel } from "@/components/companies/company-fiscal-years-panel";
 
 const COMPANY_TYPES: { value: CompanyType; label: string }[] = [
   { value: "PRIVATE_LIMITED", label: "Private Limited (Pvt. Ltd.)" },
@@ -67,8 +77,71 @@ export default function CompanySettingsPage() {
   });
 
   const [updateCompany, { isLoading: isSaving }] = useUpdateCompanyMutation();
+  const [fetchFiscalYears, { isLoading: isFetchingFiscalYears }] = useLazyGetCompanyFiscalYearsQuery();
+  const { data: coaAccounts } = useGetAccountsQuery({ activeOnly: true });
+
+  const companyBankAccounts = useMemo(() => {
+    if (!coaAccounts || !Array.isArray(coaAccounts)) return [];
+    return coaAccounts.filter((a) => {
+      if (a.isBankAccount || a.classification === "BANK") return true;
+      if (a.isBankOrCash && a.classification !== "CASH") return true;
+      const code = a.code || "";
+      if (code.startsWith("102") || code.startsWith("112")) return true;
+      const lowerName = (a.name || "").toLowerCase();
+      return lowerName.includes("bank") || lowerName.includes("बैंक");
+    });
+  }, [coaAccounts]);
+
   const [activeTab, setActiveTab] = useState("profile");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSelecting, setIsSelecting] = useState(false);
+  const [isCurrentlyActive, setIsCurrentlyActive] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        setIsCurrentlyActive(parsed?.companyId === companyId);
+      } else {
+        setIsCurrentlyActive(false);
+      }
+    } catch {
+      setIsCurrentlyActive(false);
+    }
+  }, [companyId]);
+
+  const handleSelectAndProceed = async () => {
+    if (!company) return;
+    setIsSelecting(true);
+    try {
+      const years = await fetchFiscalYears(company.id).unwrap();
+      const activeYear = years.find((y) => y.active) || years[0];
+      if (activeYear) {
+        window.localStorage.setItem(
+          ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
+          JSON.stringify({
+            companyId: company.id,
+            fiscalYearId: activeYear.id,
+            companyName: company.companyName,
+            fiscalYearName: activeYear.name,
+            businessType: company.businessType ?? null,
+          })
+        );
+        window.dispatchEvent(new Event("storage"));
+        toast.success(`Active company set to ${company.companyName}. Proceeding to dashboard...`);
+        router.push("/");
+        return;
+      }
+      toast.info("No active fiscal year found. Please configure or activate a fiscal year first.");
+      setActiveTab("fiscal");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to load fiscal years"));
+      router.push(`/companies/${company.id}/fiscal-years`);
+    } finally {
+      setIsSelecting(false);
+    }
+  };
 
   // Form State
   const [companyName, setCompanyName] = useState("");
@@ -177,12 +250,16 @@ export default function CompanySettingsPage() {
       },
     ];
 
-    if (isRestaurantOrHospitality) {
-      groups.push({
-        label: "OPERATIONS",
-        items: [{ key: "pos", label: "POS Company Setting", icon: Utensils }],
-      });
-    }
+    groups.push({
+      label: "OPERATIONS",
+      items: [
+        {
+          key: "pos",
+          label: isRestaurantOrHospitality ? "POS & Restaurant Setting" : "POS Configuration",
+          icon: isRestaurantOrHospitality ? Utensils : Store,
+        },
+      ],
+    });
 
     groups.push({
       label: "INTEGRATIONS",
@@ -344,19 +421,38 @@ export default function CompanySettingsPage() {
                   {company.companyCode}
                 </span>
               )}
+              {isCurrentlyActive && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                  <LayoutDashboard className="size-3" />
+                  Active Workspace
+                </span>
+              )}
             </div>
           </div>
 
           <div className="hidden sm:flex items-center gap-3">
             <Button
               type="button"
-              variant="outline"
-              onClick={() => router.push(`/companies/${companyId}/fiscal-years`)}
+              className="gap-1.5 shadow-xs"
+              onClick={handleSelectAndProceed}
+              disabled={isSelecting || isFetchingFiscalYears}
+            >
+              {isSelecting || isFetchingFiscalYears ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <LayoutDashboard className="size-4" />
+              )}
+              {isCurrentlyActive ? "Go to Dashboard" : "Select & Go to Dashboard"}
+            </Button>
+            <Button
+              type="button"
+              variant={activeTab === "fiscal" ? "secondary" : "outline"}
+              onClick={() => setActiveTab("fiscal")}
             >
               <Calendar className="size-4 mr-1.5" />
               Fiscal Years
             </Button>
-            <Button onClick={handleSave} disabled={isSaving}>
+            <Button variant="outline" onClick={handleSave} disabled={isSaving}>
               {isSaving ? (
                 <>
                   <Loader2 className="size-4 mr-1.5 animate-spin" />
@@ -947,162 +1043,242 @@ export default function CompanySettingsPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-xl">
-                    <CreditCard className="size-5 text-primary" />
-                    Bank Accounts & Payment QR
+                    <Landmark className="size-5 text-primary" />
+                    Company Banking & Invoice Payment QR
                   </CardTitle>
                   <CardDescription>
-                    Bank accounts and payment QR codes displayed on customer tax invoices and sales receipts for electronic settlement.
+                    Overview of your company&apos;s bank accounts in Finance and the primary bank details printed on customer tax invoices.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-5">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bankName">Bank Name</Label>
-                      <Input
-                        id="bankName"
-                        value={bankName}
-                        onChange={(e) => setBankName(e.target.value)}
-                        placeholder="e.g. Nabil Bank Ltd, NIC Asia Bank"
-                        maxLength={100}
-                        className="h-10 text-base sm:text-sm"
-                      />
+                <CardContent className="space-y-6">
+                  {/* Multi-Bank Architecture Panel */}
+                  <div className="rounded-xl border border-border/80 bg-muted/20 p-4 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                          <Building2 className="size-4 text-primary" />
+                          Company Bank Accounts (All Active Bank Accounts in Finance)
+                        </h4>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          In Antigravity ERP, a company can operate multiple bank accounts (Nabil Bank, Global IME, NIC Asia, etc.) with dedicated ledgers and reconciliation in the Chart of Accounts.
+                        </p>
+                      </div>
+                      <Button asChild variant="outline" size="sm" className="gap-1.5 shrink-0 h-8 text-xs">
+                        <Link href="/finance/chart-of-accounts">
+                          <Plus className="size-3.5" />
+                          Manage / Add Bank Accounts in COA
+                          <ExternalLink className="size-3 text-muted-foreground ml-0.5" />
+                        </Link>
+                      </Button>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bankBranch">Branch</Label>
-                      <Input
-                        id="bankBranch"
-                        value={bankBranch}
-                        onChange={(e) => setBankBranch(e.target.value)}
-                        placeholder="e.g. New Road, Kathmandu"
-                        maxLength={100}
-                        className="h-10 text-base sm:text-sm"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bankAccountName">Account Name</Label>
-                      <Input
-                        id="bankAccountName"
-                        value={bankAccountName}
-                        onChange={(e) => setBankAccountName(e.target.value)}
-                        placeholder="e.g. Himalayan Enterprises Pvt. Ltd."
-                        maxLength={150}
-                        className="h-10 text-base sm:text-sm"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bankAccountNumber">Account Number</Label>
-                      <Input
-                        id="bankAccountNumber"
-                        value={bankAccountNumber}
-                        onChange={(e) => setBankAccountNumber(e.target.value)}
-                        placeholder="e.g. 01201017500012"
-                        maxLength={50}
-                        className="h-10 font-mono text-base sm:text-sm"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="qrCodeUrl">Fonepay / Payment QR Image URL</Label>
-                      <Input
-                        id="qrCodeUrl"
-                        type="url"
-                        value={qrCodeUrl}
-                        onChange={(e) => setQrCodeUrl(e.target.value)}
-                        placeholder="https://storage.yourdomain.com/qr/fonepay-qr.png"
-                        maxLength={500}
-                        className="h-10 text-base sm:text-sm"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        URL to the company&apos;s dynamic or static payment QR code (Fonepay, NepalPay, SmartQR) printed on invoices.
-                      </p>
-                    </div>
+                    {/* Table of COA Bank Accounts */}
+                    {companyBankAccounts.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-border bg-background/50 p-4 text-center">
+                        <p className="text-xs text-muted-foreground">
+                          No active bank accounts found in Chart of Accounts yet. Go to{" "}
+                          <Link href="/finance/chart-of-accounts" className="text-primary underline font-medium">
+                            Finance → Chart of Accounts
+                          </Link>{" "}
+                          to configure your bank ledger accounts.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto rounded-lg border border-border bg-card">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-border bg-muted/50 font-medium text-muted-foreground">
+                            <tr>
+                              <th className="py-2.5 px-3 font-semibold">Account Code</th>
+                              <th className="py-2.5 px-3 font-semibold">Bank / Ledger Title</th>
+                              <th className="py-2.5 px-3 font-semibold">Nepali Name</th>
+                              <th className="py-2.5 px-3 font-semibold">Currency</th>
+                              <th className="py-2.5 px-3 font-semibold text-right">Invoice Setting</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {companyBankAccounts.map((acc) => {
+                              const isCurrentInvoiceDefault =
+                                bankName.trim().length > 0 &&
+                                bankName.trim().toLowerCase() === acc.name.trim().toLowerCase();
+                              return (
+                                <tr key={acc.id} className="hover:bg-muted/30">
+                                  <td className="py-2 px-3 font-mono text-muted-foreground font-medium">
+                                    [{acc.code}]
+                                  </td>
+                                  <td className="py-2 px-3 font-semibold text-foreground">
+                                    {acc.name}
+                                  </td>
+                                  <td className="py-2 px-3 text-muted-foreground">
+                                    {acc.nameNepali || "—"}
+                                  </td>
+                                  <td className="py-2 px-3 font-medium">
+                                    {acc.currency || "NPR"}
+                                  </td>
+                                  <td className="py-2 px-3 text-right">
+                                    {isCurrentInvoiceDefault ? (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px] h-5"
+                                      >
+                                        Active On Invoices
+                                      </Badge>
+                                    ) : (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => {
+                                          setBankName(acc.name);
+                                          if (!bankAccountName) setBankAccountName(company?.companyName || "");
+                                          toast.success(`Selected "${acc.name}" as primary invoice bank`);
+                                        }}
+                                        className="h-6 text-[11px] text-primary hover:text-primary/80 px-2"
+                                      >
+                                        Use on Invoices
+                                      </Button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
 
-                  {qrCodeUrl && (
-                    <div className="rounded-lg border bg-muted/20 p-4 flex flex-col sm:flex-row items-center gap-4">
-                      <div className="size-28 rounded-md border bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={qrCodeUrl} alt="Payment QR Preview" className="size-full object-contain" />
+                  {/* Primary Bank Account & QR Printed on Customer Invoices */}
+                  <div className="space-y-4 pt-2">
+                    <div>
+                      <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                        <CreditCard className="size-4 text-primary" />
+                        Primary Bank Details Printed on Invoices & Receipts
+                      </h4>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        These details appear in the payment footer of customer sales invoices, POS receipts, and quotation documents so clients can wire or scan and pay.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="bankName">Primary Bank Name</Label>
+                        <Input
+                          id="bankName"
+                          value={bankName}
+                          onChange={(e) => setBankName(e.target.value)}
+                          placeholder="e.g. Nabil Bank Ltd, NIC Asia Bank"
+                          maxLength={100}
+                          className="h-10 text-base sm:text-sm"
+                        />
                       </div>
-                      <div className="space-y-1 text-center sm:text-left">
-                        <h4 className="text-sm font-semibold">Payment QR Code Preview</h4>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="bankBranch">Branch</Label>
+                        <Input
+                          id="bankBranch"
+                          value={bankBranch}
+                          onChange={(e) => setBankBranch(e.target.value)}
+                          placeholder="e.g. New Road, Kathmandu"
+                          maxLength={100}
+                          className="h-10 text-base sm:text-sm"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="bankAccountName">Account Name</Label>
+                        <Input
+                          id="bankAccountName"
+                          value={bankAccountName}
+                          onChange={(e) => setBankAccountName(e.target.value)}
+                          placeholder="e.g. Himalayan Enterprises Pvt. Ltd."
+                          maxLength={150}
+                          className="h-10 text-base sm:text-sm"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="bankAccountNumber">Account Number</Label>
+                        <Input
+                          id="bankAccountNumber"
+                          value={bankAccountNumber}
+                          onChange={(e) => setBankAccountNumber(e.target.value)}
+                          placeholder="e.g. 01201017500012"
+                          maxLength={50}
+                          className="h-10 font-mono text-base sm:text-sm"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <Label htmlFor="qrCodeUrl">Fonepay / Payment QR Image URL</Label>
+                        <Input
+                          id="qrCodeUrl"
+                          type="url"
+                          value={qrCodeUrl}
+                          onChange={(e) => setQrCodeUrl(e.target.value)}
+                          placeholder="https://storage.yourdomain.com/qr/fonepay-qr.png"
+                          maxLength={500}
+                          className="h-10 text-base sm:text-sm"
+                        />
                         <p className="text-xs text-muted-foreground">
-                          This QR code will be embedded into PDF tax invoices and POS thermal printouts so customers can scan and pay instantly.
+                          URL to the company&apos;s dynamic or static payment QR code (Fonepay, NepalPay, SmartQR) printed on invoices.
                         </p>
                       </div>
                     </div>
-                  )}
+
+                    {qrCodeUrl && (
+                      <div className="rounded-lg border bg-muted/20 p-4 flex flex-col sm:flex-row items-center gap-4">
+                        <div className="size-28 rounded-md border bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={qrCodeUrl} alt="Payment QR Preview" className="size-full object-contain" />
+                        </div>
+                        <div className="space-y-1 text-center sm:text-left">
+                          <h4 className="text-sm font-semibold">Payment QR Code Preview</h4>
+                          <p className="text-xs text-muted-foreground">
+                            This QR code will be embedded into PDF tax invoices and POS thermal printouts so customers can scan and pay instantly.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
             )}
 
-            {/* Tab: POS & Restaurant Operations (Visible for RESTAURANT / CAFE / HOTEL) */}
-            {activeTab === "pos" && isRestaurantOrHospitality && (
+            {/* Tab: POS & Restaurant Operations */}
+            {activeTab === "pos" && (
               <Card>
                 <CardHeader>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <CardTitle className="flex items-center gap-2 text-xl">
-                        <Utensils className="size-5 text-primary" />
-                        POS & Restaurant Operations
+                        {isRestaurantOrHospitality ? (
+                          <Utensils className="size-5 text-primary" />
+                        ) : (
+                          <Store className="size-5 text-primary" />
+                        )}
+                        {isRestaurantOrHospitality ? "POS & Restaurant Operations" : "Point of Sale (POS) Settings"}
                       </CardTitle>
                       <CardDescription>
-                        Configure dine-in tables, kitchen order ticketing (KOT), kitchen display systems (KDS), and waiter routing.
+                        {isRestaurantOrHospitality
+                          ? "Configure payment channels, cash rounding, service charge, default registers, and restaurant kitchen workflows."
+                          : "Configure enabled payment channels, cash rounding, default register terminal, and warehouse stock deduction."}
                       </CardDescription>
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => router.push(`/administrations/company-settings/pos?companyId=${companyId}`)}
-                    >
-                      <ExternalLink className="size-3.5 mr-1.5" />
-                      Full POS Setting
-                    </Button>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <PosRestaurantSettingsTab companyId={companyId} tenantId={tenantId} />
+                  <PosRestaurantSettingsTab
+                    companyId={companyId}
+                    tenantId={tenantId}
+                    isRestaurantOrHospitality={isRestaurantOrHospitality}
+                  />
                 </CardContent>
               </Card>
             )}
 
             {/* Tab: Fiscal Years */}
             {activeTab === "fiscal" && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-xl">
-                    <Calendar className="size-5 text-primary" />
-                    Fiscal Years Management
-                  </CardTitle>
-                  <CardDescription>
-                    Create, view, and activate financial accounting periods for this company.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="rounded-lg border bg-muted/20 p-5 text-center space-y-3">
-                    <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                      <Calendar className="size-6" />
-                    </div>
-                    <h3 className="text-base font-semibold">Company Fiscal Year Calendars</h3>
-                    <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                      All general ledger transactions, vouchers, tax filings, and stock valuations are strictly scoped to the active fiscal year.
-                    </p>
-                    <div className="pt-2">
-                      <Button
-                        type="button"
-                        onClick={() => router.push(`/companies/${companyId}/fiscal-years`)}
-                      >
-                        Manage Fiscal Years
-                        <ExternalLink className="size-3.5 ml-1.5" />
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+              <CompanyFiscalYearsPanel companyId={companyId} company={company} />
             )}
 
             {/* Tab: IRD / CBMS Configuration */}
@@ -1143,42 +1319,72 @@ export default function CompanySettingsPage() {
             )}
 
             {/* Bottom Actions (Desktop & Tablet) */}
-            <div className="mt-6 hidden sm:flex items-center justify-end gap-3 border-t pt-4">
-              <Button type="button" variant="outline" onClick={() => router.push("/companies")}>
-                Cancel
-              </Button>
-              <Button onClick={handleSave} disabled={isSaving}>
-                {isSaving ? (
-                  <>
-                    <Loader2 className="size-4 mr-1.5 animate-spin" />
-                    Saving…
-                  </>
+            <div className="mt-6 hidden sm:flex items-center justify-between border-t pt-4">
+              <Button
+                type="button"
+                className="gap-1.5 shadow-xs"
+                onClick={handleSelectAndProceed}
+                disabled={isSelecting || isFetchingFiscalYears}
+              >
+                {isSelecting || isFetchingFiscalYears ? (
+                  <Loader2 className="size-4 animate-spin" />
                 ) : (
-                  <>
-                    <Save className="size-4 mr-1.5" />
-                    Save Changes
-                  </>
+                  <LayoutDashboard className="size-4" />
                 )}
+                {isCurrentlyActive ? "Go to Dashboard" : "Select & Go to Dashboard"}
               </Button>
+              <div className="flex items-center gap-3">
+                <Button type="button" variant="outline" onClick={() => router.push("/companies")}>
+                  Cancel
+                </Button>
+                <Button onClick={handleSave} disabled={isSaving}>
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="size-4 mr-1.5 animate-spin" />
+                      Saving…
+                    </>
+                  ) : (
+                    <>
+                      <Save className="size-4 mr-1.5" />
+                      Save Changes
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </section>
         </div>
       </div>
 
       {/* Sticky Bottom Action Bar for Mobile (< sm) */}
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 backdrop-blur-md p-3.5 shadow-lg flex items-center justify-between gap-3">
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 backdrop-blur-md p-3.5 shadow-lg flex items-center justify-between gap-2">
+        <Button
+          type="button"
+          size="sm"
+          className="flex-1 text-xs gap-1"
+          onClick={handleSelectAndProceed}
+          disabled={isSelecting || isFetchingFiscalYears}
+        >
+          {isSelecting || isFetchingFiscalYears ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <LayoutDashboard className="size-3.5" />
+          )}
+          Dashboard
+        </Button>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="flex-1"
+          className="flex-1 text-xs"
           onClick={() => router.push("/companies")}
         >
           Cancel
         </Button>
         <Button
           size="sm"
-          className="flex-1"
+          variant="secondary"
+          className="flex-1 text-xs"
           onClick={handleSave}
           disabled={isSaving}
         >

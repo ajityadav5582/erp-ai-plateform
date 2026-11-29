@@ -4,7 +4,8 @@ import com.erp.platform.identity.application.UserDepartmentService;
 import com.erp.platform.identity.application.dto.AssignDepartmentRequest;
 import com.erp.platform.identity.application.dto.UserDepartmentListResponse;
 import com.erp.platform.identity.application.dto.UserDepartmentResponse;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
@@ -41,7 +42,7 @@ public class UserDepartmentController {
      * @return the created assignment
      */
     @PostMapping("/assign")
-    @RequirePermission("USER_DEPARTMENT_CREATE")
+    @RequiresPermission(value = {IdentityPermissions.USER_UPDATE, "USER_DEPARTMENT_CREATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserDepartmentResponse> assignDepartment(@Valid @RequestBody AssignDepartmentRequest request) {
         UserDepartmentResponse response = userDepartmentService.assignDepartment(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -54,7 +55,7 @@ public class UserDepartmentController {
      * @return no content
      */
     @DeleteMapping("/{userDepartmentId}")
-    @RequirePermission("USER_DEPARTMENT_DELETE")
+    @RequiresPermission(value = {IdentityPermissions.USER_UPDATE, "USER_DEPARTMENT_DELETE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Void> removeDepartment(@PathVariable Long userDepartmentId) {
         userDepartmentService.removeDepartment(userDepartmentId);
         return ResponseEntity.noContent().build();
@@ -69,7 +70,7 @@ public class UserDepartmentController {
      * @return paginated list of department assignments
      */
     @GetMapping("/user/{userId}")
-    @RequirePermission("USER_DEPARTMENT_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_DEPARTMENT_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserDepartmentListResponse> listUserDepartments(
             @PathVariable Long userId,
             @RequestParam(defaultValue = "0") int page,
@@ -87,7 +88,7 @@ public class UserDepartmentController {
      * @return paginated list of user assignments
      */
     @GetMapping("/department/{departmentId}")
-    @RequirePermission("USER_DEPARTMENT_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_DEPARTMENT_READ", "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserDepartmentListResponse> listDepartmentUsers(
             @PathVariable Long departmentId,
             @RequestParam(defaultValue = "0") int page,

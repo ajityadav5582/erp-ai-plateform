@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Coins, RefreshCw, ChevronLeft, ChevronRight, AlertCircle } from "lucide-react";
+import Link from "next/link";
+import { Coins, RefreshCw, ChevronLeft, ChevronRight, AlertCircle, ArrowLeft } from "lucide-react";
 import { useGetStockValuationQuery } from "@/services/stock.service";
 import { Button } from "@/components/ui/button";
 import { TableSkeletonRows, TableErrorRow } from "@/components/common/table-state";
@@ -36,21 +37,28 @@ export default function StockValuationPage() {
   const totalPages = data?.rows.totalPages ?? 0;
 
   return (
-    <div className="flex flex-col gap-6 p-6">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-1 flex-col space-y-6 p-4 sm:p-6 lg:p-8">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/80 pb-5 sm:pb-6">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Stock Valuation</h1>
-          <p className="text-sm text-muted-foreground">
-            Stock on hand valued at each item&apos;s purchase price, most valuable first.
+          <Link
+            href="/reports"
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground transition-colors group mb-1.5"
+          >
+            <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-0.5" />
+            <span>Back to Reports</span>
+          </Link>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Stock Valuation</h1>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+            Physical stock on hand valued against item purchase cost basis, most valuable first.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} className="h-10 px-4 text-xs sm:text-sm shadow-xs self-start sm:self-auto">
           <RefreshCw className={`mr-2 size-4 ${isFetching ? "animate-spin" : ""}`} />
           Refresh
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="flex flex-wrap items-center gap-4 bg-card p-4 sm:p-5 rounded-xl border border-border shadow-xs">
         <WarehouseFilter
           value={warehouseId}
           onChange={(v) => {
@@ -61,31 +69,33 @@ export default function StockValuationPage() {
       </div>
 
       {data && (
-        <div className="flex flex-wrap gap-6 rounded-lg border border-border bg-card p-4 text-sm">
-          <div className="text-muted-foreground">
-            On-hand value:{" "}
-            <span className="font-medium text-foreground">{money(data.totalOnHandValue)}</span>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="rounded-xl border border-border bg-card p-4 sm:p-5 shadow-xs">
+            <span className="text-xs sm:text-sm font-medium text-muted-foreground">On-hand Valuation</span>
+            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1">{money(data.totalOnHandValue)}</div>
+            <p className="text-xs text-muted-foreground mt-1">Total inventory capital</p>
           </div>
-          <div className="text-muted-foreground">
-            Reserved:{" "}
-            <span className="font-medium text-foreground">{money(data.totalReservedValue)}</span>
+          <div className="rounded-xl border border-border bg-card p-4 sm:p-5 shadow-xs">
+            <span className="text-xs sm:text-sm font-medium text-muted-foreground">Reserved Value</span>
+            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-amber-600 dark:text-amber-400 mt-1">{money(data.totalReservedValue)}</div>
+            <p className="text-xs text-muted-foreground mt-1">Committed to active orders</p>
           </div>
-          <div className="text-muted-foreground">
-            Available:{" "}
-            <span className="font-medium text-emerald-600">
-              {money(data.totalAvailableValue)}
-            </span>
+          <div className="rounded-xl border border-border bg-card p-4 sm:p-5 shadow-xs">
+            <span className="text-xs sm:text-sm font-medium text-muted-foreground">Available Value</span>
+            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 mt-1">{money(data.totalAvailableValue)}</div>
+            <p className="text-xs text-muted-foreground mt-1">Free to sell or issue</p>
           </div>
-          <div className="text-muted-foreground">
-            Items valued:{" "}
-            <span className="font-medium text-foreground">{data.itemsValued}</span>
+          <div className="rounded-xl border border-border bg-card p-4 sm:p-5 shadow-xs">
+            <span className="text-xs sm:text-sm font-medium text-muted-foreground">Valued SKU Count</span>
+            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-primary mt-1">{data.itemsValued}</div>
+            <p className="text-xs text-muted-foreground mt-1">SKUs with positive balance</p>
           </div>
         </div>
       )}
 
       {data && data.itemsMissingCost > 0 && (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs sm:text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300 shadow-2xs">
+          <AlertCircle className="mt-0.5 size-4.5 shrink-0" />
           <span>
             {data.itemsMissingCost} item{data.itemsMissingCost === 1 ? "" : "s"} hold stock but
             have no purchase price on file, so they are valued at zero. Set a purchase price on
@@ -99,18 +109,19 @@ export default function StockValuationPage() {
         actually paid on the movement that brought the stock in.
       </p>
 
-      <div className="rounded-lg border border-border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Item</TableHead>
-              <TableHead>Warehouse</TableHead>
-              <TableHead>Unit</TableHead>
-              <TableHead className="text-right">On Hand</TableHead>
-              <TableHead className="text-right">Reserved</TableHead>
-              <TableHead className="text-right">Unit Cost</TableHead>
-              <TableHead className="text-right">On-hand Value</TableHead>
-              <TableHead className="text-right">Available Value</TableHead>
+      <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+        <Table className="min-w-[850px] text-sm">
+          <TableHeader className="bg-muted/40">
+            <TableRow className="h-11">
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4">Item</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4">Warehouse</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4">Unit</TableHead>
+              <TableHead className="text-right font-semibold text-foreground text-xs uppercase tracking-wider px-4">On Hand</TableHead>
+              <TableHead className="text-right font-semibold text-foreground text-xs uppercase tracking-wider px-4">Reserved</TableHead>
+              <TableHead className="text-right font-semibold text-foreground text-xs uppercase tracking-wider px-4">Unit Cost</TableHead>
+              <TableHead className="text-right font-semibold text-foreground text-xs uppercase tracking-wider px-4">On-hand Value</TableHead>
+              <TableHead className="text-right font-semibold text-primary text-xs uppercase tracking-wider px-4">Available Value</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -143,34 +154,34 @@ export default function StockValuationPage() {
                   key={`${row.warehouseId}-${row.itemId}-${row.unitId}`}
                   className="transition-colors hover:bg-muted/50"
                 >
-                  <TableCell className="font-medium text-foreground">
+                  <TableCell className="font-semibold text-foreground py-3.5 px-4 text-sm">
                     {row.itemName}
                     <span className="ml-2 font-mono text-xs text-muted-foreground">
                       {row.sku}
                     </span>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {row.warehouseName}{" "}
-                    <span className="text-xs">({row.warehouseCode})</span>
+                  <TableCell className="text-muted-foreground py-3.5 px-4 text-sm">
+                    <span className="font-medium text-foreground">{row.warehouseName}</span>{" "}
+                    <span className="text-xs font-mono">({row.warehouseCode})</span>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{row.unitCode}</TableCell>
-                  <TableCell className="text-right text-sm text-muted-foreground">
+                  <TableCell className="text-muted-foreground py-3.5 px-4 text-sm">{row.unitCode}</TableCell>
+                  <TableCell className="text-right text-muted-foreground font-semibold py-3.5 px-4 text-sm font-mono">
                     {qty(row.onHand)}
                   </TableCell>
-                  <TableCell className="text-right text-sm text-muted-foreground">
+                  <TableCell className="text-right text-muted-foreground py-3.5 px-4 text-sm font-mono">
                     {qty(row.reserved)}
                   </TableCell>
-                  <TableCell className="text-right text-sm text-muted-foreground">
+                  <TableCell className="text-right text-muted-foreground py-3.5 px-4 text-sm font-mono">
                     {row.costBasisMissing ? (
-                      <span className="italic text-amber-600">not set</span>
+                      <span className="italic text-amber-600 font-normal">not set</span>
                     ) : (
                       money(row.unitCost)
                     )}
                   </TableCell>
-                  <TableCell className="text-right text-sm font-medium text-foreground">
+                  <TableCell className="text-right font-bold text-foreground py-3.5 px-4 text-sm font-mono">
                     {money(row.onHandValue)}
                   </TableCell>
-                  <TableCell className="text-right text-sm text-muted-foreground">
+                  <TableCell className="text-right font-bold text-primary py-3.5 px-4 text-sm font-mono">
                     {money(row.availableValue)}
                   </TableCell>
                 </TableRow>
@@ -178,6 +189,7 @@ export default function StockValuationPage() {
             )}
           </TableBody>
         </Table>
+        </div>
 
         <div className="flex flex-col gap-3 border-t border-border bg-muted/20 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div className="text-muted-foreground">

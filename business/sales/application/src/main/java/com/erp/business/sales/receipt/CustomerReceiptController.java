@@ -5,6 +5,7 @@ import com.erp.business.sales.receipt.dto.CreateReceiptRequest;
 import com.erp.business.sales.receipt.dto.CustomerReceiptResponse;
 import com.erp.business.sales.receipt.dto.ReceiptDecisionRequest;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -32,6 +33,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/api/v1/sales/receipts")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class CustomerReceiptController {
 
     private static final String BASE_PATH = "/api/v1/sales/receipts";
@@ -50,6 +52,13 @@ public class CustomerReceiptController {
         return ResponseEntity
                 .created(uriBuilder.path(BASE_PATH + "/{id}").buildAndExpand(response.id()).toUri())
                 .body(response);
+    }
+
+    @PostMapping("/apply-advance")
+    public ResponseEntity<CustomerReceiptResponse> applyAdvance(
+            @Valid @RequestBody com.erp.business.sales.receipt.dto.ApplyCustomerAdvanceRequest request) {
+        return ResponseEntity.ok(customerReceiptService.applyAdvance(
+                context.getTenantId(), context.getCompanyId(), request));
     }
 
     @GetMapping

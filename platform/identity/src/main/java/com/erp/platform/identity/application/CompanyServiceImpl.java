@@ -16,6 +16,8 @@ import com.erp.platform.identity.infrastructure.persistence.MasterFiscalYearRepo
 import com.erp.platform.identity.infrastructure.persistence.UserBranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.UserRepository;
 import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
+import com.erp.platform.business.finance.FinanceCoaProvisioner;
+import com.erp.platform.shared.event.CompanyCreatedEvent;
 import com.erp.platform.security.authentication.AuthenticatedUser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,6 +52,10 @@ public class CompanyServiceImpl implements CompanyService {
     private final MasterFiscalYearRepository masterFiscalYearRepository;
     private final CompanyFiscalYearRepository companyFiscalYearRepository;
 
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
+    private final FinanceCoaProvisioner financeCoaProvisioner;
+
+    @org.springframework.beans.factory.annotation.Autowired
     public CompanyServiceImpl(
             CompanyRepository companyRepository,
             BranchRepository branchRepository,
@@ -58,7 +64,9 @@ public class CompanyServiceImpl implements CompanyService {
             @org.springframework.beans.factory.annotation.Autowired(required = false) WarehouseService warehouseService,
             CurrentTenantProvider currentTenantProvider,
             @org.springframework.beans.factory.annotation.Autowired(required = false) MasterFiscalYearRepository masterFiscalYearRepository,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) CompanyFiscalYearRepository companyFiscalYearRepository) {
+            @org.springframework.beans.factory.annotation.Autowired(required = false) CompanyFiscalYearRepository companyFiscalYearRepository,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) org.springframework.context.ApplicationEventPublisher eventPublisher,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) FinanceCoaProvisioner financeCoaProvisioner) {
         this.companyRepository = companyRepository;
         this.branchRepository = branchRepository;
         this.userRepository = userRepository;
@@ -67,6 +75,8 @@ public class CompanyServiceImpl implements CompanyService {
         this.currentTenantProvider = currentTenantProvider;
         this.masterFiscalYearRepository = masterFiscalYearRepository;
         this.companyFiscalYearRepository = companyFiscalYearRepository;
+        this.eventPublisher = eventPublisher;
+        this.financeCoaProvisioner = financeCoaProvisioner;
     }
 
     @Override
@@ -227,6 +237,36 @@ public class CompanyServiceImpl implements CompanyService {
                 }
             } catch (Exception ex) {
                 log.warn("Failed to auto-bootstrap fiscal year for company {}: {}", savedCompany.getId(), ex.getMessage(), ex);
+            }
+        }
+
+        // ==================== BOOTSTRAP: Chart of Accounts ====================
+        if (financeCoaProvisioner != null) {
+            try {
+                financeCoaProvisioner.seedChartOfAccounts(resolvedTenantId, savedCompany.getId());
+                log.info("Triggered Chart of Accounts auto-seed for company {}", savedCompany.getId());
+            } catch (Exception ex) {
+                log.warn("Failed to auto-seed Chart of Accounts for company {}: {}", savedCompany.getId(), ex.getMessage());
+            }
+        }
+
+        // ==================== BOOTSTRAP: CompanyCreatedEvent ====================
+        if (eventPublisher != null) {
+            try {
+                eventPublisher.publishEvent(new CompanyCreatedEvent(
+                        resolvedTenantId,
+                        savedCompany.getId(),
+                        savedCompany.getCompanyCode(),
+                        savedCompany.getCompanyName(),
+                        savedCompany.getPanNumber(),
+                        savedCompany.isVatRegistered(),
+                        savedCompany.getBusinessType() != null ? savedCompany.getBusinessType().name() : null,
+                        resolvedCreatorUserId
+                ));
+                log.info("Published CompanyCreatedEvent for company {} (VAT={}, businessType={})",
+                        savedCompany.getId(), savedCompany.isVatRegistered(), savedCompany.getBusinessType());
+            } catch (Exception ex) {
+                log.warn("Failed to publish CompanyCreatedEvent for company {}: {}", savedCompany.getId(), ex.getMessage(), ex);
             }
         }
 

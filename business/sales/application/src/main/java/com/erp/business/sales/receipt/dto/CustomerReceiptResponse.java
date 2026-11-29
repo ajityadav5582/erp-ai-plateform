@@ -5,6 +5,7 @@ import com.erp.business.sales.receipt.domain.ReceiptStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Read model for a customer receipt.
@@ -22,6 +23,8 @@ public record CustomerReceiptResponse(
         String customerCode,
         String customerName,
         BigDecimal amount,
+        BigDecimal unallocatedAmount,
+        List<ReceiptAllocationResponse> allocations,
         PaymentMethod paymentMethod,
         LocalDate receiptDate,
         String reference,

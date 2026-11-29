@@ -42,7 +42,7 @@ import java.time.Instant;
  *
  * @since 1.0.0
  */
-@Entity
+@Entity(name = "ProcurementDocumentSequence")
 @Table(
         name = "procurement_document_sequences",
         uniqueConstraints = @UniqueConstraint(

@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -30,6 +31,7 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
     private final KitchenOrderLineRepository lineRepository;
     private final PosTableRepository tableRepository;
     private final TableSessionRepository tableSessionRepository;
+    private final KdsBroadcaster kdsBroadcaster;
 
     @Override
     public KitchenOrder fire(Long tenantId, Long companyId, Long tableId, Long sessionId, String waiter, List<KitchenOrderLine> lines) {
@@ -62,11 +64,22 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
             }
         }
 
+        int initialCourse = 1;
+        if (lines != null && !lines.isEmpty()) {
+            for (KitchenOrderLine l : lines) {
+                if (l.getCourse() > 0) {
+                    initialCourse = l.getCourse();
+                    break;
+                }
+            }
+        }
+
         KitchenOrder order = KitchenOrder.builder()
                 .tableId(tableId)
                 .sessionId(effectiveSessionId)
                 .waiter(waiter)
                 .orderType(effectiveOrderType)
+                .course(initialCourse)
                 .status(KitchenOrder.Status.PENDING)
                 .firedAt(Instant.now())
                 .build();
@@ -90,6 +103,7 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
 
         saved = repository.save(saved);
 
+        List<KitchenOrderLine> savedLines = new ArrayList<>();
         if (lines != null) {
             for (KitchenOrderLine line : lines) {
                 String station = resolveStation(line);
@@ -106,8 +120,11 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
                         .modifierPrice(line.getModifierPrice() != null ? line.getModifierPrice() : BigDecimal.ZERO)
                         .build();
                 preparedLine.assignScope(tenantId, companyId);
-                lineRepository.save(preparedLine);
+                savedLines.add(lineRepository.save(preparedLine));
             }
+        }
+        if (kdsBroadcaster != null) {
+            kdsBroadcaster.broadcastOrderFired(tenantId, companyId, saved, savedLines);
         }
         return saved;
     }
@@ -155,7 +172,12 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
             case CANCELLED -> order.cancel();
             default -> {}
         }
-        return repository.save(order);
+        KitchenOrder saved = repository.save(order);
+        if (kdsBroadcaster != null) {
+            List<KitchenOrderLine> lines = lineRepository.findByTenantIdAndCompanyIdAndKitchenOrderId(tenantId, companyId, kitchenOrderId);
+            kdsBroadcaster.broadcastStatusChanged(tenantId, companyId, saved, lines);
+        }
+        return saved;
     }
 
     @Override

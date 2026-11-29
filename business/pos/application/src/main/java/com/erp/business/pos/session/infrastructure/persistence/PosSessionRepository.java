@@ -21,6 +21,8 @@ public interface PosSessionRepository extends JpaRepository<PosSession, Long> {
 
     Optional<PosSession> findByTenantIdAndCompanyIdAndSessionNumber(Long tenantId, Long companyId, String sessionNumber);
 
+    boolean existsByTenantIdAndCompanyIdAndSessionNumber(Long tenantId, Long companyId, String sessionNumber);
+
     Page<PosSession> findByTenantIdAndCompanyId(Long tenantId, Long companyId, Pageable pageable);
 
     Page<PosSession> findByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId,

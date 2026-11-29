@@ -2,14 +2,21 @@
 
 import * as React from "react";
 import RestaurantPosTerminalPage from "@/app/(protected)/pos/restaurant/page";
-import { Loader2, ParkingMeter, Play, ShoppingCart } from "lucide-react";
+import { Loader2, ParkingMeter, Play, RotateCcw, ShoppingCart, Wifi, WifiOff, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePosCart, type CartLine } from "@/hooks/use-pos-cart";
 import { useSelectedCompany } from "@/config/company-context";
 import { usePosCapabilities } from "@/config/pos-capabilities";
+import { usePosOfflineSync } from "@/hooks/use-pos-offline-sync";
+import {
+  enqueueOfflineTransaction,
+  generateOfflineReceiptNumber,
+  buildOfflineReceipt,
+} from "@/lib/pos-offline-queue";
 import { useLazyScanPosItemQuery } from "@/services/pos-scan.service";
 import { useGetMyOpenPosSessionsQuery } from "@/services/pos-session.service";
 import {
@@ -19,6 +26,7 @@ import {
   useGetPosReceiptQuery,
   type PosPaymentMethod,
   type PosReceipt,
+  type CheckoutRequest,
 } from "@/services/pos-transaction.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { SessionGate } from "@/components/pos/terminal/session-gate";
@@ -27,8 +35,10 @@ import { QuickItemsTerminal } from "@/components/pos/terminal/quick-items-termin
 import { CartPanel } from "@/components/pos/terminal/cart-panel";
 import { SettlementDialog } from "@/components/pos/terminal/settlement-dialog";
 import { ReceiptDialog } from "@/components/pos/terminal/receipt-dialog";
+import { PosReturnDialog } from "@/components/pos/terminal/pos-return-dialog";
 import type { PosQuickItem } from "@/services/pos-quick-item.service";
 import { formatPosCurrency as currency } from "@/lib/pos-format";
+import { cn } from "@/lib/utils";
 
 /**
  * The POS terminal — mobile first.
@@ -75,11 +85,17 @@ export default function PosTerminalPage() {
 
   const [isCartOpen, setIsCartOpen] = React.useState(false);
   const [isPaymentOpen, setIsPaymentOpen] = React.useState(false);
+  const [isReturnOpen, setIsReturnOpen] = React.useState(false);
   const [receiptId, setReceiptId] = React.useState<number | null>(null);
+  const [offlineReceipt, setOfflineReceipt] = React.useState<PosReceipt | null>(null);
   const [orderNotes, setOrderNotes] = React.useState("");
   const [scanError, setScanError] = React.useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = React.useState<string | null>(null);
   const isCheckingOutRef = React.useRef(false);
+
+  const { isOnline, pendingCount, isSyncing, refreshPendingCount, syncPendingTransactions } = usePosOfflineSync({
+    companyId: selectedCompany?.id,
+  });
 
   // A new cart is a new logical checkout attempt.
   const cartItemsSignature = React.useMemo(
@@ -144,8 +160,66 @@ export default function PosTerminalPage() {
     if (!session || isCheckingOutRef.current) return;
     isCheckingOutRef.current = true;
     try {
+      const checkoutPayload: CheckoutRequest = {
+        sessionId: session.id,
+        lines: cart.lines.map((line) => ({
+          itemId: line.itemId,
+          quantity: line.quantity,
+          discountPercentage: line.discountPercentage,
+        })),
+        ...payment,
+        notes: orderNotes.trim() || undefined,
+      };
+
+      if (!isOnline) {
+        // Direct offline transaction creation
+        const tempSeq = generateOfflineReceiptNumber(session.branchId ?? null);
+        const offlineSlip = buildOfflineReceipt({
+          payload: checkoutPayload,
+          tempReceiptNumber: tempSeq,
+          companyId: session.companyId,
+          cashierName: session.cashierName,
+          registerCode: session.registerCode,
+          registerName: session.registerName,
+          sessionNumber: session.sessionNumber,
+        });
+
+        await enqueueOfflineTransaction({
+          tempReceiptNumber: tempSeq,
+          companyId: session.companyId,
+          payload: checkoutPayload,
+          receipt: offlineSlip,
+          createdAt: new Date().toISOString(),
+        });
+
+        await refreshPendingCount();
+        cart.clear();
+        setIsPaymentOpen(false);
+        setIsCartOpen(false);
+        setOrderNotes("");
+        setOfflineReceipt(offlineSlip);
+        toast.warning(`Order recorded in offline mode (${tempSeq}). Slip printed, will auto-sync when online.`);
+        return;
+      }
+
       const transaction = await checkout({
-        request: {
+        request: checkoutPayload,
+        idempotencyKey: idempotencyKey ?? undefined,
+      }).unwrap();
+      cart.clear();
+      setIsPaymentOpen(false);
+      setIsCartOpen(false);
+      setOrderNotes("");
+      setReceiptId(transaction.id);
+    } catch (error: unknown) {
+      // If network fails during checkout attempt, fall back to offline queue
+      const isNetworkError =
+        typeof navigator !== "undefined" &&
+        (!navigator.onLine || (error as { status?: string })?.status === "FETCH_ERROR");
+
+      if (isNetworkError) {
+        const tempSeq = generateOfflineReceiptNumber(session.branchId ?? null);
+        const checkoutPayload: CheckoutRequest = {
           sessionId: session.id,
           lines: cart.lines.map((line) => ({
             itemId: line.itemId,
@@ -154,16 +228,35 @@ export default function PosTerminalPage() {
           })),
           ...payment,
           notes: orderNotes.trim() || undefined,
-        },
-        idempotencyKey: idempotencyKey ?? undefined,
-      }).unwrap();
-      cart.clear();
-      setIsPaymentOpen(false);
-      setIsCartOpen(false);
-      setOrderNotes("");
-      setReceiptId(transaction.id);
-    } catch (error) {
-      toast.error(getApiErrorMessage(error) || "Checkout failed.");
+        };
+        const offlineSlip = buildOfflineReceipt({
+          payload: checkoutPayload,
+          tempReceiptNumber: tempSeq,
+          companyId: session.companyId,
+          cashierName: session.cashierName,
+          registerCode: session.registerCode,
+          registerName: session.registerName,
+          sessionNumber: session.sessionNumber,
+        });
+
+        await enqueueOfflineTransaction({
+          tempReceiptNumber: tempSeq,
+          companyId: session.companyId,
+          payload: checkoutPayload,
+          receipt: offlineSlip,
+          createdAt: new Date().toISOString(),
+        });
+
+        await refreshPendingCount();
+        cart.clear();
+        setIsPaymentOpen(false);
+        setIsCartOpen(false);
+        setOrderNotes("");
+        setOfflineReceipt(offlineSlip);
+        toast.warning(`Network unreachable. Transaction queued offline (${tempSeq}).`);
+      } else {
+        toast.error(getApiErrorMessage(error) || "Checkout failed.");
+      }
     } finally {
       isCheckingOutRef.current = false;
     }
@@ -291,9 +384,43 @@ export default function PosTerminalPage() {
                 Session {session.sessionNumber} · {session.cashierName}
               </p>
             </div>
-            <div className="text-right">
-              <p className="text-xs text-muted-foreground">Session sales</p>
-              <p className="text-sm font-bold">{currency(session.grossSales)}</p>
+            <div className="flex items-center gap-3">
+              {isOnline ? (
+                <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
+                  <Wifi className="h-3 w-3" />
+                  <span className="text-xs">Online</span>
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="gap-1 border-amber-500/40 bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
+                  <WifiOff className="h-3 w-3" />
+                  <span className="text-xs">Offline</span>
+                </Badge>
+              )}
+              {pendingCount > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void syncPendingTransactions()}
+                  disabled={isSyncing || !isOnline}
+                  className="gap-1 text-xs h-8 border-amber-500/40 text-amber-700 bg-amber-50/50 hover:bg-amber-100 dark:bg-amber-950/20"
+                >
+                  <RefreshCw className={cn("h-3 w-3", isSyncing && "animate-spin")} />
+                  Sync ({pendingCount})
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsReturnOpen(true)}
+                className="gap-1.5 text-xs h-8 border-destructive/30 text-destructive hover:bg-destructive/10"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Bill Return (बिल फिर्ता)
+              </Button>
+              <div className="text-right">
+                <p className="text-xs text-muted-foreground">Session sales</p>
+                <p className="text-sm font-bold">{currency(session.grossSales)}</p>
+              </div>
             </div>
           </div>
         </header>
@@ -405,14 +532,31 @@ export default function PosTerminalPage() {
         open={isPaymentOpen}
         onOpenChange={setIsPaymentOpen}
         total={cart.preview.total}
+        subtotal={cart.preview.subtotal}
+        vatTotal={cart.preview.vatTotal}
+        nonTaxableAmount={
+          cart.lines
+            .filter((l) => l.vatType === "EXEMPT" || l.vatType === "ZERO_RATED" || l.vatRate === 0)
+            .reduce((sum, l) => sum + (l.unitPrice * l.quantity * (1 - l.discountPercentage / 100)), 0)
+        }
         isSubmitting={checkoutState.isLoading}
         onConfirm={(payment) => void handleCheckout(payment)}
       />
 
+      <PosReturnDialog
+        open={isReturnOpen}
+        onOpenChange={setIsReturnOpen}
+      />
+
       <ReceiptDialog
-        open={receiptId !== null}
-        onOpenChange={(open) => !open && setReceiptId(null)}
-        receipt={(receipt as PosReceipt | undefined) ?? null}
+        open={receiptId !== null || offlineReceipt !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setReceiptId(null);
+            setOfflineReceipt(null);
+          }
+        }}
+        receipt={offlineReceipt ?? ((receipt as PosReceipt | undefined) ?? null)}
       />
     </div>
   );

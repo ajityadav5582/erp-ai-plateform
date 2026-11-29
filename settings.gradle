@@ -129,5 +129,6 @@ include "libraries:common-nepali-date"
 include "platform:tenant"
 include "platform:identity"
 include "platform:gateway"
+include "platform:monolith"
 
 // Legacy Common modules removed - functionality moved to common-* libraries

@@ -1,0 +1,76 @@
+package com.erp.business.reports.vat.annex9;
+
+import com.erp.business.reports.export.VatReportExportService;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * REST controller for Government of Nepal IRD Annex 9 Credit Note Register (अनुसूची ९ - बिक्री फिर्ता खाता).
+ */
+@RestController
+@RequestMapping("/api/v1/reports/vat/annex-9")
+@RequiredArgsConstructor
+@RequiresModule("REPORTS")
+public class CreditNoteRegisterController {
+
+    private final CreditNoteRegisterService registerService;
+    private final VatReportExportService exportService;
+    private final BusinessContextAccessor context;
+
+    @GetMapping
+    @RequiresPermission("REPORT_VIEW")
+    public ResponseEntity<Annex9CreditNoteResponse> getAnnex9(
+            @RequestParam(required = false) Long companyId,
+            @RequestParam(required = false) Long fiscalYearId,
+            @RequestParam(required = false) Integer nepaliMonth) {
+
+        Long effectiveCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Annex9CreditNoteResponse response = registerService.generateReport(
+                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth);
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/export/excel")
+    @RequiresPermission("REPORT_VIEW")
+    public ResponseEntity<byte[]> exportExcel(
+            @RequestParam(required = false) Long companyId,
+            @RequestParam(required = false) Long fiscalYearId,
+            @RequestParam(required = false) Integer nepaliMonth) {
+
+        Long effectiveCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Annex9CreditNoteResponse response = registerService.generateReport(
+                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth);
+        byte[] bytes = exportService.exportAnnex9Excel(response);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=annex-9-credit-notes.xlsx")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(bytes);
+    }
+
+    @GetMapping("/export/pdf")
+    @RequiresPermission("REPORT_VIEW")
+    public ResponseEntity<byte[]> exportPdf(
+            @RequestParam(required = false) Long companyId,
+            @RequestParam(required = false) Long fiscalYearId,
+            @RequestParam(required = false) Integer nepaliMonth) {
+
+        Long effectiveCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Annex9CreditNoteResponse response = registerService.generateReport(
+                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth);
+        byte[] bytes = exportService.exportAnnex9Pdf(response);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=annex-9-credit-notes.pdf")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(bytes);
+    }
+}
+

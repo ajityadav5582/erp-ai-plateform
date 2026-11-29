@@ -267,8 +267,10 @@ public class Department extends OptimisticLock<Long> {
 
         // Traverse up from the new parent to check if we reach this department
         Long currentId = newParentId;
-        while (currentId != null) {
-            if (getId().equals(currentId)) {
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        int depth = 0;
+        while (currentId != null && depth++ < 50) {
+            if (getId().equals(currentId) || !visited.add(currentId)) {
                 throw new CircularDepartmentHierarchyException(
                     "Circular reference detected: cannot move department under its own descendant"
                 );

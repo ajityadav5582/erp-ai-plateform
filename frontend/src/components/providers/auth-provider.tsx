@@ -249,8 +249,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const cachedUser = readCachedUser();
       if (cachedUser) {
         dispatch(setUser(cachedUser));
+        dispatch(finishInitialization());
       }
-      dispatch(finishInitialization());
 
       let currentAccess = access;
 
@@ -314,6 +314,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             clearCachedUser();
             cancelProactiveRefresh();
           }
+        }
+      } finally {
+        if (active) {
+          dispatch(finishInitialization());
         }
       }
     };

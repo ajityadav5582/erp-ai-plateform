@@ -1,5 +1,9 @@
 package com.erp.business.inventory.taxrate;
 
+import com.erp.business.inventory.shared.security.InventoryPermissions;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+
 import com.erp.business.inventory.domain.TaxRate;
 import com.erp.business.inventory.domain.TaxabilityType;
 import com.erp.platform.business.context.BusinessContextAccessor;
@@ -12,6 +16,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/inventory/tax-rates")
+@RequiresModule({"INVENTORY", "FINANCE", "SALES", "POS", "PROCUREMENT"})
 public class TaxRateController {
 
     private final TaxRateService service;
@@ -23,11 +28,13 @@ public class TaxRateController {
     }
 
     @GetMapping
+    @RequiresPermission(value = {InventoryPermissions.TAX_RATE_VIEW, InventoryPermissions.PRODUCT_VIEW, "SALES_VIEW", "PURCHASE_VIEW", "POS_ACCESS"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<List<TaxRate>> list() {
         return ResponseEntity.ok(service.list(context.getTenantId(), context.getCompanyId()));
     }
 
     @PostMapping
+    @RequiresPermission(InventoryPermissions.TAX_RATE_CREATE)
     public ResponseEntity<TaxRate> create(@RequestBody TaxRateCreateRequest request) {
         TaxRate tr = service.create(
                 context.getTenantId(), context.getCompanyId(),

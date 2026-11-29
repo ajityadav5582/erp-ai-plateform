@@ -11,7 +11,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-import { useGetActiveItemsQuery } from "@/services/item.service";
+import { useGetSellableItemsQuery } from "@/services/item.service";
 import { Loader2 } from "lucide-react";
 
 interface BatchAddDrawerProps {
@@ -24,9 +24,11 @@ interface BatchAddDrawerProps {
 export function BatchAddDrawer({ open, onOpenChange, onAdd, isSubmitting }: BatchAddDrawerProps) {
   const [search, setSearch] = React.useState("");
   const [selected, setSelected] = React.useState<Set<number>>(new Set());
-  const { data, isLoading } = useGetActiveItemsQuery({ size: 100, search: search.trim() || undefined });
+  const { data, isLoading } = useGetSellableItemsQuery({ size: 100, search: search.trim() || undefined });
 
-  const items = data?.content ?? [];
+  const items = (data?.content ?? []).filter(
+    (it) => it.isSellable !== false && it.itemType !== "RAW_MATERIAL" && it.itemType !== "CONSUMABLE"
+  );
 
   const toggle = (id: number) => {
     setSelected((prev) => {

@@ -78,6 +78,18 @@ public class StockMovement extends TenantScopedEntity<Long> {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 6)
     private BigDecimal quantity;
 
+    @Column(name = "unit_cost", precision = 19, scale = 4)
+    private BigDecimal unitCost;
+
+    @Column(name = "total_cost", precision = 19, scale = 4)
+    private BigDecimal totalCost;
+
+    @Column(name = "batch_number", length = 100)
+    private String batchNumber;
+
+    @Column(name = "expiry_date")
+    private java.time.LocalDate expiryDate;
+
     @Column(name = "reference_type", length = 50)
     private String referenceType;
 
@@ -103,12 +115,31 @@ public class StockMovement extends TenantScopedEntity<Long> {
                                        BigDecimal quantity,
                                        String referenceType, Long referenceId, String referenceNumber,
                                        Instant movementDate, String postedBy, String notes) {
+        return create(tenantId, companyId, movementType, warehouseId, itemId, unitId, quantity,
+                null, null, null, referenceType, referenceId, referenceNumber, movementDate, postedBy, notes);
+    }
+
+    public static StockMovement create(Long tenantId, Long companyId,
+                                       StockMovementType movementType,
+                                       Long warehouseId, Long itemId, Long unitId,
+                                       BigDecimal quantity,
+                                       BigDecimal unitCost,
+                                       String batchNumber, java.time.LocalDate expiryDate,
+                                       String referenceType, Long referenceId, String referenceNumber,
+                                       Instant movementDate, String postedBy, String notes) {
+        BigDecimal total = (unitCost != null && quantity != null)
+                ? unitCost.multiply(quantity.abs()).setScale(4, RoundingMode.HALF_UP)
+                : null;
         StockMovement movement = StockMovement.builder()
                 .movementType(movementType)
                 .warehouseId(warehouseId)
                 .itemId(itemId)
                 .unitId(unitId)
                 .quantity(quantity.setScale(6, RoundingMode.HALF_UP))
+                .unitCost(unitCost != null ? unitCost.setScale(4, RoundingMode.HALF_UP) : null)
+                .totalCost(total)
+                .batchNumber(batchNumber)
+                .expiryDate(expiryDate)
                 .referenceType(referenceType)
                 .referenceId(referenceId)
                 .referenceNumber(referenceNumber)

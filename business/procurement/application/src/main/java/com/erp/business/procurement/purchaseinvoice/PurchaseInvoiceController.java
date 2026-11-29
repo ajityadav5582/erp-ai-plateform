@@ -4,6 +4,7 @@ import com.erp.business.procurement.purchaseinvoice.dto.CreateInvoiceRequest;
 import com.erp.business.procurement.purchaseinvoice.dto.PurchaseInvoiceResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.UnauthorizedException;
+import com.erp.platform.security.annotation.RequiresModule;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -29,6 +30,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/api/v1/procurement/purchase-invoices")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class PurchaseInvoiceController {
 
     private static final String BASE_PATH = "/api/v1/procurement/purchase-invoices";

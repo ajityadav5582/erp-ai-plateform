@@ -1,3 +1,5 @@
+import type { BusinessType } from "@/services/company.service";
+
 /**
  * Reads the active company / fiscal-year selection outside of React.
  *
@@ -17,6 +19,8 @@ export interface ActiveFiscalSelection {
   fiscalYearId?: number;
   companyName: string;
   fiscalYearName: string;
+  businessType?: BusinessType | null;
+  vatRegistered?: boolean | null;
 }
 
 /**

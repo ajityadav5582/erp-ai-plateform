@@ -5,6 +5,7 @@ import com.erp.business.sales.quotation.dto.CreateSalesQuotationRequest;
 import com.erp.business.sales.quotation.dto.SalesQuotationResponse;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -26,6 +27,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/sales/quotations")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class SalesQuotationController {
 
     private static final String BASE_PATH = "/api/v1/sales/quotations";

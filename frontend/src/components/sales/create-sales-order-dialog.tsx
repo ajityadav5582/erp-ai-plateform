@@ -20,20 +20,21 @@ import { useGetActiveCustomersQuery } from "@/services/customer.service";
 import { useGetActiveItemsQuery } from "@/services/item.service";
 import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
 import { getApiErrorMessage } from "@/services/error-handler";
+import { useSelectedCompany } from "@/config/company-context";
 
 interface DraftLine extends Omit<SalesOrderLineRequest, "quantity"> {
   key: number;
   quantity: string;
 }
 
-const emptyLine = (key: number): DraftLine => ({
+const emptyLine = (key: number, isVatRegistered = true): DraftLine => ({
   key,
   itemId: 0,
   uomCode: "PCS",
   quantity: "1",
   unitPrice: 0,
   discountPercentage: 0,
-  taxRate: 13,
+  taxRate: isVatRegistered ? 13 : 0,
 });
 
 const money = (n: number) =>
@@ -46,6 +47,8 @@ export function CreateSalesOrderDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const selectedCompany = useSelectedCompany();
+  const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered);
   const [createOrder, { isLoading }] = useCreateSalesOrderMutation();
   const { data: customers, isLoading: customersLoading } =
     useGetActiveCustomersQuery(undefined, { skip: !open });
@@ -73,23 +76,24 @@ export function CreateSalesOrderDialog({
       setExpectedDeliveryDate("");
       setReference("");
       setNotes("");
-      setLines([emptyLine(1)]);
+      setLines([emptyLine(1, isCompanyVatRegistered)]);
       nextKey.current = 2;
       setError(null);
     }
-  }, [open]);
+  }, [open, isCompanyVatRegistered]);
 
   const updateLine = (key: number, patch: Partial<DraftLine>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  // Selecting an item defaults the UOM, unit price, and 13% tax rate from master
+  // Selecting an item defaults the UOM, unit price, and tax rate from master
   const selectItem = (key: number, itemId: number) => {
     const item = items.find((it) => it.id === itemId);
+    const isTaxable = isCompanyVatRegistered && item?.taxabilityType !== "EXEMPT" && item?.taxabilityType !== "ZERO_RATED";
     updateLine(key, {
       itemId,
       uomCode: item?.uomCode ?? "PCS",
       unitPrice: item?.sellingPrice ?? 0,
-      taxRate: 13,
+      taxRate: isTaxable ? (item?.vatRate ?? 13) : 0,
       discountPercentage: 0,
     });
   };
@@ -364,11 +368,11 @@ export function CreateSalesOrderDialog({
                   </div>
                 )}
                 <div className="flex justify-between text-muted-foreground">
-                  <span>Taxable Subtotal:</span>
+                  <span>{isCompanyVatRegistered ? "Taxable Subtotal:" : "Subtotal (Non-VAT):"}</span>
                   <span className="font-mono tabular-nums">{money(taxableSubtotal)}</span>
                 </div>
                 <div className="flex justify-between text-muted-foreground">
-                  <span>VAT (13%):</span>
+                  <span>{isCompanyVatRegistered ? "VAT (13%):" : "Tax (Non-VAT / PAN):"}</span>
                   <span className="font-mono tabular-nums">{money(totalTax)}</span>
                 </div>
                 <div className="flex justify-between font-bold text-sm text-foreground pt-1.5 border-t">

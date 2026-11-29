@@ -2,8 +2,10 @@ package com.erp.business.pos.transaction.dto;
 
 import com.erp.business.pos.domain.PosPaymentMethod;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -41,6 +43,7 @@ public record CheckoutRequest(
 
         String customerName,
 
+        @Pattern(regexp = "^$|^[0-9]{9}$", message = "Customer PAN must be exactly 9 numeric digits")
         String customerPanNumber,
 
         @NotEmpty(message = "At least one item is required to check out")
@@ -50,16 +53,19 @@ public record CheckoutRequest(
         @NotNull(message = "Payment method is required")
         PosPaymentMethod paymentMethod,
 
+        @DecimalMin(value = "0.00", message = "Amount tendered must not be negative")
         BigDecimal amountTendered,
 
         String paymentReference,
 
         String notes,
 
+        @DecimalMin(value = "0.00", message = "Discount amount must not be negative")
         BigDecimal discountAmount,
 
         String discountReason,
 
+        @DecimalMin(value = "0.00", message = "Service charge must not be negative")
         BigDecimal serviceChargeAmount,
 
         String roomNumber,
@@ -68,8 +74,10 @@ public record CheckoutRequest(
 
         String splitPaymentDetails,
 
+        @DecimalMin(value = "0.00", message = "Split cash amount must not be negative")
         BigDecimal splitCashAmount,
 
+        @DecimalMin(value = "0.00", message = "Split digital amount must not be negative")
         BigDecimal splitDigitalAmount,
 
         String orderType,
@@ -82,6 +90,7 @@ public record CheckoutRequest(
 
         String customerPhone,
 
+        @DecimalMin(value = "0.00", message = "Delivery charge must not be negative")
         BigDecimal deliveryCharge
 ) {
     public CheckoutRequest(Long sessionId, Long customerId, String customerName, String customerPanNumber,

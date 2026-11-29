@@ -1,5 +1,7 @@
 package com.erp.business.procurement.supplierpayment;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.procurement.supplierpayment.dto.ApplyAdvanceRequest;
 import com.erp.business.procurement.supplierpayment.dto.CreatePaymentRequest;
@@ -32,6 +34,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/procurement/supplier-payments")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class SupplierPaymentController {
 
     private static final String BASE_PATH = "/api/v1/procurement/supplier-payments";

@@ -22,6 +22,9 @@ public interface PosTransactionRepository extends JpaRepository<PosTransaction, 
     Optional<PosTransaction> findByTenantIdAndCompanyIdAndTransactionNumber(Long tenantId, Long companyId,
                                                                             String transactionNumber);
 
+    boolean existsByTenantIdAndCompanyIdAndTransactionNumber(Long tenantId, Long companyId,
+                                                             String transactionNumber);
+
     Page<PosTransaction> findByTenantIdAndCompanyId(Long tenantId, Long companyId, Pageable pageable);
 
     Page<PosTransaction> findByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId,
@@ -93,10 +96,15 @@ public interface PosTransactionRepository extends JpaRepository<PosTransaction, 
             "FROM pos_transactions WHERE session_id = :sessionId", nativeQuery = true)
     Object[] aggregateBySession(@Param("sessionId") Long sessionId);
 
-    @Query(value = "SELECT transaction_number, transaction_date, customer_name, customer_pan_number, " +
-            "total_amount, exempt_amount, 0, taxable_amount, vat_amount, status " +
-            "FROM pos_transactions WHERE company_id = :companyId AND status IN ('COMPLETED','CREDIT_NOTE') " +
-            "ORDER BY transaction_date", nativeQuery = true)
+    @Query(value = "SELECT pt.transaction_number, pt.transaction_date, pt.customer_name, pt.customer_pan_number, " +
+            "pt.total_amount, pt.exempt_amount, 0, pt.taxable_amount, pt.vat_amount, pt.status " +
+            "FROM pos_transactions pt WHERE pt.company_id = :companyId AND pt.status IN ('COMPLETED','CREDIT_NOTE') " +
+            "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id) " +
+            "UNION ALL " +
+            "SELECT si.invoice_number AS transaction_number, si.invoice_date AS transaction_date, si.customer_name, si.customer_pan_number, " +
+            "si.total_amount, si.exempt_amount, 0, si.taxable_amount, si.vat_amount, si.status " +
+            "FROM sales_invoices si WHERE si.company_id = :companyId AND si.status NOT IN ('CANCELLED','DRAFT') " +
+            "ORDER BY transaction_date DESC", nativeQuery = true)
     List<Object[]> findSalesBook(@Param("companyId") Long companyId);
 
     @Query(value = "SELECT transaction_number, transaction_date, customer_name, customer_pan_number, " +

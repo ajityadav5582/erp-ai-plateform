@@ -66,8 +66,11 @@ public class SupplierServiceImpl implements SupplierService {
             throw new IllegalArgumentException("VAT effective-to date cannot precede effective-from date");
         }
 
+        com.erp.business.inventory.domain.SupplierType supplierType =
+                request.type() != null ? request.type() : com.erp.business.inventory.domain.SupplierType.OTHER;
+
         Supplier supplier = Supplier.create(
-                tenantId, companyId, name, code, request.type(),
+                tenantId, companyId, name, code, supplierType,
                 request.email(), request.phone(), request.address(),
                 request.taxId(), request.paymentTermsDays(), request.currency()
         );

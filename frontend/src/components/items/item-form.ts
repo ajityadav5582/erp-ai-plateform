@@ -55,6 +55,9 @@ export const itemFormSchema = z
     // --- Classification ---
     // Empty string means "no category"; the backend treats null as unset.
     categoryId: z.string().optional(),
+    brandId: z.string().optional().or(z.literal("")),
+    genericName: optionalText(255, "Generic name"),
+    rackLocation: optionalText(100, "Rack / Shelf location"),
     uomId: z
       .string()
       .min(1, "Primary unit of measure is required"),
@@ -98,6 +101,15 @@ export const itemFormSchema = z
   isSellable: z.boolean(),
   isComponent: z.boolean(),
   isManufactured: z.boolean(),
+  isPrescriptionRequired: z.boolean(),
+  isSerialTracked: z.boolean(),
+  warrantyMonths: z
+    .string()
+    .refine((v) => v === "" || (!Number.isNaN(Number(v)) && Number(v) >= 0), {
+      message: "Warranty months must be zero or greater",
+    })
+    .optional(),
+  additionalBarcodes: z.array(z.string()).optional(),
   minStockLevel: nonNegativeDecimal("Minimum stock level"),
   reorderLevel: nonNegativeDecimal("Reorder level"),
   reorderQuantity: nonNegativeDecimal("Reorder quantity"),
@@ -137,6 +149,18 @@ export const itemFormSchema = z
           code: z.ZodIssueCode.custom,
           path: ["minSellingPrice"],
           message: "Minimum selling price cannot exceed selling price",
+        });
+      }
+    }
+
+    if (values.mrp && values.sellingPrice) {
+      const mrpNum = Number(values.mrp);
+      const sellNum = Number(values.sellingPrice);
+      if (!Number.isNaN(mrpNum) && !Number.isNaN(sellNum) && mrpNum > 0 && sellNum > mrpNum) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["sellingPrice"],
+          message: `Selling price (NPR ${sellNum}) cannot exceed MRP (NPR ${mrpNum}) under Consumer Protection Act regulations`,
         });
       }
     }
@@ -206,6 +230,9 @@ export const itemFormDefaults: ItemFormValues = {
   descriptionEn: "",
   descriptionNp: "",
   categoryId: "",
+  brandId: "",
+  genericName: "",
+  rackLocation: "",
   uomId: "",
   secondaryUomId: "",
   conversionFactor: "",
@@ -228,6 +255,10 @@ export const itemFormDefaults: ItemFormValues = {
   isSellable: true,
   isComponent: false,
   isManufactured: false,
+  isPrescriptionRequired: false,
+  isSerialTracked: false,
+  warrantyMonths: "0",
+  additionalBarcodes: [],
   minStockLevel: "",
   reorderLevel: "",
   reorderQuantity: "",
@@ -260,6 +291,8 @@ export function getDefaultItemFormValues(
       isExpiryTracked: false,
       isComponent: false,
       isManufactured: false,
+      isPrescriptionRequired: false,
+      isSerialTracked: false,
     };
   }
 
@@ -272,6 +305,47 @@ export function getDefaultItemFormValues(
       isExpiryTracked: true,
       isPurchasable: true,
       isSellable: true,
+      isComponent: false,
+      isManufactured: false,
+      isSerialTracked: false,
+    };
+  }
+
+  if (
+    type === "RESTAURANT" ||
+    type === "CAFE" ||
+    type === "HOTEL" ||
+    type === "SWEETS_RETAIL"
+  ) {
+    return {
+      ...base,
+      itemType: "GOODS",
+      isPurchasable: true,
+      isSellable: true,
+      isInventoryTracked: true,
+      isBatchTracked: false,
+      isExpiryTracked: false,
+      isComponent: false,
+      isManufactured: true,
+      isPrescriptionRequired: false,
+      isSerialTracked: false,
+    };
+  }
+
+  if (type === "ELECTRONICS" || type === "MOBILE") {
+    return {
+      ...base,
+      itemType: "GOODS",
+      isPurchasable: true,
+      isSellable: true,
+      isInventoryTracked: true,
+      isBatchTracked: false,
+      isExpiryTracked: false,
+      isComponent: false,
+      isManufactured: false,
+      isPrescriptionRequired: false,
+      isSerialTracked: true,
+      warrantyMonths: "12",
     };
   }
 
@@ -322,6 +396,9 @@ export function toCreateItemRequest(values: ItemFormValues): CreateItemRequest {
     descriptionEn: optionalTextValue(values.descriptionEn),
     descriptionNp: optionalTextValue(values.descriptionNp),
     categoryId: values.categoryId ? Number(values.categoryId) : undefined,
+    brandId: values.brandId ? Number(values.brandId) : undefined,
+    genericName: optionalTextValue(values.genericName),
+    rackLocation: optionalTextValue(values.rackLocation),
     itemType: values.itemType,
     taxabilityType: values.taxabilityType,
     vatRate: optionalNumber(values.vatRate),
@@ -336,6 +413,10 @@ export function toCreateItemRequest(values: ItemFormValues): CreateItemRequest {
     isSellable: values.isSellable,
     isComponent: values.isComponent,
     isManufactured: values.isManufactured,
+    isPrescriptionRequired: values.isPrescriptionRequired,
+    isSerialTracked: values.isSerialTracked,
+    warrantyMonths: values.warrantyMonths ? Number(values.warrantyMonths) : 0,
+    additionalBarcodes: values.additionalBarcodes?.length ? values.additionalBarcodes : undefined,
     minStockLevel: optionalNumber(values.minStockLevel),
     reorderLevel: optionalNumber(values.reorderLevel),
     reorderQuantity: optionalNumber(values.reorderQuantity),
@@ -392,6 +473,8 @@ export function toUpdateItemDiff(
     ["nameNp", values.nameNp, original.nameNp],
     ["descriptionEn", values.descriptionEn, original.descriptionEn],
     ["descriptionNp", values.descriptionNp, original.descriptionNp],
+    ["genericName", values.genericName, original.genericName],
+    ["rackLocation", values.rackLocation, original.rackLocation],
   ] as const;
 
   for (const [field, next, current] of textFields) {
@@ -408,6 +491,13 @@ export function toUpdateItemDiff(
       unsavable.push("category");
     } else {
       payload.categoryId = categoryId;
+    }
+  }
+
+  const brandId = values.brandId ? Number(values.brandId) : null;
+  if (brandId !== (original.brandId ?? null)) {
+    if (brandId !== null) {
+      payload.brandId = brandId;
     }
   }
 
@@ -467,10 +557,21 @@ export function toUpdateItemDiff(
     ["isSellable", values.isSellable, original.isSellable],
     ["isComponent", values.isComponent, original.isComponent],
     ["isManufactured", values.isManufactured, original.isManufactured],
+    ["isPrescriptionRequired", values.isPrescriptionRequired, original.isPrescriptionRequired],
+    ["isSerialTracked", values.isSerialTracked, original.isSerialTracked],
   ] as const;
 
   for (const [field, next, current] of flagFields) {
     if (next !== current) payload[field] = next;
+  }
+
+  const warranty = values.warrantyMonths ? Number(values.warrantyMonths) : 0;
+  if (warranty !== (original.warrantyMonths ?? 0)) {
+    payload.warrantyMonths = warranty;
+  }
+
+  if (JSON.stringify(values.additionalBarcodes ?? []) !== JSON.stringify(original.additionalBarcodes ?? [])) {
+    payload.additionalBarcodes = values.additionalBarcodes ?? [];
   }
 
   return { payload, unsavable };
@@ -487,6 +588,9 @@ export function itemToFormValues(item: Item): ItemFormValues {
     descriptionEn: item.descriptionEn ?? "",
     descriptionNp: item.descriptionNp ?? "",
     categoryId: item.categoryId?.toString() ?? "",
+    brandId: item.brandId ? item.brandId.toString() : "",
+    genericName: item.genericName ?? "",
+    rackLocation: item.rackLocation ?? "",
     uomId: item.uomId.toString(),
     secondaryUomId: item.secondaryUomId ? item.secondaryUomId.toString() : "",
     conversionFactor: item.conversionFactor === null || item.conversionFactor === undefined ? "" : String(item.conversionFactor),
@@ -509,6 +613,10 @@ export function itemToFormValues(item: Item): ItemFormValues {
     isSellable: item.isSellable ?? false,
     isComponent: item.isComponent ?? false,
     isManufactured: item.isManufactured ?? false,
+    isPrescriptionRequired: item.isPrescriptionRequired ?? false,
+    isSerialTracked: item.isSerialTracked ?? false,
+    warrantyMonths: item.warrantyMonths !== null && item.warrantyMonths !== undefined ? String(item.warrantyMonths) : "0",
+    additionalBarcodes: item.additionalBarcodes ?? [],
     minStockLevel: item.minStockLevel === null ? "" : String(item.minStockLevel),
     reorderLevel: item.reorderLevel === null ? "" : String(item.reorderLevel),
     reorderQuantity: item.reorderQuantity === null ? "" : String(item.reorderQuantity),

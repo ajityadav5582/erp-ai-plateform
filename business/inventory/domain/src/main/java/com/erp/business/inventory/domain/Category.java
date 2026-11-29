@@ -136,9 +136,13 @@ public class Category extends TenantScopedEntity<Long> {
 
     private boolean isDescendantOf(Category ancestor) {
         Category current = this.parent;
-        while (current != null) {
-            if (current.getId() != null && current.getId().equals(ancestor.getId())) {
-                return true;
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        int depth = 0;
+        while (current != null && depth++ < 50) {
+            if (current.getId() != null) {
+                if (current.getId().equals(ancestor.getId()) || !visited.add(current.getId())) {
+                    return true;
+                }
             }
             current = current.getParent();
         }
@@ -180,7 +184,12 @@ public class Category extends TenantScopedEntity<Long> {
     public java.util.List<Category> getPath() {
         java.util.List<Category> path = new java.util.ArrayList<>();
         Category current = this;
-        while (current != null) {
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        int depth = 0;
+        while (current != null && depth++ < 50) {
+            if (current.getId() != null && !visited.add(current.getId())) {
+                break;
+            }
             path.add(0, current);
             current = current.getParent();
         }

@@ -1,5 +1,7 @@
 package com.erp.business.procurement.workflow;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.procurement.workflow.dto.WorkflowConfigurationResponse;
 import jakarta.validation.Valid;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/procurement/workflow-configuration")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class WorkflowConfigurationController {
 
     private final WorkflowConfigurationService workflowConfigurationService;

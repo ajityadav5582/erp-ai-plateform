@@ -22,7 +22,7 @@ import {
   useReorderPosQuickItemsMutation,
   type PosQuickItem,
 } from "@/services/pos-quick-item.service";
-import { useGetActiveItemsQuery } from "@/services/item.service";
+import { useGetSellableItemsQuery } from "@/services/item.service";
 import { useGetPosRegistersQuery } from "@/services/pos-register.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
@@ -75,13 +75,14 @@ export default function PosQuickItemsPage() {
   const [reorderItems, { isLoading: isReordering }] = useReorderPosQuickItemsMutation();
 
   const { data: registers } = useGetPosRegistersQuery({ size: 100 });
-  const { data: activeCatalog } = useGetActiveItemsQuery({ size: 100 });
+  const { data: activeCatalog } = useGetSellableItemsQuery({ size: 100 });
 
-  const allItems = allItemsPage?.content ?? [];
-  const serverItems: PosQuickItem[] =
-    selectedRegisterId === null
+  const allItems = React.useMemo(() => allItemsPage?.content ?? [], [allItemsPage?.content]);
+  const serverItems: PosQuickItem[] = React.useMemo(() => {
+    return selectedRegisterId === null
       ? allItems.filter((it) => it.registerId == null)
       : (gridItems ?? []);
+  }, [selectedRegisterId, allItems, gridItems]);
 
   // Sync server items into the active tab on first load.
   React.useEffect(() => {

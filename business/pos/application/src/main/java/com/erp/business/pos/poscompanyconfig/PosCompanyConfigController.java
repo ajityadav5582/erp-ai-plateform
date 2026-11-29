@@ -1,5 +1,7 @@
 package com.erp.business.pos.poscompanyconfig;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigRequest;
 import com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/pos/company-config")
 @RequiredArgsConstructor
+@RequiresModule("POS")
 public class PosCompanyConfigController {
 
     private final PosCompanyConfigService service;

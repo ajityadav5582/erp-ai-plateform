@@ -12,6 +12,9 @@ import com.erp.business.pos.restaurant.infrastructure.persistence.KitchenOrderLi
 import com.erp.business.pos.restaurant.infrastructure.persistence.KitchenOrderRepository;
 import com.erp.business.pos.restaurant.infrastructure.persistence.PosTableRepository;
 import com.erp.business.pos.restaurant.infrastructure.persistence.TableSessionRepository;
+import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.domain.TaxScheme;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,6 +42,7 @@ class PosTableServiceImplTest {
     @Mock private KitchenOrderRepository kitchenOrderRepository;
     @Mock private KitchenOrderLineRepository lineRepository;
     @Mock private ItemService itemService;
+    @Mock private CompanyRepository companyRepository;
 
     private PosTableServiceImpl service;
 
@@ -47,10 +51,14 @@ class PosTableServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new PosTableServiceImpl(tableRepository, sessionRepository, kitchenOrderRepository, lineRepository, itemService);
+        service = new PosTableServiceImpl(tableRepository, sessionRepository, kitchenOrderRepository, lineRepository, itemService, companyRepository);
         when(tableRepository.save(any(PosTable.class))).thenAnswer(inv -> inv.getArgument(0));
         when(sessionRepository.save(any(TableSession.class))).thenAnswer(inv -> inv.getArgument(0));
         when(kitchenOrderRepository.save(any(KitchenOrder.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Company vatCompany = mock(Company.class);
+        when(vatCompany.getTaxScheme()).thenReturn(TaxScheme.VAT_REGISTERED);
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(vatCompany));
     }
 
     @Test
@@ -67,6 +75,36 @@ class PosTableServiceImplTest {
         assertEquals("Rooftop", created.getSection());
         assertEquals(PosTable.Status.FREE, created.getStatus());
         verify(tableRepository).save(any(PosTable.class));
+    }
+
+    @Test
+    @DisplayName("createTable with branch should check branch-scoped uniqueness and set branchId")
+    void testCreateTableWithBranchScoping() {
+        Long branchId = 55L;
+        CreatePosTableRequest request = new CreatePosTableRequest("T-20", 6, "VIP Section", branchId);
+        when(tableRepository.existsByTenantIdAndCompanyIdAndBranchIdAndTableNumber(tenantId, companyId, branchId, "T-20")).thenReturn(false);
+
+        PosTable created = service.createTable(tenantId, companyId, request);
+
+        assertNotNull(created);
+        assertEquals("T-20", created.getTableNumber());
+        assertEquals(branchId, created.getBranchId());
+        verify(tableRepository).existsByTenantIdAndCompanyIdAndBranchIdAndTableNumber(tenantId, companyId, branchId, "T-20");
+        verify(tableRepository).save(any(PosTable.class));
+    }
+
+    @Test
+    @DisplayName("listTables with branch should call branch-specific repository query")
+    void testListTablesWithBranchScoping() {
+        Long branchId = 55L;
+        PosTable t1 = PosTable.builder().tableNumber("T-1").branchId(branchId).build();
+        when(tableRepository.findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId)).thenReturn(List.of(t1));
+
+        List<PosTable> tables = service.listTables(tenantId, companyId, branchId);
+
+        assertEquals(1, tables.size());
+        assertEquals("T-1", tables.get(0).getTableNumber());
+        verify(tableRepository).findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId);
     }
 
     @Test
@@ -395,5 +433,78 @@ class PosTableServiceImplTest {
         verify(kitchenOrderRepository).save(ko);
         verify(sessionRepository).save(session);
         verify(tableRepository).save(table);
+    }
+
+    @Test
+    @DisplayName("getTableCurrentBill for non-VAT registered company should calculate ZERO VAT")
+    void testGetTableCurrentBillNonVatCompany() {
+        Company panOnlyCompany = mock(Company.class);
+        when(panOnlyCompany.getTaxScheme()).thenReturn(TaxScheme.PAN_ONLY);
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(panOnlyCompany));
+
+        PosTable table = PosTable.builder().tableNumber("T-9").section("Main Floor").status(PosTable.Status.ORDERED).build();
+        table.setId(9L);
+        when(tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 9L)).thenReturn(Optional.of(table));
+
+        KitchenOrder ko = KitchenOrder.builder().tableId(9L).status(KitchenOrder.Status.PREPARING).build();
+        ko.setId(301L);
+        when(kitchenOrderRepository.findByTenantIdAndCompanyIdAndTableIdAndPosTransactionIdIsNullAndStatusNot(
+                tenantId, companyId, 9L, KitchenOrder.Status.CANCELLED)).thenReturn(List.of(ko));
+
+        KitchenOrderLine line = KitchenOrderLine.builder().itemId(10L).quantity(new BigDecimal("2.0")).modifierPrice(BigDecimal.ZERO).build();
+        when(lineRepository.findByTenantIdAndCompanyIdAndKitchenOrderId(tenantId, companyId, 301L)).thenReturn(List.of(line));
+
+        ItemService.ItemResponse item = mock(ItemService.ItemResponse.class);
+        when(item.getId()).thenReturn(10L);
+        when(item.getSellingPrice()).thenReturn(new BigDecimal("100.00"));
+        when(item.getUnitCode()).thenReturn("PLT");
+        when(item.getTaxabilityType()).thenReturn("TAXABLE");
+        when(itemService.findById(10L)).thenReturn(Optional.of(item));
+
+        TableBillSummaryResponse bill = service.getTableCurrentBill(tenantId, companyId, 9L);
+
+        assertNotNull(bill);
+        assertEquals(new BigDecimal("200.00"), bill.subtotal());
+        assertEquals(new BigDecimal("20.00"), bill.serviceChargeAmount());
+        assertEquals(BigDecimal.ZERO, bill.vatRate());
+        assertEquals(BigDecimal.ZERO, bill.vatAmount());
+        assertEquals(new BigDecimal("220.00"), bill.totalAmount());
+    }
+
+    @Test
+    @DisplayName("getTableCurrentBill with ZERO_RATED items should calculate ZERO VAT even for VAT-registered company")
+    void testGetTableCurrentBillZeroRatedItem() {
+        Company vatCompany = mock(Company.class);
+        when(vatCompany.getTaxScheme()).thenReturn(TaxScheme.VAT_REGISTERED);
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(vatCompany));
+
+        PosTable table = PosTable.builder().tableNumber("T-10").section("Main Floor").status(PosTable.Status.ORDERED).build();
+        table.setId(10L);
+        when(tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 10L)).thenReturn(Optional.of(table));
+
+        KitchenOrder ko = KitchenOrder.builder().tableId(10L).status(KitchenOrder.Status.PREPARING).build();
+        ko.setId(401L);
+        when(kitchenOrderRepository.findByTenantIdAndCompanyIdAndTableIdAndPosTransactionIdIsNullAndStatusNot(
+                tenantId, companyId, 10L, KitchenOrder.Status.CANCELLED)).thenReturn(List.of(ko));
+
+        KitchenOrderLine line = KitchenOrderLine.builder().itemId(50L).quantity(new BigDecimal("1.0")).modifierPrice(BigDecimal.ZERO).build();
+        when(lineRepository.findByTenantIdAndCompanyIdAndKitchenOrderId(tenantId, companyId, 401L)).thenReturn(List.of(line));
+
+        ItemService.ItemResponse zeroRatedItem = mock(ItemService.ItemResponse.class);
+        when(zeroRatedItem.getId()).thenReturn(50L);
+        when(zeroRatedItem.getSellingPrice()).thenReturn(new BigDecimal("500.00"));
+        when(zeroRatedItem.getUnitCode()).thenReturn("BAG");
+        when(zeroRatedItem.getTaxabilityType()).thenReturn("ZERO_RATED");
+        when(itemService.findById(50L)).thenReturn(Optional.of(zeroRatedItem));
+
+        TableBillSummaryResponse bill = service.getTableCurrentBill(tenantId, companyId, 10L);
+
+        assertNotNull(bill);
+        assertEquals(new BigDecimal("500.00"), bill.subtotal());
+        assertEquals(new BigDecimal("50.00"), bill.serviceChargeAmount());
+        assertEquals(BigDecimal.ZERO, bill.vatRate());
+        assertEquals(BigDecimal.ZERO, bill.vatAmount());
+        assertEquals(new BigDecimal("550.00"), bill.totalAmount());
+        assertEquals("ZERO_RATED", bill.lines().get(0).taxabilityType());
     }
 }

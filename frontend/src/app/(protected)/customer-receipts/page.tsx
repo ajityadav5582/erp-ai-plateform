@@ -64,9 +64,10 @@ export default function CustomerReceiptsPage() {
 
   const fields: DetailField[] = selected
     ? [
-        { label: "Invoice", value: selected.invoiceNumber },
+        { label: "Invoice", value: selected.invoiceNumber || (selected.allocations && selected.allocations.length > 0 ? `${selected.allocations.length} Invoices Allocated` : "Customer Advance Deposit") },
         { label: "Customer", value: `${selected.customerName} (${selected.customerCode})` },
-        { label: "Amount", value: formatMoney(selected.amount) },
+        { label: "Total Amount", value: formatMoney(selected.amount) },
+        { label: "Advance Balance", value: selected.unallocatedAmount ? formatMoney(selected.unallocatedAmount) : "NPR 0.00" },
         { label: "Method", value: PAYMENT_METHOD_LABELS[selected.paymentMethod] },
         { label: "Receipt date", value: formatDate(selected.receiptDate) },
         { label: "Reference", value: selected.reference },
@@ -134,11 +135,28 @@ export default function CustomerReceiptsPage() {
                   rows.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell className="font-medium">{r.receiptNumber}</TableCell>
-                      <TableCell>{r.invoiceNumber}</TableCell>
+                      <TableCell>
+                        {r.invoiceNumber ? (
+                          <span className="font-mono text-xs">{r.invoiceNumber}</span>
+                        ) : r.unallocatedAmount && r.unallocatedAmount > 0 ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300">
+                            Advance Deposit
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">{r.allocations?.length ?? 0} Invoices</span>
+                        )}
+                      </TableCell>
                       <TableCell>{r.customerName}</TableCell>
                       <TableCell>{formatDate(r.receiptDate)}</TableCell>
                       <TableCell><ReceiptStatusBadge status={r.status} /></TableCell>
-                      <TableCell className="text-right">{formatMoney(r.amount)}</TableCell>
+                      <TableCell className="text-right">
+                        <div>{formatMoney(r.amount)}</div>
+                        {r.unallocatedAmount != null && r.unallocatedAmount > 0 && (
+                          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                            Avail: {formatMoney(r.unallocatedAmount)}
+                          </div>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>

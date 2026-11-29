@@ -203,3 +203,19 @@ export function isNetworkError(error: unknown): boolean {
   }
   return false;
 }
+
+/**
+ * Extracts field-level validation errors from an API error response, if available.
+ *
+ * @param error The error object from RTK Query or Axios
+ * @returns A record mapping field names to error messages, or null
+ */
+export function getApiFieldErrors(error: unknown): Record<string, string> | null {
+  if (error && typeof error === "object") {
+    const err = error as { data?: { fieldErrors?: Record<string, string> } };
+    if (err.data?.fieldErrors && typeof err.data.fieldErrors === "object") {
+      return err.data.fieldErrors;
+    }
+  }
+  return null;
+}

@@ -27,7 +27,8 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 @Table(
         name = "pos_tables",
         indexes = {
-                @Index(name = "idx_pos_tables_tenant_company", columnList = "tenant_id, company_id")
+                @Index(name = "idx_pos_tables_tenant_company", columnList = "tenant_id, company_id"),
+                @Index(name = "idx_pos_tables_tenant_company_branch", columnList = "tenant_id, company_id, branch_id")
         }
 )
 @Getter
@@ -62,6 +63,9 @@ public class PosTable extends TenantScopedEntity<Long> {
     @Column(name = "current_session_id")
     private Long currentSessionId;
 
+    @Column(name = "branch_id")
+    private Long branchId;
+
     public void occupy(Long sessionId) {
         this.status = Status.OCCUPIED;
         this.currentSessionId = sessionId;
@@ -85,6 +89,10 @@ public class PosTable extends TenantScopedEntity<Long> {
     }
 
     public void update(String tableNumber, Integer capacity, String section) {
+        update(tableNumber, capacity, section, this.branchId);
+    }
+
+    public void update(String tableNumber, Integer capacity, String section, Long branchId) {
         if (tableNumber != null && !tableNumber.isBlank()) {
             this.tableNumber = tableNumber.trim();
         }
@@ -94,6 +102,13 @@ public class PosTable extends TenantScopedEntity<Long> {
         if (section != null) {
             this.section = section.trim();
         }
+        if (branchId != null) {
+            this.branchId = branchId;
+        }
+    }
+
+    public void setBranchId(Long branchId) {
+        this.branchId = branchId;
     }
 
     public void setStatus(Status status) {

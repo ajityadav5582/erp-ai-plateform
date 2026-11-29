@@ -17,7 +17,7 @@ import lombok.Setter;
 
 import java.time.Instant;
 
-@Entity
+@Entity(name = "PlatformDocumentSequence")
 @Table(
         name = "document_sequences",
         uniqueConstraints = @UniqueConstraint(

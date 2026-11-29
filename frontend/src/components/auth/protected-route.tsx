@@ -33,10 +33,10 @@ export function ProtectedRoute({
   const pathname = usePathname();
 
   React.useEffect(() => {
-    if (isInitialized && !isAuthenticated) {
+    if (isInitialized && !isLoading && !isAuthenticated) {
       router.replace(redirectTo);
     }
-  }, [isInitialized, isAuthenticated, redirectTo, router]);
+  }, [isInitialized, isLoading, isAuthenticated, redirectTo, router]);
 
   // Already on the destination page — do not bounce between routes.
   if (pathname === redirectTo) {

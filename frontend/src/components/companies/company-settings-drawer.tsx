@@ -512,6 +512,10 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
               <form onSubmit={generalForm.handleSubmit(onGeneralSubmit)} className="space-y-4">
                 <Card>
                   <CardContent className="space-y-4 pt-6">
+                    <p className="text-xs text-muted-foreground">
+                      Primary bank account and payment QR printed on customer tax invoices. Manage full multiple bank accounts in{" "}
+                      <span className="font-semibold text-foreground">Finance → Chart of Accounts</span>.
+                    </p>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <FormField control={generalForm.control} name="companyName" render={({ field }) => (
                         <FormItem><FormLabel>Company Name</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
@@ -680,6 +684,10 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
               <form onSubmit={generalForm.handleSubmit(onGeneralSubmit)} className="space-y-4">
                 <Card>
                   <CardContent className="space-y-4 pt-6">
+                    <p className="text-xs text-muted-foreground">
+                      Primary bank account and payment QR printed on customer tax invoices. Manage full multiple bank accounts in{" "}
+                      <span className="font-semibold text-foreground">Finance → Chart of Accounts</span>.
+                    </p>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <FormField control={generalForm.control} name="bankName" render={({ field }) => (
                         <FormItem><FormLabel>Bank Name</FormLabel><FormControl><Input {...field} placeholder="e.g. Nabil Bank Ltd" /></FormControl><FormMessage /></FormItem>

@@ -7,6 +7,9 @@ import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
 import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+import com.erp.business.sales.shared.security.SalesInvoicePermissions;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -36,6 +39,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/sales/invoices")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class SalesInvoiceController {
 
     private static final String BASE_PATH = "/api/v1/sales/invoices";
@@ -70,6 +74,7 @@ public class SalesInvoiceController {
     }
 
     @PostMapping("/pos")
+    @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_CREATE)
     public ResponseEntity<SalesInvoiceResponse> createPosInvoice(
             @Valid @RequestBody CreatePosInvoiceRequest request,
             UriComponentsBuilder uriBuilder) {

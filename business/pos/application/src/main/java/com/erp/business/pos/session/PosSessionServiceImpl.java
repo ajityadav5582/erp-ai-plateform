@@ -12,9 +12,12 @@ import com.erp.business.pos.session.exception.PosSessionNotFoundException;
 import com.erp.business.pos.session.infrastructure.persistence.PosSessionRepository;
 import com.erp.business.pos.session.mapper.PosSessionMapper;
 import com.erp.platform.business.context.BusinessContextAccessor;
-import com.erp.business.pos.shared.numbering.DocumentNumberService;
+import com.erp.business.pos.shared.numbering.PosDocumentNumberService;
 import com.erp.business.pos.shared.security.PosSessionPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
+import com.erp.platform.shared.event.PosSessionClosedEvent;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -38,24 +41,36 @@ import java.util.Optional;
 public class PosSessionServiceImpl implements PosSessionService {
 
     private static final String DOCUMENT_TYPE = "POS_SESSION";
-    private static final String NUMBER_PREFIX = "SES-";
+    private static final String NUMBER_PREFIX = "SES";
 
     private final PosSessionRepository sessionRepository;
     private final PosRegisterRepository registerRepository;
     private final PosSessionMapper sessionMapper;
-    private final DocumentNumberService documentNumberService;
+    private final PosDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
+    private final ApplicationEventPublisher eventPublisher;
 
+    @Autowired
     public PosSessionServiceImpl(PosSessionRepository sessionRepository,
                                  PosRegisterRepository registerRepository,
                                  PosSessionMapper sessionMapper,
-                                 DocumentNumberService documentNumberService,
-                                 BusinessContextAccessor context) {
+                                 PosDocumentNumberService documentNumberService,
+                                 BusinessContextAccessor context,
+                                 ApplicationEventPublisher eventPublisher) {
         this.sessionRepository = sessionRepository;
         this.registerRepository = registerRepository;
         this.sessionMapper = sessionMapper;
         this.documentNumberService = documentNumberService;
         this.context = context;
+        this.eventPublisher = eventPublisher;
+    }
+
+    public PosSessionServiceImpl(PosSessionRepository sessionRepository,
+                                 PosRegisterRepository registerRepository,
+                                 PosSessionMapper sessionMapper,
+                                 PosDocumentNumberService documentNumberService,
+                                 BusinessContextAccessor context) {
+        this(sessionRepository, registerRepository, sessionMapper, documentNumberService, context, null);
     }
 
     @Override
@@ -68,8 +83,17 @@ public class PosSessionServiceImpl implements PosSessionService {
         Long fiscalYearId = context.findFiscalYearId();
         String periodKey = fiscalYearId != null
                 ? "FY" + fiscalYearId : "CY" + LocalDate.now().getYear();
-        String sessionNumber = documentNumberService.nextNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
+        String prefix = NUMBER_PREFIX + "-" + periodKey;
+        String sessionNumber;
+        int attempts = 0;
+        do {
+            sessionNumber = documentNumberService.nextNumber(
+                    tenantId, companyId, DOCUMENT_TYPE, periodKey, prefix);
+            attempts++;
+            if (attempts > 100) {
+                break;
+            }
+        } while (sessionRepository.existsByTenantIdAndCompanyIdAndSessionNumber(tenantId, companyId, sessionNumber));
 
         PosSession session = PosSession.open(
                 sessionNumber, register.getId(), register.getRegisterCode(), register.getRegisterName(),
@@ -89,6 +113,9 @@ public class PosSessionServiceImpl implements PosSessionService {
     public PosSessionResponse closeSession(Long tenantId, Long companyId, Long id, CloseSessionRequest request) {
         PosSession session = load(tenantId, companyId, id);
         session.close(request.closingCashAmount(), request.closeNotes());
+        if (session.getZReportNumber() == null || session.getZReportNumber().isBlank()) {
+            session.setZReportNumber("Z-" + session.getId());
+        }
 
         PosRegister register = registerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, session.getRegisterId())
                 .orElseThrow(() -> new PosRegisterNotFoundException(
@@ -96,7 +123,24 @@ public class PosSessionServiceImpl implements PosSessionService {
         register.recordSessionClosed(session.getId());
         registerRepository.save(register);
 
-        return sessionMapper.toResponse(sessionRepository.save(session));
+        PosSession saved = sessionRepository.save(session);
+
+        if (eventPublisher != null && saved.getCashVariance() != null && saved.getCashVariance().signum() != 0) {
+            eventPublisher.publishEvent(new PosSessionClosedEvent(
+                    saved.getTenantId(),
+                    saved.getCompanyId(),
+                    register.getBranchId(),
+                    saved.getId(),
+                    saved.getZReportNumber(),
+                    saved.getOpeningCashAmount(),
+                    saved.getClosingCashAmount(),
+                    saved.getExpectedCash(),
+                    saved.getCashVariance(),
+                    saved.getClosedAt()
+            ));
+        }
+
+        return sessionMapper.toResponse(saved);
     }
 
     @Override

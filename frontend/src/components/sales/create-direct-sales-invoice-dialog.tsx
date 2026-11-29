@@ -34,6 +34,7 @@ import {
   VAT_TYPES,
   VAT_TYPE_LABELS,
 } from "@/services/sales-invoice.service";
+import { useSelectedCompany } from "@/config/company-context";
 import { useGetActiveCustomersQuery } from "@/services/customer.service";
 import { useGetActiveItemsQuery, type ItemListResponse } from "@/services/item.service";
 import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
@@ -61,7 +62,7 @@ interface DirectInvoiceLine {
   description: string;
 }
 
-const createEmptyLine = (): DirectInvoiceLine => ({
+const createEmptyLine = (isVatRegistered = true): DirectInvoiceLine => ({
   id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
   itemId: null,
   item: null,
@@ -69,8 +70,8 @@ const createEmptyLine = (): DirectInvoiceLine => ({
   quantity: 1,
   unitPrice: "",
   discountPercentage: 0,
-  vatType: "TAXABLE",
-  vatRate: 13,
+  vatType: isVatRegistered ? "TAXABLE" : "EXEMPT",
+  vatRate: isVatRegistered ? 13 : 0,
   description: "",
 });
 
@@ -79,6 +80,8 @@ export function CreateDirectSalesInvoiceDialog({
   onOpenChange,
   onSuccess,
 }: CreateDirectSalesInvoiceDialogProps) {
+  const selectedCompany = useSelectedCompany();
+  const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered);
   const [createDirectInvoice, { isLoading }] = useCreateDirectInvoiceMutation();
 
   const { data: customers = [] } = useGetActiveCustomersQuery(undefined, { skip: !open });
@@ -105,8 +108,25 @@ export function CreateDirectSalesInvoiceDialog({
   const [paymentReference, setPaymentReference] = React.useState("");
 
   // Lines State
-  const [lines, setLines] = React.useState<DirectInvoiceLine[]>([createEmptyLine()]);
+  const [lines, setLines] = React.useState<DirectInvoiceLine[]>(() => [createEmptyLine(isCompanyVatRegistered)]);
   const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (open) {
+      setLines([createEmptyLine(isCompanyVatRegistered)]);
+      setCustomerSelectionType("walkin");
+      setSelectedCustomerId("");
+      setWalkinName("Walk-in Cash Customer");
+      setWalkinPan("");
+      setInvoiceDate(todayISO());
+      setDueDate("");
+      setNotes("");
+      setIsSettled(true);
+      setPaymentMethod("CASH");
+      setPaymentReference("");
+      setError(null);
+    }
+  }, [open, isCompanyVatRegistered]);
 
   // Auto-select first warehouse
   React.useEffect(() => {
@@ -125,15 +145,18 @@ export function CreateDirectSalesInvoiceDialog({
       prev.map((l) => {
         if (l.id !== lineId) return l;
 
-        const effectiveVatType: VatType =
-          selectedItem.taxabilityType === "EXEMPT"
-            ? "EXEMPT"
-            : selectedItem.taxabilityType === "ZERO_RATED"
-            ? "ZERO_RATED"
-            : "TAXABLE";
+        const effectiveVatType: VatType = !isCompanyVatRegistered
+          ? "EXEMPT"
+          : selectedItem.taxabilityType === "EXEMPT"
+          ? "EXEMPT"
+          : selectedItem.taxabilityType === "ZERO_RATED"
+          ? "ZERO_RATED"
+          : "TAXABLE";
 
         const effectiveVatRate =
-          effectiveVatType === "TAXABLE" ? (selectedItem.vatRate ?? 13) : 0;
+          isCompanyVatRegistered && effectiveVatType === "TAXABLE"
+            ? (selectedItem.vatRate ?? 13)
+            : 0;
 
         return {
           ...l,
@@ -185,10 +208,10 @@ export function CreateDirectSalesInvoiceDialog({
 
       subtotal += lineAmt;
 
-      if (line.vatType === "TAXABLE") {
+      if (isCompanyVatRegistered && line.vatType === "TAXABLE") {
         taxable += lineAmt;
         vat += lineAmt * (vRate / 100);
-      } else if (line.vatType === "EXEMPT") {
+      } else if (line.vatType === "EXEMPT" || !isCompanyVatRegistered) {
         exempt += lineAmt;
       } else if (line.vatType === "ZERO_RATED" || line.vatType === "EXPORT") {
         zeroRated += lineAmt;
@@ -197,7 +220,7 @@ export function CreateDirectSalesInvoiceDialog({
 
     const total = subtotal + vat;
     return { subtotal, taxable, exempt, zeroRated, vat, total };
-  }, [lines]);
+  }, [lines, isCompanyVatRegistered]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -242,8 +265,8 @@ export function CreateDirectSalesInvoiceDialog({
           quantity: Number(l.quantity),
           unitPrice: Number(l.unitPrice) || 0,
           discountPercentage: Number(l.discountPercentage) || 0,
-          vatType: l.vatType,
-          vatRate: l.vatType === "TAXABLE" ? Number(l.vatRate) || 13 : 0,
+          vatType: !isCompanyVatRegistered ? "EXEMPT" : l.vatType,
+          vatRate: isCompanyVatRegistered && l.vatType === "TAXABLE" ? Number(l.vatRate) || 13 : 0,
           description: l.description.trim() || undefined,
         })),
       }).unwrap();
@@ -277,7 +300,9 @@ export function CreateDirectSalesInvoiceDialog({
                 Record Direct Sales Invoice (Spot / Walk-in Cash Sale)
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Issue a legal Nepal IRD tax invoice directly over the counter with automatic warehouse stock issue and immediate payment settlement.
+                {!isCompanyVatRegistered
+                  ? "Issue a simplified cash invoice / bill (नगद बिल - Non-VAT Business) with automatic stock reduction."
+                  : "Issue a legal Nepal IRD tax invoice directly over the counter with automatic warehouse stock issue and immediate payment settlement."}
               </DialogDescription>
             </div>
           </div>
@@ -635,12 +660,21 @@ export function CreateDirectSalesInvoiceDialog({
                   <span className="font-mono">{formatMoney(totals.exempt, "NPR")}</span>
                 </div>
               )}
-              <div className="flex justify-between text-muted-foreground">
-                <span>Output VAT (13%):</span>
-                <span className="font-mono font-medium text-foreground">
-                  {formatMoney(totals.vat, "NPR")}
-                </span>
-              </div>
+              {isCompanyVatRegistered && totals.taxable > 0 ? (
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Output VAT (13%):</span>
+                  <span className="font-mono font-medium text-foreground">
+                    {formatMoney(totals.vat, "NPR")}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Tax {!isCompanyVatRegistered ? "(Non-VAT / PAN)" : "(Zero-Rated / Exempt)"}:</span>
+                  <span className="font-mono font-medium text-foreground">
+                    Rs. 0.00
+                  </span>
+                </div>
+              )}
               <div className="border-t pt-2 flex justify-between text-sm font-bold text-foreground">
                 <span>Grand Total:</span>
                 <span className="font-mono text-primary">{formatMoney(totals.total, "NPR")}</span>

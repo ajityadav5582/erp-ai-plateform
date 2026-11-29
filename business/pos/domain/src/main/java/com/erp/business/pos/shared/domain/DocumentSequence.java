@@ -25,7 +25,7 @@ import java.time.Instant;
  * business document, and its row version would conflict with the pessimistic
  * lock the repository takes on the counter itself.
  */
-@Entity
+@Entity(name = "PosDocumentSequence")
 @Table(
         name = "pos_document_sequences",
         uniqueConstraints = @UniqueConstraint(
@@ -91,7 +91,7 @@ public class DocumentSequence {
         return this.currentValue;
     }
 
-    public String format(long allocatedValue, String prefix, int width) {
+    public static String format(long allocatedValue, String prefix, int width) {
         return prefix + String.format("%0" + Math.max(width, 1) + "d", allocatedValue);
     }
 }

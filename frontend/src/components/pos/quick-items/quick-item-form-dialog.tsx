@@ -157,9 +157,13 @@ export function QuickItemFormDialog({
     { skip: !open || !!debouncedSearch.trim() },
   );
 
-  const results = debouncedSearch.trim()
-    ? (searchResults?.content ?? [])
-    : (activeItems?.content ?? []);
+  const results = (
+    debouncedSearch.trim()
+      ? (searchResults?.content ?? [])
+      : (activeItems?.content ?? [])
+  ).filter(
+    (it) => it.isSellable !== false && it.itemType !== "RAW_MATERIAL" && it.itemType !== "CONSUMABLE"
+  );
 
   // Keep selected item in sync when editing
   React.useEffect(() => {

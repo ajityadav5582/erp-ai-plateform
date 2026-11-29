@@ -5,8 +5,10 @@ import com.erp.platform.identity.application.CurrentTenantProvider;
 import com.erp.platform.identity.application.dto.CompanyResponse;
 import com.erp.platform.identity.application.dto.CreateCompanyRequest;
 import com.erp.platform.identity.application.dto.UpdateCompanyRequest;
+import com.erp.platform.identity.application.security.IdentityPermissions;
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +30,7 @@ public class CompanyController {
     private final CurrentTenantProvider currentTenantProvider;
 
     @GetMapping("/{id}")
+    @RequiresPermission(IdentityPermissions.COMPANY_VIEW)
     public ResponseEntity<CompanyResponse> getCompany(@PathVariable Long id) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Company company = companyRepository.findById(id)
@@ -39,6 +42,7 @@ public class CompanyController {
     }
 
     @GetMapping
+    @RequiresPermission(IdentityPermissions.COMPANY_VIEW)
     public List<CompanyResponse> listCompanies() {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         return companyRepository.findByTenantId(tenantId).stream()
@@ -48,6 +52,7 @@ public class CompanyController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @RequiresPermission(IdentityPermissions.COMPANY_CREATE)
     public CompanyResponse createCompany(@Valid @RequestBody CreateCompanyRequest request) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         try {
@@ -58,6 +63,7 @@ public class CompanyController {
     }
 
     @PutMapping("/{id}")
+    @RequiresPermission(IdentityPermissions.COMPANY_UPDATE)
     public ResponseEntity<CompanyResponse> updateCompany(
             @PathVariable Long id, @Valid @RequestBody UpdateCompanyRequest request) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();

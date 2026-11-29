@@ -3,6 +3,9 @@ package com.erp.business.pos.session;
 import com.erp.business.pos.domain.PosSession;
 import com.erp.business.pos.session.infrastructure.persistence.PosSessionRepository;
 import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
+import com.erp.platform.shared.event.PosSessionClosedEvent;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,10 +17,26 @@ public class SessionCloseService {
 
     private final PosSessionRepository sessionRepository;
     private final PosTransactionRepository transactionRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public SessionCloseService(PosSessionRepository sessionRepository, PosTransactionRepository transactionRepository) {
+    @Autowired(required = false)
+    private com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepository registerRepository;
+
+    public void setRegisterRepository(com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepository registerRepository) {
+        this.registerRepository = registerRepository;
+    }
+
+    @Autowired
+    public SessionCloseService(PosSessionRepository sessionRepository,
+                               PosTransactionRepository transactionRepository,
+                               ApplicationEventPublisher eventPublisher) {
         this.sessionRepository = sessionRepository;
         this.transactionRepository = transactionRepository;
+        this.eventPublisher = eventPublisher;
+    }
+
+    public SessionCloseService(PosSessionRepository sessionRepository, PosTransactionRepository transactionRepository) {
+        this(sessionRepository, transactionRepository, null);
     }
 
     @Transactional
@@ -53,6 +72,31 @@ public class SessionCloseService {
         session.setStatus(com.erp.business.pos.domain.PosSessionStatus.CLOSED);
         session.setZReportNumber("Z-" + sessionId);
         sessionRepository.save(session);
+
+        Long branchId = null;
+        if (registerRepository != null && session.getRegisterId() != null) {
+            com.erp.business.pos.domain.PosRegister register = registerRepository.findById(session.getRegisterId()).orElse(null);
+            if (register != null) {
+                branchId = register.getBranchId();
+                register.recordSessionClosed(session.getId());
+                registerRepository.save(register);
+            }
+        }
+
+        if (eventPublisher != null && variance.signum() != 0) {
+            eventPublisher.publishEvent(new PosSessionClosedEvent(
+                    session.getTenantId(),
+                    session.getCompanyId(),
+                    branchId,
+                    session.getId(),
+                    session.getZReportNumber(),
+                    session.getOpeningCashAmount(),
+                    closingCash,
+                    expectedCash,
+                    variance,
+                    session.getClosedAt()
+            ));
+        }
 
         return new SessionCloseResponse(closingCash, expectedCash, variance, grossSales, taxableSales, vatTotal,
                 startBill, endBill, count, session.getZReportNumber());

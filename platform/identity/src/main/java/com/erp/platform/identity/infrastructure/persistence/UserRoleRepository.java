@@ -104,4 +104,6 @@ public interface UserRoleRepository extends JpaRepository<UserRole, Long> {
 
     @Query("SELECT COUNT(ur) > 0 FROM UserRole ur JOIN User u ON u.id = ur.userId WHERE ur.id = :id AND u.tenantId = :tenantId")
     boolean existsByIdAndTenantId(@Param("id") Long id, @Param("tenantId") Long tenantId);
+
+    boolean existsByUserIdAndRoleId(Long userId, Long roleId);
 }

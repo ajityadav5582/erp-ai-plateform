@@ -1,5 +1,7 @@
 package com.erp.business.pos.invoice;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.pos.domain.PosInvoice;
 import com.erp.business.pos.invoice.dto.CreatePosInvoiceRequest;
 import com.erp.platform.business.context.BusinessContextAccessor;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/pos/invoices")
+@RequiresModule("POS")
 public class PosInvoiceController {
 
     private final PosInvoiceService invoiceService;

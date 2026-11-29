@@ -1,6 +1,8 @@
 package com.erp.platform.data.audit;
 
 import com.erp.platform.common.tenancy.TenantContextHolder;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.data.domain.AuditorAware;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 
@@ -14,7 +16,9 @@ import java.util.Optional;
  *
  * @since 1.0.0
  */
+@Configuration
 @EnableJpaAuditing
+@Primary
 public class AuditingConfig implements AuditorAware<String> {
 
     /**

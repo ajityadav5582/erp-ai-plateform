@@ -48,10 +48,10 @@ import { cn } from "@/lib/utils";
 const APPEAR_AFTER_MS = 180;
 
 /** Floor on how long the bar stays on screen once drawn. */
-const MIN_VISIBLE_MS = 420;
+const MIN_VISIBLE_MS = 120;
 
 /** Time the 100% fill is given to animate before the bar is removed. */
-const SETTLE_MS = 160;
+const SETTLE_MS = 80;
 
 /** Cadence of the indeterminate creep. */
 const CREEP_INTERVAL_MS = 200;

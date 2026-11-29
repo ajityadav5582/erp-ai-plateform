@@ -5,7 +5,8 @@ import com.erp.platform.identity.application.dto.AssignPermissionRequest;
 import com.erp.platform.identity.application.dto.RemovePermissionRequest;
 import com.erp.platform.identity.application.dto.RolePermissionListResponse;
 import com.erp.platform.identity.application.dto.RolePermissionResponse;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -41,7 +42,7 @@ public class RolePermissionController {
      * @return 201 Created with the created assignment and a {@code Location} header
      */
     @PostMapping
-    @RequirePermission("ROLE_PERMISSION_CREATE")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_UPDATE, "ROLE_PERMISSION_CREATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<RolePermissionResponse> assignPermission(
             @Valid @RequestBody AssignPermissionRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -59,7 +60,7 @@ public class RolePermissionController {
      * @return 204 No Content
      */
     @DeleteMapping
-    @RequirePermission("ROLE_PERMISSION_DELETE")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_UPDATE, "ROLE_PERMISSION_DELETE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Void> removePermission(@Valid @RequestBody RemovePermissionRequest request) {
         rolePermissionService.removePermission(request);
         return ResponseEntity.noContent().build();
@@ -72,7 +73,7 @@ public class RolePermissionController {
      * @return 200 OK with the assignment, or 404 if not found
      */
     @GetMapping("/{id}")
-    @RequirePermission("ROLE_PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_VIEW, "ROLE_PERMISSION_READ", "ROLE_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<RolePermissionResponse> getRolePermissionById(@PathVariable Long id) {
         RolePermissionResponse response = rolePermissionService.findById(id);
         if (response == null) {
@@ -90,7 +91,7 @@ public class RolePermissionController {
      * @return 200 OK with a page of role permissions
      */
     @GetMapping("/role/{roleId}")
-    @RequirePermission("ROLE_PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_VIEW, "ROLE_PERMISSION_READ", "ROLE_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<RolePermissionListResponse> listPermissionsByRole(
             @PathVariable Long roleId,
             @RequestParam(defaultValue = "0") int page,
@@ -107,7 +108,7 @@ public class RolePermissionController {
      * @return 200 OK with true/false
      */
     @GetMapping("/check")
-    @RequirePermission("ROLE_PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_VIEW, "ROLE_PERMISSION_READ", "ROLE_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Boolean> hasPermission(
             @RequestParam Long roleId,
             @RequestParam Long permissionId) {

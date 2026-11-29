@@ -235,6 +235,13 @@ public class ItemCsvServiceImpl implements ItemCsvService {
                         StringUtils.trimToNull(description),
                         null, // descriptionNp
                         categoryId,
+                        null, // brandId
+                        null, // genericName
+                        null, // rackLocation
+                        false, // isPrescriptionRequired
+                        false, // isSerialTracked
+                        0, // warrantyMonths
+                        null, // additionalBarcodes
                         resolvedUom.getId(),
                         itemType,
                         taxabilityType,

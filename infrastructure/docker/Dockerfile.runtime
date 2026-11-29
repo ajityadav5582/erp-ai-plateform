@@ -87,3 +87,5 @@ FROM runtime AS inventory
 FROM runtime AS procurement
 FROM runtime AS sales
 FROM runtime AS pos
+FROM runtime AS reports
+FROM runtime AS finance

@@ -52,9 +52,7 @@ import com.erp.platform.security.context.DefaultSecurityContext;
         "com.erp.platform.shared",
         "com.erp.platform.business",
         "com.erpai.integration"
-}, excludeFilters = @ComponentScan.Filter(
-        type = FilterType.ASSIGNABLE_TYPE,
-        classes = com.erp.platform.shared.numbering.DocumentNumberService.class))
+})
 
 @EntityScan(basePackages = {
         "com.erp.business.sales.customer.domain",

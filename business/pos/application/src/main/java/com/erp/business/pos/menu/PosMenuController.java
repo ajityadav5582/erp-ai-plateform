@@ -1,5 +1,7 @@
 package com.erp.business.pos.menu;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.pos.shared.security.PosQuickItemPermissions;
 import com.erp.business.pos.shared.security.PosRegisterPermissions;
@@ -29,6 +31,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/pos/menu")
 @RequiredArgsConstructor
+@RequiresModule("POS")
 public class PosMenuController {
 
     private final BusinessContextAccessor context;

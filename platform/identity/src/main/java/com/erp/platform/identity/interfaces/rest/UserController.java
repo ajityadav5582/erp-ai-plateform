@@ -6,7 +6,8 @@ import com.erp.platform.identity.application.dto.CreateUserRequest;
 import com.erp.platform.identity.application.dto.UpdateUserRequest;
 import com.erp.platform.identity.application.dto.UserListResponse;
 import com.erp.platform.identity.application.dto.UserResponse;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.identity.domain.UserStatus;
 import com.erp.platform.identity.domain.exception.CannotActivateUserException;
 import com.erp.platform.identity.domain.exception.CannotDeactivateUserException;
@@ -52,7 +53,7 @@ public class UserController {
      * @return 201 Created with the created user and a {@code Location} header
      */
     @PostMapping
-    @RequirePermission("USER_CREATE")
+    @RequiresPermission(IdentityPermissions.USER_CREATE)
     public ResponseEntity<UserResponse> createUser(
             @Valid @RequestBody CreateUserRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -72,7 +73,7 @@ public class UserController {
      * @return 200 OK with a page of users
      */
     @GetMapping
-    @RequirePermission("USER_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<UserListResponse>> listUsers(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) UserStatus status,
@@ -90,7 +91,7 @@ public class UserController {
      * @return 200 OK with a page of users
      */
     @GetMapping("/by-branch")
-    @RequirePermission("USER_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<UserListResponse>> listUsersByBranch(
             @RequestParam Long branchId,
             Pageable pageable) {
@@ -107,7 +108,7 @@ public class UserController {
      * @return 200 OK with a page of users
      */
     @GetMapping("/by-department")
-    @RequirePermission("USER_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<UserListResponse>> listUsersByDepartment(
             @RequestParam Long departmentId,
             Pageable pageable) {
@@ -123,7 +124,7 @@ public class UserController {
      * @return 200 OK with the user
      */
     @GetMapping("/{userId}")
-    @RequirePermission("USER_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserResponse> getUserById(@PathVariable Long userId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         UserResponse response = userService.getUserById(tenantId, userId);
@@ -137,7 +138,7 @@ public class UserController {
      * @return 200 OK with the user
      */
     @GetMapping("/by-email")
-    @RequirePermission("USER_READ")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, "USER_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserResponse> getUserByEmail(@RequestParam String email) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         UserResponse response = userService.getUserByEmail(tenantId, email);
@@ -152,7 +153,7 @@ public class UserController {
      * @return 200 OK with the updated user
      */
     @PutMapping("/{userId}")
-    @RequirePermission("USER_UPDATE")
+    @RequiresPermission(IdentityPermissions.USER_UPDATE)
     public ResponseEntity<UserResponse> updateUser(
             @PathVariable Long userId,
             @Valid @RequestBody UpdateUserRequest request) {
@@ -169,7 +170,7 @@ public class UserController {
      * @return 200 OK with the updated user
      */
     @PatchMapping("/{userId}")
-    @RequirePermission("USER_UPDATE")
+    @RequiresPermission(IdentityPermissions.USER_UPDATE)
     public ResponseEntity<UserResponse> patchUser(
             @PathVariable Long userId,
             @RequestBody UpdateUserRequest request) {
@@ -185,7 +186,7 @@ public class UserController {
      * @return 204 No Content
      */
     @DeleteMapping("/{userId}")
-    @RequirePermission("USER_DELETE")
+    @RequiresPermission(IdentityPermissions.USER_DELETE)
     public ResponseEntity<Void> deleteUser(@PathVariable Long userId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         userService.deleteUser(tenantId, userId);
@@ -199,7 +200,7 @@ public class UserController {
      * @return 200 OK with the activated user
      */
     @PostMapping("/{userId}/activate")
-    @RequirePermission("USER_UPDATE")
+    @RequiresPermission(IdentityPermissions.USER_UPDATE)
     public ResponseEntity<UserResponse> activateUser(@PathVariable Long userId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         UserResponse response = userService.activateUser(tenantId, userId);
@@ -213,7 +214,7 @@ public class UserController {
      * @return 200 OK with the deactivated user
      */
     @PostMapping("/{userId}/deactivate")
-    @RequirePermission("USER_UPDATE")
+    @RequiresPermission(value = {IdentityPermissions.USER_DEACTIVATE, IdentityPermissions.USER_UPDATE}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<UserResponse> deactivateUser(@PathVariable Long userId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         UserResponse response = userService.deactivateUser(tenantId, userId);

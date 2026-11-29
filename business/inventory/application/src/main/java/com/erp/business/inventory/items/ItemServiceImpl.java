@@ -1,15 +1,20 @@
 package com.erp.business.inventory.items;
 
 import com.erp.business.inventory.categories.CategoryService;
+import com.erp.business.inventory.domain.Brand;
 import com.erp.business.inventory.domain.Category;
 import com.erp.business.inventory.domain.ExciseType;
 import com.erp.business.inventory.domain.Item;
+import com.erp.business.inventory.domain.ItemBarcode;
 import com.erp.business.inventory.domain.ItemType;
 import com.erp.business.inventory.domain.TaxabilityType;
 import com.erp.business.inventory.domain.Unit;
+import com.erp.business.inventory.infrastructure.persistence.BrandRepository;
 import com.erp.business.inventory.infrastructure.persistence.CategoryRepository;
+import com.erp.business.inventory.infrastructure.persistence.ItemBarcodeRepository;
 import com.erp.business.inventory.infrastructure.persistence.ItemRepository;
 import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
+import com.erp.business.inventory.brands.exception.BrandNotFoundException;
 import com.erp.business.inventory.items.dto.CreateItemRequest;
 import com.erp.business.inventory.items.dto.ItemListResponse;
 import com.erp.business.inventory.items.dto.ItemResponse;
@@ -38,6 +43,8 @@ public class ItemServiceImpl implements ItemService {
 
     private final ItemRepository itemRepository;
     private final CategoryRepository categoryRepository;
+    private final BrandRepository brandRepository;
+    private final ItemBarcodeRepository itemBarcodeRepository;
     private final UnitRepository unitRepository;
     private final ItemMapper itemMapper;
     private final StockMovementService stockMovementService;
@@ -70,6 +77,12 @@ public class ItemServiceImpl implements ItemService {
                             "Category not found: " + request.categoryId()));
         }
 
+        Brand brand = null;
+        if (request.brandId() != null) {
+            brand = brandRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.brandId())
+                    .orElseThrow(() -> new BrandNotFoundException("Brand not found: " + request.brandId()));
+        }
+
         // Default selling price to 0 if omitted (e.g. For non-sellable expense/service or raw materials)
         BigDecimal effectiveSellingPrice = request.sellingPrice() != null
                 ? request.sellingPrice()
@@ -80,10 +93,14 @@ public class ItemServiceImpl implements ItemService {
                 ? request.purchasePrice()
                 : request.openingCostPrice();
 
-        // Auto-disable inventory tracking for services when not explicitly provided
+        // Auto-disable inventory tracking for services, finished goods, and non-purchasable items when not explicitly provided
         Boolean isInventoryTracked = request.isInventoryTracked();
-        if (isInventoryTracked == null && request.itemType() == ItemType.SERVICE) {
-            isInventoryTracked = false;
+        if (isInventoryTracked == null) {
+            if (request.itemType() == ItemType.SERVICE
+                    || request.itemType() == ItemType.FINISHED_GOODS
+                    || Boolean.FALSE.equals(request.isPurchasable())) {
+                isInventoryTracked = false;
+            }
         }
 
         Unit secondaryUom = null;
@@ -109,6 +126,9 @@ public class ItemServiceImpl implements ItemService {
                         .descriptionEn(request.descriptionEn())
                         .descriptionNp(request.descriptionNp())
                         .category(category)
+                        .brand(brand)
+                        .genericName(request.genericName())
+                        .rackLocation(request.rackLocation())
                         .secondaryUom(secondaryUom)
                         .conversionFactor(request.conversionFactor())
                         .itemType(request.itemType())
@@ -133,8 +153,25 @@ public class ItemServiceImpl implements ItemService {
                         .isSellable(request.isSellable())
                         .isComponent(request.isComponent())
                         .isManufactured(request.isManufactured())
+                        .isPrescriptionRequired(request.isPrescriptionRequired())
+                        .isSerialTracked(request.isSerialTracked())
+                        .warrantyMonths(request.warrantyMonths())
                         .build()
         );
+
+        if (request.additionalBarcodes() != null) {
+            for (String extraBarcode : request.additionalBarcodes()) {
+                String trimmedExtra = trimToNull(extraBarcode);
+                if (trimmedExtra != null) {
+                    if (itemRepository.existsByTenantIdAndCompanyIdAndBarcode(tenantId, companyId, trimmedExtra)
+                            || itemBarcodeRepository.existsByTenantIdAndCompanyIdAndBarcode(tenantId, companyId, trimmedExtra)) {
+                        throw new DuplicateItemBarcodeException(trimmedExtra);
+                    }
+                    ItemBarcode barcodeEntity = ItemBarcode.create(tenantId, companyId, item, trimmedExtra, null, null, false);
+                    item.addBarcode(barcodeEntity);
+                }
+            }
+        }
 
         Item saved = itemRepository.save(item);
 
@@ -182,7 +219,7 @@ public class ItemServiceImpl implements ItemService {
     @Override
     @Transactional(readOnly = true)
     public ItemResponse getItemByBarcode(Long tenantId, Long companyId, String barcode) {
-        Item item = itemRepository.findByTenantIdAndCompanyIdAndBarcode(tenantId, companyId, barcode.trim())
+        Item item = itemRepository.findByTenantIdAndCompanyIdAndAnyBarcode(tenantId, companyId, barcode.trim())
                 .orElseThrow(() -> new ItemNotFoundException("Item not found with barcode: " + barcode));
         return itemMapper.toResponse(item);
     }
@@ -310,6 +347,12 @@ public class ItemServiceImpl implements ItemService {
                             "Category not found: " + request.categoryId()));
         }
 
+        Brand brand = null;
+        if (request.brandId() != null) {
+            brand = brandRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.brandId())
+                    .orElseThrow(() -> new BrandNotFoundException("Brand not found: " + request.brandId()));
+        }
+
         Unit uom = null;
         if (request.uomId() != null) {
             uom = unitRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.uomId())
@@ -343,6 +386,9 @@ public class ItemServiceImpl implements ItemService {
                 .descriptionEn(request.descriptionEn())
                 .descriptionNp(request.descriptionNp())
                 .category(category)
+                .brand(brand)
+                .genericName(request.genericName())
+                .rackLocation(request.rackLocation())
                 .uom(uom)
                 .secondaryUom(secondaryUom)
                 .conversionFactor(request.conversionFactor())
@@ -369,7 +415,25 @@ public class ItemServiceImpl implements ItemService {
                 .isSellable(request.isSellable())
                 .isComponent(request.isComponent())
                 .isManufactured(request.isManufactured())
+                .isPrescriptionRequired(request.isPrescriptionRequired())
+                .isSerialTracked(request.isSerialTracked())
+                .warrantyMonths(request.warrantyMonths())
                 .build());
+
+        if (request.additionalBarcodes() != null) {
+            item.clearAdditionalBarcodes();
+            for (String extraBarcode : request.additionalBarcodes()) {
+                String trimmedExtra = trimToNull(extraBarcode);
+                if (trimmedExtra != null) {
+                    if (itemRepository.existsByTenantIdAndCompanyIdAndBarcode(tenantId, companyId, trimmedExtra)
+                            && !trimmedExtra.equals(item.getBarcode())) {
+                        throw new DuplicateItemBarcodeException(trimmedExtra);
+                    }
+                    ItemBarcode barcodeEntity = ItemBarcode.create(tenantId, companyId, item, trimmedExtra, null, null, false);
+                    item.addBarcode(barcodeEntity);
+                }
+            }
+        }
 
         Item saved = itemRepository.save(item);
         return itemMapper.toResponse(saved);

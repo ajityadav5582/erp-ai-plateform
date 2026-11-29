@@ -9,6 +9,8 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.NotBlank;
@@ -109,6 +111,19 @@ public class Item extends TenantScopedEntity<Long> {
     @JoinColumn(name = "category_id")
     @ToString.Exclude
     private Category category;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "brand_id")
+    @ToString.Exclude
+    private Brand brand;
+
+    @Size(max = 255, message = "Generic name must not exceed 255 characters")
+    @Column(name = "generic_name", length = 255)
+    private String genericName;
+
+    @Size(max = 100, message = "Rack location must not exceed 100 characters")
+    @Column(name = "rack_location", length = 100)
+    private String rackLocation;
 
     @NotNull(message = "Primary UOM is required")
     @ManyToOne(fetch = FetchType.LAZY)
@@ -248,6 +263,24 @@ public class Item extends TenantScopedEntity<Long> {
     @Builder.Default
     private Boolean isManufactured = false;
 
+    @Column(name = "is_prescription_required", nullable = false, columnDefinition = "boolean not null default false")
+    @Builder.Default
+    private Boolean isPrescriptionRequired = false;
+
+    @Column(name = "is_serial_tracked", nullable = false, columnDefinition = "boolean not null default false")
+    @Builder.Default
+    private Boolean isSerialTracked = false;
+
+    @Column(name = "warranty_months", nullable = false)
+    @Builder.Default
+    private Integer warrantyMonths = 0;
+
+    @OneToMany(mappedBy = "item", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    @ToString.Exclude
+    @SuppressWarnings("serial")
+    private java.util.List<ItemBarcode> additionalBarcodes = new java.util.ArrayList<>();
+
     @NotNull(message = "Active status is required")
     @Column(name = "is_active", nullable = false)
     @Builder.Default
@@ -289,6 +322,9 @@ public class Item extends TenantScopedEntity<Long> {
             String descriptionEn,
             String descriptionNp,
             Category category,
+            Brand brand,
+            String genericName,
+            String rackLocation,
             Unit uom,
             ItemType itemType,
             TaxabilityType taxabilityType,
@@ -314,7 +350,10 @@ public class Item extends TenantScopedEntity<Long> {
             Boolean isPurchasable,
             Boolean isSellable,
             Boolean isComponent,
-            Boolean isManufactured) {
+            Boolean isManufactured,
+            Boolean isPrescriptionRequired,
+            Boolean isSerialTracked,
+            Integer warrantyMonths) {
     }
 
     /**
@@ -338,6 +377,8 @@ public class Item extends TenantScopedEntity<Long> {
         validateMaxLength(changes.barcode(), MAX_BARCODE_LENGTH, "Barcode");
         validateMaxLength(changes.hsCode(), MAX_HS_CODE_LENGTH, "HS Code");
         validateMaxLength(changes.nameNp(), MAX_NAME_NP_LENGTH, "Nepali item name");
+        validateMaxLength(changes.genericName(), 255, "Generic name");
+        validateMaxLength(changes.rackLocation(), 100, "Rack location");
         requireNonNegative(changes.sellingPrice(), "Selling price");
         requireNonNegative(changes.wholesalePrice(), "Wholesale price");
         requireNonNegative(changes.minSellingPrice(), "Minimum selling price");
@@ -357,6 +398,12 @@ public class Item extends TenantScopedEntity<Long> {
         BigDecimal effectiveMin = changes.minSellingPrice() != null ? changes.minSellingPrice() : this.minSellingPrice;
         if (effectiveSelling != null && effectiveMin != null && effectiveMin.compareTo(effectiveSelling) > 0) {
             throw new IllegalArgumentException("Minimum selling price cannot exceed selling price");
+        }
+        BigDecimal effectiveMrp = changes.mrp() != null ? changes.mrp() : this.mrp;
+        if (effectiveSelling != null && effectiveMrp != null && effectiveMrp.compareTo(BigDecimal.ZERO) > 0 && effectiveSelling.compareTo(effectiveMrp) > 0) {
+            throw new IllegalArgumentException(String.format(
+                    "Selling price (%s) cannot exceed Maximum Retail Price (MRP: %s) under Nepal Consumer Protection Act regulations",
+                    effectiveSelling, effectiveMrp));
         }
 
         // Tax and excise rules are checked against the state the item would end up in,
@@ -399,6 +446,15 @@ public class Item extends TenantScopedEntity<Long> {
         }
         if (changes.category() != null) {
             this.category = changes.category();
+        }
+        if (changes.brand() != null) {
+            this.brand = changes.brand();
+        }
+        if (changes.genericName() != null) {
+            this.genericName = trimToNull(changes.genericName());
+        }
+        if (changes.rackLocation() != null) {
+            this.rackLocation = trimToNull(changes.rackLocation());
         }
         if (changes.uom() != null) {
             this.uom = changes.uom();
@@ -481,6 +537,36 @@ public class Item extends TenantScopedEntity<Long> {
         if (changes.isManufactured() != null) {
             this.isManufactured = changes.isManufactured();
         }
+        if (changes.isPrescriptionRequired() != null) {
+            this.isPrescriptionRequired = changes.isPrescriptionRequired();
+        }
+        if (changes.isSerialTracked() != null) {
+            this.isSerialTracked = changes.isSerialTracked();
+        }
+        if (changes.warrantyMonths() != null) {
+            if (changes.warrantyMonths() < 0) {
+                throw new IllegalArgumentException("Warranty months must not be negative");
+            }
+            this.warrantyMonths = changes.warrantyMonths();
+        }
+    }
+
+    public void addBarcode(ItemBarcode barcode) {
+        if (barcode != null) {
+            this.additionalBarcodes.add(barcode);
+            barcode.setItem(this);
+        }
+    }
+
+    public void removeBarcode(ItemBarcode barcode) {
+        if (barcode != null) {
+            this.additionalBarcodes.remove(barcode);
+            barcode.setItem(null);
+        }
+    }
+
+    public void clearAdditionalBarcodes() {
+        this.additionalBarcodes.clear();
     }
 
     /**

@@ -19,7 +19,7 @@ export function QuickItemsTerminal({ registerId, onSelect, disabled }: QuickItem
     skip: registerId === null,
   });
 
-  const items = data ?? [];
+  const items = React.useMemo(() => data ?? [], [data]);
   const tabs = React.useMemo(() => {
     const set = new Set<string>();
     items.forEach((it) => set.add(it.tabName || "All Items"));

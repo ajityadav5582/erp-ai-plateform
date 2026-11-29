@@ -5,7 +5,7 @@ import com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoice;
 import com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoiceStatus;
 import com.erp.business.procurement.purchaseinvoice.infrastructure.persistence.PurchaseInvoiceRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
-import com.erp.business.procurement.shared.infrastructure.persistence.DocumentSequenceRepository;
+import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.supplierpayment.domain.PaymentMethod;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPayment;
 import com.erp.business.procurement.supplierpayment.dto.ApplyAdvanceRequest;
@@ -50,7 +50,7 @@ class SupplierPaymentMultiInvoiceTest {
     private com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnRepository purchaseReturnRepository;
 
     @Mock
-    private DocumentSequenceRepository sequenceRepository;
+    private ProcurementDocumentSequenceRepository sequenceRepository;
 
     @Mock
     private SupplierService supplierService;

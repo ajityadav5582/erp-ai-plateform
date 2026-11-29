@@ -1,5 +1,7 @@
 package com.erp.business.pos.session;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -8,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/pos/sessions")
+@RequiresModule("POS")
 public class SessionCloseController {
 
     private final SessionCloseService service;

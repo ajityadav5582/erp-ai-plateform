@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { MoreVertical, Eye, Send, X, Plus, Receipt, Coins, Printer, Undo, Zap } from "lucide-react";
+import { MoreVertical, Eye, Send, X, Plus, Receipt, Coins, Printer, Undo, Zap, Sparkles } from "lucide-react";
 import {
   useGetInvoicesQuery,
   useGetInvoicedOrderIdsQuery,
@@ -23,6 +23,7 @@ import { SalesDetailsSheet, type DetailField } from "@/components/sales/sales-de
 import { CreateInvoiceDialog } from "@/components/sales/create-invoice-dialog";
 import { CreateDirectSalesInvoiceDialog } from "@/components/sales/create-direct-sales-invoice-dialog";
 import { CreateReceiptDialog } from "@/components/sales/create-receipt-dialog";
+import { ApplyAdvanceDialog } from "@/components/sales/apply-advance-dialog";
 import { TaxInvoiceViewDialog } from "@/components/sales/tax-invoice-view-dialog";
 import { CreateReturnDialog } from "@/components/sales/create-return-dialog";
 import { formatMoney, formatDate } from "@/lib/sales-format";
@@ -47,6 +48,8 @@ export default function SalesInvoicesPage() {
   const [selectedOrder, setSelectedOrder] = React.useState<SalesOrder | null>(null);
   const [receiptOpen, setReceiptOpen] = React.useState(false);
   const [receiptInvoice, setReceiptInvoice] = React.useState<SalesInvoice | null>(null);
+  const [advanceOpen, setAdvanceOpen] = React.useState(false);
+  const [advanceInvoice, setAdvanceInvoice] = React.useState<SalesInvoice | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = React.useState<number | null>(null);
   const [returnOpen, setReturnOpen] = React.useState(false);
   const [returnInvoice, setReturnInvoice] = React.useState<SalesInvoice | null>(null);
@@ -188,9 +191,14 @@ export default function SalesInvoicesPage() {
                               </DropdownMenuItem>
                             )}
                             {(i.status === "ISSUED" || i.status === "PARTIALLY_PAID") && i.balanceAmount > 0 && (
-                              <DropdownMenuItem onClick={() => { setReceiptInvoice(i); setReceiptOpen(true); }}>
-                                <Coins className="mr-2 h-4 w-4 text-primary" />Record Payment
-                              </DropdownMenuItem>
+                              <>
+                                <DropdownMenuItem onClick={() => { setReceiptInvoice(i); setReceiptOpen(true); }}>
+                                  <Coins className="mr-2 h-4 w-4 text-primary" />Record Payment
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => { setAdvanceInvoice(i); setAdvanceOpen(true); }}>
+                                  <Sparkles className="mr-2 h-4 w-4 text-emerald-600" />Apply Advance (अग्रिम मिलान)
+                                </DropdownMenuItem>
+                              </>
                             )}
                             {(i.status === "ISSUED" || i.status === "PARTIALLY_PAID" || i.status === "PAID") && (
                               <DropdownMenuItem onClick={() => { setReturnInvoice(i); setReturnOpen(true); }}>
@@ -313,6 +321,16 @@ export default function SalesInvoicesPage() {
         onSuccess={() => setActiveTab("invoices")}
       />
 
+      <ApplyAdvanceDialog
+        invoice={advanceInvoice}
+        open={advanceOpen}
+        onOpenChange={(open) => {
+          setAdvanceOpen(open);
+          if (!open) setAdvanceInvoice(null);
+        }}
+        onApplied={() => setActiveTab("invoices")}
+      />
+
       <TaxInvoiceViewDialog
         invoiceId={viewInvoiceId}
         open={!!viewInvoiceId}
@@ -370,16 +388,29 @@ export default function SalesInvoicesPage() {
                   </Button>
                 )}
                 {(selected.status === "ISSUED" || selected.status === "PARTIALLY_PAID") && selected.balanceAmount > 0 && (
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setReceiptInvoice(selected);
-                      setReceiptOpen(true);
-                      setSelected(null);
-                    }}
-                  >
-                    <Coins className="mr-1.5 h-3.5 w-3.5" />Record Payment
-                  </Button>
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setAdvanceInvoice(selected);
+                        setAdvanceOpen(true);
+                        setSelected(null);
+                      }}
+                    >
+                      <Sparkles className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />Apply Advance
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setReceiptInvoice(selected);
+                        setReceiptOpen(true);
+                        setSelected(null);
+                      }}
+                    >
+                      <Coins className="mr-1.5 h-3.5 w-3.5" />Record Payment
+                    </Button>
+                  </>
                 )}
               </div>
             </div>

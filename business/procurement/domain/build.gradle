@@ -3,7 +3,8 @@ plugins {
     id 'io.spring.dependency-management'
 }
 
-group = 'com.erp.business'
+group = 'com.erp.business.procurement'
+archivesBaseName = 'procurement-domain'
 version = '1.0.0-SNAPSHOT'
 
 java {

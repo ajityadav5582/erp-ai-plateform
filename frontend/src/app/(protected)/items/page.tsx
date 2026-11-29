@@ -27,6 +27,7 @@ import {
   type ItemListResponse,
 } from "@/services/item.service";
 import { ItemStatusBadge } from "@/components/items/item-status-badge";
+import { PermissionGate } from "@/components/auth/permission-gate";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -187,23 +188,25 @@ export default function ItemsPage() {
             {isExporting ? "Exporting..." : "Export CSV"}
           </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIsImportOpen(true)}
-            className="gap-1.5 border-emerald-300 bg-emerald-50/50 hover:bg-emerald-100/50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-200"
-          >
-            <FileSpreadsheet className="size-4 text-emerald-600" />
-            Import CSV
-          </Button>
+          <PermissionGate permission="PRODUCT_CREATE">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsImportOpen(true)}
+              className="gap-1.5 border-emerald-300 bg-emerald-50/50 hover:bg-emerald-100/50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-200"
+            >
+              <FileSpreadsheet className="size-4 text-emerald-600" />
+              Import CSV
+            </Button>
 
-          <Button
-            onClick={() => setIsCreateOpen(true)}
-            className="gap-2 shadow-sm"
-          >
-            <Plus className="size-4" />
-            Add Item
-          </Button>
+            <Button
+              onClick={() => setIsCreateOpen(true)}
+              className="gap-2 shadow-sm"
+            >
+              <Plus className="size-4" />
+              Add Item
+            </Button>
+          </PermissionGate>
         </div>
       </div>
 
@@ -300,8 +303,44 @@ export default function ItemsPage() {
                                 Raw Material
                               </span>
                             ) : null}
+                            {item.isComponent && item.itemType !== "RAW_MATERIAL" && (
+                              <span className="inline-flex items-center rounded-md bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-700 dark:text-cyan-400" title="BOM Component">
+                                Component
+                              </span>
+                            )}
+                            {item.isManufactured && (
+                              <span className="inline-flex items-center rounded-md bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-400" title="Manufactured Output">
+                                Produced
+                              </span>
+                            )}
+                            {item.isBatchTracked && (
+                              <span className="inline-flex items-center rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-400" title="Batch Tracked">
+                                Batch
+                              </span>
+                            )}
+                            {item.isExpiryTracked && (
+                              <span className="inline-flex items-center rounded-md bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-400" title="Expiry Tracked">
+                                Expiry
+                              </span>
+                            )}
+                            {item.brandName && (
+                              <span className="inline-flex items-center rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-400" title={`Brand: ${item.brandName}`}>
+                                {item.brandName}
+                              </span>
+                            )}
+                            {item.isPrescriptionRequired && (
+                              <span className="inline-flex items-center rounded-md bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-400" title="Prescription Required (DDA Rx)">
+                                Rx
+                              </span>
+                            )}
+                            {item.isSerialTracked && (
+                              <span className="inline-flex items-center rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-400" title="Serial / IMEI Tracked">
+                                Serial
+                              </span>
+                            )}
                           </div>
                           <p className="truncate text-xs text-muted-foreground">
+                            {item.genericName ? `${item.genericName} • ` : ""}
                             {item.nameNp ?? `ID: ${item.id}`}
                           </p>
                         </div>
@@ -362,36 +401,40 @@ export default function ItemsPage() {
                             View Details
                           </DropdownMenuItem>
 
-                          <DropdownMenuItem
-                            onClick={() => setSelectedItemIdForEdit(item.id.toString())}
-                          >
-                            <Pencil className="mr-2 size-4 text-muted-foreground" />
-                            Edit Item
-                          </DropdownMenuItem>
-
-                          <DropdownMenuSeparator />
-
-                          {!item.isActive ? (
-                            <DropdownMenuItem onClick={() => handleActivate(item)}>
-                              <CheckCircle2 className="mr-2 size-4 text-emerald-600" />
-                              Activate Item
+                          <PermissionGate permission="PRODUCT_UPDATE">
+                            <DropdownMenuItem
+                              onClick={() => setSelectedItemIdForEdit(item.id.toString())}
+                            >
+                              <Pencil className="mr-2 size-4 text-muted-foreground" />
+                              Edit Item
                             </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem onClick={() => handleDeactivate(item)}>
-                              <PauseCircle className="mr-2 size-4 text-amber-600" />
-                              Deactivate Item
+
+                            <DropdownMenuSeparator />
+
+                            {!item.isActive ? (
+                              <DropdownMenuItem onClick={() => handleActivate(item)}>
+                                <CheckCircle2 className="mr-2 size-4 text-emerald-600" />
+                                Activate Item
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem onClick={() => handleDeactivate(item)}>
+                                <PauseCircle className="mr-2 size-4 text-amber-600" />
+                                Deactivate Item
+                              </DropdownMenuItem>
+                            )}
+                          </PermissionGate>
+
+                          <PermissionGate permission="PRODUCT_DELETE">
+                            <DropdownMenuSeparator />
+
+                            <DropdownMenuItem
+                              className="text-destructive focus:text-destructive"
+                              onClick={() => setItemToDelete(item)}
+                            >
+                              <Trash2 className="mr-2 size-4" />
+                              Delete Item
                             </DropdownMenuItem>
-                          )}
-
-                          <DropdownMenuSeparator />
-
-                          <DropdownMenuItem
-                            className="text-destructive focus:text-destructive"
-                            onClick={() => setItemToDelete(item)}
-                          >
-                            <Trash2 className="mr-2 size-4" />
-                            Delete Item
-                          </DropdownMenuItem>
+                          </PermissionGate>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>

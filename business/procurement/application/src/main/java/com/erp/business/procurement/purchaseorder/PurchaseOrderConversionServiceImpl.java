@@ -18,7 +18,7 @@ import com.erp.business.procurement.purchaseorder.dto.CreateDirectPurchaseOrderR
 import com.erp.business.procurement.purchaseorder.dto.PurchaseOrderResponse;
 import com.erp.business.procurement.purchaseorder.infrastructure.persistence.PurchaseOrderRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
-import com.erp.business.procurement.shared.infrastructure.persistence.DocumentSequenceRepository;
+import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.PurchaseOrderPermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.exception.ValidationException;
@@ -68,7 +68,7 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
     private final PurchaseOrderRepository orderRepository;
     private final PurchaseRequisitionRepository requisitionRepository;
     private final PurchaseRequisitionOrderLinkRepository orderLinkRepository;
-    private final DocumentSequenceRepository sequenceRepository;
+    private final ProcurementDocumentSequenceRepository sequenceRepository;
     private final PurchaseOrderAssembler assembler;
     private final UnitService unitService;
     private final ItemService itemService;
@@ -410,13 +410,32 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
                         DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
-        return sequence.format(sequence.allocate(), PREFIX, NUMBER_WIDTH);
+        long allocated = sequence.allocate();
+        String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
     }
 
     /**
      * Fiscal-year period key, matching the requisition numbering so both document
      * series reset at the same boundary.
      */
+    private String formatProcurementFiscalYear(String code) {
+        if (code == null) return "081/82";
+        String cleaned = code.trim();
+        if (cleaned.contains("/")) {
+            String[] parts = cleaned.split("/");
+            if (parts.length == 2) {
+                String p1 = parts[0].replaceAll("[^0-9]", "");
+                String p2 = parts[1].replaceAll("[^0-9]", "");
+                if (p1.length() >= 2 && p2.length() >= 2) {
+                    String y1 = p1.length() == 4 ? p1.substring(1) : (p1.length() == 2 ? "0" + p1 : p1);
+                    return y1 + "/" + (p2.length() > 2 ? p2.substring(p2.length() - 2) : p2);
+                }
+            }
+        }
+        return cleaned;
+    }
+
     private String fiscalPeriodKey(LocalDate date) {
         try {
             NepaliDate bs = NepaliDateConverter.fromAd(date);

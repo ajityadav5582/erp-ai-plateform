@@ -1,5 +1,7 @@
 package com.erp.business.procurement.purchaserequisition;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.procurement.purchaserequisition.domain.PurchaseRequisitionStatus;
 import com.erp.business.procurement.purchaserequisition.dto.ApprovalDecisionRequest;
 import com.erp.business.procurement.purchaserequisition.dto.CancelRequisitionRequest;
@@ -30,6 +32,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/api/v1/procurement/purchase-requisitions")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class PurchaseRequisitionController {
 
     private static final String BASE_PATH = "/api/v1/procurement/purchase-requisitions";
