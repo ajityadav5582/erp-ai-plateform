@@ -77,6 +77,7 @@ export function RecordPurchaseInvoiceDialog({
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<EditableLine[]>([]);
+  const [applyVat, setApplyVat] = useState(true);
   const [isTdsApplicable, setIsTdsApplicable] = useState(false);
   const [tdsRate, setTdsRate] = useState("1.5");
 
@@ -95,6 +96,7 @@ export function RecordPurchaseInvoiceDialog({
       setInvoiceDate("");
       setDueDate("");
       setNotes("");
+      setApplyVat(true);
       setIsTdsApplicable(false);
       setTdsRate("1.5");
       setLines(
@@ -157,13 +159,13 @@ export function RecordPurchaseInvoiceDialog({
       const p = Number(line.unitPrice) || 0;
       subtotal += q * p;
     }
-    const tax = subtotal * 0.13;
+    const tax = applyVat ? subtotal * 0.13 : 0;
     const gross = subtotal + tax;
     const rate = Number(tdsRate) || 0;
     const tds = isTdsApplicable ? subtotal * (rate / 100) : 0;
     const netPayable = gross - tds;
     return { subtotal, tax, gross, tds, netPayable };
-  }, [lines, isTdsApplicable, tdsRate]);
+  }, [lines, applyVat, isTdsApplicable, tdsRate]);
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -349,8 +351,28 @@ export function RecordPurchaseInvoiceDialog({
               </ul>
             </div>
 
-            {/* Nepal TDS (Withholding Tax) Configuration & Financial Summary */}
+            {/* VAT & Nepal TDS Configuration & Financial Summary */}
             <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border/60">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="vat-applicable"
+                    checked={applyVat}
+                    onChange={(e) => setApplyVat(e.target.checked)}
+                    className="size-4 rounded border-gray-300 text-primary focus:ring-primary"
+                  />
+                  <Label htmlFor="vat-applicable" className="text-sm font-semibold cursor-pointer">
+                    Supplier charged Nepal VAT (13% Tax Invoice)
+                  </Label>
+                </div>
+                {!applyVat && (
+                  <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+                    (Non-VAT / PAN Bill or Exempt Goods)
+                  </span>
+                )}
+              </div>
+
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <input
@@ -390,7 +412,7 @@ export function RecordPurchaseInvoiceDialog({
                   <span>{formatMoney(totals.subtotal, receipt?.currency ?? "NPR")}</span>
                 </div>
                 <div className="flex justify-between text-muted-foreground">
-                  <span>VAT (13%):</span>
+                  <span>{applyVat ? "VAT (13%):" : "Tax (Non-VAT / PAN Bill):"}</span>
                   <span>+{formatMoney(totals.tax, receipt?.currency ?? "NPR")}</span>
                 </div>
                 <div className="flex justify-between text-muted-foreground font-semibold">

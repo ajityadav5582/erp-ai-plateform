@@ -83,6 +83,9 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
     @Column(name = "item_name", nullable = false, length = 255)
     private String itemName;
 
+    @Column(name = "hs_code", length = 20)
+    private String hsCode;
+
     @NotBlank(message = "Unit of measure is required")
     @Column(name = "uom_code", nullable = false, length = 32)
     private String uomCode;
@@ -129,7 +132,7 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
     public static SalesInvoiceLine create(int lineNumber, Long itemId, String itemCode, String itemName,
                                           String uomCode, BigDecimal quantity, BigDecimal unitPrice,
                                           BigDecimal discountPercentage, VatType vatType,
-                                          BigDecimal vatRate, String description) {
+                                          BigDecimal vatRate, String description, String hsCode) {
         VatType type = Objects.requireNonNull(vatType, "VAT type is required");
         BigDecimal rate = resolveRate(type, vatRate);
         SalesInvoiceLine line = SalesInvoiceLine.builder()
@@ -137,6 +140,7 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
                 .itemId(Objects.requireNonNull(itemId, "Item is required"))
                 .itemCode(itemCode)
                 .itemName(itemName)
+                .hsCode(hsCode)
                 .uomCode(uomCode)
                 .quantity(quantity.setScale(QUANTITY_SCALE, RoundingMode.HALF_UP))
                 .unitPrice(unitPrice.setScale(MONEY_SCALE, RoundingMode.HALF_UP))
@@ -149,6 +153,13 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
         return line;
     }
 
+    public static SalesInvoiceLine create(int lineNumber, Long itemId, String itemCode, String itemName,
+                                          String uomCode, BigDecimal quantity, BigDecimal unitPrice,
+                                          BigDecimal discountPercentage, VatType vatType,
+                                          BigDecimal vatRate, String description) {
+        return create(lineNumber, itemId, itemCode, itemName, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate, description, null);
+    }
+
     private static BigDecimal resolveRate(VatType type, BigDecimal vatRate) {
         if (type != VatType.TAXABLE) {
             return BigDecimal.ZERO;
@@ -158,8 +169,15 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
 
     /** Recomputes the net line amount from quantity, unit price and discount. */
     public void recalculateAmount() {
+        if (this.discountPercentage != null && this.discountPercentage.compareTo(ONE_HUNDRED) > 0) {
+            throw new IllegalArgumentException("Discount percentage cannot exceed 100%");
+        }
+        if (this.discountPercentage != null && this.discountPercentage.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Discount percentage cannot be negative");
+        }
         BigDecimal gross = quantity.multiply(unitPrice);
-        BigDecimal discount = gross.multiply(discountPercentage).divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal discount = gross.multiply(discountPercentage != null ? discountPercentage : BigDecimal.ZERO)
+                .divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
         this.lineAmount = gross.subtract(discount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 

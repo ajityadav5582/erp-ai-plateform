@@ -18,7 +18,12 @@ export const ACTIVE_FISCAL_SELECTION_STORAGE_KEY = "erpai.activeFiscalSelection"
  */
 export interface CompanyContextValue {
   /** The currently selected company id, or null while loading/none selected. */
-  company: { id: number; name: string; businessType: BusinessType | null } | null;
+  company: {
+    id: number;
+    name: string;
+    businessType: BusinessType | null;
+    vatRegistered?: boolean | null;
+  } | null;
 }
 
 const CompanyContext = React.createContext<CompanyContextValue | null>(null);

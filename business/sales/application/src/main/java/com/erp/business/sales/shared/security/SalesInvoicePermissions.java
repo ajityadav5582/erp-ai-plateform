@@ -24,6 +24,9 @@ public final class SalesInvoicePermissions {
     /** Void an issued invoice. */
     public static final String SALES_INVOICE_CANCEL = "SALES_INVOICE_CANCEL";
 
+    /** Override customer credit limit when issuing an invoice. */
+    public static final String SALES_OVERRIDE_CREDIT_LIMIT = "SALES_OVERRIDE_CREDIT_LIMIT";
+
     private SalesInvoicePermissions() {
         throw new AssertionError("No instances");
     }

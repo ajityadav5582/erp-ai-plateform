@@ -12,7 +12,8 @@ import com.erp.business.pos.restaurant.infrastructure.persistence.KitchenOrderLi
 import com.erp.business.pos.restaurant.infrastructure.persistence.KitchenOrderRepository;
 import com.erp.business.pos.restaurant.infrastructure.persistence.PosTableRepository;
 import com.erp.business.pos.restaurant.infrastructure.persistence.TableSessionRepository;
-import lombok.RequiredArgsConstructor;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,7 +24,6 @@ import java.util.*;
 
 @Service
 @Transactional
-@RequiredArgsConstructor
 public class PosTableServiceImpl implements PosTableService {
 
     private final PosTableRepository tableRepository;
@@ -31,11 +31,94 @@ public class PosTableServiceImpl implements PosTableService {
     private final KitchenOrderRepository kitchenOrderRepository;
     private final KitchenOrderLineRepository lineRepository;
     private final ItemService itemService;
+    private final CompanyRepository companyRepository;
+
+    @Autowired(required = false)
+    private com.erp.business.pos.poscompanyconfig.infrastructure.persistence.PosCompanyConfigRepository posCompanyConfigRepository;
+
+    public void setPosCompanyConfigRepository(com.erp.business.pos.poscompanyconfig.infrastructure.persistence.PosCompanyConfigRepository posCompanyConfigRepository) {
+        this.posCompanyConfigRepository = posCompanyConfigRepository;
+    }
+
+    public PosTableServiceImpl(PosTableRepository tableRepository,
+                               TableSessionRepository sessionRepository,
+                               KitchenOrderRepository kitchenOrderRepository,
+                               KitchenOrderLineRepository lineRepository,
+                               ItemService itemService) {
+        this(tableRepository, sessionRepository, kitchenOrderRepository, lineRepository, itemService, null);
+    }
+
+    @Autowired
+    public PosTableServiceImpl(PosTableRepository tableRepository,
+                               TableSessionRepository sessionRepository,
+                               KitchenOrderRepository kitchenOrderRepository,
+                               KitchenOrderLineRepository lineRepository,
+                               ItemService itemService,
+                               @Autowired(required = false) CompanyRepository companyRepository) {
+        this.tableRepository = tableRepository;
+        this.sessionRepository = sessionRepository;
+        this.kitchenOrderRepository = kitchenOrderRepository;
+        this.lineRepository = lineRepository;
+        this.itemService = itemService;
+        this.companyRepository = companyRepository;
+    }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<PosTable> listTables(Long tenantId, Long companyId) {
-        return tableRepository.findByTenantIdAndCompanyId(tenantId, companyId);
+        return listTables(tenantId, companyId, null);
+    }
+
+    @Override
+    @Transactional
+    public List<PosTable> listTables(Long tenantId, Long companyId, Long branchId) {
+        List<PosTable> tables = (branchId != null)
+                ? tableRepository.findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId)
+                : tableRepository.findByTenantIdAndCompanyId(tenantId, companyId);
+        if (tables.isEmpty() && isRestaurant(tenantId, companyId)) {
+            seedDefaultTables(tenantId, companyId, branchId);
+            tables = (branchId != null)
+                    ? tableRepository.findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId)
+                    : tableRepository.findByTenantIdAndCompanyId(tenantId, companyId);
+        }
+        return tables;
+    }
+
+    private boolean isRestaurant(Long tenantId, Long companyId) {
+        if (companyRepository == null || tenantId == null || companyId == null) {
+            return true;
+        }
+        try {
+            return companyRepository.findByTenantIdAndId(tenantId, companyId)
+                    .map(c -> "RESTAURANT".equalsIgnoreCase(c.getBusinessType() != null ? c.getBusinessType().name() : ""))
+                    .orElse(true);
+        } catch (Exception ex) {
+            return true;
+        }
+    }
+
+    private void seedDefaultTables(Long tenantId, Long companyId, Long branchId) {
+        if (tenantId == null || companyId == null) {
+            return;
+        }
+        try {
+            List<PosTable> defaults = List.of(
+                    PosTable.builder().tableNumber("T-1").capacity(4).section("Main Hall").branchId(branchId).status(PosTable.Status.FREE).build(),
+                    PosTable.builder().tableNumber("T-2").capacity(4).section("Main Hall").branchId(branchId).status(PosTable.Status.FREE).build(),
+                    PosTable.builder().tableNumber("T-3").capacity(4).section("Main Hall").branchId(branchId).status(PosTable.Status.FREE).build(),
+                    PosTable.builder().tableNumber("T-4").capacity(4).section("Main Hall").branchId(branchId).status(PosTable.Status.FREE).build(),
+                    PosTable.builder().tableNumber("T-5").capacity(4).section("Main Hall").branchId(branchId).status(PosTable.Status.FREE).build(),
+                    PosTable.builder().tableNumber("T-6").capacity(4).section("Main Hall").branchId(branchId).status(PosTable.Status.FREE).build(),
+                    PosTable.builder().tableNumber("G-1").capacity(6).section("Garden").branchId(branchId).status(PosTable.Status.FREE).build(),
+                    PosTable.builder().tableNumber("G-2").capacity(6).section("Garden").branchId(branchId).status(PosTable.Status.FREE).build(),
+                    PosTable.builder().tableNumber("VIP-1").capacity(10).section("VIP").branchId(branchId).status(PosTable.Status.FREE).build()
+            );
+            for (PosTable t : defaults) {
+                t.assignScope(tenantId, companyId);
+                tableRepository.save(t);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -86,7 +169,14 @@ public class PosTableServiceImpl implements PosTableService {
     @Override
     public PosTable createTable(Long tenantId, Long companyId, CreatePosTableRequest request) {
         String trimmedNumber = request.tableNumber().trim().toUpperCase();
-        if (tableRepository.existsByTenantIdAndCompanyIdAndTableNumber(tenantId, companyId, trimmedNumber)) {
+        boolean exists;
+        if (request.branchId() != null) {
+            exists = tableRepository.existsByTenantIdAndCompanyIdAndBranchIdAndTableNumber(
+                    tenantId, companyId, request.branchId(), trimmedNumber);
+        } else {
+            exists = tableRepository.existsByTenantIdAndCompanyIdAndTableNumber(tenantId, companyId, trimmedNumber);
+        }
+        if (exists) {
             throw new IllegalArgumentException("Table number already exists: " + trimmedNumber);
         }
 
@@ -94,6 +184,7 @@ public class PosTableServiceImpl implements PosTableService {
                 .tableNumber(trimmedNumber)
                 .capacity(request.capacity())
                 .section(request.section() != null && !request.section().isBlank() ? request.section().trim() : "Main Floor")
+                .branchId(request.branchId())
                 .status(PosTable.Status.FREE)
                 .build();
         table.assignScope(tenantId, companyId);
@@ -104,14 +195,24 @@ public class PosTableServiceImpl implements PosTableService {
     public PosTable updateTable(Long tenantId, Long companyId, Long tableId, UpdatePosTableRequest request) {
         PosTable table = findTableOrThrow(tenantId, companyId, tableId);
 
+        Long effectiveBranchId = request.branchId() != null ? request.branchId() : table.getBranchId();
+
         if (request.tableNumber() != null && !request.tableNumber().isBlank()) {
             String trimmedNumber = request.tableNumber().trim().toUpperCase();
-            if (tableRepository.existsByTenantIdAndCompanyIdAndTableNumberAndIdNot(tenantId, companyId, trimmedNumber, tableId)) {
+            boolean exists;
+            if (effectiveBranchId != null) {
+                exists = tableRepository.existsByTenantIdAndCompanyIdAndBranchIdAndTableNumberAndIdNot(
+                        tenantId, companyId, effectiveBranchId, trimmedNumber, tableId);
+            } else {
+                exists = tableRepository.existsByTenantIdAndCompanyIdAndTableNumberAndIdNot(
+                        tenantId, companyId, trimmedNumber, tableId);
+            }
+            if (exists) {
                 throw new IllegalArgumentException("Table number already exists: " + trimmedNumber);
             }
         }
 
-        table.update(request.tableNumber(), request.capacity(), request.section());
+        table.update(request.tableNumber(), request.capacity(), request.section(), request.branchId());
         return tableRepository.save(table);
     }
 
@@ -126,35 +227,43 @@ public class PosTableServiceImpl implements PosTableService {
 
     @Override
     public List<PosTable> bootstrapDefaultTables(Long tenantId, Long companyId) {
-        long count = tableRepository.countByTenantIdAndCompanyId(tenantId, companyId);
+        return bootstrapDefaultTables(tenantId, companyId, null);
+    }
+
+    @Override
+    public List<PosTable> bootstrapDefaultTables(Long tenantId, Long companyId, Long branchId) {
+        long count = branchId != null
+                ? tableRepository.countByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId)
+                : tableRepository.countByTenantIdAndCompanyId(tenantId, companyId);
         if (count > 0) {
-            return listTables(tenantId, companyId);
+            return listTables(tenantId, companyId, branchId);
         }
 
         List<PosTable> defaults = List.of(
                 // Main Hall Tables
-                createTableEntity(tenantId, companyId, "T-1", 2, "Main Floor"),
-                createTableEntity(tenantId, companyId, "T-2", 4, "Main Floor"),
-                createTableEntity(tenantId, companyId, "T-3", 4, "Main Floor"),
-                createTableEntity(tenantId, companyId, "T-4", 4, "Main Floor"),
-                createTableEntity(tenantId, companyId, "T-5", 6, "Main Floor"),
-                createTableEntity(tenantId, companyId, "T-6", 6, "Main Floor"),
+                createTableEntity(tenantId, companyId, branchId, "T-1", 2, "Main Floor"),
+                createTableEntity(tenantId, companyId, branchId, "T-2", 4, "Main Floor"),
+                createTableEntity(tenantId, companyId, branchId, "T-3", 4, "Main Floor"),
+                createTableEntity(tenantId, companyId, branchId, "T-4", 4, "Main Floor"),
+                createTableEntity(tenantId, companyId, branchId, "T-5", 6, "Main Floor"),
+                createTableEntity(tenantId, companyId, branchId, "T-6", 6, "Main Floor"),
                 // Balcony / Rooftop / Garden
-                createTableEntity(tenantId, companyId, "G-1", 4, "Garden & Balcony"),
-                createTableEntity(tenantId, companyId, "G-2", 4, "Garden & Balcony"),
-                createTableEntity(tenantId, companyId, "G-3", 6, "Garden & Balcony"),
+                createTableEntity(tenantId, companyId, branchId, "G-1", 4, "Garden & Balcony"),
+                createTableEntity(tenantId, companyId, branchId, "G-2", 4, "Garden & Balcony"),
+                createTableEntity(tenantId, companyId, branchId, "G-3", 6, "Garden & Balcony"),
                 // VIP Cabin
-                createTableEntity(tenantId, companyId, "VIP-1", 8, "VIP Cabin")
+                createTableEntity(tenantId, companyId, branchId, "VIP-1", 8, "VIP Cabin")
         );
 
         return tableRepository.saveAll(defaults);
     }
 
-    private PosTable createTableEntity(Long tenantId, Long companyId, String number, int capacity, String section) {
+    private PosTable createTableEntity(Long tenantId, Long companyId, Long branchId, String number, int capacity, String section) {
         PosTable table = PosTable.builder()
                 .tableNumber(number)
                 .capacity(capacity)
                 .section(section)
+                .branchId(branchId)
                 .status(PosTable.Status.FREE)
                 .build();
         table.assignScope(tenantId, companyId);
@@ -231,8 +340,13 @@ public class PosTableServiceImpl implements PosTableService {
             }
         }
 
+        boolean vatApplicable = companyRepository != null && companyRepository.findById(companyId)
+                .map(c -> c.getTaxScheme().isVatApplicable())
+                .orElse(false);
+
         List<TableBillSummaryResponse.BillLineItem> billLines = new ArrayList<>();
         BigDecimal subtotal = BigDecimal.ZERO;
+        BigDecimal taxableSubtotal = BigDecimal.ZERO;
         Map<Long, ItemService.ItemResponse> itemCache = new HashMap<>();
 
         for (AccumulatedLine acc : grouped.values()) {
@@ -245,6 +359,14 @@ public class PosTableServiceImpl implements PosTableService {
 
             BigDecimal lineAmount = acc.quantity.multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
             subtotal = subtotal.add(lineAmount);
+
+            String taxability = (item != null && item.getTaxabilityType() != null)
+                    ? item.getTaxabilityType().toUpperCase()
+                    : "TAXABLE";
+
+            if (vatApplicable && "TAXABLE".equals(taxability)) {
+                taxableSubtotal = taxableSubtotal.add(lineAmount);
+            }
 
             String aggregatedNotes = String.join("; ", acc.notes);
 
@@ -259,17 +381,37 @@ public class PosTableServiceImpl implements PosTableService {
                     aggregatedNotes.isEmpty() ? null : aggregatedNotes,
                     acc.station,
                     acc.modifiers,
-                    acc.modifierPrice
+                    acc.modifierPrice,
+                    taxability
             ));
         }
 
         BigDecimal scaledSubtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
         BigDecimal scPercent = new BigDecimal("10.00");
-        BigDecimal scAmount = scaledSubtotal.multiply(scPercent).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        BigDecimal taxableBase = scaledSubtotal.add(scAmount);
-        BigDecimal vatRate = new BigDecimal("13.00");
-        BigDecimal vatAmount = taxableBase.multiply(vatRate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        BigDecimal totalAmount = taxableBase.add(vatAmount);
+        if (posCompanyConfigRepository != null) {
+            scPercent = posCompanyConfigRepository.findByTenantIdAndCompanyId(tenantId, companyId)
+                    .map(com.erp.business.pos.domain.PosCompanyConfig::getServiceChargePercent)
+                    .filter(Objects::nonNull)
+                    .orElse(new BigDecimal("10.00"));
+        }
+        BigDecimal scAmount = scPercent.signum() > 0
+                ? scaledSubtotal.multiply(scPercent).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+
+        BigDecimal vatRate = BigDecimal.ZERO;
+        BigDecimal vatAmount = BigDecimal.ZERO;
+
+        if (vatApplicable && taxableSubtotal.compareTo(BigDecimal.ZERO) > 0) {
+            vatRate = new BigDecimal("13.00");
+            // Nepal IRD rule: Service charge attributable to taxable items is also subject to 13% VAT
+            BigDecimal taxableSc = scaledSubtotal.compareTo(BigDecimal.ZERO) > 0
+                    ? scAmount.multiply(taxableSubtotal).divide(scaledSubtotal, 2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            BigDecimal taxableBase = taxableSubtotal.add(taxableSc);
+            vatAmount = taxableBase.multiply(vatRate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        }
+
+        BigDecimal totalAmount = scaledSubtotal.add(scAmount).add(vatAmount);
 
         return new TableBillSummaryResponse(
                 table.getId(),

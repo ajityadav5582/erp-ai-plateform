@@ -1,5 +1,7 @@
 package com.erp.business.pos.register;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.pos.domain.PosRegisterStatus;
 import com.erp.business.pos.register.dto.CreatePosRegisterRequest;
 import com.erp.business.pos.register.dto.PosRegisterResponse;
@@ -35,6 +37,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/pos/registers")
 @RequiredArgsConstructor
+@RequiresModule("POS")
 public class PosRegisterController {
 
     private static final String BASE_PATH = "/api/v1/pos/registers";

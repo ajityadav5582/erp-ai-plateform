@@ -16,6 +16,13 @@ public class ItemMapper {
         Long categoryId = item.getCategory() != null ? item.getCategory().getId() : null;
         String categoryName = item.getCategory() != null ? item.getCategory().getName() : null;
 
+        Long brandId = item.getBrand() != null ? item.getBrand().getId() : null;
+        String brandName = item.getBrand() != null ? item.getBrand().getName() : null;
+
+        java.util.List<String> additionalBarcodes = item.getAdditionalBarcodes() != null
+                ? item.getAdditionalBarcodes().stream().map(com.erp.business.inventory.domain.ItemBarcode::getBarcode).toList()
+                : java.util.Collections.emptyList();
+
         Long uomId = item.getUom() != null ? item.getUom().getId() : null;
         String uomCode = item.getUom() != null ? item.getUom().getCode() : null;
         String uomName = item.getUom() != null ? item.getUom().getName() : null;
@@ -37,6 +44,10 @@ public class ItemMapper {
                 item.getDescriptionNp(),
                 categoryId,
                 categoryName,
+                brandId,
+                brandName,
+                item.getGenericName(),
+                item.getRackLocation(),
                 uomId,
                 uomCode,
                 uomName,
@@ -66,6 +77,10 @@ public class ItemMapper {
                 item.getIsSellable(),
                 item.getIsComponent(),
                 item.getIsManufactured(),
+                item.getIsPrescriptionRequired(),
+                item.getIsSerialTracked(),
+                item.getWarrantyMonths(),
+                additionalBarcodes,
                 item.getIsActive(),
                 item.getCreatedAt(),
                 item.getUpdatedAt(),
@@ -83,6 +98,13 @@ public class ItemMapper {
         Long categoryId = item.getCategory() != null ? item.getCategory().getId() : null;
         String categoryName = item.getCategory() != null ? item.getCategory().getName() : null;
 
+        Long brandId = item.getBrand() != null ? item.getBrand().getId() : null;
+        String brandName = item.getBrand() != null ? item.getBrand().getName() : null;
+
+        java.util.List<String> additionalBarcodes = item.getAdditionalBarcodes() != null
+                ? item.getAdditionalBarcodes().stream().map(com.erp.business.inventory.domain.ItemBarcode::getBarcode).toList()
+                : java.util.Collections.emptyList();
+
         Long uomId = item.getUom() != null ? item.getUom().getId() : null;
         String uomCode = item.getUom() != null ? item.getUom().getCode() : null;
         String secondaryUomCode = item.getSecondaryUom() != null ? item.getSecondaryUom().getCode() : null;
@@ -96,6 +118,10 @@ public class ItemMapper {
                 item.getNameNp(),
                 categoryId,
                 categoryName,
+                brandId,
+                brandName,
+                item.getGenericName(),
+                item.getRackLocation(),
                 uomId,
                 uomCode,
                 item.getItemType(),
@@ -112,6 +138,9 @@ public class ItemMapper {
                 item.getIsSellable(),
                 item.getIsComponent(),
                 item.getIsManufactured(),
+                item.getIsPrescriptionRequired(),
+                item.getIsSerialTracked(),
+                item.getWarrantyMonths(),
                 item.getIsActive()
         );
     }

@@ -32,6 +32,13 @@ public record CreateItemRequest(
         String descriptionNp,
 
         Long categoryId,
+        Long brandId,
+        String genericName,
+        String rackLocation,
+        Boolean isPrescriptionRequired,
+        Boolean isSerialTracked,
+        Integer warrantyMonths,
+        java.util.List<String> additionalBarcodes,
 
         @NotNull(message = "Primary UOM ID is required")
         Long uomId,

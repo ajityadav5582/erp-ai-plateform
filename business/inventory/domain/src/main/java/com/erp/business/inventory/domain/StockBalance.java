@@ -67,11 +67,32 @@ public class StockBalance extends TenantScopedEntity<Long> {
     @Builder.Default
     private BigDecimal reservedQty = BigDecimal.ZERO.setScale(6);
 
+    @NotNull(message = "Unit cost is required")
+    @Column(name = "unit_cost", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal unitCost = BigDecimal.ZERO.setScale(4);
+
     @Column(name = "last_movement_at")
     private Instant lastMovementAt;
 
     public BigDecimal getAvailableQty() {
         return onHandQty.subtract(reservedQty);
+    }
+
+    public void applyInboundCost(BigDecimal incomingQty, BigDecimal incomingUnitCost) {
+        if (incomingQty == null || incomingQty.signum() <= 0 || incomingUnitCost == null || incomingUnitCost.signum() < 0) {
+            return;
+        }
+        if (this.onHandQty == null || this.onHandQty.signum() <= 0) {
+            this.unitCost = incomingUnitCost.setScale(4, RoundingMode.HALF_UP);
+            return;
+        }
+        BigDecimal currentTotalCost = this.onHandQty.multiply(this.unitCost != null ? this.unitCost : BigDecimal.ZERO);
+        BigDecimal incomingTotalCost = incomingQty.multiply(incomingUnitCost);
+        BigDecimal newTotalQty = this.onHandQty.add(incomingQty);
+        if (newTotalQty.signum() > 0) {
+            this.unitCost = currentTotalCost.add(incomingTotalCost).divide(newTotalQty, 4, RoundingMode.HALF_UP);
+        }
     }
 
     public void applyMovement(StockMovement movement) {

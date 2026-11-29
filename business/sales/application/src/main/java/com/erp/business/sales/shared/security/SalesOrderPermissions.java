@@ -30,6 +30,9 @@ public final class SalesOrderPermissions {
     /** Close a delivered order. */
     public static final String SALES_ORDER_CLOSE = "SALES_ORDER_CLOSE";
 
+    /** Override customer credit limit when confirming an order. */
+    public static final String SALES_OVERRIDE_CREDIT_LIMIT = "SALES_OVERRIDE_CREDIT_LIMIT";
+
     private SalesOrderPermissions() {
         throw new AssertionError("No instances");
     }

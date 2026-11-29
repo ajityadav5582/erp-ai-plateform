@@ -1,5 +1,7 @@
 package com.erp.business.sales.menu;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.sales.shared.security.CustomerPermissions;
 import com.erp.business.sales.shared.security.CustomerReceiptPermissions;
@@ -30,6 +32,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/sales/menu")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class SalesMenuController {
 
     private final BusinessContextAccessor context;

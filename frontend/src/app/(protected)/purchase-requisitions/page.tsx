@@ -210,7 +210,7 @@ export default function PurchaseRequisitionsPage() {
 
   const closeEdit = () => setEditId(null);
 
-  const requisitions = data?.content ?? [];
+  const requisitions = useMemo(() => data?.content ?? [], [data?.content]);
   const totalElements = data?.totalElements ?? 0;
   const totalPages = data?.totalPages ?? 1;
   const inboxCount = inboxCountQuery.data?.totalElements ?? 0;

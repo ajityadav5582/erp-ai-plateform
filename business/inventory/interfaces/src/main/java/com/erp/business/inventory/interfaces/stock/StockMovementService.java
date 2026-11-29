@@ -24,6 +24,10 @@ public interface StockMovementService {
      */
     StockMovementBatchResponse postReceipt(StockReceiptRequest request);
 
+    default StockMovementBatchResponse postReceipt(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return postReceipt(request);
+    }
+
     /**
      * Posts an outbound batch (goods leaving) that reverses a prior receipt,
      * sharing the same reference so the ledger shows both the receipt and its
@@ -33,6 +37,10 @@ public interface StockMovementService {
      * @return the outcome, including whether the reversal already existed
      */
     StockMovementBatchResponse reverseReceipt(StockReceiptRequest request);
+
+    default StockMovementBatchResponse reverseReceipt(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return reverseReceipt(request);
+    }
 
     /**
      * Posts an outbound batch (goods leaving for a customer) for one source
@@ -45,6 +53,10 @@ public interface StockMovementService {
      */
     StockMovementBatchResponse postIssue(StockReceiptRequest request);
 
+    default StockMovementBatchResponse postIssue(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return postIssue(request);
+    }
+
     /**
      * Posts an outbound batch that reverses a prior issue (a voided delivery),
      * sharing the same reference so the ledger shows both the issue and its undo.
@@ -55,6 +67,10 @@ public interface StockMovementService {
      */
     StockMovementBatchResponse reverseIssue(StockReceiptRequest request);
 
+    default StockMovementBatchResponse reverseIssue(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return reverseIssue(request);
+    }
+
     /**
      * Reserves stock against a demand (e.g. a confirmed sales order), moving
      * quantity into reserved so it is not available to other demand. Idempotent
@@ -62,9 +78,17 @@ public interface StockMovementService {
      */
     StockMovementBatchResponse reserve(StockReceiptRequest request);
 
+    default StockMovementBatchResponse reserve(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return reserve(request);
+    }
+
     /**
      * Releases a prior reservation, returning quantity to available. Idempotent
      * by (referenceType, referenceId) keyed on RELEASE movements.
      */
     StockMovementBatchResponse release(StockReceiptRequest request);
+
+    default StockMovementBatchResponse release(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return release(request);
+    }
 }

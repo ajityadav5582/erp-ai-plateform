@@ -43,9 +43,9 @@ public record TableBillSummaryResponse(
                 subtotal,
                 new BigDecimal("10.00"),
                 subtotal != null ? subtotal.multiply(new BigDecimal("0.10")).setScale(2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO,
-                new BigDecimal("13.00"),
-                subtotal != null ? subtotal.multiply(new BigDecimal("1.10")).multiply(new BigDecimal("0.13")).setScale(2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO,
-                subtotal != null ? subtotal.multiply(new BigDecimal("1.10")).multiply(new BigDecimal("1.13")).setScale(2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                subtotal != null ? subtotal.multiply(new BigDecimal("1.10")).setScale(2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO
         );
     }
     public record BillLineItem(
@@ -59,11 +59,18 @@ public record TableBillSummaryResponse(
             String notes,
             String station,
             String modifiers,
-            BigDecimal modifierPrice
+            BigDecimal modifierPrice,
+            String taxabilityType
     ) {
         public BillLineItem(Long itemId, String itemCode, String itemName, String uomCode,
+                            BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineAmount,
+                            String notes, String station, String modifiers, BigDecimal modifierPrice) {
+            this(itemId, itemCode, itemName, uomCode, quantity, unitPrice, lineAmount, notes, station, modifiers, modifierPrice, "TAXABLE");
+        }
+
+        public BillLineItem(Long itemId, String itemCode, String itemName, String uomCode,
                             BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineAmount, String notes) {
-            this(itemId, itemCode, itemName, uomCode, quantity, unitPrice, lineAmount, notes, "KITCHEN", null, BigDecimal.ZERO);
+            this(itemId, itemCode, itemName, uomCode, quantity, unitPrice, lineAmount, notes, "KITCHEN", null, BigDecimal.ZERO, "TAXABLE");
         }
     }
 }

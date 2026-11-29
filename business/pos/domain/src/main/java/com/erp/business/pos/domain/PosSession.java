@@ -333,6 +333,11 @@ public class PosSession extends TenantScopedEntity<Long> {
             case SPLIT -> {
                 BigDecimal cashPortion = scale(splitCashAmount);
                 BigDecimal digitalPortion = scale(splitDigitalAmount);
+                if (cashPortion.add(digitalPortion).compareTo(amount) > 0) {
+                    throw new IllegalArgumentException(String.format(
+                            "Split payment components (Cash: %s + Digital: %s = %s) cannot exceed total amount %s",
+                            cashPortion, digitalPortion, cashPortion.add(digitalPortion), amount));
+                }
                 this.totalCashSales = totalCashSales.add(cashPortion);
                 this.totalWalletSales = totalWalletSales.add(digitalPortion);
                 BigDecimal remainder = amount.subtract(cashPortion).subtract(digitalPortion);

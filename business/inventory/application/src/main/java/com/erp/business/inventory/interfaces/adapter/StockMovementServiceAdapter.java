@@ -33,66 +33,123 @@ public class StockMovementServiceAdapter implements StockMovementService {
     }
 
     @Override
-    public StockMovementBatchResponse postReceipt(StockReceiptRequest request) {
-        Long tenantId = contextAccessor.getTenantId();
-        Long companyId = contextAccessor.getCompanyId();
+    public StockMovementBatchResponse postReceipt(Long tenantId, Long companyId, StockReceiptRequest request) {
+        Long resolvedTenantId = resolveTenantId(tenantId);
+        Long resolvedCompanyId = resolveCompanyId(companyId);
         StockMovementBatchResult result =
-                internalStockMovementService.postReceiptBatch(tenantId, companyId, request);
+                internalStockMovementService.postReceiptBatch(resolvedTenantId, resolvedCompanyId, request);
+        return toResponse(request, result);
+    }
+
+    @Override
+    public StockMovementBatchResponse postReceipt(StockReceiptRequest request) {
+        return postReceipt(null, null, request);
+    }
+
+    @Override
+    public StockMovementBatchResponse reverseReceipt(Long tenantId, Long companyId, StockReceiptRequest request) {
+        Long resolvedTenantId = resolveTenantId(tenantId);
+        Long resolvedCompanyId = resolveCompanyId(companyId);
+        StockMovementBatchResult result =
+                internalStockMovementService.reverseReceiptBatch(resolvedTenantId, resolvedCompanyId, request);
         return toResponse(request, result);
     }
 
     @Override
     public StockMovementBatchResponse reverseReceipt(StockReceiptRequest request) {
-        Long tenantId = contextAccessor.getTenantId();
-        Long companyId = contextAccessor.getCompanyId();
+        return reverseReceipt(null, null, request);
+    }
+
+    @Override
+    public StockMovementBatchResponse postIssue(Long tenantId, Long companyId, StockReceiptRequest request) {
+        Long resolvedTenantId = resolveTenantId(tenantId);
+        Long resolvedCompanyId = resolveCompanyId(companyId);
         StockMovementBatchResult result =
-                internalStockMovementService.reverseReceiptBatch(tenantId, companyId, request);
+                internalStockMovementService.postIssueBatch(resolvedTenantId, resolvedCompanyId, request);
         return toResponse(request, result);
     }
 
     @Override
     public StockMovementBatchResponse postIssue(StockReceiptRequest request) {
-        Long tenantId = contextAccessor.getTenantId();
-        Long companyId = contextAccessor.getCompanyId();
+        return postIssue(null, null, request);
+    }
+
+    @Override
+    public StockMovementBatchResponse reverseIssue(Long tenantId, Long companyId, StockReceiptRequest request) {
+        Long resolvedTenantId = resolveTenantId(tenantId);
+        Long resolvedCompanyId = resolveCompanyId(companyId);
         StockMovementBatchResult result =
-                internalStockMovementService.postIssueBatch(tenantId, companyId, request);
+                internalStockMovementService.reverseIssueBatch(resolvedTenantId, resolvedCompanyId, request);
         return toResponse(request, result);
     }
 
     @Override
     public StockMovementBatchResponse reverseIssue(StockReceiptRequest request) {
-        Long tenantId = contextAccessor.getTenantId();
-        Long companyId = contextAccessor.getCompanyId();
+        return reverseIssue(null, null, request);
+    }
+
+    @Override
+    public StockMovementBatchResponse reserve(Long tenantId, Long companyId, StockReceiptRequest request) {
+        Long resolvedTenantId = resolveTenantId(tenantId);
+        Long resolvedCompanyId = resolveCompanyId(companyId);
         StockMovementBatchResult result =
-                internalStockMovementService.reverseIssueBatch(tenantId, companyId, request);
+                internalStockMovementService.reserveBatch(resolvedTenantId, resolvedCompanyId, request);
         return toResponse(request, result);
     }
 
     @Override
     public StockMovementBatchResponse reserve(StockReceiptRequest request) {
-        Long tenantId = contextAccessor.getTenantId();
-        Long companyId = contextAccessor.getCompanyId();
+        return reserve(null, null, request);
+    }
+
+    @Override
+    public StockMovementBatchResponse release(Long tenantId, Long companyId, StockReceiptRequest request) {
+        Long resolvedTenantId = resolveTenantId(tenantId);
+        Long resolvedCompanyId = resolveCompanyId(companyId);
         StockMovementBatchResult result =
-                internalStockMovementService.reserveBatch(tenantId, companyId, request);
+                internalStockMovementService.releaseBatch(resolvedTenantId, resolvedCompanyId, request);
         return toResponse(request, result);
     }
 
     @Override
     public StockMovementBatchResponse release(StockReceiptRequest request) {
-        Long tenantId = contextAccessor.getTenantId();
-        Long companyId = contextAccessor.getCompanyId();
-        StockMovementBatchResult result =
-                internalStockMovementService.releaseBatch(tenantId, companyId, request);
-        return toResponse(request, result);
+        return release(null, null, request);
+    }
+
+    private Long resolveTenantId(Long explicitTenantId) {
+        if (explicitTenantId != null) {
+            return explicitTenantId;
+        }
+        String ctxTenant = com.erp.platform.common.tenancy.TenantContext.getTenantId();
+        if (ctxTenant != null && !ctxTenant.isBlank()) {
+            return Long.parseLong(ctxTenant);
+        }
+        return contextAccessor.getTenantId();
+    }
+
+    private Long resolveCompanyId(Long explicitCompanyId) {
+        if (explicitCompanyId != null) {
+            return explicitCompanyId;
+        }
+        Long ctxCompany = contextAccessor.findCompanyId();
+        if (ctxCompany != null) {
+            return ctxCompany;
+        }
+        return contextAccessor.getCompanyId();
     }
 
     private StockMovementBatchResponse toResponse(StockReceiptRequest request, StockMovementBatchResult result) {
         List<Long> ids = result.movements().stream().map(StockMovement::getId).toList();
+        java.math.BigDecimal totalCost = result.movements().stream()
+                .map(m -> (m.getQuantity() != null ? m.getQuantity().abs() : java.math.BigDecimal.ZERO)
+                        .multiply(m.getUnitCost() != null ? m.getUnitCost() : java.math.BigDecimal.ZERO))
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
         return new StockMovementBatchResponse(
                 request.referenceType(),
                 request.referenceId(),
                 result.postedCount(),
                 result.alreadyExisted(),
-                ids);
+                ids,
+                totalCost);
     }
 }

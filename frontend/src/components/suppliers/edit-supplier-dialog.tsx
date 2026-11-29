@@ -50,13 +50,17 @@ import {
 const editSupplierSchema = z.object({
   name: z
     .string()
+    .trim()
     .min(1, "Supplier name is required")
     .max(255, "Supplier name must not exceed 255 characters"),
   code: z
     .string()
+    .trim()
     .min(1, "Supplier code is required")
     .max(64, "Supplier code must not exceed 64 characters"),
-  type: z.enum(SUPPLIER_TYPES).optional(),
+  type: z.enum(SUPPLIER_TYPES, {
+    required_error: "Supplier type is required",
+  }),
   email: z
     .string()
     .email("Enter a valid email address")
@@ -111,7 +115,7 @@ export function EditSupplierDialog({ supplier, open, onOpenChange }: EditSupplie
     defaultValues: {
       name: "",
       code: "",
-      type: undefined,
+      type: "DISTRIBUTOR",
       email: "",
       phone: "",
       address: "",
@@ -131,7 +135,7 @@ export function EditSupplierDialog({ supplier, open, onOpenChange }: EditSupplie
       form.reset({
         name: supplier.name,
         code: supplier.code,
-        type: supplier.type ?? undefined,
+        type: supplier.type ?? "DISTRIBUTOR",
         email: supplier.email ?? "",
         phone: supplier.phone ?? "",
         address: supplier.address ?? "",
@@ -182,6 +186,12 @@ export function EditSupplierDialog({ supplier, open, onOpenChange }: EditSupplie
     }
   };
 
+  const onInvalid = () => {
+    toast.error("Please fill in all required fields", {
+      description: "Supplier Name, Supplier Code, and Supplier Type are required.",
+    });
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -195,19 +205,24 @@ export function EditSupplierDialog({ supplier, open, onOpenChange }: EditSupplie
               <DialogDescription>
                 Update details for {supplier?.name} ({supplier?.code})
               </DialogDescription>
+              <p className="text-xs text-muted-foreground mt-1">
+                Fields marked with <span className="text-destructive font-semibold">*</span> are required.
+              </p>
             </div>
           </div>
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 py-2">
+          <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="space-y-4 py-2">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <FormField
                 control={form.control}
                 name="name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Supplier Name *</FormLabel>
+                    <FormLabel>
+                      Supplier Name <span className="text-destructive">*</span>
+                    </FormLabel>
                     <FormControl>
                       <Input placeholder="Acme Industrial Supplies" disabled={isLoading} {...field} />
                     </FormControl>
@@ -221,7 +236,9 @@ export function EditSupplierDialog({ supplier, open, onOpenChange }: EditSupplie
                 name="code"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Supplier Code *</FormLabel>
+                    <FormLabel>
+                      Supplier Code <span className="text-destructive">*</span>
+                    </FormLabel>
                     <FormControl>
                       <Input placeholder="SUP-001" disabled={isLoading} {...field} />
                     </FormControl>
@@ -235,10 +252,12 @@ export function EditSupplierDialog({ supplier, open, onOpenChange }: EditSupplie
                 name="type"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Supplier Type</FormLabel>
+                    <FormLabel>
+                      Supplier Type <span className="text-destructive">*</span>
+                    </FormLabel>
                     <Select
-                      value={field.value ?? ""}
-                      onValueChange={(value) => field.onChange(value || undefined)}
+                      value={field.value ?? "DISTRIBUTOR"}
+                      onValueChange={(value) => field.onChange(value)}
                       disabled={isLoading}
                     >
                       <FormControl>

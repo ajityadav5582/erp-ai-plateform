@@ -3,7 +3,11 @@ package com.erp.business.sales.customer;
 import com.erp.business.sales.customer.domain.CustomerType;
 import com.erp.business.sales.customer.dto.CreateCustomerRequest;
 import com.erp.business.sales.customer.dto.CustomerResponse;
+import com.erp.business.sales.customer.dto.CustomerStatementResponse;
 import com.erp.business.sales.customer.dto.UpdateCustomerRequest;
+import com.erp.platform.security.annotation.RequiresModule;
+import org.springframework.format.annotation.DateTimeFormat;
+import java.time.LocalDate;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -35,11 +39,13 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/api/v1/sales/customers")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class CustomerController {
 
     private static final String BASE_PATH = "/api/v1/sales/customers";
 
     private final CustomerService customerService;
+    private final CustomerStatementService customerStatementService;
     private final BusinessContextAccessor context;
 
     @PostMapping
@@ -114,6 +120,15 @@ public class CustomerController {
     public ResponseEntity<CustomerResponse> deactivateCustomer(@PathVariable Long id) {
         return ResponseEntity.ok(customerService.deactivateCustomer(
                 context.getTenantId(), context.getCompanyId(), id));
+    }
+
+    @GetMapping("/{id}/statement")
+    public ResponseEntity<CustomerStatementResponse> getCustomerStatement(
+            @PathVariable Long id,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return ResponseEntity.ok(customerStatementService.getCustomerStatement(
+                context.getTenantId(), context.getCompanyId(), id, fromDate, toDate));
     }
 
     @DeleteMapping("/{id}")

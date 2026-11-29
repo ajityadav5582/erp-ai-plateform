@@ -87,6 +87,12 @@ public class SalesDeliveryLine extends TenantScopedEntity<Long> {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 6)
     private BigDecimal quantity;
 
+    @Column(name = "batch_number", length = 100)
+    private String batchNumber;
+
+    @Column(name = "expiry_date")
+    private java.time.LocalDate expiryDate;
+
     @Column(name = "description", length = 500)
     private String description;
 
@@ -99,6 +105,13 @@ public class SalesDeliveryLine extends TenantScopedEntity<Long> {
     public static SalesDeliveryLine create(int lineNumber, int salesOrderLineNumber, Long itemId,
                                            String itemCode, String itemName, String uomCode,
                                            BigDecimal quantity, String description) {
+        return create(lineNumber, salesOrderLineNumber, itemId, itemCode, itemName, uomCode, quantity, description, null, null);
+    }
+
+    public static SalesDeliveryLine create(int lineNumber, int salesOrderLineNumber, Long itemId,
+                                           String itemCode, String itemName, String uomCode,
+                                           BigDecimal quantity, String description,
+                                           String batchNumber, java.time.LocalDate expiryDate) {
         return SalesDeliveryLine.builder()
                 .lineNumber(lineNumber)
                 .salesOrderLineNumber(salesOrderLineNumber)
@@ -108,6 +121,8 @@ public class SalesDeliveryLine extends TenantScopedEntity<Long> {
                 .uomCode(uomCode)
                 .quantity(quantity.setScale(QUANTITY_SCALE, RoundingMode.HALF_UP))
                 .description(description)
+                .batchNumber(batchNumber)
+                .expiryDate(expiryDate)
                 .build();
     }
 

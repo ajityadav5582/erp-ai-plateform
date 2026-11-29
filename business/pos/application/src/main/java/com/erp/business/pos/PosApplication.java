@@ -22,10 +22,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  */
 @SpringBootApplication
 @EnableScheduling
-@ComponentScan(basePackages = {"com.erp.business.pos", "com.erp.platform.shared", "com.erp.platform.business", "com.erpai.integration"},
-        excludeFilters = @ComponentScan.Filter(
-                type = FilterType.ASSIGNABLE_TYPE,
-                classes = com.erp.platform.shared.numbering.DocumentNumberService.class))
+@ComponentScan(basePackages = {"com.erp.business.pos", "com.erp.platform.shared", "com.erp.platform.business", "com.erpai.integration"})
 @EntityScan(basePackages = {
         "com.erp.business.pos.domain",
         "com.erp.business.pos.shared.domain",

@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * down or unreachable Kafka broker never breaks the calling operation.
  */
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "spring.kafka.enabled", havingValue = "true")
 @ConditionalOnBean(KafkaTemplate.class)
 public class KafkaEventPublisher implements EventPublisher<Object> {
 

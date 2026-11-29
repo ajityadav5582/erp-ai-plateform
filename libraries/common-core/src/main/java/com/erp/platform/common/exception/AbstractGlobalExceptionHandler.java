@@ -8,6 +8,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -15,6 +16,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -79,13 +82,17 @@ public abstract class AbstractGlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> handleValidation(MethodArgumentNotValidException ex, jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        for (FieldError fe : ex.getBindingResult().getFieldErrors()) {
+            fieldErrors.putIfAbsent(fe.getField(), fe.getDefaultMessage());
+        }
         String message = ex.getBindingResult().getFieldErrors().stream()
                 .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
                 .collect(Collectors.joining("; "));
         if (message.isBlank()) {
             message = "Request validation failed";
         }
-        return build(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", message, request);
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", message, fieldErrors, request);
     }
 
     /**
@@ -98,13 +105,22 @@ public abstract class AbstractGlobalExceptionHandler {
      */
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiError> handleConstraintViolation(ConstraintViolationException ex, jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        for (ConstraintViolation<?> cv : ex.getConstraintViolations()) {
+            String path = cv.getPropertyPath() == null ? "field" : cv.getPropertyPath().toString();
+            int lastDot = path.lastIndexOf('.');
+            if (lastDot >= 0 && lastDot < path.length() - 1) {
+                path = path.substring(lastDot + 1);
+            }
+            fieldErrors.putIfAbsent(path, cv.getMessage());
+        }
         String message = ex.getConstraintViolations().stream()
                 .map(AbstractGlobalExceptionHandler::describeViolation)
                 .collect(Collectors.joining("; "));
         if (message.isBlank()) {
             message = "Request validation failed";
         }
-        return build(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", message, request);
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", message, fieldErrors, request);
     }
 
     /**
@@ -223,9 +239,47 @@ public abstract class AbstractGlobalExceptionHandler {
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex, jakarta.servlet.http.HttpServletRequest request) {
-        log.warn("Data integrity violation on {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
-        return build(HttpStatus.CONFLICT, "CONSTRAINT_VIOLATION",
-                "The request conflicts with an existing record or violates a data constraint", request);
+        String specificCause = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
+        log.warn("Data integrity violation on {}: {}", request.getRequestURI(), specificCause);
+        String userFriendlyMessage = formatConstraintViolationMessage(specificCause);
+        return build(HttpStatus.CONFLICT, "CONSTRAINT_VIOLATION", userFriendlyMessage, request);
+    }
+
+    private String formatConstraintViolationMessage(String rawMessage) {
+        if (rawMessage == null || rawMessage.isBlank()) {
+            return "The request conflicts with an existing record or violates a data constraint.";
+        }
+        if (rawMessage.contains("duplicate key value violates unique constraint") || rawMessage.contains("already exists")) {
+            int detailIdx = rawMessage.indexOf("DETAIL:");
+            if (detailIdx != -1) {
+                String detail = rawMessage.substring(detailIdx + 7).trim();
+                return "Duplicate record detected: " + detail;
+            }
+            return "A record with these details already exists. Please verify and retry.";
+        }
+        if (rawMessage.contains("violates foreign key constraint")) {
+            int detailIdx = rawMessage.indexOf("DETAIL:");
+            if (detailIdx != -1) {
+                String detail = rawMessage.substring(detailIdx + 7).trim();
+                return "Referenced record not found: " + detail;
+            }
+            return "A referenced record does not exist or has been removed.";
+        }
+        if (rawMessage.contains("violates check constraint")) {
+            return "The request violates a data validation check rule: " + rawMessage;
+        }
+        if (rawMessage.contains("violates not-null constraint")) {
+            int colIdx = rawMessage.indexOf("column \"");
+            if (colIdx != -1) {
+                int endColIdx = rawMessage.indexOf("\"", colIdx + 8);
+                if (endColIdx != -1) {
+                    String col = rawMessage.substring(colIdx + 8, endColIdx);
+                    return "Required field '" + col + "' cannot be empty.";
+                }
+            }
+            return "A required field is missing in the submitted record.";
+        }
+        return "Data constraint violation: " + rawMessage;
     }
 
     /**
@@ -269,7 +323,13 @@ public abstract class AbstractGlobalExceptionHandler {
      */
     protected ResponseEntity<ApiError> build(HttpStatus status, String code, String message,
                                              jakarta.servlet.http.HttpServletRequest request) {
-        ApiError error = new ApiError(code, message, request.getRequestURI(), Instant.now());
+        return build(status, code, message, null, request);
+    }
+
+    protected ResponseEntity<ApiError> build(HttpStatus status, String code, String message,
+                                             Map<String, String> fieldErrors,
+                                             jakarta.servlet.http.HttpServletRequest request) {
+        ApiError error = new ApiError(code, message, request.getRequestURI(), Instant.now(), fieldErrors);
         return ResponseEntity.status(status).body(error);
     }
 

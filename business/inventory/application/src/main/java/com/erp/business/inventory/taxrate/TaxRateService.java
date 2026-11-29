@@ -14,4 +14,6 @@ public interface TaxRateService {
     List<TaxRate> list(Long tenantId, Long companyId);
 
     Optional<TaxRate> findActive(Long tenantId, Long companyId, String code, LocalDate asOf);
+
+    void seedDefaultTaxRates(Long tenantId, Long companyId);
 }

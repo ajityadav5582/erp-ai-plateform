@@ -12,4 +12,7 @@ public interface TaxRateRepository extends JpaRepository<TaxRate, Long> {
 
     Optional<TaxRate> findFirstByTenantIdAndCompanyIdAndCodeAndIsActiveTrueAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
             Long tenantId, Long companyId, String code, LocalDate asOf);
+
+    Optional<TaxRate> findFirstByTenantIdAndCompanyIdAndCodeIgnoreCaseAndIsActiveTrueAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
+            Long tenantId, Long companyId, String code, LocalDate asOf);
 }

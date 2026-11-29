@@ -2,10 +2,13 @@ package com.erp.business.sales.invoice.mapper;
 
 import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceLine;
+import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.dto.TaxInvoiceLineView;
 import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 /**
@@ -27,12 +30,45 @@ public class TaxInvoiceMapper {
     public TaxInvoiceView toView(SalesInvoice invoice,
                                  String sellerName, String sellerPan, String sellerAddress,
                                  String buyerAddress) {
+        return toView(invoice, sellerName, sellerPan, sellerAddress, buyerAddress, null, null);
+    }
+
+    public TaxInvoiceView toView(SalesInvoice invoice,
+                                 String sellerName, String sellerPan, String sellerAddress,
+                                 String buyerAddress,
+                                 String fiscalYear,
+                                 String paymentMethod) {
         List<TaxInvoiceLineView> lineViews = invoice.getLines().stream()
                 .map(this::toLineView)
                 .toList();
 
         String documentTitle = Boolean.TRUE.equals(invoice.getIsTaxInvoice())
                 ? "Tax Invoice" : "Invoice";
+
+        BigDecimal totalDiscount = invoice.getLines().stream()
+                .map(l -> {
+                    BigDecimal gross = l.getQuantity().multiply(l.getUnitPrice());
+                    return gross.multiply(l.getDiscountPercentage() != null ? l.getDiscountPercentage() : BigDecimal.ZERO)
+                            .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal taxableAmount = invoice.getTaxableAmount() != null
+                ? invoice.getTaxableAmount() : BigDecimal.ZERO;
+        BigDecimal exemptAmount = (invoice.getExemptAmount() != null ? invoice.getExemptAmount() : BigDecimal.ZERO)
+                .add(invoice.getZeroRatedAmount() != null ? invoice.getZeroRatedAmount() : BigDecimal.ZERO);
+
+        String resolvedPaymentMethod = paymentMethod;
+        if (resolvedPaymentMethod == null || resolvedPaymentMethod.isBlank()) {
+            if (invoice.getStatus() == SalesInvoiceStatus.PAID) {
+                resolvedPaymentMethod = "CASH";
+            } else if (invoice.getStatus() == SalesInvoiceStatus.PARTIALLY_PAID) {
+                resolvedPaymentMethod = "PARTIAL";
+            } else {
+                resolvedPaymentMethod = "CREDIT";
+            }
+        }
 
         return new TaxInvoiceView(
                 documentTitle,
@@ -49,8 +85,13 @@ public class TaxInvoiceMapper {
                 invoice.getCurrency(),
                 lineViews,
                 invoice.getSubtotalAmount(),
+                totalDiscount,
+                taxableAmount,
+                exemptAmount,
                 invoice.getVatAmount(),
                 invoice.getTotalAmount(),
+                fiscalYear != null && !fiscalYear.isBlank() ? fiscalYear : "081/82",
+                resolvedPaymentMethod,
                 buildQrPayload(invoice, sellerPan)
         );
     }
@@ -58,6 +99,7 @@ public class TaxInvoiceMapper {
     private TaxInvoiceLineView toLineView(SalesInvoiceLine line) {
         return new TaxInvoiceLineView(
                 line.getLineNumber(),
+                line.getHsCode(),
                 line.getItemCode(),
                 line.getItemName(),
                 line.getUomCode(),

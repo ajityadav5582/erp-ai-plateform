@@ -7,7 +7,10 @@ import com.erp.business.inventory.domain.report.StockOnHandView;
 import com.erp.business.inventory.report.dto.StockCardResponse;
 import com.erp.business.inventory.report.dto.StockMovementSummaryResponse;
 import com.erp.business.inventory.report.dto.StockValuationResponse;
+import com.erp.business.inventory.shared.security.InventoryPermissions;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -30,6 +33,7 @@ import java.time.Instant;
 @RestController
 @RequestMapping("/api/v1/inventory/stock")
 @RequiredArgsConstructor
+@RequiresModule("INVENTORY")
 public class StockReportController {
 
     private final StockReportService stockReportService;
@@ -37,6 +41,7 @@ public class StockReportController {
 
     /** Current stock levels per (warehouse, item, unit). */
     @GetMapping("/on-hand")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_VIEW, "REPORT_VIEW", "REPORTING_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<StockOnHandView>> onHand(
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(required = false) Long itemId,
@@ -48,6 +53,7 @@ public class StockReportController {
 
     /** Stock card (ledger) for one item over a period, with running balance. */
     @GetMapping("/ledger")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_VIEW, "REPORT_VIEW", "REPORTING_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockCardResponse> ledger(
             @RequestParam Long itemId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
@@ -60,6 +66,7 @@ public class StockReportController {
 
     /** Period stock movement summary (aggregated per item/warehouse/unit). */
     @GetMapping("/summary")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_VIEW, "REPORT_VIEW", "REPORTING_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockMovementSummaryResponse> summary(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
@@ -73,6 +80,7 @@ public class StockReportController {
      * urgent first, with the suggested order quantity.
      */
     @GetMapping("/low-stock")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_VIEW, "REPORT_VIEW", "REPORTING_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<LowStockView>> lowStock(
             @RequestParam(required = false) Long warehouseId,
             Pageable pageable) {
@@ -85,6 +93,7 @@ public class StockReportController {
      * first, with grand totals over every matching row.
      */
     @GetMapping("/valuation")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_VIEW, "REPORT_VIEW", "REPORTING_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockValuationResponse> valuation(
             @RequestParam(required = false) Long warehouseId,
             Pageable pageable) {
@@ -97,6 +106,7 @@ public class StockReportController {
      * data-quality check rather than a stock level.
      */
     @GetMapping("/negative")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_VIEW, "REPORT_VIEW", "REPORTING_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<NegativeStockView>> negativeStock(
             @RequestParam(required = false) Long warehouseId,
             Pageable pageable) {
@@ -111,6 +121,7 @@ public class StockReportController {
      * @param minDays only rows idle at least this many days; zero for all
      */
     @GetMapping("/aging")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_VIEW, "REPORT_VIEW", "REPORTING_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<StockAgingView>> aging(
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(defaultValue = "0") long minDays,

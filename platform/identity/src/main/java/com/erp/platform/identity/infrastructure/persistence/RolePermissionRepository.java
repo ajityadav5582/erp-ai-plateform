@@ -56,8 +56,8 @@ public interface RolePermissionRepository extends JpaRepository<RolePermission, 
     @Modifying(clearAutomatically = true)
     @Query(value = """
             INSERT INTO role_permissions (role_id, permission_id, assigned_by, assigned_at, active, data_scope)
-            VALUES (:roleId, :permissionId, :assignedBy, :assignedAt, TRUE, :dataScope)
-            ON CONFLICT (role_id, permission_id) DO NOTHING
+            SELECT :roleId, :permissionId, :assignedBy, :assignedAt, TRUE, :dataScope
+            WHERE NOT EXISTS (SELECT 1 FROM role_permissions WHERE role_id = :roleId AND permission_id = :permissionId)
             """, nativeQuery = true)
     int insertOnConflictDoNothing(@Param("roleId") Long roleId, @Param("permissionId") Long permissionId,
                                  @Param("assignedBy") String assignedBy, @Param("assignedAt") LocalDateTime assignedAt,

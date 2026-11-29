@@ -1,11 +1,13 @@
 package com.erp.business.sales.receipt.domain;
 
 import com.erp.platform.data.entity.TenantScopedEntity;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.NotBlank;
@@ -17,12 +19,15 @@ import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import lombok.ToString;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -78,12 +83,12 @@ public class CustomerReceipt extends TenantScopedEntity<Long> {
     @Column(name = "branch_id")
     private Long branchId;
 
-    @NotNull(message = "Invoice is required")
-    @Column(name = "invoice_id", nullable = false)
+    @Setter
+    @Column(name = "invoice_id")
     private Long invoiceId;
 
-    @NotBlank(message = "Invoice number is required")
-    @Column(name = "invoice_number", nullable = false, length = 40)
+    @Setter
+    @Column(name = "invoice_number", length = 60)
     private String invoiceNumber;
 
     @NotNull(message = "Customer is required")
@@ -99,6 +104,15 @@ public class CustomerReceipt extends TenantScopedEntity<Long> {
     @NotNull(message = "Amount is required")
     @Column(name = "amount", nullable = false, precision = 19, scale = 4)
     private BigDecimal amount;
+
+    @Setter
+    @Builder.Default
+    @Column(name = "unallocated_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal unallocatedAmount = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+
+    @OneToMany(mappedBy = "receipt", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private List<CustomerReceiptAllocation> allocations = new ArrayList<>();
 
     @NotNull(message = "Payment method is required")
     @Enumerated(EnumType.STRING)
@@ -136,6 +150,71 @@ public class CustomerReceipt extends TenantScopedEntity<Long> {
 
     @Column(name = "cancellation_reason", length = 500)
     private String cancellationReason;
+
+    /**
+     * Adds an allocation to this receipt.
+     */
+    public void addAllocation(CustomerReceiptAllocation allocation) {
+        if (allocation != null) {
+            this.allocations.add(allocation);
+            allocation.setReceipt(this);
+        }
+    }
+
+    /**
+     * Reduces the unallocated advance balance when an advance is applied to an invoice.
+     */
+    public void reduceUnallocatedAmount(BigDecimal amountToReduce) {
+        if (amountToReduce == null || amountToReduce.signum() <= 0) {
+            throw new IllegalArgumentException("Amount to reduce must be positive");
+        }
+        if (this.unallocatedAmount.compareTo(amountToReduce) < 0) {
+            throw new IllegalStateException(String.format(
+                    "Requested amount (%s) exceeds available advance balance (%s)",
+                    amountToReduce, this.unallocatedAmount));
+        }
+        this.unallocatedAmount = this.unallocatedAmount.subtract(amountToReduce)
+                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Creates a multi-invoice or advance customer receipt.
+     */
+    public static CustomerReceipt multi(String receiptNumber,
+                                        Long customerId, String customerCode, String customerName,
+                                        BigDecimal amount, BigDecimal unallocatedAmount,
+                                        PaymentMethod paymentMethod, LocalDate receiptDate,
+                                        Long fiscalYearId, Long branchId, String reference, String notes,
+                                        String actor) {
+        Objects.requireNonNull(customerId, "Customer is required");
+        Objects.requireNonNull(paymentMethod, "Payment method is required");
+        Objects.requireNonNull(receiptDate, "Receipt date is required");
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Receipt amount must be greater than zero");
+        }
+
+        BigDecimal unalloc = unallocatedAmount != null
+                ? unallocatedAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+
+        return CustomerReceipt.builder()
+                .receiptNumber(receiptNumber)
+                .customerId(customerId)
+                .customerCode(customerCode)
+                .customerName(customerName)
+                .amount(amount.setScale(MONEY_SCALE, RoundingMode.HALF_UP))
+                .unallocatedAmount(unalloc)
+                .paymentMethod(paymentMethod)
+                .receiptDate(receiptDate)
+                .fiscalYearId(fiscalYearId)
+                .branchId(branchId)
+                .reference(reference)
+                .notes(notes)
+                .status(ReceiptStatus.POSTED)
+                .postedAt(Instant.now())
+                .postedBy(actor)
+                .build();
+    }
 
     /**
      * Creates a posted receipt. The amount must be positive; the caller has already

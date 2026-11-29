@@ -33,6 +33,7 @@ import {
   type SalesInvoiceLine,
 } from "@/services/sales-invoice.service";
 import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
+import { useSelectedCompany } from "@/config/company-context";
 import { formatMoney, formatQty } from "@/lib/sales-format";
 import { getApiErrorMessage } from "@/services/error-handler";
 
@@ -63,6 +64,8 @@ export function CreateReturnDialog({
   onOpenChange,
   onSuccess,
 }: CreateReturnDialogProps) {
+  const selectedCompany = useSelectedCompany();
+  const isCompanyVatRegistered = selectedCompany?.vatRegistered ?? false;
   const [createReturn, { isLoading: isCreating }] = useCreateReturnMutation();
   const [postReturn, { isLoading: isPosting }] = usePostReturnMutation();
   const { data: invoicesPage, isLoading: invoicesLoading } = useGetInvoicesQuery(
@@ -96,6 +99,28 @@ export function CreateReturnDialog({
     return undefined;
   }, [invoice, selectedInvoiceId, eligibleInvoices]);
 
+  const isCreditTaxable = isCompanyVatRegistered && (activeInvoice?.isTaxInvoice ?? false);
+
+  const initLines = React.useCallback((invLines: SalesInvoiceLine[], taxable: boolean) => {
+    const returnLines: SelectedReturnLine[] = (invLines ?? []).map((l) => {
+      const isLineTaxable = taxable && l.vatType === "TAXABLE";
+      return {
+        checked: true,
+        itemId: l.itemId,
+        itemCode: l.itemCode,
+        itemName: l.itemName,
+        uomCode: l.uomCode,
+        billedQuantity: l.quantity,
+        returnQuantity: String(l.quantity),
+        unitPrice: l.unitPrice,
+        vatType: !taxable ? "EXEMPT" : l.vatType,
+        vatRate: isLineTaxable ? (l.vatRate ?? 13) : 0,
+        description: l.description ?? "",
+      };
+    });
+    setLines(returnLines);
+  }, []);
+
   React.useEffect(() => {
     if (open) {
       setError(null);
@@ -105,37 +130,20 @@ export function CreateReturnDialog({
 
       if (invoice) {
         setSelectedInvoiceId(String(invoice.id));
-        initLines(invoice.lines);
+        initLines(invoice.lines, isCompanyVatRegistered && (invoice.isTaxInvoice ?? false));
       } else {
         setSelectedInvoiceId("");
         setWarehouseId("");
         setLines([]);
       }
     }
-  }, [open, invoice]);
+  }, [open, invoice, isCompanyVatRegistered, initLines]);
 
   React.useEffect(() => {
     if (!invoice && activeInvoice) {
-      initLines(activeInvoice.lines);
+      initLines(activeInvoice.lines, isCreditTaxable);
     }
-  }, [activeInvoice, invoice]);
-
-  const initLines = (invLines: SalesInvoiceLine[]) => {
-    const returnLines: SelectedReturnLine[] = (invLines ?? []).map((l) => ({
-      checked: true,
-      itemId: l.itemId,
-      itemCode: l.itemCode,
-      itemName: l.itemName,
-      uomCode: l.uomCode,
-      billedQuantity: l.quantity,
-      returnQuantity: String(l.quantity),
-      unitPrice: l.unitPrice,
-      vatType: l.vatType,
-      vatRate: l.vatRate ?? 13,
-      description: l.description ?? "",
-    }));
-    setLines(returnLines);
-  };
+  }, [activeInvoice, invoice, isCreditTaxable, initLines]);
 
   const handleToggleLine = (itemId: number) => {
     setLines((prev) =>
@@ -159,7 +167,7 @@ export function CreateReturnDialog({
     for (const l of selectedLinesToReturn) {
       const lineSub = Number(l.returnQuantity) * l.unitPrice;
       sub += lineSub;
-      if (l.vatType === "TAXABLE") {
+      if (isCreditTaxable && l.vatType === "TAXABLE") {
         vat += (lineSub * (l.vatRate || 13)) / 100;
       }
     }
@@ -168,7 +176,7 @@ export function CreateReturnDialog({
       creditVat: vat,
       creditTotal: sub + vat,
     };
-  }, [selectedLinesToReturn]);
+  }, [selectedLinesToReturn, isCreditTaxable]);
 
   const canSubmit =
     !!activeInvoice &&
@@ -197,8 +205,8 @@ export function CreateReturnDialog({
       uomCode: l.uomCode,
       quantity: Number(l.returnQuantity),
       unitPrice: l.unitPrice,
-      vatType: l.vatType,
-      vatRate: l.vatType === "TAXABLE" ? (l.vatRate || 13) : 0,
+      vatType: !isCreditTaxable ? "EXEMPT" : l.vatType,
+      vatRate: !isCreditTaxable || l.vatType !== "TAXABLE" ? 0 : (l.vatRate || 13),
       description: l.description || undefined,
     }));
 
@@ -228,10 +236,14 @@ export function CreateReturnDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Undo className="h-5 w-5 text-primary" />
-            Issue Sales Return / Credit Note (Anusuchi 7)
+            {isCompanyVatRegistered
+              ? "Issue Sales Return / Credit Note (Anusuchi 7)"
+              : "Issue Sales Return / Credit Memo (Non-VAT / Cash Bill)"}
           </DialogTitle>
           <DialogDescription>
-            Record goods returned by a customer against an issued tax invoice. Goods are restocked in warehouse.
+            {isCompanyVatRegistered
+              ? "Record goods returned by a customer against an issued tax invoice. Goods are restocked in warehouse."
+              : "Record goods returned by a customer against an issued cash bill. Goods are restocked in warehouse."}
           </DialogDescription>
         </DialogHeader>
 
@@ -388,7 +400,7 @@ export function CreateReturnDialog({
               <span className="tabular-nums">{formatMoney(creditSubtotal, currency)}</span>
             </div>
             <div className="flex justify-between text-muted-foreground text-xs">
-              <span>VAT Reversed:</span>
+              <span>{isCreditTaxable ? "VAT Reversed (13%):" : "Tax (Non-VAT 0%):"}</span>
               <span className="tabular-nums">{formatMoney(creditVat, currency)}</span>
             </div>
             <div className="flex justify-between font-semibold text-foreground pt-1 border-t">

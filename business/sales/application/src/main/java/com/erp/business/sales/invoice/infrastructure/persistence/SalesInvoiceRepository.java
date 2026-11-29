@@ -40,6 +40,8 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
     Page<SalesInvoice> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId,
                                                                 Long customerId, Pageable pageable);
 
+    List<SalesInvoice> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId, Long customerId);
+
     /** Invoices still owing money, for the receivables ageing / collection view. */
     List<SalesInvoice> findByTenantIdAndCompanyIdAndStatusInAndBalanceAmountGreaterThanOrderByIdDesc(
             Long tenantId, Long companyId, List<SalesInvoiceStatus> statuses,
@@ -74,4 +76,12 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
     List<SalesInvoice> findByTenantIdAndCompanyIdAndCbmsSyncedFalse(Long tenantId, Long companyId);
 
     List<SalesInvoice> findByCbmsSyncedFalseAndStatusIn(List<SalesInvoiceStatus> statuses);
+
+    @Query("SELECT COALESCE(SUM(i.balanceAmount), 0) FROM SalesInvoice i "
+            + "WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND i.customerId = :customerId AND i.status NOT IN ('CANCELLED', 'DRAFT') "
+            + "AND i.balanceAmount > 0")
+    java.math.BigDecimal sumOpenBalanceByCustomer(@Param("tenantId") Long tenantId,
+                                                  @Param("companyId") Long companyId,
+                                                  @Param("customerId") Long customerId);
 }

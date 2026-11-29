@@ -103,7 +103,7 @@ public class Supplier extends TenantScopedEntity<Long> {
         Supplier supplier = Supplier.builder()
                 .name(name.trim())
                 .code(code.trim().toUpperCase())
-                .type(type)
+                .type(type != null ? type : SupplierType.OTHER)
                 .email(trimToNull(email))
                 .phone(trimToNull(phone))
                 .address(trimToNull(address))

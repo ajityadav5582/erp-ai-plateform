@@ -1,5 +1,9 @@
 package com.erp.business.inventory.interfaces.rest;
 
+import com.erp.business.inventory.shared.security.InventoryPermissions;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.inventory.unit.dto.UnitCreateRequest;
 import com.erp.business.inventory.unit.dto.UnitResponse;
@@ -38,12 +42,14 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/inventory/units")
 @RequiredArgsConstructor
+@RequiresModule({"INVENTORY", "SALES", "PROCUREMENT", "POS"})
 public class UnitController {
 
     private final UnitService unitService;
     private final BusinessContextAccessor context;
 
     @PostMapping
+    @RequiresPermission(InventoryPermissions.UNIT_CREATE)
     public ResponseEntity<UnitResponse> createUnit(
             @Valid @RequestBody UnitCreateRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -56,6 +62,7 @@ public class UnitController {
     }
 
     @GetMapping
+    @RequiresPermission(InventoryPermissions.UNIT_VIEW)
     public ResponseEntity<Page<UnitResponse>> listUnits(
             @RequestParam(required = false) String search,
             Pageable pageable) {
@@ -66,12 +73,14 @@ public class UnitController {
     }
 
     @GetMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.UNIT_VIEW)
     public ResponseEntity<UnitResponse> getUnitById(@PathVariable Long id) {
         Long tenantId = context.getTenantId();
         return ResponseEntity.ok(unitService.getUnitById(tenantId, id));
     }
 
     @GetMapping("/by-code")
+    @RequiresPermission(InventoryPermissions.UNIT_VIEW)
     public ResponseEntity<UnitResponse> getUnitByCode(@RequestParam String code) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -85,6 +94,7 @@ public class UnitController {
      * and a dropdown needs every option anyway.
      */
     @GetMapping("/active")
+    @RequiresPermission(value = {InventoryPermissions.UNIT_VIEW, InventoryPermissions.PRODUCT_VIEW, InventoryPermissions.PRODUCT_CREATE, "POS_ACCESS", "SALES_VIEW", "PURCHASE_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<List<UnitResponse>> listActiveUnits() {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
@@ -92,6 +102,7 @@ public class UnitController {
     }
 
     @PutMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.UNIT_UPDATE)
     public ResponseEntity<UnitResponse> updateUnit(
             @PathVariable Long id,
             @Valid @RequestBody UnitUpdateRequest request) {
@@ -100,6 +111,7 @@ public class UnitController {
     }
 
     @PatchMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.UNIT_UPDATE)
     public ResponseEntity<UnitResponse> patchUnit(
             @PathVariable Long id,
             @Valid @RequestBody UnitUpdateRequest request) {
@@ -108,18 +120,21 @@ public class UnitController {
     }
 
     @PostMapping("/{id}/activate")
+    @RequiresPermission(InventoryPermissions.UNIT_UPDATE)
     public ResponseEntity<UnitResponse> activateUnit(@PathVariable Long id) {
         Long tenantId = context.getTenantId();
         return ResponseEntity.ok(unitService.activateUnit(tenantId, id));
     }
 
     @PostMapping("/{id}/deactivate")
+    @RequiresPermission(InventoryPermissions.UNIT_UPDATE)
     public ResponseEntity<UnitResponse> deactivateUnit(@PathVariable Long id) {
         Long tenantId = context.getTenantId();
         return ResponseEntity.ok(unitService.deactivateUnit(tenantId, id));
     }
 
     @DeleteMapping("/{id}")
+    @RequiresPermission(InventoryPermissions.UNIT_DELETE)
     public ResponseEntity<Void> deleteUnit(@PathVariable Long id) {
         Long tenantId = context.getTenantId();
         unitService.deleteUnit(tenantId, id);

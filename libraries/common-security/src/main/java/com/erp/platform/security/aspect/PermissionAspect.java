@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
  * @since 1.0.0
  */
 @Aspect
-@Component
+@Component("sharedPermissionAspect")
 public class PermissionAspect {
 
     private final SecurityContext securityContext;

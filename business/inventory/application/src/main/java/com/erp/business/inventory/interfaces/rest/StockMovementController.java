@@ -1,5 +1,9 @@
 package com.erp.business.inventory.interfaces.rest;
 
+import com.erp.business.inventory.shared.security.InventoryPermissions;
+import com.erp.platform.security.annotation.RequiresModule;
+import com.erp.platform.security.annotation.RequiresPermission;
+
 import com.erp.business.inventory.domain.StockMovement;
 import com.erp.business.inventory.interfaces.stock.StockMovementBatchResponse;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
@@ -33,6 +37,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/inventory/stock-movements")
 @RequiredArgsConstructor
+@RequiresModule("INVENTORY")
 public class StockMovementController {
 
     private final StockMovementService stockMovementService;
@@ -40,6 +45,7 @@ public class StockMovementController {
 
     /** Goods arriving: an inbound (IN) batch for one source document. */
     @PostMapping("/receipts")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_ADJUST, "PURCHASE_RECEIVE", "GRN_CREATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockMovementBatchResponse> postReceipt(
             @Valid @RequestBody StockReceiptRequest request) {
 
@@ -50,6 +56,7 @@ public class StockMovementController {
 
     /** Goods leaving: an outbound (OUT) batch that reverses a prior receipt. */
     @PostMapping("/reversals")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_ADJUST, "PURCHASE_RECEIVE", "GRN_CANCEL"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockMovementBatchResponse> reverseReceipt(
             @Valid @RequestBody StockReceiptRequest request) {
 
@@ -63,6 +70,7 @@ public class StockMovementController {
      * Idempotent by reference, so a caller can safely retry after a timeout.
      */
     @PostMapping("/issues")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_ADJUST, "SALES_DELIVERY_CREATE", "POS_TRANSACTION_CREATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockMovementBatchResponse> postIssue(
             @Valid @RequestBody StockReceiptRequest request) {
 
@@ -73,6 +81,7 @@ public class StockMovementController {
 
     /** Goods returning: an outbound (OUT) batch that reverses a prior issue. */
     @PostMapping("/issue-reversals")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_ADJUST, "SALES_DELIVERY_CANCEL", "POS_TRANSACTION_CREATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockMovementBatchResponse> reverseIssue(
             @Valid @RequestBody StockReceiptRequest request) {
 
@@ -100,6 +109,7 @@ public class StockMovementController {
      * a 422 unless the warehouse allows negative stock.
      */
     @PostMapping("/adjustments")
+    @RequiresPermission(InventoryPermissions.INVENTORY_ADJUST)
     public ResponseEntity<StockMovementBatchResponse> postAdjustment(
             @Valid @RequestBody StockReceiptRequest request) {
 
@@ -110,6 +120,7 @@ public class StockMovementController {
 
     /** Soft-allocates stock against a demand (e.g. a confirmed sales order). */
     @PostMapping("/reservations")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_ADJUST, "SALES_ORDER_CREATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockMovementBatchResponse> reserve(
             @Valid @RequestBody StockReceiptRequest request) {
 
@@ -120,6 +131,7 @@ public class StockMovementController {
 
     /** Frees a prior reservation, returning quantity to available. */
     @PostMapping("/releases")
+    @RequiresPermission(value = {InventoryPermissions.INVENTORY_ADJUST, "SALES_ORDER_UPDATE"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<StockMovementBatchResponse> release(
             @Valid @RequestBody StockReceiptRequest request) {
 

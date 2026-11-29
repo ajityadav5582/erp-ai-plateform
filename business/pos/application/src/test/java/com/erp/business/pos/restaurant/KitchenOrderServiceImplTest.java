@@ -34,6 +34,7 @@ class KitchenOrderServiceImplTest {
     @Mock private KitchenOrderLineRepository lineRepository;
     @Mock private PosTableRepository tableRepository;
     @Mock private TableSessionRepository tableSessionRepository;
+    @Mock private KdsBroadcaster kdsBroadcaster;
 
     private KitchenOrderServiceImpl service;
 
@@ -42,7 +43,7 @@ class KitchenOrderServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new KitchenOrderServiceImpl(repository, lineRepository, tableRepository, tableSessionRepository);
+        service = new KitchenOrderServiceImpl(repository, lineRepository, tableRepository, tableSessionRepository, kdsBroadcaster);
         when(repository.save(any(KitchenOrder.class))).thenAnswer(inv -> {
             KitchenOrder o = inv.getArgument(0);
             if (o.getId() == null) {
@@ -226,5 +227,20 @@ class KitchenOrderServiceImplTest {
         assertTrue(presets.stream().anyMatch(p -> "Preparation Style".equals(p.groupName())));
         assertTrue(presets.stream().anyMatch(p -> "Drink & Ice".equals(p.groupName())));
         assertTrue(presets.stream().anyMatch(p -> "Add-ons & Extras".equals(p.groupName())));
+    }
+
+    @Test
+    @DisplayName("fire and updateStatus should broadcast real-time events via KdsBroadcaster")
+    void testKdsBroadcasterCalledOnFireAndUpdateStatus() {
+        KitchenOrderLine line = KitchenOrderLine.builder()
+                .itemId(1L).itemName("Buff Steam Momo").quantity(BigDecimal.ONE).build();
+        KitchenOrder order = service.fire(tenantId, companyId, null, null, "Waiter-1", List.of(line));
+
+        verify(kdsBroadcaster, times(1)).broadcastOrderFired(eq(tenantId), eq(companyId), any(KitchenOrder.class), anyList());
+
+        when(repository.findById(order.getId())).thenReturn(Optional.of(order));
+        service.updateStatus(tenantId, companyId, order.getId(), KitchenOrder.Status.READY);
+
+        verify(kdsBroadcaster, times(1)).broadcastStatusChanged(eq(tenantId), eq(companyId), eq(order), anyList());
     }
 }

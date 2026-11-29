@@ -1,5 +1,7 @@
 package com.erp.business.pos.cbms;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.pos.domain.PosTransaction;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.pos.shared.security.PosTransactionPermissions;
@@ -26,6 +28,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/pos/cbms")
 @RequiredArgsConstructor
+@RequiresModule("POS")
 public class PosCbmsController {
 
     private final PosCbmsSyncWorker syncWorker;

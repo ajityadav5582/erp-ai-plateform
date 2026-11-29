@@ -8,7 +8,7 @@ import com.erp.business.procurement.purchasereturn.domain.PurchaseReturn;
 import com.erp.business.procurement.purchasereturn.domain.PurchaseReturnStatus;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
-import com.erp.business.procurement.shared.infrastructure.persistence.DocumentSequenceRepository;
+import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPayment;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPaymentAllocation;
@@ -27,7 +27,9 @@ import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.security.annotation.RequiresPermission;
-import lombok.RequiredArgsConstructor;
+import com.erp.platform.shared.event.SupplierPaymentPostedEvent;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -59,7 +61,6 @@ import java.util.stream.Collectors;
  * and lets the invoice re-derive both {@code paidAmount} and its status.
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class SupplierPaymentServiceImpl implements SupplierPaymentService {
 
@@ -71,8 +72,32 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
     private final SupplierPaymentRepository paymentRepository;
     private final PurchaseInvoiceRepository invoiceRepository;
     private final PurchaseReturnRepository purchaseReturnRepository;
-    private final DocumentSequenceRepository sequenceRepository;
+    private final ProcurementDocumentSequenceRepository sequenceRepository;
     private final SupplierService supplierService;
+    private final ApplicationEventPublisher events;
+
+    @Autowired
+    public SupplierPaymentServiceImpl(SupplierPaymentRepository paymentRepository,
+                                      PurchaseInvoiceRepository invoiceRepository,
+                                      PurchaseReturnRepository purchaseReturnRepository,
+                                      ProcurementDocumentSequenceRepository sequenceRepository,
+                                      SupplierService supplierService,
+                                      ApplicationEventPublisher events) {
+        this.paymentRepository = paymentRepository;
+        this.invoiceRepository = invoiceRepository;
+        this.purchaseReturnRepository = purchaseReturnRepository;
+        this.sequenceRepository = sequenceRepository;
+        this.supplierService = supplierService;
+        this.events = events;
+    }
+
+    public SupplierPaymentServiceImpl(SupplierPaymentRepository paymentRepository,
+                                      PurchaseInvoiceRepository invoiceRepository,
+                                      PurchaseReturnRepository purchaseReturnRepository,
+                                      ProcurementDocumentSequenceRepository sequenceRepository,
+                                      SupplierService supplierService) {
+        this(paymentRepository, invoiceRepository, purchaseReturnRepository, sequenceRepository, supplierService, null);
+    }
 
     @Override
     @Transactional
@@ -134,7 +159,9 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 actor
         );
         payment.assignScope(tenantId, companyId);
-        return toResponse(paymentRepository.saveAndFlush(payment));
+        SupplierPayment saved = paymentRepository.saveAndFlush(payment);
+        publishSupplierPaymentEvent(saved);
+        return toResponse(saved);
     }
 
     /**
@@ -168,7 +195,9 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         payment.assignScope(tenantId, companyId);
 
         invoiceRepository.saveAndFlush(invoice);
-        return toResponse(paymentRepository.saveAndFlush(payment));
+        SupplierPayment saved = paymentRepository.saveAndFlush(payment);
+        publishSupplierPaymentEvent(saved);
+        return toResponse(saved);
     }
 
     /**
@@ -294,7 +323,9 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
 
         // Save all updated invoices and the payment
         invoiceRepository.saveAllAndFlush(lockedInvoices);
-        return toResponse(paymentRepository.saveAndFlush(payment));
+        SupplierPayment saved = paymentRepository.saveAndFlush(payment);
+        publishSupplierPaymentEvent(saved);
+        return toResponse(saved);
     }
 
     @Override
@@ -401,7 +432,9 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         payment.addAllocation(allocation);
 
         invoiceRepository.saveAndFlush(invoice);
-        return toResponse(paymentRepository.saveAndFlush(payment));
+        SupplierPayment saved = paymentRepository.saveAndFlush(payment);
+        publishSupplierPaymentEvent(saved);
+        return toResponse(saved);
     }
 
     /**
@@ -416,7 +449,9 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                         DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
-        return sequence.format(sequence.allocate(), PREFIX, NUMBER_WIDTH);
+        long allocated = sequence.allocate();
+        String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
     }
 
     /**
@@ -649,5 +684,52 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 closingBalance,
                 statementLines
         );
+    }
+
+    private void publishSupplierPaymentEvent(SupplierPayment saved) {
+        if (events == null || saved == null) {
+            return;
+        }
+        try {
+            List<SupplierPaymentPostedEvent.SupplierPaymentAllocationDetail> allocationDetails;
+            if (saved.getAllocations() != null && !saved.getAllocations().isEmpty()) {
+                allocationDetails = saved.getAllocations().stream()
+                        .map(a -> new SupplierPaymentPostedEvent.SupplierPaymentAllocationDetail(
+                                a.getPurchaseInvoiceId(),
+                                a.getInvoiceNumber(),
+                                a.getAllocatedAmount()
+                        ))
+                        .toList();
+            } else if (saved.getPurchaseInvoiceId() != null) {
+                allocationDetails = List.of(new SupplierPaymentPostedEvent.SupplierPaymentAllocationDetail(
+                        saved.getPurchaseInvoiceId(),
+                        saved.getInvoiceNumber(),
+                        saved.getAmount()
+                ));
+            } else {
+                allocationDetails = List.of();
+            }
+
+            events.publishEvent(new SupplierPaymentPostedEvent(
+                    saved.getTenantId(),
+                    saved.getCompanyId(),
+                    saved.getBranchId(),
+                    saved.getId(),
+                    saved.getPaymentNumber(),
+                    saved.getSupplierId(),
+                    saved.getSupplierName(),
+                    null,
+                    saved.getPaymentMethod() != null ? saved.getPaymentMethod().name() : null,
+                    saved.getAmount(),
+                    saved.getPaidFrom(),
+                    saved.getReferenceNo(),
+                    saved.getPaymentDate(),
+                    saved.getPostedAt() != null ? saved.getPostedAt() : java.time.Instant.now(),
+                    saved.getPostedBy(),
+                    allocationDetails
+            ));
+        } catch (Exception ex) {
+            log.error("Failed to publish SupplierPaymentPostedEvent for payment: {}", saved.getPaymentNumber(), ex);
+        }
     }
 }

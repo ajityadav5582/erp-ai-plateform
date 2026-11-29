@@ -41,9 +41,18 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
     boolean existsByTenantIdAndCompanyIdAndBarcode(Long tenantId, Long companyId, String barcode);
 
     @Query("SELECT i FROM Item i WHERE i.tenantId = :tenantId AND i.companyId = :companyId " +
+            "AND (i.barcode = :barcode OR EXISTS (SELECT 1 FROM ItemBarcode b WHERE b.item = i AND b.barcode = :barcode))")
+    Optional<Item> findByTenantIdAndCompanyIdAndAnyBarcode(@Param("tenantId") Long tenantId,
+                                                           @Param("companyId") Long companyId,
+                                                           @Param("barcode") String barcode);
+
+    @Query("SELECT i FROM Item i WHERE i.tenantId = :tenantId AND i.companyId = :companyId " +
             "AND (LOWER(i.nameEn) LIKE LOWER(CONCAT('%', :query, '%')) " +
+            "OR (i.nameNp IS NOT NULL AND LOWER(i.nameNp) LIKE LOWER(CONCAT('%', :query, '%'))) " +
+            "OR (i.genericName IS NOT NULL AND LOWER(i.genericName) LIKE LOWER(CONCAT('%', :query, '%'))) " +
             "OR LOWER(i.sku) LIKE LOWER(CONCAT('%', :query, '%')) " +
-            "OR LOWER(i.barcode) LIKE LOWER(CONCAT('%', :query, '%')))")
+            "OR (i.barcode IS NOT NULL AND LOWER(i.barcode) LIKE LOWER(CONCAT('%', :query, '%'))) " +
+            "OR EXISTS (SELECT 1 FROM ItemBarcode b WHERE b.item = i AND LOWER(b.barcode) LIKE LOWER(CONCAT('%', :query, '%'))))")
     Page<Item> searchItems(@Param("tenantId") Long tenantId,
                            @Param("companyId") Long companyId,
                            @Param("query") String query,

@@ -6,11 +6,17 @@ import com.erp.platform.security.filter.PlatformJwtAuthenticationFilter;
 import com.erp.platform.security.token.PlatformJwtProperties;
 import com.erp.platform.security.token.PlatformTokenValidator;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
 
 /**
  * Auto-configuration that gives every service depending on {@code common-security}
@@ -65,5 +71,36 @@ public class PlatformSecurityAutoConfiguration {
     @ConditionalOnMissingBean(SecurityContext.class)
     public SecurityContext platformSecurityContext() {
         return new DefaultSecurityContext();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(CorsConfigurationSource.class)
+    @ConditionalOnClass(CorsConfigurationSource.class)
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOriginPatterns(List.of(
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://localhost:8080",
+                "http://127.0.0.1:8080",
+                "https://*.erpai.internal"
+        ));
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
+        configuration.setAllowedHeaders(List.of("*"));
+        configuration.setExposedHeaders(List.of(
+                "Authorization",
+                "Location",
+                "X-Tenant-ID",
+                "X-Correlation-Id",
+                "X-Request-Id",
+                "X-Company-Id",
+                "X-Fiscal-Year-Id"
+        ));
+        configuration.setAllowCredentials(true);
+        configuration.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", configuration);
+        return source;
     }
 }

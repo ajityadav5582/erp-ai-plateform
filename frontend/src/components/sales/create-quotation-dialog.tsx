@@ -33,6 +33,7 @@ import {
   type ItemListResponse,
 } from "@/services/item.service";
 import { useGetActiveCategoriesQuery } from "@/services/category.service";
+import { useSelectedCompany } from "@/config/company-context";
 import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
 import { useGetStockOnHandQuery } from "@/services/stock.service";
 import { formatMoney } from "@/lib/sales-format";
@@ -51,8 +52,8 @@ function lineTotal(l: DraftLine): number {
   return net + tax;
 }
 
-function itemTaxRate(item: ItemListResponse): number {
-  if (item.taxabilityType !== "TAXABLE") return 0;
+function itemTaxRate(item: ItemListResponse, isVatRegistered = true): number {
+  if (!isVatRegistered || item.taxabilityType !== "TAXABLE") return 0;
   return item.vatRate ?? 13;
 }
 
@@ -65,6 +66,8 @@ export function CreateQuotationDialog({
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
 }) {
+  const selectedCompany = useSelectedCompany();
+  const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered);
   const [createQuotation, { isLoading }] = useCreateQuotationMutation();
   const { data: customers, isLoading: customersLoading } =
     useGetActiveCustomersQuery(undefined, { skip: !open });
@@ -182,11 +185,11 @@ export function CreateQuotationDialog({
           quantity: "1",
           unitPrice: item.sellingPrice ?? 0,
           discountPercentage: 0,
-          taxRate: itemTaxRate(item),
+          taxRate: itemTaxRate(item, isCompanyVatRegistered),
         },
       ];
     });
-  }, []);
+  }, [isCompanyVatRegistered]);
 
   const removeLine = (key: number) => setLines((ls) => ls.filter((x) => x.key !== key));
 
@@ -331,7 +334,7 @@ export function CreateQuotationDialog({
         ...l,
         quantity: Number(l.quantity),
         discountPercentage: l.discountPercentage ?? 0,
-        taxRate: l.taxRate ?? 13,
+        taxRate: isCompanyVatRegistered ? (l.taxRate ?? 13) : 0,
       })),
     };
 
@@ -640,7 +643,7 @@ export function CreateQuotationDialog({
                           type="number"
                           min="0"
                           max="100"
-                          value={l.taxRate ?? 13}
+                          value={l.taxRate ?? (isCompanyVatRegistered ? 13 : 0)}
                           onChange={(e) => updateLine(l.key, { taxRate: Number(e.target.value) })}
                         />
                         <div className="col-span-1 flex justify-center">
@@ -695,11 +698,11 @@ export function CreateQuotationDialog({
                 </div>
               )}
               <div className="flex justify-between text-muted-foreground">
-                <span>Taxable Subtotal:</span>
+                <span>{isCompanyVatRegistered ? "Taxable Subtotal:" : "Subtotal (Non-VAT):"}</span>
                 <span className="font-mono tabular-nums">{formatMoney(taxableSubtotal)}</span>
               </div>
               <div className="flex justify-between text-muted-foreground">
-                <span>VAT:</span>
+                <span>{isCompanyVatRegistered ? "VAT (13%):" : "Tax (Non-VAT / PAN):"}</span>
                 <span className="font-mono tabular-nums">{formatMoney(totalTax)}</span>
               </div>
               <div className="flex justify-between font-bold text-sm text-foreground pt-1.5 border-t">

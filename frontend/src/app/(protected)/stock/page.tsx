@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Package, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { Package, RefreshCw, ChevronLeft, ChevronRight, ArrowLeft } from "lucide-react";
 import { useGetStockOnHandQuery } from "@/services/stock.service";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { TableSkeletonRows, TableErrorRow } from "@/components/common/table-state";
 import { WarehouseFilter } from "@/components/stock/warehouse-filter";
 import {
@@ -35,22 +37,29 @@ export default function StockPage() {
   const fmt = (n: number) => (n ?? 0).toLocaleString();
 
   return (
-    <div className="flex flex-col gap-6 p-6">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-1 flex-col space-y-6 p-4 sm:p-6 lg:p-8">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/80 pb-5 sm:pb-6">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Stock on Hand</h1>
-          <p className="text-sm text-muted-foreground">
-            Current stock levels per warehouse, item and unit.
+          <Link
+            href="/reports"
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground transition-colors group mb-1.5"
+          >
+            <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-0.5" />
+            <span>Back to Reports</span>
+          </Link>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Stock on Hand</h1>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+            Current physical and available stock quantities per warehouse, item and unit of measure.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} className="h-10 px-4 text-xs sm:text-sm shadow-xs self-start sm:self-auto">
           <RefreshCw className={`mr-2 size-4 ${isFetching ? "animate-spin" : ""}`} />
           Refresh
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-end gap-4">
-        <label className="flex h-9 items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-4 bg-card p-4 sm:p-5 rounded-xl border border-border shadow-xs">
+        <label className="flex h-10 items-center gap-2 text-xs sm:text-sm font-medium text-foreground cursor-pointer">
           <input
             type="checkbox"
             checked={inStockOnly}
@@ -58,6 +67,7 @@ export default function StockPage() {
               setInStockOnly(e.target.checked);
               setPage(0);
             }}
+            className="size-4 rounded border-input"
           />
           In stock only
         </label>
@@ -70,17 +80,18 @@ export default function StockPage() {
         />
       </div>
 
-      <div className="rounded-lg border border-border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Item</TableHead>
-              <TableHead>SKU</TableHead>
-              <TableHead>Warehouse</TableHead>
-              <TableHead>Unit</TableHead>
-              <TableHead className="text-right">On Hand</TableHead>
-              <TableHead className="text-right">Reserved</TableHead>
-              <TableHead className="text-right">Available</TableHead>
+      <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+        <Table className="min-w-[800px] text-sm">
+          <TableHeader className="bg-muted/40">
+            <TableRow className="h-11">
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4">Item</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4">SKU</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4">Warehouse</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4">Unit</TableHead>
+              <TableHead className="text-right font-semibold text-foreground text-xs uppercase tracking-wider px-4">On Hand</TableHead>
+              <TableHead className="text-right font-semibold text-foreground text-xs uppercase tracking-wider px-4">Reserved</TableHead>
+              <TableHead className="text-right font-semibold text-primary text-xs uppercase tracking-wider px-4">Available</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -115,20 +126,22 @@ export default function StockPage() {
                   key={`${row.warehouseId}-${row.itemId}-${row.unitId}`}
                   className="transition-colors hover:bg-muted/50"
                 >
-                  <TableCell className="font-medium text-foreground">{row.itemName}</TableCell>
-                  <TableCell className="font-mono text-sm text-muted-foreground">{row.sku}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {row.warehouseName}{" "}
-                    <span className="text-xs">({row.warehouseCode})</span>
+                  <TableCell className="font-semibold text-foreground py-3.5 px-4">{row.itemName}</TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground py-3.5 px-4">{row.sku}</TableCell>
+                  <TableCell className="text-muted-foreground py-3.5 px-4">
+                    <span className="font-medium text-foreground">{row.warehouseName}</span>{" "}
+                    <span className="text-xs font-mono">({row.warehouseCode})</span>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{row.unitCode}</TableCell>
-                  <TableCell className="text-right text-sm font-medium text-foreground">
+                  <TableCell className="text-muted-foreground py-3.5 px-4">
+                    <Badge variant="outline" className="text-xs px-2 py-0.5">{row.unitCode}</Badge>
+                  </TableCell>
+                  <TableCell className="text-right font-semibold text-foreground py-3.5 px-4">
                     {fmt(row.onHand)}
                   </TableCell>
-                  <TableCell className="text-right text-sm text-muted-foreground">
+                  <TableCell className="text-right text-muted-foreground py-3.5 px-4">
                     {fmt(row.reserved)}
                   </TableCell>
-                  <TableCell className="text-right text-sm font-medium text-foreground">
+                  <TableCell className="text-right font-bold text-primary py-3.5 px-4">
                     {fmt(row.available)}
                   </TableCell>
                 </TableRow>
@@ -136,6 +149,7 @@ export default function StockPage() {
             )}
           </TableBody>
         </Table>
+        </div>
 
         <div className="flex flex-col gap-3 border-t border-border bg-muted/20 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div className="text-muted-foreground">

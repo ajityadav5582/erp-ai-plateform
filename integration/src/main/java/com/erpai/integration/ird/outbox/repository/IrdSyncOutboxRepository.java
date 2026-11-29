@@ -42,7 +42,7 @@ public interface IrdSyncOutboxRepository extends JpaRepository<IrdSyncOutboxEnti
     void markSimulated(@Param("id") UUID id, @Param("responseCode") int responseCode, @Param("attemptedAt") Instant attemptedAt);
 
     @Modifying
-    @Query("UPDATE IrdSyncOutboxEntity e SET e.syncStatus = com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus.SKIPPED, e.updatedAt = CURRENT_TIMESTAMP WHERE e.id = :id")
+    @Query("UPDATE IrdSyncOutboxEntity e SET e.syncStatus = com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus.SKIPPED, e.updatedAt = current_instant() WHERE e.id = :id")
     void markSkipped(@Param("id") UUID id);
 
     @Modifying
@@ -53,8 +53,8 @@ public interface IrdSyncOutboxRepository extends JpaRepository<IrdSyncOutboxEnti
                 e.lastErrorMessage = :errorMessage,
                 e.retryCount = :retryCount,
                 e.nextRetryAt = :nextRetryAt,
-                e.lastAttemptedAt = CURRENT_TIMESTAMP,
-                e.updatedAt = CURRENT_TIMESTAMP
+                e.lastAttemptedAt = current_instant(),
+                e.updatedAt = current_instant()
             WHERE e.id = :id
             """)
     void markFailed(@Param("id") UUID id,
@@ -69,8 +69,8 @@ public interface IrdSyncOutboxRepository extends JpaRepository<IrdSyncOutboxEnti
             SET e.syncStatus = com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus.DEAD_LETTER,
                 e.lastResponseCode = :responseCode,
                 e.lastErrorMessage = :errorMessage,
-                e.lastAttemptedAt = CURRENT_TIMESTAMP,
-                e.updatedAt = CURRENT_TIMESTAMP
+                e.lastAttemptedAt = current_instant(),
+                e.updatedAt = current_instant()
             WHERE e.id = :id
             """)
     void markDeadLetter(@Param("id") UUID id, @Param("responseCode") int responseCode, @Param("errorMessage") String errorMessage);

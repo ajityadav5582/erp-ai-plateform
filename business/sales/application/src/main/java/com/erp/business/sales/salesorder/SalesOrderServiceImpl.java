@@ -5,6 +5,7 @@ import com.erp.business.inventory.interfaces.stock.StockMovementLineRequest;
 import com.erp.business.inventory.interfaces.stock.StockMovementService;
 import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
+import com.erp.business.sales.customer.CustomerCreditService;
 import com.erp.business.sales.customer.domain.Customer;
 import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
 import com.erp.business.sales.salesorder.domain.SalesOrder;
@@ -19,7 +20,7 @@ import com.erp.business.sales.salesorder.exception.SalesOrderNotFoundException;
 import com.erp.business.sales.salesorder.infrastructure.persistence.SalesOrderRepository;
 import com.erp.business.sales.salesorder.mapper.SalesOrderMapper;
 import com.erp.platform.business.context.BusinessContextAccessor;
-import com.erp.business.sales.shared.numbering.DocumentNumberService;
+import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesOrderPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
 import org.springframework.data.domain.Page;
@@ -51,19 +52,21 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     private final CustomerRepository customerRepository;
     private final ItemService itemService;
     private final SalesOrderMapper orderMapper;
-    private final DocumentNumberService documentNumberService;
+    private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
     private final StockMovementService stockMovementService;
     private final WarehouseService warehouseService;
+    private final CustomerCreditService customerCreditService;
 
     public SalesOrderServiceImpl(SalesOrderRepository orderRepository,
                                  CustomerRepository customerRepository,
                                  ItemService itemService,
                                  SalesOrderMapper orderMapper,
-                                 DocumentNumberService documentNumberService,
+                                 SalesDocumentNumberService documentNumberService,
                                  BusinessContextAccessor context,
                                  StockMovementService stockMovementService,
-                                 WarehouseService warehouseService) {
+                                 WarehouseService warehouseService,
+                                 CustomerCreditService customerCreditService) {
         this.orderRepository = orderRepository;
         this.customerRepository = customerRepository;
         this.itemService = itemService;
@@ -72,6 +75,7 @@ public class SalesOrderServiceImpl implements SalesOrderService {
         this.context = context;
         this.stockMovementService = stockMovementService;
         this.warehouseService = warehouseService;
+        this.customerCreditService = customerCreditService;
     }
 
     @Override
@@ -260,6 +264,10 @@ public class SalesOrderServiceImpl implements SalesOrderService {
             throw new IllegalStateException("Cannot confirm Sales Order " + order.getSoNumber()
                     + ": Customer '" + customer.getName() + " (" + customer.getCode() + ")' is inactive.");
         }
+
+        // Enforce customer credit limits
+        customerCreditService.validateCreditLimit(tenantId, companyId, order.getCustomerId(),
+                order.getTotalAmount(), "Sales Order " + order.getSoNumber());
 
         if (order.getLines() == null || order.getLines().isEmpty()) {
             throw new IllegalStateException("Cannot confirm Sales Order " + order.getSoNumber()

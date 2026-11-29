@@ -412,7 +412,8 @@ export function EditRoleDialog({ role, open, onOpenChange }: EditRoleDialogProps
     }
   }, [role, open, rolePermissionsData, form]);
 
-  const selectedPermissionIds = form.watch("permissionIds") || [];
+  const watchedPermissionIds = form.watch("permissionIds");
+  const selectedPermissionIds = useMemo(() => watchedPermissionIds || [], [watchedPermissionIds]);
 
   const allPermissions = useMemo(() => {
     return permissionsData?.permissions ?? [];

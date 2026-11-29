@@ -98,7 +98,7 @@ spring:
         - id: pos-service
           uri: ${POS_SERVICE_URI:http://pos-service:8086}
           predicates:
-            - Path=/api/v1/pos/**
+            - Path=/api/v1/pos/**, /ws/pos/**
           filters:
             - name: Retry
               args:
@@ -115,6 +115,21 @@ spring:
           uri: ${REPORTS_SERVICE_URI:http://reports-service:8090}
           predicates:
             - Path=/api/v1/reports/**
+          filters:
+            - name: Retry
+              args:
+                retries: 3
+                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE
+                methods: GET,POST,PUT,DELETE,PATCH
+
+        # ------------------------------------------------------------------
+        # Finance Service - General Ledger, Chart of Accounts, Vouchers,
+        # Bank Reconciliation, Financial Statements.
+        # ------------------------------------------------------------------
+        - id: finance-service
+          uri: ${FINANCE_SERVICE_URI:http://finance-service:8087}
+          predicates:
+            - Path=/api/v1/finance/**
           filters:
             - name: Retry
               args:
@@ -189,6 +204,13 @@ spring:
           filters:
             - RewritePath=/v3/api-docs/reports(/?.*), /v3/api-docs$1
 
+        - id: finance-docs
+          uri: ${FINANCE_SERVICE_URI:http://finance-service:8087}
+          predicates:
+            - Path=/v3/api-docs/finance/**, /v3/api-docs/finance
+          filters:
+            - RewritePath=/v3/api-docs/finance(/?.*), /v3/api-docs$1
+
 management:
   endpoints:
     web:
@@ -229,6 +251,8 @@ springdoc:
         url: /v3/api-docs/pos
       - name: Reports Service
         url: /v3/api-docs/reports
+      - name: Finance Service
+        url: /v3/api-docs/finance
 
 logging:
   level:

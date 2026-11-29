@@ -3,6 +3,7 @@ package com.erp.business.sales.invoice.dto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -18,8 +19,11 @@ public record CreateDirectSalesInvoiceRequest(
         @Size(max = 255, message = "Customer name must not exceed 255 characters")
         String customerName,
 
+        @Pattern(regexp = "^$|^[0-9]{9}$", message = "Customer PAN must be exactly 9 numeric digits")
         @Size(max = 16, message = "Customer PAN must not exceed 16 characters")
         String customerPanNumber,
+
+        Long branchId,
 
         Long warehouseId,
 
@@ -41,5 +45,12 @@ public record CreateDirectSalesInvoiceRequest(
         @Valid
         List<InvoiceLineRequest> lines
 ) {
+    public CreateDirectSalesInvoiceRequest(Long customerId, String customerName, String customerPanNumber,
+                                           Long warehouseId, LocalDate invoiceDate, LocalDate dueDate,
+                                           Boolean isSettled, String paymentMethod, String paymentReference,
+                                           String notes, List<InvoiceLineRequest> lines) {
+        this(customerId, customerName, customerPanNumber, null, warehouseId, invoiceDate, dueDate, isSettled,
+                paymentMethod, paymentReference, notes, lines);
+    }
 }
 

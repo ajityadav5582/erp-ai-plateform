@@ -5,6 +5,7 @@ import com.erp.business.sales.salesreturn.dto.CreateReturnRequest;
 import com.erp.business.sales.salesreturn.dto.ReturnDecisionRequest;
 import com.erp.business.sales.salesreturn.dto.SalesReturnResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -32,6 +33,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/api/v1/sales/returns")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class SalesReturnController {
 
     private static final String BASE_PATH = "/api/v1/sales/returns";

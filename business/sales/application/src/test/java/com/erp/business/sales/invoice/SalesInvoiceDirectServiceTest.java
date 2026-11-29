@@ -4,6 +4,7 @@ import com.erp.business.inventory.interfaces.item.ItemService;
 import com.erp.business.inventory.interfaces.stock.StockMovementService;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
 import com.erp.business.inventory.interfaces.tax.TaxRateService;
+import com.erp.business.sales.customer.CustomerCreditService;
 import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
 import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
@@ -15,7 +16,7 @@ import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRep
 import com.erp.business.sales.invoice.mapper.SalesInvoiceMapper;
 import com.erp.business.sales.invoice.mapper.TaxInvoiceMapper;
 import com.erp.business.sales.salesorder.SalesOrderService;
-import com.erp.business.sales.shared.numbering.DocumentNumberService;
+import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erpai.integration.ird.outbox.service.IrdOutboxService;
@@ -56,7 +57,7 @@ class SalesInvoiceDirectServiceTest {
     @Mock
     private TaxInvoiceMapper taxInvoiceMapper;
     @Mock
-    private DocumentNumberService documentNumberService;
+    private SalesDocumentNumberService documentNumberService;
     @Mock
     private BusinessContextAccessor context;
     @Mock
@@ -67,6 +68,8 @@ class SalesInvoiceDirectServiceTest {
     private IrdOutboxService irdOutboxService;
     @Mock
     private StockMovementService stockMovementService;
+    @Mock
+    private CustomerCreditService customerCreditService;
 
     private SalesInvoiceServiceImpl service;
 
@@ -84,7 +87,8 @@ class SalesInvoiceDirectServiceTest {
                 companyRepository,
                 taxRateService,
                 irdOutboxService,
-                stockMovementService
+                stockMovementService,
+                customerCreditService
         );
         lenient().when(context.getTenantId()).thenReturn(TENANT_ID);
         lenient().when(context.getCompanyId()).thenReturn(COMPANY_ID);
@@ -176,5 +180,53 @@ class SalesInvoiceDirectServiceTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.createDirectInvoice(TENANT_ID, COMPANY_ID, request))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("is below minimum selling price floor (400.00)");
+    }
+
+    @Test
+    @DisplayName("createPosInvoice sets customerCode to WALK-IN for walk-in customer and marks invoice PAID")
+    void createPosInvoice_walkIn_setsCustomerCodeAndMarksPaid() {
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(101L);
+        when(mockItem.getSku()).thenReturn("SAMOSA-01");
+        when(mockItem.getName()).thenReturn("Samosa");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(itemService.findById(101L)).thenReturn(Optional.of(mockItem));
+
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL000001-HO-083/84");
+
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> {
+            SalesInvoice invoice = inv.getArgument(0);
+            if (invoice.getId() == null) {
+                ReflectionTestUtils.setField(invoice, "id", 601L);
+            }
+            return invoice;
+        });
+
+        InvoiceLineRequest line = new InvoiceLineRequest(
+                101L, "PCS", new BigDecimal("2"), new BigDecimal("40.00"),
+                BigDecimal.ZERO, VatType.TAXABLE, new BigDecimal("13.00"), "Samosa"
+        );
+
+        com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest request =
+                new com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest(
+                        50L, null, null, "Walk-in Customer", null,
+                        LocalDate.now(), "POS order", List.of(line),
+                        BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 1L
+                );
+
+        service.createPosInvoice(TENANT_ID, COMPANY_ID, request);
+
+        ArgumentCaptor<SalesInvoice> captor = ArgumentCaptor.forClass(SalesInvoice.class);
+        verify(invoiceRepository, atLeastOnce()).save(captor.capture());
+        SalesInvoice saved = captor.getValue();
+
+        assertThat(saved.getCustomerCode()).isEqualTo("WALK-IN");
+        assertThat(saved.getCustomerName()).isEqualTo("Walk-in Customer");
+        assertThat(saved.getPosTransactionId()).isEqualTo(50L);
+        assertThat(saved.getStatus()).isEqualTo(SalesInvoiceStatus.PAID);
+        assertThat(saved.getBalanceAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(saved.getBranchId()).isEqualTo(1L);
+        verify(irdOutboxService).enqueueSalesBill(eq(TENANT_ID), eq(COMPANY_ID), eq(601L), any(), any());
     }
 }

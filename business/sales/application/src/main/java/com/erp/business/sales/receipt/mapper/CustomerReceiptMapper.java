@@ -2,7 +2,11 @@ package com.erp.business.sales.receipt.mapper;
 
 import com.erp.business.sales.receipt.domain.CustomerReceipt;
 import com.erp.business.sales.receipt.dto.CustomerReceiptResponse;
+import com.erp.business.sales.receipt.dto.ReceiptAllocationResponse;
 import org.springframework.stereotype.Component;
+
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Maps the {@link CustomerReceipt} aggregate to its read model.
@@ -11,6 +15,19 @@ import org.springframework.stereotype.Component;
 public class CustomerReceiptMapper {
 
     public CustomerReceiptResponse toResponse(CustomerReceipt receipt) {
+        List<ReceiptAllocationResponse> allocations = receipt.getAllocations() == null
+                ? Collections.emptyList()
+                : receipt.getAllocations().stream()
+                .map(a -> new ReceiptAllocationResponse(
+                        a.getId(),
+                        a.getSalesInvoiceId(),
+                        a.getInvoiceNumber(),
+                        a.getAllocatedAmount(),
+                        a.getDiscountAmount(),
+                        a.getNotes()
+                ))
+                .toList();
+
         return new CustomerReceiptResponse(
                 receipt.getId(),
                 receipt.getTenantId(),
@@ -24,6 +41,8 @@ public class CustomerReceiptMapper {
                 receipt.getCustomerCode(),
                 receipt.getCustomerName(),
                 receipt.getAmount(),
+                receipt.getUnallocatedAmount(),
+                allocations,
                 receipt.getPaymentMethod(),
                 receipt.getReceiptDate(),
                 receipt.getReference(),

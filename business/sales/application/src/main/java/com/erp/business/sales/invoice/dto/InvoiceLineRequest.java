@@ -1,6 +1,7 @@
 package com.erp.business.sales.invoice.dto;
 
 import com.erp.business.sales.invoice.domain.VatType;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -34,6 +35,7 @@ public record InvoiceLineRequest(
         BigDecimal unitPrice,
 
         @DecimalMin(value = "0", message = "Discount percentage must not be negative")
+        @DecimalMax(value = "100.00", message = "Discount percentage cannot exceed 100")
         @Digits(integer = 3, fraction = 2, message = "Discount percentage has too many digits")
         BigDecimal discountPercentage,
 

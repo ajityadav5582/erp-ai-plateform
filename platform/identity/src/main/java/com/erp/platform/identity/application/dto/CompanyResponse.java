@@ -34,6 +34,7 @@ public record CompanyResponse(
         String bankAccountNumber,
         String bankBranch,
         String qrCodeUrl,
+        java.util.List<String> enabledModules,
         CompanyStatus status
 ) {
     public static CompanyResponse from(Company company) {
@@ -65,6 +66,7 @@ public record CompanyResponse(
                 company.getBankAccountNumber(),
                 company.getBankBranch(),
                 company.getQrCodeUrl(),
+                company.getEnabledModulesList(),
                 company.getStatus()
         );
     }

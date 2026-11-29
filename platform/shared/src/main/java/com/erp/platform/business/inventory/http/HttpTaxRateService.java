@@ -54,7 +54,7 @@ public class HttpTaxRateService implements TaxRateService {
     }
 
     private TaxRate defaultVatRate(String code) {
-        if ("VAT".equalsIgnoreCase(code)) {
+        if ("VAT".equalsIgnoreCase(code) || "VAT13".equalsIgnoreCase(code) || "STANDARD".equalsIgnoreCase(code)) {
             return new TaxRate(1L, "VAT", "Value Added Tax (13%)", new BigDecimal("13.00"), "STANDARD", LocalDate.of(2000, 1, 1), null);
         }
         return new TaxRate(0L, code, code, BigDecimal.ZERO, "ZERO", LocalDate.of(2000, 1, 1), null);

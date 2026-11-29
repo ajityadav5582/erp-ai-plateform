@@ -10,6 +10,7 @@ import com.erp.business.pos.restaurant.dto.RestaurantModifierPresetDto;
 import com.erp.business.pos.restaurant.dto.TableBillSummaryResponse;
 import com.erp.business.pos.restaurant.dto.UpdatePosTableRequest;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -21,6 +22,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/pos/restaurant")
 @RequiredArgsConstructor
+@RequiresModule("POS")
 public class PosRestaurantController {
 
     private final PosTableService posTableService;
@@ -28,8 +30,8 @@ public class PosRestaurantController {
     private final BusinessContextAccessor context;
 
     @GetMapping({"/tables", "/tables/"})
-    public ResponseEntity<List<PosTable>> listTables() {
-        return ResponseEntity.ok(posTableService.listTables(context.getTenantId(), context.getCompanyId()));
+    public ResponseEntity<List<PosTable>> listTables(@RequestParam(required = false) Long branchId) {
+        return ResponseEntity.ok(posTableService.listTables(context.getTenantId(), context.getCompanyId(), branchId));
     }
 
     @PostMapping({"/tables", "/tables/"})
@@ -51,8 +53,8 @@ public class PosRestaurantController {
     }
 
     @PostMapping({"/tables/bootstrap", "/tables/bootstrap/"})
-    public ResponseEntity<List<PosTable>> bootstrapDefaultTables() {
-        return ResponseEntity.ok(posTableService.bootstrapDefaultTables(context.getTenantId(), context.getCompanyId()));
+    public ResponseEntity<List<PosTable>> bootstrapDefaultTables(@RequestParam(required = false) Long branchId) {
+        return ResponseEntity.ok(posTableService.bootstrapDefaultTables(context.getTenantId(), context.getCompanyId(), branchId));
     }
 
     @GetMapping("/tables/{tableId}/current-bill")
@@ -149,6 +151,10 @@ public class PosRestaurantController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * Placeholder endpoint for table splitting. Bill splitting is natively handled
+     * via split checkout (multi-tender/partial settle) on the POS register terminal.
+     */
     @PostMapping("/tables/{tableId}/split")
     public ResponseEntity<Void> splitTable(@PathVariable Long tableId) {
         return ResponseEntity.noContent().build();

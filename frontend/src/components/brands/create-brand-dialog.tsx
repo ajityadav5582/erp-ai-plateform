@@ -1,0 +1,156 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2, Tag } from "lucide-react";
+import { toast } from "sonner";
+import { useCreateBrandMutation } from "@/services/brand.service";
+import { getApiErrorMessage } from "@/services/error-handler";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+interface CreateBrandDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSuccess?: () => void;
+}
+
+export function CreateBrandDialog({
+  open,
+  onOpenChange,
+  onSuccess,
+}: CreateBrandDialogProps) {
+  const [createBrand, { isLoading }] = useCreateBrandMutation();
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!name.trim()) {
+      setError("Brand name is required");
+      return;
+    }
+
+    try {
+      const created = await createBrand({
+        name: name.trim(),
+        code: code.trim() || undefined,
+        description: description.trim() || undefined,
+      }).unwrap();
+
+      toast.success(`Brand "${created.name}" created successfully!`);
+      setName("");
+      setCode("");
+      setDescription("");
+      onOpenChange(false);
+      if (onSuccess) onSuccess();
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Failed to create brand"));
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Tag className="size-5" />
+            </div>
+            <div>
+              <DialogTitle className="text-base font-bold">Add New Brand</DialogTitle>
+              <DialogDescription className="text-xs">
+                Register a brand / manufacturer for your item catalog.
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4 py-2">
+          {error && (
+            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">
+              {error}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="brand-name" className="text-xs font-medium">
+              Brand Name <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="brand-name"
+              placeholder="e.g. Samsung, Dabur, Curex, Wai Wai"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={isLoading}
+              required
+              autoFocus
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="brand-code" className="text-xs font-medium text-muted-foreground">
+              Brand Code (Optional)
+            </Label>
+            <Input
+              id="brand-code"
+              placeholder="e.g. SMSG, DBR, WW"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              disabled={isLoading}
+              className="font-mono text-xs uppercase"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Short identifier used in reports and barcodes.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="brand-desc" className="text-xs font-medium text-muted-foreground">
+              Description (Optional)
+            </Label>
+            <Input
+              id="brand-desc"
+              placeholder="Additional details about the brand or manufacturer"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              disabled={isLoading}
+              className="text-xs"
+            />
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+              disabled={isLoading}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={isLoading || !name.trim()}>
+              {isLoading && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+              Create Brand
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+

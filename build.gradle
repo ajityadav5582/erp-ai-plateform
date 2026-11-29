@@ -24,6 +24,10 @@ allprojects {
 subprojects {
     apply plugin: "java-library"
 
+    base {
+        archivesName = project.path.replace(':', '-').replaceAll('^-', '')
+    }
+
     java {
         toolchain {
             languageVersion = JavaLanguageVersion.of(21)

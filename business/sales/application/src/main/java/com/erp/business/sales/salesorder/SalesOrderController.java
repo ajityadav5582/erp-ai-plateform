@@ -6,6 +6,7 @@ import com.erp.business.sales.salesorder.dto.SalesOrderDecisionRequest;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.business.sales.salesorder.dto.UpdateSalesOrderRequest;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.security.annotation.RequiresModule;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -36,6 +37,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/sales/sales-orders")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class SalesOrderController {
 
     private static final String BASE_PATH = "/api/v1/sales/sales-orders";

@@ -1,6 +1,7 @@
 package com.erp.platform.data.audit;
 
 import com.erp.platform.common.context.RequestContext;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.stereotype.Component;
 
 /**
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
  * @since 1.0.0
  */
 @Component
+@ConditionalOnMissingBean(org.springframework.data.domain.AuditorAware.class)
 public class BaseAuditorAware implements AuditorAware {
 
     @Override

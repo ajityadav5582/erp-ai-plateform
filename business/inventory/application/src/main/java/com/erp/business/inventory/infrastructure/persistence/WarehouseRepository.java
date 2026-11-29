@@ -35,7 +35,7 @@ public interface WarehouseRepository extends JpaRepository<Warehouse, Long> {
     Optional<Warehouse> findDefaultWarehouse(Long tenantId, Long companyId);
 
     @Query(nativeQuery = true,
-            value = "SELECT * FROM warehouses WHERE tenant_id = :tenantId AND company_id = :companyId FOR UPDATE")
+            value = "SELECT * FROM warehouses WHERE tenant_id = :tenantId AND company_id = :companyId ORDER BY id ASC FOR UPDATE")
     List<Warehouse> findAllForUpdate(@Param("tenantId") Long tenantId,
                                      @Param("companyId") Long companyId);
 

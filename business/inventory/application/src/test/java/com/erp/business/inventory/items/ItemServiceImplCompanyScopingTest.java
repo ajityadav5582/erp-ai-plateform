@@ -59,6 +59,10 @@ class ItemServiceImplCompanyScopingTest {
     @Mock
     private CategoryRepository categoryRepository;
     @Mock
+    private com.erp.business.inventory.infrastructure.persistence.BrandRepository brandRepository;
+    @Mock
+    private com.erp.business.inventory.infrastructure.persistence.ItemBarcodeRepository itemBarcodeRepository;
+    @Mock
     private UnitRepository unitRepository;
     @Mock
     private ItemMapper itemMapper;
@@ -71,7 +75,7 @@ class ItemServiceImplCompanyScopingTest {
 
     @BeforeEach
     void setUp() {
-        service = new ItemServiceImpl(itemRepository, categoryRepository, unitRepository, itemMapper, stockMovementService, stockMovementRepository);
+        service = new ItemServiceImpl(itemRepository, categoryRepository, brandRepository, itemBarcodeRepository, unitRepository, itemMapper, stockMovementService, stockMovementRepository);
     }
 
     @Test
@@ -115,9 +119,8 @@ class ItemServiceImplCompanyScopingTest {
                 .thenReturn(true);
 
         UpdateItemRequest requestWithTrackingChange = new UpdateItemRequest(
-                null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 false, // attempting to turn off inventory tracking
                 null, null, null, null, null, null, null, null, null
         );
@@ -248,7 +251,7 @@ class ItemServiceImplCompanyScopingTest {
 
         CreateItemRequest request = new CreateItemRequest(
                 "SKU-OPEN-1", "BAR-01", "HS-1", "English Item", "Nepali Item",
-                "Desc En", "Desc Np", null, 12L, com.erp.business.inventory.domain.ItemType.GOODS,
+                "Desc En", "Desc Np", null, null, null, null, false, false, 0, null, 12L, com.erp.business.inventory.domain.ItemType.GOODS,
                 TaxabilityType.TAXABLE, BigDecimal.valueOf(13), com.erp.business.inventory.domain.ExciseType.NONE,
                 null, null, BigDecimal.valueOf(150), null, null, null, null, null, BigDecimal.valueOf(160),
                 false, true, false, false, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
@@ -270,21 +273,18 @@ class ItemServiceImplCompanyScopingTest {
                 null, null, null,
                 "Renamed",
                 null, null, null,
-                null, null,
-                null, null, null,
-                null, null, null,
-                null, null, null, null, null,
-                null, null,
+                null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null,
-                null, null, null, null);
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null);
     }
 
     private static CreateItemRequest createRequest() {
         return new CreateItemRequest(
                 "sku-1", null, null,
                 "Widget", null, null, null,
-                null, 1L,
-                null, null, null,
+                null, null, null, null, null, null, null, null,
+                1L, null, null, null,
                 null, null, null,
                 new BigDecimal("100.00"),
                 null, null, null, null,

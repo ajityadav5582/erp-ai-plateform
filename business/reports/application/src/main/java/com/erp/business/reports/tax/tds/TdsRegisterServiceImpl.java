@@ -1,0 +1,271 @@
+package com.erp.business.reports.tax.tds;
+
+import com.erp.platform.common.nepali.date.NepaliDate;
+import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+@Slf4j
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class TdsRegisterServiceImpl implements TdsRegisterService {
+
+    private final JdbcTemplate jdbc;
+
+    private static final int MONEY_SCALE = 2;
+    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+
+    private static final String[] NEPALI_MONTH_NAMES = {
+            "", "बैशाख (Baisakh)", "जेठ (Jestha)", "असार (Ashadh)", "साउन (Shrawan)",
+            "भदौ (Bhadra)", "असोज (Ashwin)", "कात्तिक (Kartik)", "मंसिर (Mangsir)",
+            "पुस (Poush)", "माघ (Magh)", "फागुन (Falgun)", "चैत (Chaitra)"
+    };
+
+    @Override
+    public TdsRegisterResponse generateReport(
+            Long tenantId,
+            Long companyId,
+            Long fiscalYearId,
+            Integer nepaliMonth,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Long supplierId) {
+
+        String companyName = "Company";
+        String companyPan = "—";
+        try {
+            List<Map<String, Object>> comp = jdbc.queryForList(
+                    "SELECT company_name, pan_number FROM companies WHERE company_id = ? AND tenant_id = ?",
+                    companyId, tenantId);
+            if (!comp.isEmpty()) {
+                companyName = str(comp.get(0).get("company_name"));
+                companyPan = str(comp.get(0).get("pan_number"));
+            }
+        } catch (Exception e) {
+            log.warn("Could not load company info for TDS register: {}", e.getMessage());
+        }
+
+        String fiscalYearCode = "All";
+
+        if (fiscalYearId != null) {
+            try {
+                List<Map<String, Object>> fy = jdbc.queryForList(
+                        "SELECT code FROM company_fiscal_years WHERE id = ? AND tenant_id = ?",
+                        fiscalYearId, tenantId);
+                if (!fy.isEmpty()) {
+                    fiscalYearCode = str(fy.get(0).get("code"));
+                }
+            } catch (Exception e) {
+                log.warn("Could not resolve fiscal year code for TDS register: {}", e.getMessage());
+            }
+        }
+
+        StringBuilder sql = new StringBuilder("""
+            SELECT pi.id, pi.invoice_number, pi.invoice_date,
+                   pi.supplier_id, pi.supplier_code, pi.supplier_name, pi.supplier_vat_number,
+                   pi.subtotal_amount, pi.tax_amount, pi.total_amount,
+                   pi.is_tds_applicable, pi.tds_rate, pi.tds_amount, pi.net_payable_amount,
+                   pi.status
+            FROM purchase_invoices pi
+            WHERE pi.tenant_id = ? AND pi.company_id = ?
+              AND (pi.is_tds_applicable = TRUE OR pi.tds_amount > 0)
+              AND pi.status != 'CANCELLED'
+        """);
+
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+        params.add(companyId);
+
+        if (fiscalYearId != null) {
+            sql.append(" AND pi.fiscal_year_id = ?");
+            params.add(fiscalYearId);
+        }
+
+        if (supplierId != null) {
+            sql.append(" AND pi.supplier_id = ?");
+            params.add(supplierId);
+        }
+
+        if (fromDate != null) {
+            sql.append(" AND pi.invoice_date >= ?");
+            params.add(Date.valueOf(fromDate));
+        }
+
+        if (toDate != null) {
+            sql.append(" AND pi.invoice_date <= ?");
+            params.add(Date.valueOf(toDate));
+        }
+
+        sql.append(" ORDER BY pi.invoice_date ASC, pi.id ASC");
+
+        List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), params.toArray());
+
+        BigDecimal totalTaxableBase = ZERO;
+        BigDecimal totalVat = ZERO;
+        BigDecimal totalGross = ZERO;
+        BigDecimal totalTds = ZERO;
+        BigDecimal totalNetPayable = ZERO;
+
+        Map<String, SectionSummaryAccumulator> summaryMap = new LinkedHashMap<>();
+        List<TdsRegisterResponse.TdsRegisterRow> entries = new ArrayList<>();
+
+        for (Map<String, Object> r : rows) {
+            Long invId = ((Number) r.get("id")).longValue();
+            String invNum = str(r.get("invoice_number"));
+            LocalDate invDate = ((Date) r.get("invoice_date")).toLocalDate();
+            String invDateNp = NepaliDateConverter.format(invDate);
+
+            // Month filtering if specified
+            if (nepaliMonth != null && nepaliMonth >= 1 && nepaliMonth <= 12) {
+                try {
+                    NepaliDate nd = NepaliDateConverter.fromAd(invDate);
+                    if (nd.month() != nepaliMonth) {
+                        continue;
+                    }
+                } catch (Exception ignored) {
+                    continue;
+                }
+            }
+
+            Long sId = r.get("supplier_id") != null ? ((Number) r.get("supplier_id")).longValue() : null;
+            String sCode = str(r.get("supplier_code"));
+            String sName = str(r.get("supplier_name"));
+            String sPan = r.get("supplier_vat_number") != null ? str(r.get("supplier_vat_number")) : "—";
+
+            BigDecimal base = dec(r.get("subtotal_amount"));
+            BigDecimal vat = dec(r.get("tax_amount"));
+            BigDecimal gross = dec(r.get("total_amount"));
+            BigDecimal tdsRate = dec(r.get("tds_rate"));
+            BigDecimal tdsAmt = dec(r.get("tds_amount"));
+            BigDecimal netPay = r.get("net_payable_amount") != null ? dec(r.get("net_payable_amount")) : gross.subtract(tdsAmt);
+            String status = str(r.get("status"));
+
+            String sectionCode = resolveTdsSectionCode(tdsRate);
+            String sectionName = resolveTdsSectionName(tdsRate);
+
+            totalTaxableBase = totalTaxableBase.add(base);
+            totalVat = totalVat.add(vat);
+            totalGross = totalGross.add(gross);
+            totalTds = totalTds.add(tdsAmt);
+            totalNetPayable = totalNetPayable.add(netPay);
+
+            // Accumulate section breakdown
+            SectionSummaryAccumulator acc = summaryMap.computeIfAbsent(
+                    sectionCode + "_" + tdsRate.stripTrailingZeros().toPlainString(),
+                    k -> new SectionSummaryAccumulator(sectionCode, sectionName, tdsRate)
+            );
+            acc.totalTaxableBase = acc.totalTaxableBase.add(base);
+            acc.totalTdsAmount = acc.totalTdsAmount.add(tdsAmt);
+            acc.count++;
+
+            entries.add(new TdsRegisterResponse.TdsRegisterRow(
+                    invId, invNum, invDate, invDateNp,
+                    sId, sCode, sName, sPan,
+                    sectionName, tdsRate,
+                    base, vat, gross, tdsAmt, netPay, status
+            ));
+        }
+
+        List<TdsRegisterResponse.TdsSectionSummary> sectionSummaries = new ArrayList<>();
+        for (SectionSummaryAccumulator acc : summaryMap.values()) {
+            sectionSummaries.add(new TdsRegisterResponse.TdsSectionSummary(
+                    acc.section,
+                    acc.sectionName,
+                    acc.rate,
+                    acc.totalTaxableBase.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                    acc.totalTdsAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                    acc.count
+            ));
+        }
+
+        String monthName = (nepaliMonth != null && nepaliMonth >= 1 && nepaliMonth <= 12)
+                ? NEPALI_MONTH_NAMES[nepaliMonth]
+                : "All Months";
+
+        return new TdsRegisterResponse(
+                companyName,
+                companyPan,
+                fiscalYearCode,
+                nepaliMonth,
+                monthName,
+                fromDate,
+                toDate,
+                entries,
+                totalTaxableBase.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                totalVat.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                totalGross.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                totalTds.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                totalNetPayable.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                sectionSummaries,
+                entries.size()
+        );
+    }
+
+    private String resolveTdsSectionCode(BigDecimal rate) {
+        if (rate.compareTo(new BigDecimal("10.00")) == 0) {
+            return "SEC_88_RENT";
+        } else if (rate.compareTo(new BigDecimal("15.00")) == 0) {
+            return "SEC_88_CONSULTANCY";
+        } else if (rate.compareTo(new BigDecimal("1.50")) == 0) {
+            return "SEC_88_89_CONTRACT";
+        } else {
+            return "SEC_88_OTHER";
+        }
+    }
+
+    private String resolveTdsSectionName(BigDecimal rate) {
+        if (rate.compareTo(new BigDecimal("10.00")) == 0) {
+            return "Sec 88 - House Rent (घर बहाल कर)";
+        } else if (rate.compareTo(new BigDecimal("15.00")) == 0) {
+            return "Sec 88 - Consultancy / Technical Services (परामर्श तथा सेवा)";
+        } else if (rate.compareTo(new BigDecimal("1.50")) == 0) {
+            return "Sec 88/89 - Contract & Supply / Services (ठेक्का तथा सेवा)";
+        } else {
+            return "Sec 88 - Other Withholding (अन्य कर कट्टी " + rate + "%)";
+        }
+    }
+
+    private static class SectionSummaryAccumulator {
+        final String section;
+        final String sectionName;
+        final BigDecimal rate;
+        BigDecimal totalTaxableBase = ZERO;
+        BigDecimal totalTdsAmount = ZERO;
+        int count = 0;
+
+        SectionSummaryAccumulator(String section, String sectionName, BigDecimal rate) {
+            this.section = section;
+            this.sectionName = sectionName;
+            this.rate = rate;
+        }
+    }
+
+    private String str(Object val) {
+        return val != null ? val.toString().trim() : "";
+    }
+
+    private BigDecimal dec(Object val) {
+        if (val == null) return ZERO;
+        if (val instanceof BigDecimal b) return b.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        if (val instanceof Number n) return BigDecimal.valueOf(n.doubleValue()).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        try {
+            return new BigDecimal(val.toString()).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        } catch (Exception ignored) {
+            return ZERO;
+        }
+    }
+}

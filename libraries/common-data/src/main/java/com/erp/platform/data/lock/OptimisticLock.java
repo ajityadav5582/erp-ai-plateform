@@ -4,7 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
 import jakarta.persistence.PrePersist;
-import org.springframework.data.annotation.Version;
+import jakarta.persistence.Version;
 
 import java.io.Serializable;
 

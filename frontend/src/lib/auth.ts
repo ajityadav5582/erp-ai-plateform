@@ -2,17 +2,47 @@
  * Authentication utility functions.
  *
  * Provides helpers for managing authentication state in the browser,
- * including token storage, retrieval, and cleanup.
+ * including token storage (dual cookie + localStorage persistence),
+ * retrieval, and cleanup.
  */
+
+const STORAGE_ACCESS_TOKEN_KEY = "erpai.access_token";
+const STORAGE_REFRESH_TOKEN_KEY = "erpai.refresh_token";
+const STORAGE_TENANT_ID_KEY = "erpai.tenant_id";
+
+function readStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Quota exceeded or private browsing mode
+  }
+}
+
+function removeStorage(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore
+  }
+}
 
 /**
  * Reads a single cookie value by name.
  *
  * Cookie values may legitimately contain `=` (base64 padding, and JWT segments
- * produced by some encoders). The previous implementation used
- * `split("=")[1]`, which silently truncated such values and produced a
- * corrupt token that the server rejected — logging the user out on refresh.
- * Splitting on the first `=` only, and URL-decoding, fixes both cases.
+ * produced by some encoders). Splitting on the first `=` only, and URL-decoding,
+ * handles both standard and padded values.
  */
 function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
@@ -35,24 +65,24 @@ function readCookie(name: string): string | null {
 }
 
 /**
- * Retrieves the access token from cookies.
+ * Retrieves the access token from cookies or localStorage fallback.
  */
 export function getAccessToken(): string | null {
-  return readCookie("access_token");
+  return readCookie("access_token") ?? readStorage(STORAGE_ACCESS_TOKEN_KEY);
 }
 
 /**
- * Retrieves the refresh token from cookies.
+ * Retrieves the refresh token from cookies or localStorage fallback.
  */
 export function getRefreshToken(): string | null {
-  return readCookie("refresh_token");
+  return readCookie("refresh_token") ?? readStorage(STORAGE_REFRESH_TOKEN_KEY);
 }
 
 /**
- * Retrieves the tenant ID from cookies.
+ * Retrieves the tenant ID from cookies or localStorage fallback.
  */
 export function getTenantId(): string | null {
-  return readCookie("tenant_id");
+  return readCookie("tenant_id") ?? readStorage(STORAGE_TENANT_ID_KEY);
 }
 
 /**
@@ -63,19 +93,20 @@ export function isAuthenticated(): boolean {
 }
 
 /**
- * Clears all authentication cookies.
- *
- * Each cookie is expired individually so that a cookie written with the
- * `Secure` attribute in production is still matched and removed.
+ * Clears all authentication cookies and storage keys.
  */
 export function clearAuthCookies(): void {
-  if (typeof document === "undefined") return;
-
-  const secure =
-    process.env.NODE_ENV === "production" ? "; Secure" : "";
-  for (const name of ["access_token", "refresh_token", "tenant_id"]) {
-    document.cookie = `${name}=; path=/; max-age=0; SameSite=Strict${secure}`;
+  if (typeof document !== "undefined") {
+    const secure =
+      process.env.NODE_ENV === "production" ? "; Secure" : "";
+    for (const name of ["access_token", "refresh_token", "tenant_id"]) {
+      document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax${secure}`;
+    }
   }
+
+  removeStorage(STORAGE_ACCESS_TOKEN_KEY);
+  removeStorage(STORAGE_REFRESH_TOKEN_KEY);
+  removeStorage(STORAGE_TENANT_ID_KEY);
 }
 
 /**
@@ -89,10 +120,7 @@ export interface SetAuthCookiesOptions {
 }
 
 /**
- * Sets authentication cookies.
- *
- * Note: In production, httpOnly cookies should be set by the server.
- * This function is provided for development/testing purposes.
+ * Sets authentication tokens across cookies and localStorage.
  */
 export function setAuthCookies(
   accessToken: string,
@@ -100,16 +128,20 @@ export function setAuthCookies(
   tenantId: string,
   options?: SetAuthCookiesOptions
 ): void {
-  if (typeof document === "undefined") return;
+  if (typeof document !== "undefined") {
+    const isProduction = process.env.NODE_ENV === "production";
+    const secure = isProduction ? "; Secure" : "";
+    const sameSite = "; SameSite=Lax";
 
-  const isProduction = process.env.NODE_ENV === "production";
-  const secure = isProduction ? "; Secure" : "";
-  const sameSite = "; SameSite=Strict";
+    const accessTokenMaxAge = options?.accessTokenMaxAge ?? 900;
+    const refreshTokenMaxAge = options?.refreshTokenMaxAge ?? 604800;
 
-  const accessTokenMaxAge = options?.accessTokenMaxAge ?? 900;
-  const refreshTokenMaxAge = options?.refreshTokenMaxAge ?? 604800;
+    document.cookie = `access_token=${accessToken}; path=/; max-age=${accessTokenMaxAge}${secure}${sameSite}`;
+    document.cookie = `refresh_token=${refreshToken}; path=/; max-age=${refreshTokenMaxAge}${secure}${sameSite}`;
+    document.cookie = `tenant_id=${tenantId}; path=/; max-age=${refreshTokenMaxAge}${secure}${sameSite}`;
+  }
 
-  document.cookie = `access_token=${accessToken}; path=/; max-age=${accessTokenMaxAge}${secure}${sameSite}`;
-  document.cookie = `refresh_token=${refreshToken}; path=/; max-age=${refreshTokenMaxAge}${secure}${sameSite}`;
-  document.cookie = `tenant_id=${tenantId}; path=/; max-age=${refreshTokenMaxAge}${secure}${sameSite}`;
+  writeStorage(STORAGE_ACCESS_TOKEN_KEY, accessToken);
+  writeStorage(STORAGE_REFRESH_TOKEN_KEY, refreshToken);
+  writeStorage(STORAGE_TENANT_ID_KEY, tenantId);
 }

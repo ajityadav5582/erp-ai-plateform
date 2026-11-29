@@ -28,6 +28,13 @@ public record UpdateItemRequest(
         String descriptionNp,
 
         Long categoryId,
+        Long brandId,
+        String genericName,
+        String rackLocation,
+        Boolean isPrescriptionRequired,
+        Boolean isSerialTracked,
+        Integer warrantyMonths,
+        java.util.List<String> additionalBarcodes,
         Long uomId,
 
         ItemType itemType,

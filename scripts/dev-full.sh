@@ -7,6 +7,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+echo "=== 0. Stop any existing backend services ==="
+./scripts/stop-services.sh 2>/dev/null || true
+
 echo "=== 1. Clean build all modules ==="
 ./gradlew clean build -x test
 

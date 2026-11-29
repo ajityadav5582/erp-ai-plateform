@@ -9,6 +9,7 @@ import java.math.BigDecimal;
  */
 public record TaxInvoiceLineView(
         Integer lineNumber,
+        String hsCode,
         String itemCode,
         String itemName,
         String uomCode,

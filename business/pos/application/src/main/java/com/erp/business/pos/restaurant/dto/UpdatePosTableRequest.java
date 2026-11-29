@@ -11,7 +11,11 @@ public record UpdatePosTableRequest(
         Integer capacity,
 
         @Size(max = 50, message = "Section must not exceed 50 characters")
-        String section
-) {
-}
+        String section,
 
+        Long branchId
+) {
+    public UpdatePosTableRequest(String tableNumber, Integer capacity, String section) {
+        this(tableNumber, capacity, section, null);
+    }
+}

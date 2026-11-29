@@ -18,15 +18,28 @@ import com.erp.business.sales.salesreturn.exception.SalesReturnNotFoundException
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.business.sales.salesreturn.mapper.SalesReturnMapper;
 import com.erp.platform.business.context.BusinessContextAccessor;
-import com.erp.business.sales.shared.numbering.DocumentNumberService;
+import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesReturnPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.erp.platform.shared.event.SalesReturnPostedEvent;
+import com.erp.business.sales.salesreturn.domain.SalesReturnLine;
 
 import java.time.Instant;
+import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
+import com.erp.business.sales.invoice.domain.SalesInvoice;
+import com.erp.business.sales.receipt.infrastructure.persistence.CustomerReceiptRepository;
+import com.erp.business.sales.receipt.domain.CustomerReceipt;
+import com.erp.business.sales.receipt.domain.PaymentMethod;
+import com.erp.business.sales.receipt.domain.ReceiptStatus;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -39,6 +52,7 @@ import java.util.List;
  */
 @Service
 @Transactional
+@Slf4j
 public class SalesReturnServiceImpl implements SalesReturnService {
 
     private static final String DOCUMENT_TYPE = "SALES_RETURN";
@@ -50,18 +64,58 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     private final ItemService itemService;
     private final StockMovementService stockMovementService;
     private final SalesReturnMapper returnMapper;
-    private final DocumentNumberService documentNumberService;
+    private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
     private final com.erpai.integration.ird.outbox.service.IrdOutboxService irdOutboxService;
+    private final SalesInvoiceRepository invoiceRepository;
+    private final CustomerReceiptRepository customerReceiptRepository;
+    private final ApplicationEventPublisher eventPublisher;
+    private final JdbcTemplate jdbcTemplate;
 
     public SalesReturnServiceImpl(SalesReturnRepository returnRepository,
                                    SalesInvoiceService salesInvoiceService,
                                    ItemService itemService,
                                    StockMovementService stockMovementService,
                                    SalesReturnMapper returnMapper,
-                                   DocumentNumberService documentNumberService,
+                                   SalesDocumentNumberService documentNumberService,
                                    BusinessContextAccessor context,
-                                   com.erpai.integration.ird.outbox.service.IrdOutboxService irdOutboxService) {
+                                   com.erpai.integration.ird.outbox.service.IrdOutboxService irdOutboxService,
+                                   SalesInvoiceRepository invoiceRepository,
+                                   CustomerReceiptRepository customerReceiptRepository) {
+        this(returnRepository, salesInvoiceService, itemService, stockMovementService,
+                returnMapper, documentNumberService, context, irdOutboxService,
+                invoiceRepository, customerReceiptRepository, null, null);
+    }
+
+    public SalesReturnServiceImpl(SalesReturnRepository returnRepository,
+                                   SalesInvoiceService salesInvoiceService,
+                                   ItemService itemService,
+                                   StockMovementService stockMovementService,
+                                   SalesReturnMapper returnMapper,
+                                   SalesDocumentNumberService documentNumberService,
+                                   BusinessContextAccessor context,
+                                   com.erpai.integration.ird.outbox.service.IrdOutboxService irdOutboxService,
+                                   SalesInvoiceRepository invoiceRepository,
+                                   CustomerReceiptRepository customerReceiptRepository,
+                                   ApplicationEventPublisher eventPublisher) {
+        this(returnRepository, salesInvoiceService, itemService, stockMovementService,
+                returnMapper, documentNumberService, context, irdOutboxService,
+                invoiceRepository, customerReceiptRepository, eventPublisher, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SalesReturnServiceImpl(SalesReturnRepository returnRepository,
+                                   SalesInvoiceService salesInvoiceService,
+                                   ItemService itemService,
+                                   StockMovementService stockMovementService,
+                                   SalesReturnMapper returnMapper,
+                                   SalesDocumentNumberService documentNumberService,
+                                   BusinessContextAccessor context,
+                                   com.erpai.integration.ird.outbox.service.IrdOutboxService irdOutboxService,
+                                   SalesInvoiceRepository invoiceRepository,
+                                   CustomerReceiptRepository customerReceiptRepository,
+                                   ApplicationEventPublisher eventPublisher,
+                                   @org.springframework.beans.factory.annotation.Autowired(required = false) JdbcTemplate jdbcTemplate) {
         this.returnRepository = returnRepository;
         this.salesInvoiceService = salesInvoiceService;
         this.itemService = itemService;
@@ -70,6 +124,10 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         this.documentNumberService = documentNumberService;
         this.context = context;
         this.irdOutboxService = irdOutboxService;
+        this.invoiceRepository = invoiceRepository;
+        this.customerReceiptRepository = customerReceiptRepository;
+        this.eventPublisher = eventPublisher;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Override
@@ -114,10 +172,16 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             }
         }
 
-        String periodKey = context.findFiscalYearId() != null
-                ? "FY" + context.findFiscalYearId() : "CY" + request.returnDate().getYear();
-        String creditNoteNumber = documentNumberService.nextNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
+        Long branchId = invoice.branchId();
+        Long fiscalYearId = invoice.fiscalYearId() != null ? invoice.fiscalYearId() : context.findFiscalYearId();
+        String branchCode = resolveBranchCode(tenantId, companyId, branchId);
+        String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
+        String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
+        if (periodKey.length() > 20) {
+            periodKey = periodKey.substring(0, 20);
+        }
+        String creditNoteNumber = documentNumberService.nextFormattedNumber(
+                tenantId, companyId, DOCUMENT_TYPE, periodKey, "SR", branchCode, fiscalYearCode, 6);
 
         SalesReturn salesReturn = SalesReturn.draft(
                 creditNoteNumber, invoice.id(), invoice.invoiceNumber(),
@@ -129,7 +193,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
 
         int lineNumber = 1;
         for (ReturnLineRequest lineRequest : request.lines()) {
-            salesReturn.addLine(buildLine(lineNumber++, lineRequest));
+            salesReturn.addLine(buildLine(lineNumber++, lineRequest, invoice.isTaxInvoice()));
         }
 
         return returnMapper.toResponse(returnRepository.save(salesReturn));
@@ -193,8 +257,45 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         SalesReturn salesReturn = loadReturn(tenantId, companyId, id);
         salesReturn.post(currentUser());
         SalesReturn saved = returnRepository.save(salesReturn);
+
+        // Deduct receivable balance on source invoice
+        SalesInvoice invoice = invoiceRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, salesReturn.getInvoiceId())
+                .orElse(null);
+        if (invoice != null) {
+            BigDecimal previousBalance = invoice.getBalanceAmount();
+            BigDecimal creditNoteTotal = salesReturn.getTotalAmount();
+            invoice.recordCreditNote(creditNoteTotal);
+            invoiceRepository.save(invoice);
+
+            // If the credit note exceeds the outstanding invoice balance,
+            // book the excess amount as an unallocated advance credit for the customer
+            BigDecimal excess = creditNoteTotal.subtract(previousBalance);
+            if (excess.compareTo(BigDecimal.ZERO) > 0) {
+                String advReceiptNumber = "ADV-CN-" + salesReturn.getCreditNoteNumber();
+                CustomerReceipt advanceCredit = CustomerReceipt.builder()
+                        .receiptNumber(advReceiptNumber)
+                        .receiptDate(salesReturn.getReturnDate() != null ? salesReturn.getReturnDate() : LocalDate.now())
+                        .customerId(salesReturn.getCustomerId())
+                        .customerCode(salesReturn.getCustomerCode())
+                        .customerName(salesReturn.getCustomerName())
+                        .amount(excess)
+                        .unallocatedAmount(excess)
+                        .paymentMethod(PaymentMethod.OTHER)
+                        .reference("CN-" + salesReturn.getCreditNoteNumber())
+                        .status(ReceiptStatus.POSTED)
+                        .notes("Automatic Credit Note advance credit from Sales Return " + salesReturn.getCreditNoteNumber()
+                                + " exceeding settled invoice " + invoice.getInvoiceNumber())
+                        .postedAt(Instant.now())
+                        .postedBy(currentUser())
+                        .build();
+                advanceCredit.assignScope(tenantId, companyId);
+                customerReceiptRepository.save(advanceCredit);
+            }
+        }
+
         // Restock the returned goods (an inbound movement), idempotent by reference.
         stockMovementService.postReceipt(buildStockRequest(saved));
+        publishReturnEvent(saved);
         return returnMapper.toResponse(saved);
     }
 
@@ -237,8 +338,23 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         salesReturn.cancel(currentUser(), request.reason());
         SalesReturn saved = returnRepository.save(salesReturn);
 
-        // Reverse the inbound stock movement if it was posted.
         if (wasPosted) {
+            // Reverse invoice balance adjustment
+            invoiceRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, salesReturn.getInvoiceId())
+                    .ifPresent(inv -> {
+                        inv.reverseCreditNote(salesReturn.getTotalAmount());
+                        invoiceRepository.save(inv);
+                    });
+
+            // Cancel any customer advance credit generated by this credit note
+            customerReceiptRepository.findByTenantIdAndCompanyIdAndReceiptNumber(
+                    tenantId, companyId, "ADV-CN-" + salesReturn.getCreditNoteNumber())
+                    .ifPresent(cr -> {
+                        cr.cancel(currentUser(), "Sales return " + salesReturn.getCreditNoteNumber() + " was cancelled");
+                        customerReceiptRepository.save(cr);
+                    });
+
+            // Reverse the inbound stock movement if it was posted.
             stockMovementService.reverseReceipt(buildStockRequest(saved));
         }
         return returnMapper.toResponse(saved);
@@ -251,14 +367,36 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     }
 
     private SalesReturnLine buildLine(int lineNumber, ReturnLineRequest request) {
+        return buildLine(lineNumber, request, true);
+    }
+
+    private SalesReturnLine buildLine(int lineNumber, ReturnLineRequest request, boolean isTaxInvoice) {
         ItemService.ItemResponse item = itemService.findById(request.itemId())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Item not found with ID: " + request.itemId()));
-        VatType vatType = request.vatType() != null ? request.vatType() : VatType.TAXABLE;
+        VatType vatType = request.vatType();
+        if (vatType == null) {
+            String itemTax = item.getTaxabilityType();
+            if (itemTax != null) {
+                vatType = switch (itemTax.toUpperCase()) {
+                    case "EXEMPT" -> VatType.EXEMPT;
+                    case "ZERO_RATED" -> VatType.ZERO_RATED;
+                    case "EXPORT" -> VatType.EXPORT;
+                    default -> VatType.TAXABLE;
+                };
+            } else {
+                vatType = VatType.TAXABLE;
+            }
+        }
+        BigDecimal vatRate = request.vatRate();
+        if (!isTaxInvoice || vatType != VatType.TAXABLE) {
+            vatType = VatType.EXEMPT;
+            vatRate = BigDecimal.ZERO;
+        }
         return SalesReturnLine.create(
                 lineNumber, item.getId(), item.getSku(), item.getName(),
                 request.uomCode(), request.quantity(), request.unitPrice(),
-                vatType, request.vatRate(), request.description());
+                vatType, vatRate, request.description());
     }
 
     private StockReceiptRequest buildStockRequest(SalesReturn salesReturn) {
@@ -273,5 +411,131 @@ public class SalesReturnServiceImpl implements SalesReturnService {
 
     private String currentUser() {
         return context.getUserId();
+    }
+
+    private void publishReturnEvent(SalesReturn sr) {
+        if (eventPublisher == null || sr == null) return;
+        try {
+            BigDecimal taxable = BigDecimal.ZERO;
+            BigDecimal nonTaxable = BigDecimal.ZERO;
+            if (sr.getLines() != null) {
+                for (SalesReturnLine line : sr.getLines()) {
+                    if (line.getVatRate() != null && line.getVatRate().compareTo(BigDecimal.ZERO) > 0) {
+                        taxable = taxable.add(line.getLineAmount() != null ? line.getLineAmount() : BigDecimal.ZERO);
+                    } else {
+                        nonTaxable = nonTaxable.add(line.getLineAmount() != null ? line.getLineAmount() : BigDecimal.ZERO);
+                    }
+                }
+            }
+            if (taxable.signum() == 0 && nonTaxable.signum() == 0 && sr.getSubtotalAmount() != null) {
+                if (sr.getVatAmount() != null && sr.getVatAmount().signum() > 0) {
+                    taxable = sr.getSubtotalAmount();
+                } else {
+                    nonTaxable = sr.getSubtotalAmount();
+                }
+            }
+
+            eventPublisher.publishEvent(new SalesReturnPostedEvent(
+                    sr.getTenantId(),
+                    sr.getCompanyId(),
+                    sr.getId(),
+                    sr.getCreditNoteNumber(),
+                    sr.getInvoiceId(),
+                    sr.getInvoiceNumber(),
+                    sr.getReturnDate(),
+                    sr.getCustomerId(),
+                    sr.getCustomerCode(),
+                    sr.getCustomerName(),
+                    taxable,
+                    nonTaxable,
+                    sr.getVatAmount(),
+                    sr.getTotalAmount(),
+                    sr.getReason(),
+                    Instant.now(),
+                    currentUser()
+            ));
+        } catch (Exception ex) {
+            log.error("Failed to publish SalesReturnPostedEvent for credit note {}", sr.getCreditNoteNumber(), ex);
+        }
+    }
+
+    private String resolveBranchCode(Long tenantId, Long companyId, Long branchId) {
+        if (branchId == null || jdbcTemplate == null) {
+            return "HO";
+        }
+        try {
+            List<String> codes = jdbcTemplate.query(
+                    "SELECT branch_code FROM branches WHERE id = ?",
+                    (rs, rowNum) -> rs.getString("branch_code"),
+                    branchId
+            );
+            if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
+                return codes.get(0).trim().toUpperCase();
+            }
+        } catch (Exception ignored) {
+        }
+        return "HO";
+    }
+
+    private String resolveFiscalYearCode(Long companyId, Long fiscalYearId) {
+        if (jdbcTemplate != null) {
+            if (fiscalYearId != null) {
+                try {
+                    List<String> codes = jdbcTemplate.query(
+                            "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.id = ?",
+                            (rs, rowNum) -> rs.getString("code"),
+                            fiscalYearId
+                    );
+                    if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
+                        return formatFiscalYearForInvoice(codes.get(0));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                List<String> codes = jdbcTemplate.query(
+                        "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.company_id = ? AND cfy.is_active = true LIMIT 1",
+                        (rs, rowNum) -> rs.getString("code"),
+                        companyId
+                );
+                if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
+                    return formatFiscalYearForInvoice(codes.get(0));
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                List<String> codes = jdbcTemplate.query(
+                        "SELECT code FROM master_fiscal_years WHERE is_active = true ORDER BY display_order DESC LIMIT 1",
+                        (rs, rowNum) -> rs.getString("code")
+                );
+                if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
+                    return formatFiscalYearForInvoice(codes.get(0));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return "081/82";
+    }
+
+    private String formatFiscalYearForInvoice(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "081/82";
+        }
+        String cleaned = raw.trim().replace("-", "/");
+        if (cleaned.startsWith("20") && cleaned.length() == 7 && cleaned.charAt(4) == '/') {
+            return "0" + cleaned.substring(2);
+        }
+        if (cleaned.contains("/")) {
+            String[] parts = cleaned.split("/");
+            if (parts.length == 2) {
+                String p1 = parts[0].replaceAll("[^0-9]", "");
+                String p2 = parts[1].replaceAll("[^0-9]", "");
+                if (p1.length() >= 2 && p2.length() >= 2) {
+                    String y1 = p1.length() == 4 ? p1.substring(1) : (p1.length() == 2 ? "0" + p1 : p1);
+                    return y1 + "/" + (p2.length() > 2 ? p2.substring(p2.length() - 2) : p2);
+                }
+            }
+        }
+        return cleaned;
     }
 }

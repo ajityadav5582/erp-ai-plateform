@@ -6,7 +6,10 @@ import com.erp.business.pos.pricing.ResolvedPrice;
 import com.erp.business.pos.scan.dto.ScannedItemResponse;
 import com.erp.business.pos.scan.exception.ItemNotScannableException;
 import com.erp.business.pos.shared.security.PosScanPermissions;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.security.annotation.RequiresPermission;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,10 +24,21 @@ public class PosItemLookupServiceImpl implements PosItemLookupService {
 
     private final BarcodeResolver barcodeResolver;
     private final PosPricingService pricingService;
+    private final CompanyRepository companyRepository;
+    private final BusinessContextAccessor context;
 
     public PosItemLookupServiceImpl(BarcodeResolver barcodeResolver, PosPricingService pricingService) {
+        this(barcodeResolver, pricingService, null, null);
+    }
+
+    @Autowired
+    public PosItemLookupServiceImpl(BarcodeResolver barcodeResolver, PosPricingService pricingService,
+                                    @Autowired(required = false) CompanyRepository companyRepository,
+                                    @Autowired(required = false) BusinessContextAccessor context) {
         this.barcodeResolver = barcodeResolver;
         this.pricingService = pricingService;
+        this.companyRepository = companyRepository;
+        this.context = context;
     }
 
     @Override
@@ -34,7 +48,12 @@ public class PosItemLookupServiceImpl implements PosItemLookupService {
                 .orElseThrow(() -> new ItemNotScannableException(
                         "No item found for code '" + code + "'"));
 
-        ResolvedPrice price = pricingService.resolvePrice(item);
+        Long companyId = (context != null) ? context.getCompanyId() : null;
+        boolean vatApplicable = (companyId != null && companyRepository != null) && companyRepository.findById(companyId)
+                .map(c -> c.getTaxScheme().isVatApplicable())
+                .orElse(false);
+
+        ResolvedPrice price = pricingService.resolvePrice(item, vatApplicable);
 
         return new ScannedItemResponse(
                 item.getId(),

@@ -3,12 +3,14 @@ package com.erp.platform.identity.interfaces.rest;
 import com.erp.platform.identity.application.CurrentTenantProvider;
 import com.erp.platform.identity.application.dto.CompanyFiscalYearResponse;
 import com.erp.platform.identity.application.dto.CreateCompanyFiscalYearRequest;
+import com.erp.platform.identity.application.security.IdentityPermissions;
 import com.erp.platform.identity.domain.MasterFiscalYear;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.identity.infrastructure.persistence.MasterFiscalYearRepository;
+import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,6 +32,7 @@ public class CompanyFiscalYearController {
     private final CurrentTenantProvider currentTenantProvider;
 
     @GetMapping
+    @RequiresPermission(value = {IdentityPermissions.FISCAL_YEAR_VIEW, IdentityPermissions.COMPANY_VIEW}, logical = RequiresPermission.LogicalOperator.OR)
     public List<CompanyFiscalYearResponse> list(@PathVariable Long companyId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         requireCompany(tenantId, companyId);
@@ -39,6 +42,7 @@ public class CompanyFiscalYearController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @RequiresPermission(value = {IdentityPermissions.FISCAL_YEAR_UPDATE, IdentityPermissions.COMPANY_UPDATE}, logical = RequiresPermission.LogicalOperator.OR)
     public CompanyFiscalYearResponse create(@PathVariable Long companyId,
                                             @Valid @RequestBody CreateCompanyFiscalYearRequest request) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
@@ -70,6 +74,7 @@ public class CompanyFiscalYearController {
 
     @PutMapping("/{fiscalYearId}/activate")
     @Transactional
+    @RequiresPermission(value = {IdentityPermissions.FISCAL_YEAR_UPDATE, IdentityPermissions.COMPANY_UPDATE}, logical = RequiresPermission.LogicalOperator.OR)
     public CompanyFiscalYearResponse activate(@PathVariable Long companyId, @PathVariable Long fiscalYearId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         requireCompany(tenantId, companyId);
@@ -86,6 +91,7 @@ public class CompanyFiscalYearController {
 
     @PutMapping("/{fiscalYearId}/lock")
     @Transactional
+    @RequiresPermission(value = {IdentityPermissions.FISCAL_YEAR_UPDATE, IdentityPermissions.COMPANY_UPDATE}, logical = RequiresPermission.LogicalOperator.OR)
     public CompanyFiscalYearResponse lock(@PathVariable Long companyId, @PathVariable Long fiscalYearId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         requireCompany(tenantId, companyId);
@@ -97,6 +103,7 @@ public class CompanyFiscalYearController {
 
     @PutMapping("/{fiscalYearId}/unlock")
     @Transactional
+    @RequiresPermission(value = {IdentityPermissions.FISCAL_YEAR_UPDATE, IdentityPermissions.COMPANY_UPDATE}, logical = RequiresPermission.LogicalOperator.OR)
     public CompanyFiscalYearResponse unlock(@PathVariable Long companyId, @PathVariable Long fiscalYearId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         requireCompany(tenantId, companyId);

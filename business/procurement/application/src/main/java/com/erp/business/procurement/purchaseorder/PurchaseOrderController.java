@@ -1,5 +1,7 @@
 package com.erp.business.procurement.purchaseorder;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.procurement.purchaseorder.dto.ConvertToPurchaseOrderRequest;
 import com.erp.business.procurement.purchaseorder.dto.CreateDirectPurchaseOrderRequest;
 import com.erp.business.procurement.purchaseorder.dto.PurchaseOrderDecisionRequest;
@@ -32,6 +34,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/api/v1/procurement/purchase-orders")
 @RequiredArgsConstructor
+@RequiresModule("PROCUREMENT")
 public class PurchaseOrderController {
 
     private static final String BASE_PATH = "/api/v1/procurement/purchase-orders";

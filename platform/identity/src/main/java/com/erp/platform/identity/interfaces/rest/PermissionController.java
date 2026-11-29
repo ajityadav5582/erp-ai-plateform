@@ -5,7 +5,8 @@ import com.erp.platform.identity.application.dto.CreatePermissionRequest;
 import com.erp.platform.identity.application.dto.PermissionListResponse;
 import com.erp.platform.identity.application.dto.PermissionResponse;
 import com.erp.platform.identity.application.dto.UpdatePermissionRequest;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.identity.domain.PermissionStatus;
 import com.erp.platform.identity.domain.exception.CannotDeletePermissionException;
 import com.erp.platform.identity.domain.exception.DuplicatePermissionCodeException;
@@ -45,7 +46,7 @@ public class PermissionController {
      * @return 201 Created with the created permission and a {@code Location} header
      */
     @PostMapping
-    @RequirePermission("PERMISSION_CREATE")
+    @RequiresPermission(value = {"PERMISSION_CREATE", "SUPER_ADMIN"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionResponse> createPermission(
             @Valid @RequestBody CreatePermissionRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -62,7 +63,7 @@ public class PermissionController {
      * @return 200 OK with the permission
      */
     @GetMapping("/{permissionId}")
-    @RequirePermission("PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.PERMISSION_VIEW, "PERMISSION_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionResponse> getPermissionById(@PathVariable Long permissionId) {
         PermissionResponse response = permissionService.getPermissionById(permissionId);
         return ResponseEntity.ok(response);
@@ -75,7 +76,7 @@ public class PermissionController {
      * @return 200 OK with the permission
      */
     @GetMapping("/by-code")
-    @RequirePermission("PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.PERMISSION_VIEW, "PERMISSION_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionResponse> getPermissionByCode(@RequestParam String permissionCode) {
         PermissionResponse response = permissionService.getPermissionByCode(permissionCode);
         return ResponseEntity.ok(response);
@@ -91,7 +92,7 @@ public class PermissionController {
      * @return 200 OK with a page of permissions
      */
     @GetMapping
-    @RequirePermission("PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.PERMISSION_VIEW, "PERMISSION_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionListResponse> listPermissions(
             @RequestParam(required = false) String resourceCode,
             @RequestParam(required = false) String actionCode,
@@ -109,7 +110,7 @@ public class PermissionController {
      * @return 200 OK with a page of permissions
      */
     @GetMapping("/by-resource")
-    @RequirePermission("PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.PERMISSION_VIEW, "PERMISSION_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionListResponse> listPermissionsByResource(
             @RequestParam String resourceCode,
             Pageable pageable) {
@@ -125,7 +126,7 @@ public class PermissionController {
      * @return 200 OK with a page of permissions
      */
     @GetMapping("/by-status")
-    @RequirePermission("PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.PERMISSION_VIEW, "PERMISSION_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionListResponse> listPermissionsByStatus(
             @RequestParam PermissionStatus status,
             Pageable pageable) {
@@ -141,7 +142,7 @@ public class PermissionController {
      * @return 200 OK with a page of permissions
      */
     @GetMapping("/by-action")
-    @RequirePermission("PERMISSION_READ")
+    @RequiresPermission(value = {IdentityPermissions.PERMISSION_VIEW, "PERMISSION_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionListResponse> listPermissionsByAction(
             @RequestParam String actionCode,
             Pageable pageable) {
@@ -157,7 +158,7 @@ public class PermissionController {
      * @return 200 OK with the updated permission
      */
     @PutMapping("/{permissionId}")
-    @RequirePermission("PERMISSION_UPDATE")
+    @RequiresPermission(value = {"PERMISSION_UPDATE", "SUPER_ADMIN"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionResponse> updatePermission(
             @PathVariable Long permissionId,
             @Valid @RequestBody UpdatePermissionRequest request) {
@@ -173,7 +174,7 @@ public class PermissionController {
      * @return 200 OK with the updated permission
      */
     @PatchMapping("/{permissionId}")
-    @RequirePermission("PERMISSION_UPDATE")
+    @RequiresPermission(value = {"PERMISSION_UPDATE", "SUPER_ADMIN"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<PermissionResponse> patchPermission(
             @PathVariable Long permissionId,
             @RequestBody UpdatePermissionRequest request) {
@@ -188,7 +189,7 @@ public class PermissionController {
      * @return 204 No Content
      */
     @DeleteMapping("/{permissionId}")
-    @RequirePermission("PERMISSION_DELETE")
+    @RequiresPermission(value = {"PERMISSION_DELETE", "SUPER_ADMIN"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Void> deletePermission(@PathVariable Long permissionId) {
         permissionService.deletePermission(permissionId);
         return ResponseEntity.noContent().build();

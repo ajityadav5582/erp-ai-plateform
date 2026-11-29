@@ -6,7 +6,8 @@ import com.erp.platform.identity.application.dto.CreateRoleRequest;
 import com.erp.platform.identity.application.dto.RoleListResponse;
 import com.erp.platform.identity.application.dto.RoleResponse;
 import com.erp.platform.identity.application.dto.UpdateRoleRequest;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.identity.domain.exception.CannotDeleteRoleException;
 import com.erp.platform.identity.domain.exception.DuplicateRoleCodeException;
 import com.erp.platform.identity.domain.exception.RoleNotFoundException;
@@ -49,7 +50,7 @@ public class RoleController {
      * @return 201 Created with the created role and a {@code Location} header
      */
     @PostMapping
-    @RequirePermission("ROLE_CREATE")
+    @RequiresPermission(IdentityPermissions.ROLE_CREATE)
     public ResponseEntity<RoleResponse> createRole(
             @Valid @RequestBody CreateRoleRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -67,7 +68,7 @@ public class RoleController {
      * @return 200 OK with the role
      */
     @GetMapping("/{roleId}")
-    @RequirePermission("ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_VIEW, "ROLE_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<RoleResponse> getRoleById(@PathVariable Long roleId) {
         RoleResponse response = roleService.getRoleById(roleId);
         return ResponseEntity.ok(response);
@@ -80,7 +81,7 @@ public class RoleController {
      * @return 200 OK with the role
      */
     @GetMapping("/by-code")
-    @RequirePermission("ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_VIEW, "ROLE_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<RoleResponse> getRoleByCode(@RequestParam String roleCode) {
         RoleResponse response = roleService.getRoleByCode(roleCode);
         return ResponseEntity.ok(response);
@@ -93,7 +94,7 @@ public class RoleController {
      * @return 200 OK with a page of roles
      */
     @GetMapping
-    @RequirePermission("ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_VIEW, "ROLE_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<RoleListResponse>> listRoles(Pageable pageable) {
         Page<RoleListResponse> page = roleService.listRoles(pageable);
         return ResponseEntity.ok(page);
@@ -106,7 +107,7 @@ public class RoleController {
      * @return 200 OK with a page of roles
      */
     @GetMapping("/by-tenant")
-    @RequirePermission("ROLE_READ")
+    @RequiresPermission(value = {IdentityPermissions.ROLE_VIEW, "ROLE_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<RoleListResponse>> listRolesByTenant(Pageable pageable) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Page<RoleListResponse> page = roleService.listRolesByTenant(tenantId, pageable);
@@ -121,7 +122,7 @@ public class RoleController {
      * @return 200 OK with the updated role
      */
     @PutMapping("/{roleId}")
-    @RequirePermission("ROLE_UPDATE")
+    @RequiresPermission(IdentityPermissions.ROLE_UPDATE)
     public ResponseEntity<RoleResponse> updateRole(
             @PathVariable Long roleId,
             @Valid @RequestBody UpdateRoleRequest request) {
@@ -137,7 +138,7 @@ public class RoleController {
      * @return 200 OK with the updated role
      */
     @PatchMapping("/{roleId}")
-    @RequirePermission("ROLE_UPDATE")
+    @RequiresPermission(IdentityPermissions.ROLE_UPDATE)
     public ResponseEntity<RoleResponse> patchRole(
             @PathVariable Long roleId,
             @RequestBody UpdateRoleRequest request) {
@@ -152,7 +153,7 @@ public class RoleController {
      * @return 204 No Content
      */
     @DeleteMapping("/{roleId}")
-    @RequirePermission("ROLE_DELETE")
+    @RequiresPermission(IdentityPermissions.ROLE_DELETE)
     public ResponseEntity<Void> deleteRole(@PathVariable Long roleId) {
         roleService.deleteRole(roleId);
         return ResponseEntity.noContent().build();

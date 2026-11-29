@@ -7,6 +7,7 @@ import com.erp.business.inventory.interfaces.unit.UnitService;
 import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.business.procurement.goodsreceipt.domain.GoodsReceipt;
 import com.erp.business.procurement.goodsreceipt.domain.GoodsReceiptLine;
+import com.erp.business.procurement.goodsreceipt.domain.GoodsReceiptStatus;
 import com.erp.business.procurement.goodsreceipt.domain.StockPostStatus;
 import com.erp.business.procurement.goodsreceipt.dto.CreateGoodsReceiptRequest;
 import com.erp.business.procurement.goodsreceipt.dto.GoodsReceiptResponse;
@@ -17,8 +18,10 @@ import com.erp.business.procurement.purchaseorder.domain.PurchaseOrderLine;
 import com.erp.business.procurement.purchaseorder.domain.PurchaseOrderLineStatus;
 import com.erp.business.procurement.purchaseorder.infrastructure.persistence.PurchaseOrderRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
-import com.erp.business.procurement.shared.infrastructure.persistence.DocumentSequenceRepository;
+import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.platform.business.inventory.InventoryRequestContext;
+import com.erp.platform.common.context.RequestContext;
+import com.erp.platform.common.tenancy.TenantContext;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.exception.ValidationException;
@@ -27,6 +30,13 @@ import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import com.erp.business.procurement.goodsreceipt.domain.GoodsReceiptLandedCost;
+import com.erp.business.procurement.goodsreceipt.domain.LandedCostAllocationMethod;
+import com.erp.platform.shared.event.GoodsReceiptLandedCostAllocatedEvent;
+import com.erp.business.procurement.goodsreceipt.dto.AllocateLandedCostRequest;
+import com.erp.business.procurement.goodsreceipt.dto.LandedCostItemRequest;
+import com.erp.business.procurement.goodsreceipt.dto.LandedCostResponse;
+import com.erp.business.procurement.goodsreceipt.infrastructure.persistence.GoodsReceiptLandedCostRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -72,10 +82,11 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     private final GoodsReceiptRepository receiptRepository;
     private final PurchaseInvoiceRepository invoiceRepository;
     private final PurchaseOrderRepository orderRepository;
-    private final DocumentSequenceRepository sequenceRepository;
+    private final ProcurementDocumentSequenceRepository sequenceRepository;
     private final UnitService unitService;
     private final WarehouseService warehouseService;
     private final StockMovementService stockMovementService;
+    private final GoodsReceiptLandedCostRepository landedCostRepository;
     private final ApplicationEventPublisher events;
 
     @Override
@@ -164,10 +175,19 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         log.info("Posting stock for goods receipt {} ({} captured headers)",
                 event.receiptId(), event.authHeaders() == null ? 0 : event.authHeaders().size());
         InventoryRequestContext.set(event.authHeaders());
+        if (event.tenantId() != null) {
+            TenantContext.setTenantId(String.valueOf(event.tenantId()));
+            RequestContext.setTenantId(String.valueOf(event.tenantId()));
+        }
+        if (event.companyId() != null) {
+            RequestContext.setCompanyId(String.valueOf(event.companyId()));
+        }
         try {
             postStockAndUpdateStatus(event.tenantId(), event.companyId(), event.receiptId(), event.batch());
         } finally {
             InventoryRequestContext.clear();
+            TenantContext.clear();
+            RequestContext.clear();
         }
     }
 
@@ -246,7 +266,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         // one idempotent batch keyed on the same reference. If Inventory is
         // unreachable the whole cancel rolls back, so the receipt stays POSTED
         // and the operator simply retries; the reversal is safe to repeat.
-        stockMovementService.reverseReceipt(stockBatch(cancelled, Instant.now(),
+        stockMovementService.reverseReceipt(tenantId, companyId, stockBatch(cancelled, Instant.now(),
                 "Cancellation of receipt " + cancelled.getGrnNumber() + ": " + reason));
 
         return toResponse(cancelled);
@@ -441,7 +461,9 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                         DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
-        return sequence.format(sequence.allocate(), PREFIX, NUMBER_WIDTH);
+        long allocated = sequence.allocate();
+        String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
     }
 
     /**
@@ -580,11 +602,17 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             // A mixed-case code here would otherwise fail the exact repository lookup
             // in Inventory and fail the whole receipt's stock post.
             String uomCode = line.getUomCode() == null ? null : line.getUomCode().trim().toUpperCase();
+            BigDecimal unitCostToSend = line.getEffectiveUnitCost() != null && line.getEffectiveUnitCost().signum() > 0
+                    ? line.getEffectiveUnitCost()
+                    : line.getUnitPrice();
             lines.add(new StockMovementLineRequest(
                     line.getWarehouseId(),
                     line.getItemId(),
                     uomCode,
-                    line.getReceivedQuantity()));
+                    line.getReceivedQuantity(),
+                    unitCostToSend,
+                    line.getBatchNumber(),
+                    line.getExpiryDate()));
         }
         return new StockReceiptRequest(
                 "GOODS_RECEIPT",
@@ -606,7 +634,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     private void postStockAndUpdateStatus(Long tenantId, Long companyId, Long receiptId,
                                           StockReceiptRequest batch) {
         try {
-            stockMovementService.postReceipt(batch);
+            stockMovementService.postReceipt(tenantId, companyId, batch);
             applyStockStatus(tenantId, companyId, receiptId, StockPostStatus.POSTED, null);
         } catch (RuntimeException ex) {
             log.warn("Failed to post stock movement for goods receipt {}: {}",
@@ -656,6 +684,138 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         return toResponse(receiptRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElse(receipt));
+    }
+
+    @Override
+    @Transactional
+    public LandedCostResponse allocateLandedCosts(Long tenantId, Long companyId, Long goodsReceiptId,
+                                                  AllocateLandedCostRequest request, String actor) {
+        GoodsReceipt receipt = receiptRepository
+                .findByTenantIdAndCompanyIdAndId(tenantId, companyId, goodsReceiptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Goods receipt " + goodsReceiptId + " not found"));
+
+        if (receipt.getStatus() == GoodsReceiptStatus.CANCELLED) {
+            throw new IllegalStateException("Cannot allocate landed costs to a CANCELLED goods receipt");
+        }
+
+        BigDecimal totalExtraCost = request.expenses().stream()
+                .map(LandedCostItemRequest::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        // Remove existing landed cost records for this receipt
+        List<GoodsReceiptLandedCost> existing = landedCostRepository
+                .findByTenantIdAndCompanyIdAndGoodsReceiptId(tenantId, companyId, goodsReceiptId);
+        if (!existing.isEmpty()) {
+            landedCostRepository.deleteAll(existing);
+        }
+
+        // Save new landed cost records
+        List<GoodsReceiptLandedCost> savedCosts = new ArrayList<>();
+        for (LandedCostItemRequest exp : request.expenses()) {
+            GoodsReceiptLandedCost cost = GoodsReceiptLandedCost.create(
+                    tenantId, companyId, goodsReceiptId,
+                    exp.chargeType(), exp.amount(), exp.vendorId(),
+                    exp.vendorName(), exp.referenceNumber(), exp.description()
+            );
+            savedCosts.add(landedCostRepository.save(cost));
+        }
+
+        // Allocate across lines
+        List<GoodsReceiptLine> lines = receipt.getLines();
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("Receipt has no lines to allocate costs to");
+        }
+
+        if (request.allocationMethod() == LandedCostAllocationMethod.BY_AMOUNT) {
+            BigDecimal totalLineAmount = lines.stream()
+                    .map(GoodsReceiptLine::getLineAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            if (totalLineAmount.signum() > 0) {
+                for (GoodsReceiptLine line : lines) {
+                    BigDecimal lineRatio = line.getLineAmount().divide(totalLineAmount, 6, java.math.RoundingMode.HALF_UP);
+                    BigDecimal allocatedAmount = totalExtraCost.multiply(lineRatio).setScale(4, java.math.RoundingMode.HALF_UP);
+                    line.allocateLandedCost(allocatedAmount);
+                }
+            }
+        } else {
+            // BY_QUANTITY
+            BigDecimal totalQuantity = lines.stream()
+                    .map(GoodsReceiptLine::getReceivedQuantity)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            if (totalQuantity.signum() > 0) {
+                for (GoodsReceiptLine line : lines) {
+                    BigDecimal lineRatio = line.getReceivedQuantity().divide(totalQuantity, 6, java.math.RoundingMode.HALF_UP);
+                    BigDecimal allocatedAmount = totalExtraCost.multiply(lineRatio).setScale(4, java.math.RoundingMode.HALF_UP);
+                    line.allocateLandedCost(allocatedAmount);
+                }
+            }
+        }
+
+        receiptRepository.save(receipt);
+
+        if (totalExtraCost.signum() > 0) {
+            List<GoodsReceiptLandedCostAllocatedEvent.LandedCostCharge> eventCharges = savedCosts.stream()
+                    .map(c -> new GoodsReceiptLandedCostAllocatedEvent.LandedCostCharge(
+                            c.getChargeType() != null ? c.getChargeType() : "OTHER",
+                            c.getAmount(),
+                            c.getVendorId(),
+                            c.getVendorName(),
+                            c.getReferenceNumber(),
+                            c.getDescription()
+                    ))
+                    .toList();
+
+            events.publishEvent(new GoodsReceiptLandedCostAllocatedEvent(
+                    tenantId,
+                    companyId,
+                    receipt.getId(),
+                    receipt.getGrnNumber(),
+                    receipt.getReceiptDate() != null ? receipt.getReceiptDate() : LocalDate.now(),
+                    totalExtraCost,
+                    request.allocationMethod() != null ? request.allocationMethod().name() : "BY_AMOUNT",
+                    eventCharges
+            ));
+        }
+
+        return toLandedCostResponse(receipt, savedCosts, totalExtraCost);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public LandedCostResponse getLandedCosts(Long tenantId, Long companyId, Long goodsReceiptId) {
+        GoodsReceipt receipt = receiptRepository
+                .findByTenantIdAndCompanyIdAndId(tenantId, companyId, goodsReceiptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Goods receipt " + goodsReceiptId + " not found"));
+        List<GoodsReceiptLandedCost> costs = landedCostRepository
+                .findByTenantIdAndCompanyIdAndGoodsReceiptId(tenantId, companyId, goodsReceiptId);
+        BigDecimal totalExtra = costs.stream()
+                .map(GoodsReceiptLandedCost::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return toLandedCostResponse(receipt, costs, totalExtra);
+    }
+
+    private LandedCostResponse toLandedCostResponse(GoodsReceipt receipt,
+                                                    List<GoodsReceiptLandedCost> costs,
+                                                    BigDecimal totalExtra) {
+        List<LandedCostResponse.LandedCostDetailResponse> costDtos = costs.stream()
+                .map(c -> new LandedCostResponse.LandedCostDetailResponse(
+                        c.getId(), c.getChargeType(), c.getAmount(),
+                        c.getVendorName(), c.getReferenceNumber(), c.getDescription()))
+                .toList();
+
+        List<LandedCostResponse.GoodsReceiptLineCostSummary> lineSummaries = receipt.getLines().stream()
+                .map(l -> new LandedCostResponse.GoodsReceiptLineCostSummary(
+                        l.getId(), l.getLineNumber(), l.getItemCode(), l.getItemName(),
+                        l.getReceivedQuantity(), l.getUnitPrice(),
+                        l.getLandedCostAllocated(), l.getEffectiveUnitCost()))
+                .toList();
+
+        return new LandedCostResponse(
+                receipt.getId(), receipt.getGrnNumber(),
+                totalExtra, costDtos, lineSummaries
+        );
     }
 
     /** Trims a failure message to the column width so it persists cleanly. */

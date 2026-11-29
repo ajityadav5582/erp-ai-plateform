@@ -7,7 +7,8 @@ import com.erp.platform.identity.application.dto.CreateDepartmentRequest;
 import com.erp.platform.identity.application.dto.DepartmentListResponse;
 import com.erp.platform.identity.application.dto.DepartmentResponse;
 import com.erp.platform.identity.application.dto.UpdateDepartmentRequest;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -59,7 +60,7 @@ public class DepartmentController {
      * @return 201 Created with the created department and a {@code Location} header
      */
     @PostMapping
-    @RequirePermission("DEPARTMENT_CREATE")
+    @RequiresPermission(IdentityPermissions.DEPARTMENT_CREATE)
     public ResponseEntity<DepartmentResponse> createDepartment(
             @Valid @RequestBody CreateDepartmentRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -77,7 +78,7 @@ public class DepartmentController {
      * @return 200 OK with a page of departments
      */
     @GetMapping
-    @RequirePermission("DEPARTMENT_READ")
+    @RequiresPermission(value = {IdentityPermissions.DEPARTMENT_VIEW, "DEPARTMENT_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<DepartmentListResponse>> listDepartments(Pageable pageable) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Page<DepartmentListResponse> page = departmentService.listDepartments(tenantId, pageable);
@@ -91,7 +92,7 @@ public class DepartmentController {
      * @return 200 OK with the department
      */
     @GetMapping("/{departmentId}")
-    @RequirePermission("DEPARTMENT_READ")
+    @RequiresPermission(value = {IdentityPermissions.DEPARTMENT_VIEW, "DEPARTMENT_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<DepartmentResponse> getDepartmentById(@PathVariable UUID departmentId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         DepartmentResponse response = departmentService.getDepartmentById(tenantId, departmentId);
@@ -106,7 +107,7 @@ public class DepartmentController {
      * @return 200 OK with the department
      */
     @GetMapping("/by-code")
-    @RequirePermission("DEPARTMENT_READ")
+    @RequiresPermission(value = {IdentityPermissions.DEPARTMENT_VIEW, "DEPARTMENT_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<DepartmentResponse> getDepartmentByCode(
             @RequestParam Long branchId,
             @RequestParam String departmentCode) {
@@ -122,7 +123,7 @@ public class DepartmentController {
      * @return 200 OK with the list of root departments
      */
     @GetMapping("/roots")
-    @RequirePermission("DEPARTMENT_READ")
+    @RequiresPermission(value = {IdentityPermissions.DEPARTMENT_VIEW, "DEPARTMENT_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<List<DepartmentListResponse>> listRootDepartments(@RequestParam Long branchId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         List<DepartmentListResponse> response = departmentService.listRootDepartments(tenantId, branchId);
@@ -136,7 +137,7 @@ public class DepartmentController {
      * @return 200 OK with the list of child departments
      */
     @GetMapping("/children")
-    @RequirePermission("DEPARTMENT_READ")
+    @RequiresPermission(value = {IdentityPermissions.DEPARTMENT_VIEW, "DEPARTMENT_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<List<DepartmentListResponse>> listChildDepartments(
             @RequestParam Long parentDepartmentId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
@@ -152,7 +153,7 @@ public class DepartmentController {
      * @return 200 OK with the updated department
      */
     @PutMapping("/{departmentId}")
-    @RequirePermission("DEPARTMENT_UPDATE")
+    @RequiresPermission(IdentityPermissions.DEPARTMENT_UPDATE)
     public ResponseEntity<DepartmentResponse> updateDepartment(
             @PathVariable UUID departmentId,
             @Valid @RequestBody UpdateDepartmentRequest request) {
@@ -169,7 +170,7 @@ public class DepartmentController {
      * @return 200 OK with the updated department
      */
     @PatchMapping("/{departmentId}")
-    @RequirePermission("DEPARTMENT_UPDATE")
+    @RequiresPermission(IdentityPermissions.DEPARTMENT_UPDATE)
     public ResponseEntity<DepartmentResponse> patchDepartment(
             @PathVariable UUID departmentId,
             @RequestBody UpdateDepartmentRequest request) {
@@ -186,7 +187,7 @@ public class DepartmentController {
      * @return 200 OK with the moved department
      */
     @PostMapping("/{departmentId}/move")
-    @RequirePermission("DEPARTMENT_UPDATE")
+    @RequiresPermission(IdentityPermissions.DEPARTMENT_UPDATE)
     public ResponseEntity<DepartmentResponse> moveDepartment(
             @PathVariable UUID departmentId,
             @RequestParam(required = false) Long newParentDepartmentId) {
@@ -202,7 +203,7 @@ public class DepartmentController {
      * @return 200 OK with the activated department
      */
     @PostMapping("/{departmentId}/activate")
-    @RequirePermission("DEPARTMENT_UPDATE")
+    @RequiresPermission(IdentityPermissions.DEPARTMENT_UPDATE)
     public ResponseEntity<DepartmentResponse> activateDepartment(@PathVariable UUID departmentId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         DepartmentResponse response = departmentService.activateDepartment(tenantId, departmentId);
@@ -216,7 +217,7 @@ public class DepartmentController {
      * @return 200 OK with the deactivated department
      */
     @PostMapping("/{departmentId}/deactivate")
-    @RequirePermission("DEPARTMENT_UPDATE")
+    @RequiresPermission(IdentityPermissions.DEPARTMENT_UPDATE)
     public ResponseEntity<DepartmentResponse> deactivateDepartment(@PathVariable UUID departmentId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         DepartmentResponse response = departmentService.deactivateDepartment(tenantId, departmentId);
@@ -230,7 +231,7 @@ public class DepartmentController {
      * @return 204 No Content
      */
     @DeleteMapping("/{departmentId}")
-    @RequirePermission("DEPARTMENT_DELETE")
+    @RequiresPermission(IdentityPermissions.DEPARTMENT_DELETE)
     public ResponseEntity<Void> deleteDepartment(@PathVariable UUID departmentId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         departmentService.deleteDepartment(tenantId, departmentId);

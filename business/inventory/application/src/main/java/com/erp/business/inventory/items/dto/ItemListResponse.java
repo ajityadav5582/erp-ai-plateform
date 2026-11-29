@@ -14,6 +14,10 @@ public record ItemListResponse(
         String nameNp,
         Long categoryId,
         String categoryName,
+        Long brandId,
+        String brandName,
+        String genericName,
+        String rackLocation,
         Long uomId,
         String uomCode,
         ItemType itemType,
@@ -34,6 +38,9 @@ public record ItemListResponse(
         Boolean isComponent,
         /** Whether this item is the finished-product output of a Recipe / BOM. */
         Boolean isManufactured,
+        Boolean isPrescriptionRequired,
+        Boolean isSerialTracked,
+        Integer warrantyMonths,
         Boolean isActive
 ) {
 }

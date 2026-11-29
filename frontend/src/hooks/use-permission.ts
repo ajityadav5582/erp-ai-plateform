@@ -1,25 +1,79 @@
 import { useMemo } from "react";
 import { useAppSelector } from "@/store/hooks";
 
+const ADMIN_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER", "ADMIN"]);
+
+export function checkPermissionMatch(userPermissions: string[], permission: string): boolean {
+  if (!permission) return true;
+  if (userPermissions.includes(permission)) return true;
+
+  // Backward compatibility alias pairs
+  if (permission === "USER_VIEW" && userPermissions.includes("USER_READ")) return true;
+  if (permission === "ROLE_VIEW" && userPermissions.includes("ROLE_READ")) return true;
+  if (permission === "BRANCH_VIEW" && userPermissions.includes("BRANCH_READ")) return true;
+  if (permission === "DEPARTMENT_VIEW" && userPermissions.includes("DEPARTMENT_READ")) return true;
+  if (permission === "PERMISSION_VIEW" && userPermissions.includes("PERMISSION_READ")) return true;
+  if (permission === "REPORTING_VIEW" && userPermissions.includes("REPORT_VIEW")) return true;
+  if (permission === "REPORT_VIEW" && userPermissions.includes("REPORTING_VIEW")) return true;
+
+  // Granular master data permissions fallback to general inventory permissions
+  if (
+    (permission === "BRAND_VIEW" ||
+      permission === "UNIT_VIEW" ||
+      permission === "PRODUCT_CATEGORY_VIEW" ||
+      permission === "PRODUCT_VIEW" ||
+      permission === "WAREHOUSE_VIEW") &&
+    userPermissions.includes("INVENTORY_VIEW")
+  ) {
+    return true;
+  }
+  if (
+    (permission === "BRAND_CREATE" ||
+      permission === "UNIT_CREATE" ||
+      permission === "PRODUCT_CATEGORY_CREATE" ||
+      permission === "PRODUCT_CREATE" ||
+      permission === "WAREHOUSE_CREATE") &&
+    userPermissions.includes("INVENTORY_CREATE")
+  ) {
+    return true;
+  }
+  if (
+    (permission === "BRAND_UPDATE" ||
+      permission === "UNIT_UPDATE" ||
+      permission === "PRODUCT_CATEGORY_UPDATE" ||
+      permission === "PRODUCT_UPDATE" ||
+      permission === "WAREHOUSE_UPDATE") &&
+    userPermissions.includes("INVENTORY_UPDATE")
+  ) {
+    return true;
+  }
+  if (
+    (permission === "BRAND_DELETE" ||
+      permission === "UNIT_DELETE" ||
+      permission === "PRODUCT_CATEGORY_DELETE" ||
+      permission === "PRODUCT_DELETE" ||
+      permission === "WAREHOUSE_DELETE") &&
+    userPermissions.includes("INVENTORY_DELETE")
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Checks if the current authenticated user has a specific permission.
  *
  * @param permission - The permission code to check (e.g. "PR_VIEW", "PURCHASE_ORDER_CREATE")
  * @returns true if the user has the permission, false otherwise
  */
-const ADMIN_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER", "ADMIN"]);
-
 export function useHasPermission(permission: string): boolean {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const roles = useAppSelector((state) => state.auth.user?.roles ?? []);
   return useMemo(
     () => {
-      // Backend treats any administrative role as holding every permission,
-      // so mirror that here to keep the UI in sync (e.g. tenant admins see
-      // every module even when a specific code is absent from their token).
       if (roles.some((role) => ADMIN_ROLES.has(role))) return true;
-      if (!permission) return true;
-      return permissions.includes(permission);
+      return checkPermissionMatch(permissions, permission);
     },
     [permissions, roles, permission]
   );
@@ -37,7 +91,7 @@ export function useHasAnyPermission(permissions: string[]): boolean {
   return useMemo(() => {
     if (roles.some((role) => ADMIN_ROLES.has(role))) return true;
     if (permissions.length === 0) return true;
-    return permissions.some((p) => userPermissions.includes(p));
+    return permissions.some((p) => checkPermissionMatch(userPermissions, p));
   }, [userPermissions, roles, permissions]);
 }
 
@@ -53,6 +107,6 @@ export function useHasAllPermissions(permissions: string[]): boolean {
   return useMemo(() => {
     if (roles.some((role) => ADMIN_ROLES.has(role))) return true;
     if (permissions.length === 0) return true;
-    return permissions.every((p) => userPermissions.includes(p));
+    return permissions.every((p) => checkPermissionMatch(userPermissions, p));
   }, [userPermissions, roles, permissions]);
 }

@@ -148,6 +148,7 @@ public class ItemServiceAdapter implements ItemService {
             @Override public Boolean getIsSellable() { return internal.isSellable(); }
             @Override public Boolean getIsComponent() { return internal.isComponent(); }
             @Override public Boolean getIsManufactured() { return internal.isManufactured(); }
+            @Override public String getHsCode() { return internal.hsCode(); }
         };
     }
 
@@ -177,6 +178,7 @@ public class ItemServiceAdapter implements ItemService {
             @Override public Boolean getIsSellable() { return internal.isSellable(); }
             @Override public Boolean getIsComponent() { return internal.isComponent(); }
             @Override public Boolean getIsManufactured() { return internal.isManufactured(); }
+            @Override public String getHsCode() { return internal.hsCode(); }
         };
     }
 }

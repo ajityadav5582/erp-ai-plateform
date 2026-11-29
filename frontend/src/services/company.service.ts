@@ -28,6 +28,7 @@ export interface Company {
   bankAccountNumber?: string | null;
   bankBranch?: string | null;
   qrCodeUrl?: string | null;
+  enabledModules?: string[];
   status: "ACTIVE" | "INACTIVE";
 }
 

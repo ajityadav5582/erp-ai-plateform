@@ -23,7 +23,7 @@ import com.erp.business.procurement.purchasereturn.dto.ReturnableLineResponse;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnLineRepository;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
-import com.erp.business.procurement.shared.infrastructure.persistence.DocumentSequenceRepository;
+import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.business.procurement.supplierpayment.domain.PaymentMethod;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPayment;
@@ -36,10 +36,12 @@ import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.erp.platform.shared.event.PurchaseReturnPostedEvent;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -61,24 +63,44 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     private final PurchaseReturnLineRepository returnLineRepository;
     private final PurchaseInvoiceRepository invoiceRepository;
     private final GoodsReceiptRepository receiptRepository;
-    private final DocumentSequenceRepository sequenceRepository;
+    private final ProcurementDocumentSequenceRepository sequenceRepository;
     private final StockMovementService stockMovementService;
     private final WarehouseService warehouseService;
     private final PurchaseReturnMapper returnMapper;
     private final BusinessContextAccessor context;
     private final SupplierPaymentRepository supplierPaymentRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public PurchaseReturnServiceImpl(
             PurchaseReturnRepository returnRepository,
             PurchaseReturnLineRepository returnLineRepository,
             PurchaseInvoiceRepository invoiceRepository,
             GoodsReceiptRepository receiptRepository,
-            DocumentSequenceRepository sequenceRepository,
+            ProcurementDocumentSequenceRepository sequenceRepository,
             StockMovementService stockMovementService,
             WarehouseService warehouseService,
             PurchaseReturnMapper returnMapper,
             BusinessContextAccessor context,
             SupplierPaymentRepository supplierPaymentRepository
+    ) {
+        this(returnRepository, returnLineRepository, invoiceRepository, receiptRepository,
+                sequenceRepository, stockMovementService, warehouseService, returnMapper,
+                context, supplierPaymentRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PurchaseReturnServiceImpl(
+            PurchaseReturnRepository returnRepository,
+            PurchaseReturnLineRepository returnLineRepository,
+            PurchaseInvoiceRepository invoiceRepository,
+            GoodsReceiptRepository receiptRepository,
+            ProcurementDocumentSequenceRepository sequenceRepository,
+            StockMovementService stockMovementService,
+            WarehouseService warehouseService,
+            PurchaseReturnMapper returnMapper,
+            BusinessContextAccessor context,
+            SupplierPaymentRepository supplierPaymentRepository,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.returnRepository = returnRepository;
         this.returnLineRepository = returnLineRepository;
@@ -90,6 +112,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
         this.returnMapper = returnMapper;
         this.context = context;
         this.supplierPaymentRepository = supplierPaymentRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -344,6 +367,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 "Purchase Return / Debit Note " + saved.getDebitNoteNumber() + " against Invoice " + saved.getInvoiceNumber());
 
         postStockAndUpdateStatus(tenantId, companyId, saved.getId(), batch);
+        publishReturnEvent(saved);
 
         return returnMapper.toResponse(loadReturnWithLines(tenantId, companyId, saved.getId()));
     }
@@ -380,7 +404,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 StockReceiptRequest batch = stockBatch(purchaseReturn, Instant.now(),
                         "Cancellation of Purchase Return " + purchaseReturn.getDebitNoteNumber() + ": " + request.reason());
                 try {
-                    stockMovementService.reverseIssue(batch);
+                    stockMovementService.reverseIssue(tenantId, companyId, batch);
                 } catch (RuntimeException ex) {
                     log.warn("Failed to reverse stock issue for cancelled return {}: {}", id, ex.getMessage());
                 }
@@ -477,7 +501,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
 
     private void postStockAndUpdateStatus(Long tenantId, Long companyId, Long returnId, StockReceiptRequest batch) {
         try {
-            stockMovementService.postIssue(batch);
+            stockMovementService.postIssue(tenantId, companyId, batch);
             applyStockStatus(tenantId, companyId, returnId, StockPostStatus.POSTED, null);
         } catch (RuntimeException ex) {
             log.warn("Failed to post stock issue for purchase return {}: {}", returnId, ex.getMessage(), ex);
@@ -505,7 +529,9 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                         DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
-        return sequence.format(sequence.allocate(), PREFIX, NUMBER_WIDTH);
+        long allocated = sequence.allocate();
+        String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
     }
 
     private String fiscalPeriodKey(LocalDate date) {
@@ -527,5 +553,51 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
 
     private String currentUser() {
         return context != null && context.getUserId() != null ? context.getUserId() : "SYSTEM";
+    }
+
+    private void publishReturnEvent(PurchaseReturn pr) {
+        if (eventPublisher == null || pr == null) return;
+        try {
+            BigDecimal taxable = BigDecimal.ZERO;
+            BigDecimal nonTaxable = BigDecimal.ZERO;
+            if (pr.getLines() != null) {
+                for (PurchaseReturnLine line : pr.getLines()) {
+                    if (line.getTaxRate() != null && line.getTaxRate().compareTo(BigDecimal.ZERO) > 0) {
+                        taxable = taxable.add(line.getSubtotalAmount() != null ? line.getSubtotalAmount() : BigDecimal.ZERO);
+                    } else {
+                        nonTaxable = nonTaxable.add(line.getSubtotalAmount() != null ? line.getSubtotalAmount() : BigDecimal.ZERO);
+                    }
+                }
+            }
+            if (taxable.signum() == 0 && nonTaxable.signum() == 0 && pr.getSubtotalAmount() != null) {
+                if (pr.getTaxAmount() != null && pr.getTaxAmount().signum() > 0) {
+                    taxable = pr.getSubtotalAmount();
+                } else {
+                    nonTaxable = pr.getSubtotalAmount();
+                }
+            }
+
+            eventPublisher.publishEvent(new PurchaseReturnPostedEvent(
+                    pr.getTenantId(),
+                    pr.getCompanyId(),
+                    pr.getId(),
+                    pr.getDebitNoteNumber(),
+                    pr.getPurchaseInvoiceId(),
+                    pr.getInvoiceNumber(),
+                    pr.getReturnDate(),
+                    pr.getSupplierId(),
+                    pr.getSupplierCode(),
+                    pr.getSupplierName(),
+                    taxable,
+                    nonTaxable,
+                    pr.getTaxAmount(),
+                    pr.getTotalAmount(),
+                    pr.getReason(),
+                    Instant.now(),
+                    currentUser()
+            ));
+        } catch (Exception ex) {
+            log.error("Failed to publish PurchaseReturnPostedEvent for debit note {}", pr.getDebitNoteNumber(), ex);
+        }
     }
 }

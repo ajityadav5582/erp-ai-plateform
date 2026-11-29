@@ -36,9 +36,7 @@ public class PosCompanyConfigServiceImpl implements PosCompanyConfigService {
                     return c;
                 });
 
-        if (request.enabledPaymentMethods() != null) {
-            config.updateEnabledPaymentMethods(request.enabledPaymentMethods());
-        }
+        config.updateEnabledPaymentMethods(request.enabledPaymentMethods());
         if (request.cashRounding() != null) {
             config.updateCashRounding(request.cashRounding());
         }
@@ -48,15 +46,9 @@ public class PosCompanyConfigServiceImpl implements PosCompanyConfigService {
         if (request.tipHandling() != null) {
             config.updateTipHandling(request.tipHandling());
         }
-        if (request.defaultRegisterId() != null) {
-            config.updateDefaultRegisterId(request.defaultRegisterId());
-        }
-        if (request.defaultWarehouseId() != null) {
-            config.updateDefaultWarehouseId(request.defaultWarehouseId());
-        }
-        if (request.priceListId() != null) {
-            config.updatePriceListId(request.priceListId());
-        }
+        config.updateDefaultRegisterId(request.defaultRegisterId());
+        config.updateDefaultWarehouseId(request.defaultWarehouseId());
+        config.updatePriceListId(request.priceListId());
         if (request.restaurantSettings() != null) {
             config.updateRestaurantSettings(request.restaurantSettings());
         }

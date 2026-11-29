@@ -13,6 +13,7 @@ import java.util.List;
  */
 public interface PosTableService {
     List<PosTable> listTables(Long tenantId, Long companyId);
+    List<PosTable> listTables(Long tenantId, Long companyId, Long branchId);
     PosTable occupy(Long tenantId, Long companyId, Long tableId);
     void free(Long tenantId, Long companyId, Long tableId);
     TableSession openSession(Long tenantId, Long companyId, Long tableId);
@@ -23,6 +24,7 @@ public interface PosTableService {
     PosTable updateTable(Long tenantId, Long companyId, Long tableId, UpdatePosTableRequest request);
     void deleteTable(Long tenantId, Long companyId, Long tableId);
     List<PosTable> bootstrapDefaultTables(Long tenantId, Long companyId);
+    List<PosTable> bootstrapDefaultTables(Long tenantId, Long companyId, Long branchId);
 
     TableBillSummaryResponse getTableCurrentBill(Long tenantId, Long companyId, Long tableId);
     void transferTable(Long tenantId, Long companyId, Long fromTableId, Long toTableId);

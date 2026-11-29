@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Plus, MoreVertical, Eye, Trash2, Power } from "lucide-react";
+import { Plus, MoreVertical, Eye, Trash2, Power, FileSpreadsheet } from "lucide-react";
 import {
   useGetCustomersQuery,
   useSearchCustomersQuery,
@@ -18,6 +18,7 @@ import { ListPageHeader } from "@/components/common/list-page-header";
 import { ListPagination } from "@/components/common/list-pagination";
 import { ActiveBadge } from "@/components/sales/sales-status-badge";
 import { CreateCustomerDialog } from "@/components/sales/create-customer-dialog";
+import { CustomerStatementDialog } from "@/components/sales/customer-statement-dialog";
 import { SalesDetailsSheet, type DetailField } from "@/components/sales/sales-details-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,7 @@ export default function CustomersPage() {
   const [term, setTerm] = React.useState("");
   const [createOpen, setCreateOpen] = React.useState(false);
   const [selected, setSelected] = React.useState<Customer | null>(null);
+  const [statementCustomer, setStatementCustomer] = React.useState<Customer | null>(null);
 
   const trimmed = term.trim();
   const isSearching = trimmed.length > 0;
@@ -157,7 +159,10 @@ export default function CustomersPage() {
                         <Button variant="ghost" size="icon"><MoreVertical className="h-4 w-4" /></Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => setSelected(c)}><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setSelected(c)}><Eye className="mr-2 h-4 w-4" />View Details</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setStatementCustomer(c)}>
+                          <FileSpreadsheet className="mr-2 h-4 w-4 text-primary" />खाता विवरण (Statement)
+                        </DropdownMenuItem>
                         {c.isActive ? (
                           <DropdownMenuItem onClick={() => handleDeactivate(c.id)}><Power className="mr-2 h-4 w-4" />Deactivate</DropdownMenuItem>
                         ) : (
@@ -183,6 +188,12 @@ export default function CustomersPage() {
       />
 
       <CreateCustomerDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <CustomerStatementDialog
+        customerId={statementCustomer?.id ?? null}
+        customerName={statementCustomer?.name}
+        open={!!statementCustomer}
+        onOpenChange={(o) => !o && setStatementCustomer(null)}
+      />
       <SalesDetailsSheet
         open={!!selected}
         onOpenChange={(o) => !o && setSelected(null)}
@@ -193,6 +204,14 @@ export default function CustomersPage() {
         actions={
           selected ? (
             <div className="flex items-center gap-2 ml-auto">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setStatementCustomer(selected)}
+                className="gap-1.5"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />खाता विवरण (Statement)
+              </Button>
               {selected.isActive ? (
                 <Button
                   variant="outline"

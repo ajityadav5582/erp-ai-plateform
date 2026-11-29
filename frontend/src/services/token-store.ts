@@ -9,6 +9,12 @@
  * mounts, and the interceptors simply call into this registry at request time.
  */
 
+import {
+  getAccessToken as getStoredAccessToken,
+  getRefreshToken as getStoredRefreshToken,
+  getTenantId as getStoredTenantId,
+} from "@/lib/auth";
+
 export interface TokenSnapshot {
   accessToken: string | null;
   refreshToken: string | null;
@@ -45,15 +51,15 @@ export function setTokenSnapshot(next: Partial<TokenSnapshot>): void {
 }
 
 export function getAccessToken(): string | null {
-  return tokens.accessToken;
+  return tokens.accessToken ?? getStoredAccessToken();
 }
 
 export function getRefreshToken(): string | null {
-  return tokens.refreshToken;
+  return tokens.refreshToken ?? getStoredRefreshToken();
 }
 
 export function getTenantId(): string | null {
-  return tokens.tenantId;
+  return tokens.tenantId ?? getStoredTenantId();
 }
 
 /** Wipe the in-memory snapshot (e.g. on logout or session expiry). */

@@ -19,6 +19,7 @@ export interface PosSession {
   registerId: number;
   registerCode: string;
   registerName: string;
+  branchId?: number | null;
   fiscalYearId: number | null;
   cashierId: string;
   cashierName: string;

@@ -28,6 +28,7 @@ import {
 } from "@/services/sales-order.service";
 import { formatMoney } from "@/lib/sales-format";
 import { getApiErrorMessage } from "@/services/error-handler";
+import { useSelectedCompany } from "@/config/company-context";
 
 interface CreateInvoiceDialogProps {
   order?: SalesOrder | null;
@@ -65,6 +66,8 @@ export function CreateInvoiceDialog({
   onOpenChange,
   onSuccess,
 }: CreateInvoiceDialogProps) {
+  const selectedCompany = useSelectedCompany();
+  const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered);
   const [createInvoice, { isLoading }] = useCreateInvoiceMutation();
   const { data: openOrders, isLoading: ordersLoading } = useGetOpenSalesOrdersQuery(undefined, { skip: !open });
   const { data: invoicedOrderIds } = useGetInvoicedOrderIdsQuery(undefined, { skip: !open });
@@ -105,12 +108,12 @@ export function CreateInvoiceDialog({
       quantity: String(l.quantity),
       unitPrice: l.unitPrice,
       discountPercentage: l.discountPercentage ?? 0,
-      vatType: (l.taxRate > 0 ? "TAXABLE" : "EXEMPT") as VatType,
-      vatRate: l.taxRate ?? 0,
+      vatType: (!isCompanyVatRegistered ? "EXEMPT" : (l.taxRate > 0 ? "TAXABLE" : "EXEMPT")) as VatType,
+      vatRate: isCompanyVatRegistered ? (l.taxRate ?? 0) : 0,
       description: l.description ?? "",
     }));
     setLines(mapped);
-  }, []);
+  }, [isCompanyVatRegistered]);
 
   React.useEffect(() => {
     if (open) {
@@ -167,12 +170,12 @@ export function CreateInvoiceDialog({
       const disc = (gross * (l.discountPercentage || 0)) / 100;
       const net = gross - disc;
       sub += net;
-      if (l.vatType === "TAXABLE") {
+      if (isCompanyVatRegistered && l.vatType === "TAXABLE") {
         vat += (net * (l.vatRate || 0)) / 100;
       }
     }
     return { subtotal: sub, vatTotal: vat, grandTotal: sub + vat };
-  }, [selectedLinesToInvoice]);
+  }, [selectedLinesToInvoice, isCompanyVatRegistered]);
 
   const canSubmit = !!activeOrder && selectedLinesToInvoice.length > 0 && !isLoading && !submittingRef.current;
 
@@ -203,8 +206,8 @@ export function CreateInvoiceDialog({
       quantity: Number(l.quantity),
       unitPrice: l.unitPrice,
       discountPercentage: l.discountPercentage,
-      vatType: l.vatType,
-      vatRate: l.vatType === "TAXABLE" ? (l.vatRate || 0) : 0,
+      vatType: !isCompanyVatRegistered ? "EXEMPT" : l.vatType,
+      vatRate: isCompanyVatRegistered && l.vatType === "TAXABLE" ? (l.vatRate || 0) : 0,
       description: l.description || undefined,
     }));
 
@@ -313,7 +316,7 @@ export function CreateInvoiceDialog({
               <div className="rounded-md border divide-y">
                 {lines.map((l) => {
                   const lineAmount = (Number(l.quantity) * l.unitPrice) * (1 - (l.discountPercentage || 0) / 100);
-                  const vatAmount = l.vatType === "TAXABLE" ? (lineAmount * (l.vatRate || 0)) / 100 : 0;
+                  const vatAmount = isCompanyVatRegistered && l.vatType === "TAXABLE" ? (lineAmount * (l.vatRate || 0)) / 100 : 0;
                   return (
                     <div
                       key={l.salesOrderLineNumber}
@@ -398,11 +401,11 @@ export function CreateInvoiceDialog({
 
           <div className="rounded-lg border bg-muted/30 p-3 space-y-1 text-sm">
             <div className="flex justify-between text-muted-foreground text-xs">
-              <span>Taxable Subtotal:</span>
+              <span>{isCompanyVatRegistered ? "Taxable Subtotal:" : "Subtotal (Non-VAT):"}</span>
               <span className="tabular-nums">{formatMoney(subtotal, currency)}</span>
             </div>
             <div className="flex justify-between text-muted-foreground text-xs">
-              <span>VAT:</span>
+              <span>{isCompanyVatRegistered ? "VAT (13%):" : "Tax (Non-VAT / Cash Bill):"}</span>
               <span className="tabular-nums">{formatMoney(vatTotal, currency)}</span>
             </div>
             <div className="flex justify-between font-semibold text-foreground pt-1 border-t">

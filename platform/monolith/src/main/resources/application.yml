@@ -1,0 +1,60 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: erp-monolith
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5434}/${POSTGRES_DB:erpai_platform}
+    username: ${DB_USERNAME:${POSTGRES_USER:erpai}}
+    password: ${DB_PASSWORD:${POSTGRES_PASSWORD:erpai_dev_password}}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      idle-timeout: 300000
+      connection-timeout: 20000
+  jpa:
+    generate-ddl: false
+    hibernate:
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:none}
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          batch_size: 25
+  flyway:
+    enabled: false
+  main:
+    allow-bean-definition-overriding: true
+
+auth:
+  jwt:
+    secret: ${JWT_SECRET:jwt-secret-key-change-me-in-production-32b}
+    issuer: erp-ai-platform-identity
+    access-token-expiry-ms: 900000
+    refresh-token-expiry-ms: 604800000
+  password-reset:
+    token-expiry-ms: 3600000
+    max-failed-login-attempts: 5
+    lockout-duration-ms: 900000
+    return-token-in-response: true
+
+erp:
+  security:
+    jwt:
+      enabled: true
+      secret: ${JWT_SECRET:jwt-secret-key-change-me-in-production-32b}
+      issuer: erp-ai-platform-identity
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+

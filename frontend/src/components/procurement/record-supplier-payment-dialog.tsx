@@ -27,6 +27,9 @@ import {
   useGetSuppliersQuery,
   type SupplierListResponse,
 } from "@/services/supplier.service";
+import { useGetAccountsQuery } from "@/services/finance.service";
+import { NepaliDatePicker } from "@/components/ui/nepali-date-picker";
+import { safeAdToBs, formatBs } from "@/lib/nepali-date";
 import { SupplierCombobox } from "@/components/procurement/supplier-combobox";
 import { SupplierBalanceBadge } from "@/components/procurement/supplier-balance-badge";
 import { getApiErrorMessage } from "@/services/error-handler";
@@ -90,6 +93,65 @@ export function RecordSupplierPaymentDialog({
 
   const [pay, { isLoading: isPosting }] = usePaySupplierMutation();
 
+  const { data: accounts } = useGetAccountsQuery({ activeOnly: true });
+  const bankAndCashAccounts = useMemo(() => {
+    if (!accounts || !Array.isArray(accounts)) return [];
+    return accounts.filter((a) => {
+      if (
+        a.classification === "BANK" ||
+        a.classification === "CASH" ||
+        a.classification === "DIGITAL_WALLET" ||
+        a.classification === "CARD_CLEARING"
+      ) {
+        return true;
+      }
+      if (a.isBankAccount || a.isCashAccount || a.isBankOrCash) {
+        return true;
+      }
+      const code = a.code || "";
+      if (
+        code.startsWith("101") ||
+        code.startsWith("102") ||
+        code.startsWith("111") ||
+        code.startsWith("112")
+      ) {
+        return true;
+      }
+      const lowerName = (a.name || "").toLowerCase();
+      if (
+        lowerName.includes("bank") ||
+        lowerName.includes("cash") ||
+        lowerName.includes("नगद") ||
+        lowerName.includes("बैंक")
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }, [accounts]);
+
+  // Auto-select initial bank or cash account when loaded if not yet set
+  useEffect(() => {
+    if (open && !paidFrom && bankAndCashAccounts.length > 0) {
+      if (method === "CASH") {
+        const cashAcc = bankAndCashAccounts.find(
+          (a) => a.isCashAccount || a.classification === "CASH" || a.code?.startsWith("101") || a.code?.startsWith("111")
+        );
+        if (cashAcc) setPaidFrom(String(cashAcc.id));
+      } else {
+        const bankAcc = bankAndCashAccounts.find(
+          (a) => a.isBankAccount || a.classification === "BANK" || (a.isBankOrCash && a.classification !== "CASH") || a.code?.startsWith("102") || a.code?.startsWith("112")
+        );
+        if (bankAcc) setPaidFrom(String(bankAcc.id));
+      }
+    }
+  }, [open, paidFrom, bankAndCashAccounts, method]);
+
+  const bsDate = useMemo(() => {
+    const bs = safeAdToBs(paymentDate);
+    return bs ? formatBs(bs) : "";
+  }, [paymentDate]);
+
   const { data: suppliersPage, isLoading: suppliersLoading } =
     useGetSuppliersQuery({ page: 0, size: 200 });
   const suppliers = useMemo(
@@ -145,17 +207,25 @@ export function RecordSupplierPaymentDialog({
     }
   }, [open]);
 
-  // Calculations
+  // Calculations with 2-decimal precision rounding to avoid JS floating-point issues
   const totalAllocated = useMemo(() => {
-    return allocationRows.reduce((acc, row) => {
+    const sum = allocationRows.reduce((acc, row) => {
       const val = parseFloat(row.allocatedAmount);
       return acc + (Number.isFinite(val) && val > 0 ? val : 0);
     }, 0);
+    return Math.round(sum * 100) / 100;
   }, [allocationRows]);
 
-  const paymentAmountNum = parseFloat(totalPaymentAmount) || 0;
-  const unallocatedAmount = Math.max(0, paymentAmountNum - totalAllocated);
+  const paymentAmountNum = Math.round((parseFloat(totalPaymentAmount) || 0) * 100) / 100;
+  const unallocatedAmount = Math.max(0, Math.round((paymentAmountNum - totalAllocated) * 100) / 100);
   const isOverAllocated = totalAllocated > paymentAmountNum && paymentAmountNum > 0;
+
+  const hasRowOverAllocation = useMemo(() => {
+    return allocationRows.some((row) => {
+      const val = parseFloat(row.allocatedAmount);
+      return Number.isFinite(val) && val > (row.invoice.balanceAmount + 0.001);
+    });
+  }, [allocationRows]);
 
   const totalOutstandingBalance = useMemo(() => {
     return allocationRows.reduce((acc, row) => acc + (row.invoice.balanceAmount || 0), 0);
@@ -208,42 +278,82 @@ export function RecordSupplierPaymentDialog({
 
   // Clear allocations
   const handleClearAllocations = () => {
-    const updated = allocationRows.map((row) => ({
-      ...row,
-      selected: false,
-      allocatedAmount: "",
-    }));
-    setAllocationRows(updated);
+    setAllocationRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        selected: false,
+        allocatedAmount: "",
+      }))
+    );
+    // If total payment was tracking the allocations, clear it as well
+    setTotalPaymentAmount((curr) => {
+      const currNum = parseFloat(curr) || 0;
+      if (Math.abs(currNum - totalAllocated) < 0.01) {
+        return "";
+      }
+      return curr;
+    });
   };
 
   // Row toggles
   const handleToggleRow = (index: number, checked: boolean) => {
+    let nextSum = 0;
     setAllocationRows((prev) => {
-      const next = [...prev];
-      const row = next[index];
-      if (!row) return prev;
-      const due = row.invoice.balanceAmount;
-      next[index] = {
-        ...row,
-        selected: checked,
-        allocatedAmount: checked ? due.toFixed(2) : "",
-      };
+      const next = prev.map((row, idx) => {
+        if (idx !== index) {
+          const val = parseFloat(row.allocatedAmount);
+          if (Number.isFinite(val) && val > 0) nextSum += val;
+          return row;
+        }
+        const due = row.invoice.balanceAmount;
+        if (checked) nextSum += due;
+        return {
+          ...row,
+          selected: checked,
+          allocatedAmount: checked ? due.toFixed(2) : "",
+        };
+      });
       return next;
+    });
+
+    // Auto-sync totalPaymentAmount if it was empty, zero, or tracking totalAllocated
+    setTotalPaymentAmount((curr) => {
+      const currNum = parseFloat(curr) || 0;
+      if (!curr || currNum === 0 || Math.abs(currNum - totalAllocated) < 0.01) {
+        return nextSum > 0 ? (Math.round(nextSum * 100) / 100).toFixed(2) : "";
+      }
+      return curr;
     });
   };
 
   const handleAllocationAmountChange = (index: number, val: string) => {
+    let nextSum = 0;
     setAllocationRows((prev) => {
-      const next = [...prev];
-      const row = next[index];
-      if (!row) return prev;
-      const numVal = parseFloat(val);
-      next[index] = {
-        ...row,
-        selected: Number.isFinite(numVal) && numVal > 0,
-        allocatedAmount: val,
-      };
+      const next = prev.map((row, idx) => {
+        if (idx !== index) {
+          const v = parseFloat(row.allocatedAmount);
+          if (Number.isFinite(v) && v > 0) nextSum += v;
+          return row;
+        }
+        const numVal = parseFloat(val);
+        const isValid = Number.isFinite(numVal) && numVal > 0;
+        if (isValid) nextSum += numVal;
+        return {
+          ...row,
+          selected: isValid,
+          allocatedAmount: val,
+        };
+      });
       return next;
+    });
+
+    // Auto-sync totalPaymentAmount if it was empty, zero, or tracking totalAllocated
+    setTotalPaymentAmount((curr) => {
+      const currNum = parseFloat(curr) || 0;
+      if (!curr || currNum === 0 || Math.abs(currNum - totalAllocated) < 0.01) {
+        return nextSum > 0 ? (Math.round(nextSum * 100) / 100).toFixed(2) : "";
+      }
+      return curr;
     });
   };
 
@@ -264,6 +374,17 @@ export function RecordSupplierPaymentDialog({
     if (totalAllocated > paymentAmountNum) {
       toast.error(
         `Total allocated (NPR ${totalAllocated.toLocaleString()}) cannot exceed total payment (NPR ${paymentAmountNum.toLocaleString()}).`
+      );
+      return;
+    }
+
+    const invalidRow = allocationRows.find((r) => {
+      const val = parseFloat(r.allocatedAmount);
+      return Number.isFinite(val) && val > (r.invoice.balanceAmount + 0.001);
+    });
+    if (invalidRow) {
+      toast.error(
+        `Allocated amount on invoice ${invalidRow.invoice.invoiceNumber} exceeds outstanding balance of NPR ${invalidRow.invoice.balanceAmount.toLocaleString()}.`
       );
       return;
     }
@@ -332,17 +453,21 @@ export function RecordSupplierPaymentDialog({
               <SupplierBalanceBadge supplierId={selectedSupplier?.id} className="mt-1" />
             </div>
 
-            {/* Payment Date */}
+            {/* Payment Date with Nepali BS support */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold uppercase text-muted-foreground">
-                Payment Date <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                type="date"
-                required
-                value={paymentDate}
-                onChange={(e) => setPaymentDate(e.target.value)}
-                className="h-10 bg-background"
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                  Payment Date <span className="text-destructive">*</span>
+                </Label>
+                {bsDate && (
+                  <span className="text-xs font-semibold text-primary font-mono">
+                    {bsDate} BS
+                  </span>
+                )}
+              </div>
+              <NepaliDatePicker
+                value={paymentDate || ""}
+                onChange={(ad) => setPaymentDate(ad)}
               />
             </div>
 
@@ -353,7 +478,22 @@ export function RecordSupplierPaymentDialog({
               </Label>
               <Select
                 value={method}
-                onValueChange={(v) => setMethod(v as PaymentMethod)}
+                onValueChange={(v) => {
+                  const newMethod = v as PaymentMethod;
+                  setMethod(newMethod);
+                  // Auto-switch to cash or bank account if available and paidFrom not set or mismatched
+                  if (newMethod === "CASH") {
+                    const cashAcc = bankAndCashAccounts.find(
+                      (a) => a.isCashAccount || a.classification === "CASH" || a.code?.startsWith("101") || a.code?.startsWith("111")
+                    );
+                    if (cashAcc) setPaidFrom(String(cashAcc.id));
+                  } else {
+                    const bankAcc = bankAndCashAccounts.find(
+                      (a) => a.isBankAccount || a.classification === "BANK" || (a.isBankOrCash && a.classification !== "CASH") || a.code?.startsWith("102") || a.code?.startsWith("112")
+                    );
+                    if (bankAcc) setPaidFrom(String(bankAcc.id));
+                  }
+                }}
               >
                 <SelectTrigger className="h-10 bg-background">
                   <SelectValue />
@@ -401,15 +541,23 @@ export function RecordSupplierPaymentDialog({
               </div>
             </div>
 
-            {/* Reference / Cheque No */}
+            {/* Cheque / Reference No */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold uppercase text-muted-foreground">
-                Cheque / UTR Reference
-              </Label>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                  {method === "CHEQUE" ? "Cheque Number" : "Cheque / UTR Ref"}
+                  {REFERENCE_METHODS.includes(method) && <span className="text-destructive"> *</span>}
+                </Label>
+                {REFERENCE_METHODS.includes(method) && (
+                  <span className="text-[10px] text-muted-foreground font-medium">Reconciliation</span>
+                )}
+              </div>
               <Input
                 placeholder={
-                  REFERENCE_METHODS.includes(method)
-                    ? "e.g. CHQ-991203 or UTR-1928"
+                  method === "CHEQUE"
+                    ? "e.g. CHQ-991203 (Cheque #)"
+                    : REFERENCE_METHODS.includes(method)
+                    ? "e.g. UTR-1928 or Bank Txn ID"
                     : "Optional reference"
                 }
                 value={referenceNo}
@@ -418,18 +566,62 @@ export function RecordSupplierPaymentDialog({
               />
             </div>
 
-            {/* Paid From Account / Branch */}
+            {/* Specific Bank / Cash Account Dropdown */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold uppercase text-muted-foreground">
-                Paid From Account / Branch
+                Paid From (Account)
               </Label>
-              <Input
-                placeholder="e.g. Nabil Bank Treasury A/C"
+              <Select
                 value={paidFrom}
-                onChange={(e) => setPaidFrom(e.target.value)}
-                className="h-10 bg-background"
-              />
+                onValueChange={setPaidFrom}
+              >
+                <SelectTrigger className="h-10 bg-background text-xs">
+                  <SelectValue placeholder="Select Bank / Cash Account..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {bankAndCashAccounts.length === 0 ? (
+                    <SelectItem value="NONE" disabled>
+                      No Bank/Cash Accounts Configured in Chart of Accounts
+                    </SelectItem>
+                  ) : (
+                    bankAndCashAccounts.map((acc) => {
+                      const isCash = acc.isCashAccount || acc.classification === "CASH" || (acc.code && (acc.code.startsWith("101") || acc.code.startsWith("111")));
+                      const isBank = !isCash;
+                      return (
+                        <SelectItem key={acc.id} value={String(acc.id)}>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              [{acc.code}]
+                            </span>
+                            <span className="font-medium">{acc.name}</span>
+                            {acc.nameNepali && (
+                              <span className="text-[11px] text-muted-foreground">({acc.nameNepali})</span>
+                            )}
+                            {isBank && (
+                              <Badge variant="outline" className="text-[10px] h-4 px-1 py-0 ml-1 border-blue-300 text-blue-700 dark:border-blue-700 dark:text-blue-300">Bank</Badge>
+                            )}
+                            {isCash && (
+                              <Badge variant="outline" className="text-[10px] h-4 px-1 py-0 ml-1 border-emerald-300 text-emerald-700 dark:border-emerald-700 dark:text-emerald-300">Cash</Badge>
+                            )}
+                          </div>
+                        </SelectItem>
+                      );
+                    })
+                  )}
+                </SelectContent>
+              </Select>
             </div>
+
+            {/* Cash Payment Limit Warning (Nepal Income Tax Act Sec 21) */}
+            {method === "CASH" && paymentAmountNum > 50000 && (
+              <div className="sm:col-span-2 lg:col-span-4 flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                <AlertCircle className="size-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                <div>
+                  <span className="font-semibold">रोकड भुक्तानी सीमा चेतावनी (Cash Payment Limit - Income Tax Act Sec 21):</span>{" "}
+                  नेपाल आयकर ऐन २०५८ अनुसार रु. ५०,००० भन्दा बढीको भुक्तानी बैंकिङ माध्यम (चेक, बैंक ट्रान्सफर वा कनेक्ट आईपीएस) बाट मात्र गर्नुपर्दछ। नगद भुक्तानी गर्दा कर परीक्षणमा खर्च अमान्य हुन सक्छ।
+                </div>
+              </div>
+            )}
 
             {/* Notes */}
             <div className="space-y-1.5 sm:col-span-2 lg:col-span-4">
@@ -609,7 +801,11 @@ export function RecordSupplierPaymentDialog({
                                 onChange={(e) =>
                                   handleAllocationAmountChange(idx, e.target.value)
                                 }
-                                className="h-8 w-28 text-right font-mono text-xs bg-background"
+                                className={`h-8 w-28 text-right font-mono text-xs bg-background ${
+                                  Number(row.allocatedAmount) > row.invoice.balanceAmount
+                                    ? "border-destructive text-destructive focus-visible:ring-destructive"
+                                    : ""
+                                }`}
                               />
                               <Button
                                 type="button"
@@ -730,7 +926,7 @@ export function RecordSupplierPaymentDialog({
             </Button>
             <Button
               type="submit"
-              disabled={isPosting || isOverAllocated || paymentAmountNum <= 0}
+              disabled={isPosting || isOverAllocated || paymentAmountNum <= 0 || hasRowOverAllocation}
               className="gap-2"
             >
               {isPosting && <Loader2 className="size-4 animate-spin" />}

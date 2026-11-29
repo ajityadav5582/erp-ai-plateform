@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -15,6 +16,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+import static org.springframework.security.web.util.matcher.AntPathRequestMatcher.antMatcher;
 
 /**
  * Security configuration for the POS Service.
@@ -27,28 +30,31 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * access: every non-GET request is rejected. Each auditor GET is logged to
  * {@code fiscal_audit_logs}.
  */
-@Configuration
+@Configuration("posSecurityConfig")
 @EnableWebSecurity
 @RequiredArgsConstructor
-@Order(1)
+@Order(30)
 public class SecurityConfig {
 
     private final PlatformJwtAuthenticationFilter platformJwtAuthenticationFilter;
     private final FiscalAuditLogRepository auditLogRepository;
 
-    @Bean
+    @Bean("posSecurityFilterChain")
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-            .cors(cors -> cors.disable())
+            .securityMatcher("/api/v1/pos/**", "/ws/pos/**", "/ws/pos")
+            .cors(Customizer.withDefaults())
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
-                .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs/**", "/swagger-resources/**", "/webjars/**").permitAll()
+                .requestMatchers(antMatcher(HttpMethod.OPTIONS, "/**")).permitAll()
+                .requestMatchers(antMatcher("/actuator/health"), antMatcher("/actuator/health/**"), antMatcher("/actuator/info")).permitAll()
+                .requestMatchers(antMatcher("/swagger-ui/**"), antMatcher("/swagger-ui.html"), antMatcher("/v3/api-docs"), antMatcher("/v3/api-docs/**"), antMatcher("/swagger-resources/**"), antMatcher("/webjars/**")).permitAll()
+                .requestMatchers(antMatcher("/ws/pos/**"), antMatcher("/ws/pos")).permitAll()
                 // IRD Tax Auditor read-only gate: auditors may only issue GET.
                 .requestMatchers(req -> isAuditor() && !HttpMethod.GET.matches(req.getMethod()))
                     .denyAll()
-                .requestMatchers("/api/v1/pos/**").authenticated()
+                .requestMatchers(antMatcher("/api/v1/pos/**")).authenticated()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(platformJwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

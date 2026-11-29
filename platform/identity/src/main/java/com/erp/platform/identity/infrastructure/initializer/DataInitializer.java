@@ -36,8 +36,7 @@ import com.erp.platform.identity.application.BsCalendarService;
  *
  * <p>On first bootstrap this initializer creates exactly two platform SYSTEM roles:
  * {@code SUPER_ADMIN} and {@code TENANT_ADMIN}. No other roles are seeded here;
- * tenant-specific roles are created by {@link com.erp.platform.identity.infrastructure.initializer.DummyDataInitializer}
- * (when enabled) or by tenant administrators through the Role screen.
+ * tenant-specific roles are created by tenant administrators through the Role screen.
  */
 @Component
 public class DataInitializer implements MasterDataSeeder {
@@ -95,7 +94,7 @@ public class DataInitializer implements MasterDataSeeder {
 
     @Override
     public String stepVersion() {
-        return "1";
+        return "3";
     }
 
     @Override
@@ -151,8 +150,8 @@ public class DataInitializer implements MasterDataSeeder {
                     "Default System Tenant",
                     "Default",
                     "system@erp-ai.local",
-                    null,
-                    null,
+                    "+977-1-0000000",
+                    "https://erp-ai.local",
                     "UTC",
                     "USD",
                     "en",
@@ -222,16 +221,51 @@ public class DataInitializer implements MasterDataSeeder {
                 new PermissionSeed("USER", "CREATE"),
                 new PermissionSeed("USER", "UPDATE"),
                 new PermissionSeed("USER", "DEACTIVATE"),
+                new PermissionSeed("USER", "DELETE"),
                 new PermissionSeed("ROLE", "VIEW"),
                 new PermissionSeed("ROLE", "CREATE"),
                 new PermissionSeed("ROLE", "UPDATE"),
                 new PermissionSeed("ROLE", "DEACTIVATE"),
+                new PermissionSeed("ROLE", "DELETE"),
                 new PermissionSeed("COMPANY", "VIEW"),
                 new PermissionSeed("COMPANY", "CREATE"),
                 new PermissionSeed("COMPANY", "UPDATE"),
+                new PermissionSeed("COMPANY", "DELETE"),
                 new PermissionSeed("PRODUCT", "VIEW"),
                 new PermissionSeed("PRODUCT", "CREATE"),
                 new PermissionSeed("PRODUCT", "UPDATE"),
+                new PermissionSeed("PRODUCT", "DELETE"),
+                new PermissionSeed("BRAND", "VIEW"),
+                new PermissionSeed("BRAND", "CREATE"),
+                new PermissionSeed("BRAND", "UPDATE"),
+                new PermissionSeed("BRAND", "DELETE"),
+                new PermissionSeed("PRODUCT_CATEGORY", "VIEW"),
+                new PermissionSeed("PRODUCT_CATEGORY", "CREATE"),
+                new PermissionSeed("PRODUCT_CATEGORY", "UPDATE"),
+                new PermissionSeed("PRODUCT_CATEGORY", "DELETE"),
+                new PermissionSeed("UNIT", "VIEW"),
+                new PermissionSeed("UNIT", "CREATE"),
+                new PermissionSeed("UNIT", "UPDATE"),
+                new PermissionSeed("UNIT", "DELETE"),
+                new PermissionSeed("WAREHOUSE", "VIEW"),
+                new PermissionSeed("WAREHOUSE", "CREATE"),
+                new PermissionSeed("WAREHOUSE", "UPDATE"),
+                new PermissionSeed("WAREHOUSE", "DELETE"),
+                new PermissionSeed("VENDOR", "VIEW"),
+                new PermissionSeed("VENDOR", "CREATE"),
+                new PermissionSeed("VENDOR", "UPDATE"),
+                new PermissionSeed("VENDOR", "DELETE"),
+                new PermissionSeed("TAX_RATE", "VIEW"),
+                new PermissionSeed("TAX_RATE", "CREATE"),
+                new PermissionSeed("TAX_RATE", "UPDATE"),
+                new PermissionSeed("TAX_RATE", "DELETE"),
+                new PermissionSeed("STOCK_TRANSFER", "VIEW"),
+                new PermissionSeed("STOCK_TRANSFER", "CREATE"),
+                new PermissionSeed("STOCK_TRANSFER", "UPDATE"),
+                new PermissionSeed("STOCK_TRANSFER", "DELETE"),
+                new PermissionSeed("STOCK_TRANSFER", "DISPATCH"),
+                new PermissionSeed("STOCK_TRANSFER", "RECEIVE"),
+                new PermissionSeed("STOCK_TRANSFER", "CANCEL"),
                 new PermissionSeed("PR", "VIEW"),
                 new PermissionSeed("PR", "CREATE"),
                 new PermissionSeed("PR", "EDIT"),
@@ -268,6 +302,7 @@ public class DataInitializer implements MasterDataSeeder {
                 new PermissionSeed("SALES_ORDER", "CREATE"),
                 new PermissionSeed("SALES_ORDER", "EDIT"),
                 new PermissionSeed("SALES_ORDER", "CONFIRM"),
+                new PermissionSeed("SALES_ORDER", "OVERRIDE_CREDIT_LIMIT"),
                 new PermissionSeed("SALES_ORDER", "CANCEL"),
                 new PermissionSeed("SALES_ORDER", "CLOSE"),
                 new PermissionSeed("SALES_DELIVERY", "VIEW"),
@@ -277,7 +312,9 @@ public class DataInitializer implements MasterDataSeeder {
                 new PermissionSeed("SALES_INVOICE", "VIEW"),
                 new PermissionSeed("SALES_INVOICE", "CREATE"),
                 new PermissionSeed("SALES_INVOICE", "ISSUE"),
+                new PermissionSeed("SALES_INVOICE", "OVERRIDE_CREDIT_LIMIT"),
                 new PermissionSeed("SALES_INVOICE", "CANCEL"),
+                new PermissionSeed("SALES", "OVERRIDE_CREDIT_LIMIT"),
                 new PermissionSeed("CUSTOMER_RECEIPT", "VIEW"),
                 new PermissionSeed("CUSTOMER_RECEIPT", "CREATE"),
                 new PermissionSeed("CUSTOMER_RECEIPT", "CANCEL"),
@@ -303,19 +340,28 @@ public class DataInitializer implements MasterDataSeeder {
                 new PermissionSeed("POS_QUICK_ITEM", "DELETE"),
                 new PermissionSeed("INVENTORY", "VIEW"),
                 new PermissionSeed("INVENTORY", "ADJUST"),
-                new PermissionSeed("PRODUCT_CATEGORY", "VIEW"),
-                new PermissionSeed("WAREHOUSE", "VIEW"),
-                new PermissionSeed("VENDOR", "VIEW"),
                 new PermissionSeed("BRANCH", "VIEW"),
                 new PermissionSeed("BRANCH", "CREATE"),
                 new PermissionSeed("BRANCH", "UPDATE"),
                 new PermissionSeed("BRANCH", "DELETE"),
                 new PermissionSeed("DEPARTMENT", "VIEW"),
+                new PermissionSeed("DEPARTMENT", "CREATE"),
+                new PermissionSeed("DEPARTMENT", "UPDATE"),
+                new PermissionSeed("DEPARTMENT", "DELETE"),
+                new PermissionSeed("FISCAL_YEAR", "VIEW"),
+                new PermissionSeed("FISCAL_YEAR", "UPDATE"),
                 new PermissionSeed("PERMISSION", "VIEW"),
                 new PermissionSeed("ACCOUNTING", "VIEW"),
+                new PermissionSeed("FINANCE", "VIEW"),
+                new PermissionSeed("FINANCE", "CREATE"),
+                new PermissionSeed("FINANCE", "UPDATE"),
+                new PermissionSeed("FINANCE", "POST"),
+                new PermissionSeed("FINANCE", "CANCEL"),
+                new PermissionSeed("FINANCE", "REPORT"),
                 new PermissionSeed("HR", "VIEW"),
                 new PermissionSeed("MANUFACTURING", "VIEW"),
-                new PermissionSeed("REPORTING", "VIEW")
+                new PermissionSeed("REPORTING", "VIEW"),
+                new PermissionSeed("REPORT", "VIEW")
         );
         List<Permission> permissions = new ArrayList<>(supported.size());
         for (PermissionSeed seed : supported) {

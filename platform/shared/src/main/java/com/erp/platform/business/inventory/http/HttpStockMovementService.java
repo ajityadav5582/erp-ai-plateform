@@ -45,7 +45,17 @@ public class HttpStockMovementService implements StockMovementService {
     }
 
     @Override
+    public StockMovementBatchResponse postReceipt(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return post(RECEIPTS_PATH, request);
+    }
+
+    @Override
     public StockMovementBatchResponse reverseReceipt(StockReceiptRequest request) {
+        return post(REVERSALS_PATH, request);
+    }
+
+    @Override
+    public StockMovementBatchResponse reverseReceipt(Long tenantId, Long companyId, StockReceiptRequest request) {
         return post(REVERSALS_PATH, request);
     }
 
@@ -55,7 +65,17 @@ public class HttpStockMovementService implements StockMovementService {
     }
 
     @Override
+    public StockMovementBatchResponse postIssue(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return post(ISSUES_PATH, request);
+    }
+
+    @Override
     public StockMovementBatchResponse reverseIssue(StockReceiptRequest request) {
+        return post(ISSUE_REVERSALS_PATH, request);
+    }
+
+    @Override
+    public StockMovementBatchResponse reverseIssue(Long tenantId, Long companyId, StockReceiptRequest request) {
         return post(ISSUE_REVERSALS_PATH, request);
     }
 
@@ -65,7 +85,17 @@ public class HttpStockMovementService implements StockMovementService {
     }
 
     @Override
+    public StockMovementBatchResponse reserve(Long tenantId, Long companyId, StockReceiptRequest request) {
+        return post(RESERVATIONS_PATH, request);
+    }
+
+    @Override
     public StockMovementBatchResponse release(StockReceiptRequest request) {
+        return post(RELEASES_PATH, request);
+    }
+
+    @Override
+    public StockMovementBatchResponse release(Long tenantId, Long companyId, StockReceiptRequest request) {
         return post(RELEASES_PATH, request);
     }
 

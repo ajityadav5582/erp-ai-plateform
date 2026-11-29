@@ -26,7 +26,11 @@ import {
   type PosPaymentMethod,
 } from "@/services/pos-transaction.service";
 import { useGetActiveCustomersQuery } from "@/services/customer.service";
+import { useSelectedCompany } from "@/config/company-context";
 import { formatPosCurrency } from "@/lib/pos-format";
+import { useAppSelector } from "@/store/hooks";
+import { useQuery } from "@tanstack/react-query";
+import { axiosInstance } from "@/services/http-client";
 
 const METHOD_ICONS: Record<PosPaymentMethod, React.ReactNode> = {
   CASH: <Banknote className="h-5 w-5" />,
@@ -36,6 +40,7 @@ const METHOD_ICONS: Record<PosPaymentMethod, React.ReactNode> = {
   CHEQUE: <Banknote className="h-5 w-5" />,
   ROOM_CHARGE: <Wallet className="h-5 w-5" />,
   SPLIT: <Wallet className="h-5 w-5" />,
+  CREDIT: <CreditCard className="h-5 w-5" />,
   OTHER: <Wallet className="h-5 w-5" />,
 };
 
@@ -77,6 +82,38 @@ export function PaymentDialog({
   isSubmitting,
   onConfirm,
 }: PaymentDialogProps) {
+  const selectedCompany = useSelectedCompany();
+  const tenantId = useAppSelector((s) => s.auth.tenantId);
+  const companyId = selectedCompany?.id;
+
+  const { data: posConfig } = useQuery({
+    queryKey: ["pos-company-config", companyId, tenantId],
+    queryFn: async () => {
+      if (!companyId || !tenantId) return null;
+      try {
+        const res = await axiosInstance.get(
+          `/pos/company-config?tenantId=${tenantId}&companyId=${companyId}`
+        );
+        return res.data;
+      } catch {
+        return null;
+      }
+    },
+    enabled: !!companyId && !!tenantId && open,
+  });
+
+  const availableMethods = React.useMemo(() => {
+    if (!posConfig?.enabledPaymentMethods) {
+      return POS_PAYMENT_METHODS;
+    }
+    const enabled = (posConfig.enabledPaymentMethods as string)
+      .split(",")
+      .map((s: string) => s.trim().toUpperCase());
+    const filtered = POS_PAYMENT_METHODS.filter((m) => enabled.includes(m));
+    return filtered.length > 0 ? filtered : POS_PAYMENT_METHODS;
+  }, [posConfig?.enabledPaymentMethods]);
+
+  const isCompanyVatRegistered = selectedCompany?.vatRegistered ?? false;
   const { data: customers, isLoading: customersLoading } = useGetActiveCustomersQuery(
     undefined,
     { skip: !open }
@@ -89,13 +126,19 @@ export function PaymentDialog({
 
   React.useEffect(() => {
     if (open) {
-      setMethod("CASH");
+      setMethod(availableMethods[0] || "CASH");
       setTendered("");
       setReference("");
       setCustomerId(WALK_IN);
       setCustomerPan("");
     }
-  }, [open]);
+  }, [open, availableMethods]);
+
+  React.useEffect(() => {
+    if (!availableMethods.includes(method)) {
+      setMethod(availableMethods[0] || "CASH");
+    }
+  }, [availableMethods, method]);
 
   const isWalkIn = customerId === WALK_IN;
   const selectedCustomer = (customers ?? []).find((c) => String(c.id) === customerId);
@@ -161,18 +204,20 @@ export function PaymentDialog({
 
           {!isWalkIn && (
             <div className="space-y-2">
-              <Label htmlFor="customer-pan">PAN (tax invoice)</Label>
+              <Label htmlFor="customer-pan">
+                Buyer PAN {isCompanyVatRegistered ? "(Tax Invoice)" : "(Cash Bill)"}
+              </Label>
               <Input
                 id="customer-pan"
                 value={customerPan}
                 onChange={(event) => setCustomerPan(event.target.value)}
-                placeholder="Buyer PAN for a VAT invoice"
+                placeholder={isCompanyVatRegistered ? "Buyer PAN for a VAT invoice" : "Buyer PAN (optional)"}
               />
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-2">
-            {POS_PAYMENT_METHODS.map((option) => (
+            {availableMethods.map((option) => (
               <Button
                 key={option}
                 type="button"

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { TrendingDown, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { TrendingDown, RefreshCw, ChevronLeft, ChevronRight, ArrowLeft } from "lucide-react";
 import { useGetNegativeStockQuery } from "@/services/stock.service";
 import { Button } from "@/components/ui/button";
 import { TableSkeletonRows, TableErrorRow } from "@/components/common/table-state";
@@ -33,21 +34,35 @@ export default function NegativeStockPage() {
   const totalPages = data?.totalPages ?? 0;
 
   return (
-    <div className="flex flex-col gap-6 p-6">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-1 flex-col space-y-6 p-4 sm:p-6 lg:p-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Negative Stock</h1>
-          <p className="text-sm text-muted-foreground">
-            Balances that have gone below zero — a data-quality check, not a stock level.
-          </p>
+          <Link
+            href="/reports"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors group mb-2"
+          >
+            <ArrowLeft className="size-3.5 transition-transform group-hover:-translate-x-0.5" />
+            <span>Back to Reports</span>
+          </Link>
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 sm:size-11 items-center justify-center rounded-xl bg-destructive/10 text-destructive ring-1 ring-destructive/20 shrink-0">
+              <TrendingDown className="size-5 sm:size-6" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Negative Stock</h1>
+              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                Balances that have gone below zero — an inventory integrity check for audit compliance.
+              </p>
+            </div>
+          </div>
         </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+        <Button variant="outline" className="h-10 text-sm self-start sm:self-auto shadow-xs" onClick={() => refetch()} disabled={isFetching}>
           <RefreshCw className={`mr-2 size-4 ${isFetching ? "animate-spin" : ""}`} />
           Refresh
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="rounded-xl border border-border bg-card p-4 sm:p-5 shadow-xs flex flex-wrap items-end gap-4">
         <WarehouseFilter
           value={warehouseId}
           onChange={(v) => {
@@ -57,17 +72,18 @@ export default function NegativeStockPage() {
         />
       </div>
 
-      <div className="rounded-lg border border-border bg-card">
-        <Table>
+      <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+        <Table className="min-w-[850px] text-sm">
           <TableHeader>
-            <TableRow>
-              <TableHead>Item</TableHead>
-              <TableHead>Warehouse</TableHead>
-              <TableHead>Unit</TableHead>
-              <TableHead className="text-right">On Hand</TableHead>
-              <TableHead className="text-right">Reserved</TableHead>
-              <TableHead className="text-right">Available</TableHead>
-              <TableHead>Assessment</TableHead>
+            <TableRow className="bg-muted/50 hover:bg-muted/50 border-b border-border">
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4 h-11">Item</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4 h-11">Warehouse</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4 h-11">Unit</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4 h-11 text-right">On Hand</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4 h-11 text-right">Reserved</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4 h-11 text-right">Available</TableHead>
+              <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider px-4 h-11">Assessment</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -84,15 +100,14 @@ export default function NegativeStockPage() {
               <TableRow>
                 <TableCell colSpan={7} className="h-64 text-center">
                   <div className="flex flex-col items-center justify-center gap-2">
-                    <div className="flex size-12 items-center justify-center rounded-full bg-muted">
-                      <TrendingDown className="size-6 text-muted-foreground" />
+                    <div className="flex size-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                      <TrendingDown className="size-6" />
                     </div>
                     <p className="text-base font-semibold text-foreground">
-                      No negative balances
+                      No negative balances detected
                     </p>
-                    <p className="max-w-sm text-sm text-muted-foreground">
-                      Every stock balance is at or above zero. Nothing was issued without first
-                      being received.
+                    <p className="max-w-md text-sm text-muted-foreground">
+                      Every stock balance is at or above zero across all monitored warehouses. Goods are safely tracked.
                     </p>
                   </div>
                 </TableCell>
@@ -103,34 +118,34 @@ export default function NegativeStockPage() {
                   key={`${row.warehouseId}-${row.itemId}-${row.unitId}`}
                   className="transition-colors hover:bg-muted/50"
                 >
-                  <TableCell className="font-medium text-foreground">
-                    {row.itemName}
-                    <span className="ml-2 font-mono text-xs text-muted-foreground">
+                  <TableCell className="py-3.5 px-4 font-semibold text-foreground">
+                    <div>{row.itemName}</div>
+                    <span className="font-mono text-xs text-muted-foreground">
                       {row.sku}
                     </span>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
+                  <TableCell className="py-3.5 px-4 text-sm text-muted-foreground">
                     {row.warehouseName}{" "}
                     <span className="text-xs">({row.warehouseCode})</span>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{row.unitCode}</TableCell>
-                  <TableCell className="text-right text-sm font-medium text-red-600">
+                  <TableCell className="py-3.5 px-4 text-sm text-muted-foreground">{row.unitCode}</TableCell>
+                  <TableCell className="py-3.5 px-4 text-right text-sm font-semibold text-red-600">
                     {qty(row.onHand)}
                   </TableCell>
-                  <TableCell className="text-right text-sm text-muted-foreground">
+                  <TableCell className="py-3.5 px-4 text-right text-sm text-muted-foreground">
                     {qty(row.reserved)}
                   </TableCell>
-                  <TableCell className="text-right text-sm text-muted-foreground">
+                  <TableCell className="py-3.5 px-4 text-right text-sm text-muted-foreground">
                     {qty(row.available)}
                   </TableCell>
-                  <TableCell className="text-sm">
+                  <TableCell className="py-3.5 px-4 text-sm">
                     {row.negativeStockAllowed ? (
-                      <span className="inline-flex rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-400">
-                        Backorder — warehouse allows it
+                      <span className="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-400">
+                        Backorder allowed
                       </span>
                     ) : (
-                      <span className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-950 dark:text-red-400">
-                        Data error — warehouse forbids it
+                      <span className="inline-flex rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-950 dark:text-red-400">
+                        Discrepancy (Not allowed)
                       </span>
                     )}
                   </TableCell>
@@ -139,9 +154,10 @@ export default function NegativeStockPage() {
             )}
           </TableBody>
         </Table>
+        </div>
 
-        <div className="flex flex-col gap-3 border-t border-border bg-muted/20 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-muted-foreground">
+        <div className="flex flex-col gap-3 border-t border-border bg-muted/20 px-4 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-muted-foreground text-xs sm:text-sm">
             Showing <span className="font-medium text-foreground">{rows.length}</span> of{" "}
             <span className="font-medium text-foreground">{totalElements}</span> negative balances
           </div>

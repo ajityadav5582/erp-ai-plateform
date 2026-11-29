@@ -629,25 +629,53 @@ public class PosTransaction extends TenantScopedEntity<Long> {
 
         if ((this.discountAmount != null && this.discountAmount.compareTo(BigDecimal.ZERO) > 0)
                 || (this.serviceChargeAmount != null && this.serviceChargeAmount.compareTo(BigDecimal.ZERO) > 0)) {
-            BigDecimal netSubtotal = subtotal.subtract(this.discountAmount != null ? this.discountAmount : ZERO);
-            if (netSubtotal.compareTo(BigDecimal.ZERO) < 0) {
-                netSubtotal = BigDecimal.ZERO;
+            BigDecimal discount = this.discountAmount != null ? this.discountAmount : ZERO;
+            BigDecimal sc = this.serviceChargeAmount != null ? this.serviceChargeAmount : ZERO;
+
+            BigDecimal netTaxable = taxable;
+            BigDecimal netExempt = exempt;
+            BigDecimal netZeroRated = zeroRated;
+
+            if (discount.compareTo(BigDecimal.ZERO) > 0 && subtotal.compareTo(BigDecimal.ZERO) > 0) {
+                // Proportional discount allocation per Nepal VAT rules:
+                // Exempt & zero-rated goods remain tax-free and must not be converted into taxable base.
+                BigDecimal taxableDisc = discount.multiply(taxable).divide(subtotal, MONEY_SCALE, RoundingMode.HALF_UP);
+                BigDecimal zeroRatedDisc = discount.multiply(zeroRated).divide(subtotal, MONEY_SCALE, RoundingMode.HALF_UP);
+                BigDecimal exemptDisc = discount.subtract(taxableDisc).subtract(zeroRatedDisc).max(ZERO);
+
+                netTaxable = taxable.subtract(taxableDisc).max(ZERO);
+                netExempt = exempt.subtract(exemptDisc).max(ZERO);
+                netZeroRated = zeroRated.subtract(zeroRatedDisc).max(ZERO);
             }
-            BigDecimal taxableBase = netSubtotal.add(this.serviceChargeAmount != null ? this.serviceChargeAmount : ZERO);
 
             if (isTaxInvoice) {
-                this.taxableAmount = taxableBase.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                // In Nepal hospitality/VAT rules, Service Charge (सेवा शुल्क) is a taxable service subject to 13% VAT.
+                this.taxableAmount = netTaxable.add(sc).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
                 this.vatAmount = this.taxableAmount.multiply(new BigDecimal("0.13")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                this.totalAmount = this.taxableAmount.add(this.vatAmount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.exemptAmount = netExempt.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.zeroRatedAmount = netZeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.totalAmount = this.taxableAmount.add(this.vatAmount).add(this.exemptAmount).add(this.zeroRatedAmount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
             } else {
                 this.taxableAmount = ZERO;
                 this.vatAmount = ZERO;
-                this.totalAmount = taxableBase.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.exemptAmount = netTaxable.add(netExempt).add(sc).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.zeroRatedAmount = netZeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.totalAmount = this.exemptAmount.add(this.zeroRatedAmount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
             }
         } else {
-            this.taxableAmount   = taxable.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-            this.vatAmount       = vat.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-            this.totalAmount     = subtotal.add(vat).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            if (isTaxInvoice) {
+                this.taxableAmount   = taxable.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.exemptAmount    = exempt.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.zeroRatedAmount = zeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.vatAmount       = vat.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.totalAmount     = subtotal.add(vat).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            } else {
+                this.taxableAmount   = ZERO;
+                this.vatAmount       = ZERO;
+                this.exemptAmount    = taxable.add(exempt).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.zeroRatedAmount = zeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.totalAmount     = subtotal.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            }
         }
 
         if (this.deliveryCharge != null && this.deliveryCharge.compareTo(BigDecimal.ZERO) > 0) {
@@ -717,6 +745,18 @@ public class PosTransaction extends TenantScopedEntity<Long> {
         this.paymentReference = paymentReference;
         this.completedAt      = Instant.now();
         this.status           = PosTransactionStatus.COMPLETED;
+        this.printCount       = 1;
+        this.lastPrintedAt    = Instant.now();
+    }
+
+    /**
+     * Records an official reprint (प्रतिलिपि) of this completed receipt.
+     * Increments the print count and updates timestamp for IRD audit compliance.
+     */
+    public void recordReprint(Long userId) {
+        this.printCount = (this.printCount <= 0 ? 1 : this.printCount) + 1;
+        this.lastPrintedAt = Instant.now();
+        this.lastPrintedBy = userId;
     }
 
     /**

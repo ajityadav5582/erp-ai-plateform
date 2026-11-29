@@ -13,7 +13,11 @@ public record CreatePosTableRequest(
         int capacity,
 
         @Size(max = 50, message = "Section must not exceed 50 characters")
-        String section
-) {
-}
+        String section,
 
+        Long branchId
+) {
+    public CreatePosTableRequest(String tableNumber, int capacity, String section) {
+        this(tableNumber, capacity, section, null);
+    }
+}

@@ -46,7 +46,7 @@ import lombok.ToString;
  *       hard-coded at every call site.</li>
  * </ul>
  */
-@Entity
+@Entity(name = "TenantUnit")
 @Table(
         name = "units",
         uniqueConstraints = {

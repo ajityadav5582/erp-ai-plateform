@@ -14,6 +14,7 @@ export const POS_PAYMENT_METHODS = [
   "CHEQUE",
   "ROOM_CHARGE",
   "SPLIT",
+  "CREDIT",
   "OTHER",
 ] as const;
 export type PosPaymentMethod = (typeof POS_PAYMENT_METHODS)[number];
@@ -26,6 +27,7 @@ export const POS_PAYMENT_METHOD_LABELS: Record<PosPaymentMethod, string> = {
   CHEQUE: "Cheque",
   ROOM_CHARGE: "Room Charge (Hotel Guest)",
   SPLIT: "Split Payment",
+  CREDIT: "Credit (उधारो / On-Account)",
   OTHER: "Other",
 };
 
@@ -266,6 +268,36 @@ export const posTransactionApi = api.injectEndpoints({
         "PosSession",
       ],
     }),
+
+    processPosReturn: build.mutation<
+      {
+        returnTransactionId: number;
+        creditNoteNumber: string;
+        originalTransactionId: number;
+        originalTransactionNumber: string;
+        customerName: string;
+        totalAmount: number;
+        taxableAmount: number;
+        vatAmount: number;
+        reason: string;
+      },
+      { transactionId: number; reason: string }
+    >({
+      query: ({ transactionId, reason }) => ({
+        url: `/pos/returns/${transactionId}`,
+        method: "POST",
+        data: { reason },
+      }),
+      invalidatesTags: ["PosTransaction", "PosSession", "Inventory"],
+    }),
+
+    lookupTransactionForReturn: build.query<PosTransaction, string>({
+      query: (term) => ({
+        url: `/pos/returns/lookup`,
+        method: "GET",
+        params: { term },
+      }),
+    }),
   }),
 });
 
@@ -280,4 +312,6 @@ export const {
   useUpdateTransactionLineMutation,
   useRemoveTransactionLineMutation,
   useVoidPosTransactionMutation,
+  useProcessPosReturnMutation,
+  useLazyLookupTransactionForReturnQuery,
 } = posTransactionApi;

@@ -18,7 +18,7 @@ import org.slf4j.LoggerFactory;
  * Kafka being available. Events are silently dropped in this mode.
  */
 @Component
-@ConditionalOnMissingBean(KafkaTemplate.class)
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "spring.kafka.enabled", havingValue = "false", matchIfMissing = true)
 public class NoOpEventPublisher implements EventPublisher<Object> {
 
     private static final Logger log = LoggerFactory.getLogger(NoOpEventPublisher.class);

@@ -5,6 +5,7 @@ export interface PosTable {
   tableNumber: string;
   capacity: number;
   section: string | null;
+  branchId?: number | null;
   status: "FREE" | "OCCUPIED" | "ORDERED" | "RESERVED" | "BILLING" | "CLEANING";
   currentSessionId: number | null;
 }
@@ -88,12 +89,14 @@ export interface CreatePosTableRequest {
   tableNumber: string;
   capacity: number;
   section?: string | null;
+  branchId?: number | null;
 }
 
 export interface UpdatePosTableRequest {
   tableNumber?: string | null;
   capacity?: number | null;
   section?: string | null;
+  branchId?: number | null;
 }
 
 export interface TableBillLineItem {
@@ -108,6 +111,7 @@ export interface TableBillLineItem {
   station?: string | null;
   modifiers?: string | null;
   modifierPrice?: number | null;
+  taxabilityType?: string | null;
 }
 
 export interface TableBillSummaryResponse {
@@ -128,8 +132,10 @@ export interface TableBillSummaryResponse {
 }
 
 export const posRestaurantService = {
-  listTables: async () => {
-    const res = await axiosInstance.get<PosTable[]>("/pos/restaurant/tables");
+  listTables: async (branchId?: number | null) => {
+    const res = await axiosInstance.get<PosTable[]>("/pos/restaurant/tables", {
+      params: branchId != null ? { branchId } : undefined,
+    });
     return { data: res.data };
   },
   createTable: async (data: CreatePosTableRequest) => {
@@ -144,8 +150,10 @@ export const posRestaurantService = {
     await axiosInstance.delete(`/pos/restaurant/tables/${tableId}`);
     return { data: undefined as void };
   },
-  bootstrapTables: async () => {
-    const res = await axiosInstance.post<PosTable[]>("/pos/restaurant/tables/bootstrap");
+  bootstrapTables: async (branchId?: number | null) => {
+    const res = await axiosInstance.post<PosTable[]>("/pos/restaurant/tables/bootstrap", null, {
+      params: branchId != null ? { branchId } : undefined,
+    });
     return { data: res.data };
   },
   getTableCurrentBill: async (tableId: number) => {

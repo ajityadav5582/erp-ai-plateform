@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  *
  * @since 1.0.0
  */
+@org.springframework.stereotype.Component("identityGlobalExceptionHandler")
 @RestControllerAdvice
 public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler {
 

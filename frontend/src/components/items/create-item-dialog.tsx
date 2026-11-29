@@ -51,6 +51,15 @@ export function CreateItemDialog({ open, onOpenChange }: CreateItemDialogProps) 
     }
   }, [open, selectedCompany?.businessType, form]);
 
+  const onInvalid = (errors: Record<string, unknown>) => {
+    const errorCount = Object.keys(errors).length;
+    if (errorCount > 0) {
+      toast.error("Please fill in all required fields marked with * before submitting.", {
+        description: `Please verify: ${Object.keys(errors).join(", ")}`,
+      });
+    }
+  };
+
   const onSubmit = async (values: ItemFormValues) => {
     if (!selectedCompany) {
       toast.error("No company selected", {
@@ -78,16 +87,16 @@ export function CreateItemDialog({ open, onOpenChange }: CreateItemDialogProps) 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[92vh] w-[96vw] max-w-[96vw] sm:max-w-2xl md:max-w-3xl overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <Package className="size-5" />
             </div>
             <div>
-              <DialogTitle>Add New Item</DialogTitle>
-              <DialogDescription>
-                Create a goods or service item. The item will be scoped to the company
+              <DialogTitle className="text-lg font-bold">Add New Item</DialogTitle>
+              <DialogDescription className="text-xs">
+                Create a goods or service item tailored for your business. The item will be scoped to the company
                 selected in the header.
               </DialogDescription>
             </div>
@@ -95,7 +104,7 @@ export function CreateItemDialog({ open, onOpenChange }: CreateItemDialogProps) 
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 py-2">
+          <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="space-y-4 py-2">
             <ItemFormFields
               control={form.control}
               watch={form.watch}
@@ -103,16 +112,17 @@ export function CreateItemDialog({ open, onOpenChange }: CreateItemDialogProps) 
               disabled={isLoading}
             />
 
-            <DialogFooter className="pt-4">
+            <DialogFooter className="sticky bottom-0 z-10 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 bg-background/95 backdrop-blur-xs border-t border-border/80 p-3 sm:p-4 gap-2 sm:gap-3 flex-row justify-end">
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 onClick={() => onOpenChange(false)}
                 disabled={isLoading}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={isLoading || !selectedCompany}>
+              <Button type="submit" size="sm" disabled={isLoading || !selectedCompany} className="shadow-xs">
                 {isLoading && <Loader2 className="mr-2 size-4 animate-spin" />}
                 {isLoading ? "Creating..." : "Create Item"}
               </Button>

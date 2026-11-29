@@ -1,4 +1,5 @@
 import { ProtectedRoute } from "@/components/auth/protected-route";
+import { RoutePermissionGuard } from "@/components/auth/route-permission-guard";
 
 /**
  * Layout for the `(protected)` route group.
@@ -13,5 +14,9 @@ export default function ProtectedLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <ProtectedRoute>{children}</ProtectedRoute>;
+  return (
+    <ProtectedRoute>
+      <RoutePermissionGuard>{children}</RoutePermissionGuard>
+    </ProtectedRoute>
+  );
 }

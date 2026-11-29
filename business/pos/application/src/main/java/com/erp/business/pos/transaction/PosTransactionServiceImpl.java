@@ -12,6 +12,8 @@ import com.erp.business.pos.domain.PosCheckoutIdempotency;
 import com.erp.business.pos.domain.PosSalesIntegrationJob;
 import com.erp.business.pos.domain.PosTransaction;
 import com.erp.business.pos.domain.PosTransactionLine;
+import com.erp.business.pos.domain.PosPaymentMethod;
+import com.erp.platform.identity.application.BranchService;
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.business.pos.domain.PosTransactionStatus;
@@ -24,8 +26,10 @@ import com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepos
 import com.erp.business.pos.session.exception.PosSessionNotFoundException;
 import com.erp.business.pos.session.infrastructure.persistence.PosSessionRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
-import com.erp.business.pos.shared.numbering.DocumentNumberService;
+import com.erp.business.pos.shared.numbering.PosDocumentNumberService;
 import com.erp.business.pos.shared.security.PosTransactionPermissions;
+import com.erp.platform.shared.event.PosSaleCompletedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.erp.business.pos.transaction.dto.CheckoutLineRequest;
 import com.erp.business.pos.transaction.dto.CheckoutRequest;
 import com.erp.business.pos.transaction.dto.ParkTransactionRequest;
@@ -42,9 +46,11 @@ import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.security.annotation.RequiresPermission;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -77,7 +83,7 @@ import java.util.Map;
 public class PosTransactionServiceImpl implements PosTransactionService {
 
     private static final String DOCUMENT_TYPE = "POS_TRANSACTION";
-    private static final String NUMBER_PREFIX = "POS-";
+    private static final String NUMBER_PREFIX = "POS";
     private static final String STOCK_REFERENCE_TYPE = "POS_TRANSACTION";
 
     private final PosTransactionRepository transactionRepository;
@@ -91,9 +97,16 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     private final PosCompanyConfigService posCompanyConfigService;
     private final StockMovementService stockMovementService;
     private final PosTransactionMapper transactionMapper;
-    private final DocumentNumberService documentNumberService;
+    private final PosDocumentNumberService documentNumberService;
     private final PosTableService posTableService;
     private final BusinessContextAccessor context;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BranchService branchService;
 
     public PosTransactionServiceImpl(PosTransactionRepository transactionRepository,
                                      PosCheckoutIdempotencyRepository idempotencyRepository,
@@ -105,10 +118,11 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                                      PosCompanyConfigService posCompanyConfigService,
                                      StockMovementService stockMovementService,
                                      PosTransactionMapper transactionMapper,
-                                     DocumentNumberService documentNumberService,
+                                     PosDocumentNumberService documentNumberService,
                                      CompanyRepository companyRepository,
                                      PosTableService posTableService,
-                                     BusinessContextAccessor context) {
+                                     BusinessContextAccessor context,
+                                     ApplicationEventPublisher eventPublisher) {
         this.transactionRepository = transactionRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.integrationJobRepository = integrationJobRepository;
@@ -123,6 +137,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         this.documentNumberService = documentNumberService;
         this.posTableService = posTableService;
         this.context = context;
+        this.eventPublisher = eventPublisher;
     }
 
     // -----------------------------------------------------------------------
@@ -201,7 +216,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         // companies issue Section 15 cash bills with zero VAT.
         boolean vatApplicable = companyRepository.findById(companyId)
                 .map(c -> c.getTaxScheme().isVatApplicable())
-                .orElse(true);
+                .orElse(false);
         transaction.setTaxInvoice(vatApplicable);
 
         // Per-company payment method enablement (PosCompanyConfig).
@@ -209,6 +224,13 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                 tenantId, companyId, request.paymentMethod().name())) {
             throw new IllegalArgumentException(
                     "Payment method '" + request.paymentMethod() + "' is not enabled for this company");
+        }
+
+        // On-account credit payment (उधारो) requires a registered customer
+        if (request.paymentMethod() == PosPaymentMethod.CREDIT) {
+            if (request.customerId() == null) {
+                throw new IllegalArgumentException("A valid registered customer must be selected for Credit (उधारो) payment");
+            }
         }
 
         // Persist first: the aggregate needs its id before it can own lines.
@@ -295,6 +317,38 @@ public class PosTransactionServiceImpl implements PosTransactionService {
             integrationJobRepository.save(job);
         }
 
+        // Emit Spring Domain Event for decoupled Finance/Ledger posting
+        if (eventPublisher != null) {
+            List<PosSaleCompletedEvent.PosSaleItemLine> itemLines = completed.getLines().stream()
+                    .map(l -> {
+                        BigDecimal taxAmount = l.getVatRate() != null && l.getVatRate().signum() > 0
+                                ? l.getLineAmount().multiply(l.getVatRate()).divide(new BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP)
+                                : BigDecimal.ZERO;
+                        BigDecimal lineTotal = l.getLineAmount().add(taxAmount);
+                        return new PosSaleCompletedEvent.PosSaleItemLine(
+                                l.getItemId(), l.getItemCode(), l.getItemName(),
+                                l.getQuantity(), l.getUnitPrice(), l.getVatRate(),
+                                taxAmount, lineTotal);
+                    })
+                    .toList();
+
+            BigDecimal nonTaxable = (completed.getExemptAmount() != null ? completed.getExemptAmount() : BigDecimal.ZERO)
+                    .add(completed.getZeroRatedAmount() != null ? completed.getZeroRatedAmount() : BigDecimal.ZERO);
+
+            eventPublisher.publishEvent(new PosSaleCompletedEvent(
+                    tenantId, companyId, completed.getBranchId(), completed.getId(), completed.getTransactionNumber(),
+                    completed.getCustomerId(), completed.getCustomerName(), completed.getCustomerPanNumber(),
+                    completed.getPaymentMethod() != null ? completed.getPaymentMethod().name() : "CASH",
+                    completed.getSubtotalAmount(), completed.getDiscountAmount(),
+                    completed.getTaxableAmount(), nonTaxable,
+                    completed.getVatAmount(), completed.getTotalAmount(),
+                    completed.getAmountTendered(), completed.getChangeAmount(),
+                    completed.getSplitCashAmount(), completed.getSplitDigitalAmount(),
+                    completed.getCompletedAt() != null ? completed.getCompletedAt() : Instant.now(),
+                    completed.getCashierId(), itemLines
+            ));
+        }
+
         // Integration is handled by PosSalesIntegrationWorker (transactional outbox).
 
         return transactionMapper.toResponse(completed);
@@ -323,7 +377,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
 
         boolean vatApplicable = companyRepository.findById(companyId)
                 .map(c -> c.getTaxScheme().isVatApplicable())
-                .orElse(true);
+                .orElse(false);
 
         PosTransaction saved = transactionRepository.save(transaction);
         int lineNumber = 1;
@@ -345,7 +399,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                 .orElse(0) + 1;
         boolean vatApplicable = companyRepository.findById(companyId)
                 .map(c -> c.getTaxScheme().isVatApplicable())
-                .orElse(true);
+                .orElse(false);
         transaction.addLine(buildLine(nextLineNumber, request, vatApplicable));
         return transactionMapper.toResponse(transactionRepository.save(transaction));
     }
@@ -391,7 +445,10 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         // before the aggregate flips to VOIDED. An OPEN cart has neither.
         if (wasCompleted) {
             PosSession session = loadSession(tenantId, companyId, transaction.getSessionId());
-            stockMovementService.reverseIssue(buildStockRequest(transaction, transaction.getTransactionNumber()));
+            StockReceiptRequest voidStockRequest = buildStockRequest(transaction, transaction.getTransactionNumber());
+            if (!voidStockRequest.lines().isEmpty()) {
+                stockMovementService.reverseIssue(voidStockRequest);
+            }
             session.recordVoidedTransaction(
                     transaction.getPaymentMethod(), transaction.getTotalAmount(), transaction.getVatAmount(),
                     transaction.getSplitCashAmount(), transaction.getSplitDigitalAmount());
@@ -425,10 +482,14 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_VIEW)
     public PosReceiptResponse getReceipt(Long tenantId, Long companyId, Long id) {
         PosTransaction transaction = loadTransaction(tenantId, companyId, id);
+        if (transaction.getStatus() == PosTransactionStatus.COMPLETED) {
+            transaction.recordReprint(null);
+            transactionRepository.save(transaction);
+        }
         PosSession session = loadSession(tenantId, companyId, transaction.getSessionId());
         return new PosReceiptResponse(
                 transactionMapper.toResponse(transaction),
@@ -565,14 +626,118 @@ public class PosTransactionServiceImpl implements PosTransactionService {
 
     /**
      * Allocates the next gap-free transaction number for the sale's fiscal
-     * period. The period key follows the session service's convention so the
-     * numbering series is consistent across POS documents.
+     * period. Incorporates the period key (e.g. FY3 or CY2026) so that numbers
+     * remain unique across fiscal years under the company-level unique constraint,
+     * and guards against collisions.
      */
     private String allocateNumber(Long tenantId, Long companyId, PosTransaction transaction) {
         Long fiscalYearId = transaction.getFiscalYearId();
+        Long branchId = transaction.getBranchId();
         String periodKey = fiscalYearId != null
                 ? "FY" + fiscalYearId : "CY" + transaction.getTransactionDate().getYear();
-        return documentNumberService.nextNumber(tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
+        String branchCode = resolvePosBranchCode(branchId);
+        String fiscalYearCode = resolvePosFiscalYearCode(companyId, fiscalYearId);
+
+        // Configurable format (B5): consult document_number_configs if present.
+        String prefix = NUMBER_PREFIX;
+        int width = 6;
+        if (jdbcTemplate != null) {
+            try {
+                List<Object[]> cfg = jdbcTemplate.query(
+                        "SELECT prefix, width FROM document_number_configs " +
+                                "WHERE tenant_id = ? AND company_id = ? " +
+                                "AND (branch_id = ? OR branch_id IS NULL) AND document_type = ? " +
+                                "AND is_active = TRUE ORDER BY branch_id NULLS LAST LIMIT 1",
+                        (rs, rowNum) -> new Object[]{rs.getString("prefix"), rs.getInt("width")},
+                        tenantId, companyId, branchId, DOCUMENT_TYPE);
+                if (!cfg.isEmpty()) {
+                    if (cfg.get(0)[0] != null) prefix = (String) cfg.get(0)[0];
+                    if (cfg.get(0)[1] != null) width = (Integer) cfg.get(0)[1];
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        String candidate;
+        int maxAttempts = 100;
+        int attempts = 0;
+        do {
+            candidate = documentNumberService.nextFormattedNumber(
+                    tenantId, companyId, DOCUMENT_TYPE, periodKey, prefix, branchCode, fiscalYearCode, width);
+            attempts++;
+            if (attempts > maxAttempts) {
+                throw new IllegalStateException("Unable to allocate a unique transaction number after " + maxAttempts + " attempts");
+            }
+        } while (transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, candidate));
+
+        return candidate;
+    }
+
+    private String resolvePosBranchCode(Long branchId) {
+        if (branchId == null) {
+            return "HO";
+        }
+        if (jdbcTemplate != null) {
+            try {
+                List<String> codes = jdbcTemplate.query(
+                        "SELECT branch_code FROM branches WHERE id = ?",
+                        (rs, rowNum) -> rs.getString("branch_code"),
+                        branchId
+                );
+                if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
+                    return codes.get(0).trim().toUpperCase();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return "HO";
+    }
+
+    private String resolvePosFiscalYearCode(Long companyId, Long fiscalYearId) {
+        if (jdbcTemplate != null) {
+            if (fiscalYearId != null) {
+                try {
+                    List<String> codes = jdbcTemplate.query(
+                            "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.id = ?",
+                            (rs, rowNum) -> rs.getString("code"),
+                            fiscalYearId
+                    );
+                    if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
+                        return formatFiscalYearForInvoice(codes.get(0));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                List<String> codes = jdbcTemplate.query(
+                        "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.company_id = ? AND cfy.is_active = true LIMIT 1",
+                        (rs, rowNum) -> rs.getString("code"),
+                        companyId
+                );
+                if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
+                    return formatFiscalYearForInvoice(codes.get(0));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return "081/82";
+    }
+
+    private String formatFiscalYearForInvoice(String code) {
+        if (code == null) return "081/82";
+        String cleaned = code.trim();
+        if (cleaned.contains("/")) {
+            String[] parts = cleaned.split("/");
+            if (parts.length == 2) {
+                String p1 = parts[0].replaceAll("[^0-9]", "");
+                String p2 = parts[1].replaceAll("[^0-9]", "");
+                if (p1.length() >= 2 && p2.length() >= 2) {
+                    String y1 = p1.length() == 4 ? p1.substring(1) : (p1.length() == 2 ? "0" + p1 : p1);
+                    return y1 + "/" + (p2.length() > 2 ? p2.substring(p2.length() - 2) : p2);
+                }
+            }
+        }
+        return cleaned;
     }
 
     /**
@@ -587,8 +752,8 @@ public class PosTransactionServiceImpl implements PosTransactionService {
 
     private StockReceiptRequest buildStockRequest(PosTransaction transaction, String transactionNumber,
                                                   Map<Long, ItemService.ItemResponse> itemCache) {
-        // Only inventory-tracked items consume stock. Non-tracked items (services,
-        // and products such as tea that are produced internally and never purchased)
+        // Only inventory-tracked goods consume stock. Non-tracked items (services,
+        // and products such as tea, dishes, or sweets that are produced in-house and never purchased)
         // are sold without a stock movement, so a zero on-hand balance never blocks
         // the sale. Unknown items are skipped rather than posted, so a stale catalogue
         // reference cannot create a phantom stock movement.
@@ -597,7 +762,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                     ItemService.ItemResponse item = itemCache != null && itemCache.containsKey(line.getItemId())
                             ? itemCache.get(line.getItemId())
                             : itemService.findById(line.getItemId()).orElse(null);
-                    return item != null && Boolean.TRUE.equals(item.getIsStockable());
+                    return isInventoryIssueRequired(item);
                 })
                 .map(line -> new StockMovementLineRequest(
                         transaction.getWarehouseId(), line.getItemId(), line.getUomCode(), line.getQuantity()))
@@ -609,6 +774,30 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, transaction.getId(), referenceNumber,
                 Instant.now(), context.getUserId(), null, stockLines);
+    }
+
+    private boolean isInventoryIssueRequired(ItemService.ItemResponse item) {
+        if (item == null) {
+            return false;
+        }
+        // Non-tracked items consume no stock
+        if (!Boolean.TRUE.equals(item.getIsStockable())) {
+            return false;
+        }
+        // Services have no physical warehouse inventory
+        if ("SERVICE".equalsIgnoreCase(item.getItemType())) {
+            return false;
+        }
+        // Items that cannot be purchased from suppliers (kitchen prepared dishes, sweets like Lalmohan/Rashbari,
+        // coffee/tea, produced in-house) have no vendor warehouse stock receipts to issue from on sale.
+        if (Boolean.FALSE.equals(item.getIsPurchasable())) {
+            return false;
+        }
+        // Finished goods produced on demand or kitchen dishes
+        if ("FINISHED_GOODS".equalsIgnoreCase(item.getItemType())) {
+            return false;
+        }
+        return true;
     }
 
     private String hashRequest(CheckoutRequest request) {

@@ -1,5 +1,6 @@
 package com.erp.business.inventory.interfaces.stock;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -11,12 +12,23 @@ import java.util.List;
  * @param alreadyExisted true when the batch was already posted and this call was a no-op
  * @param movementIds    the ids of the ledger rows for this reference, whether just
  *                       created or pre-existing
+ * @param totalCost      the aggregated valuation cost (quantity * unitCost) of the batch
  */
 public record StockMovementBatchResponse(
         String referenceType,
         Long referenceId,
         int postedCount,
         boolean alreadyExisted,
-        List<Long> movementIds
+        List<Long> movementIds,
+        BigDecimal totalCost
 ) {
+    public StockMovementBatchResponse(
+            String referenceType,
+            Long referenceId,
+            int postedCount,
+            boolean alreadyExisted,
+            List<Long> movementIds
+    ) {
+        this(referenceType, referenceId, postedCount, alreadyExisted, movementIds, BigDecimal.ZERO);
+    }
 }

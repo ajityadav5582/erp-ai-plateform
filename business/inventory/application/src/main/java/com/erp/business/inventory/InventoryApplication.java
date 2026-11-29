@@ -50,10 +50,12 @@ import com.erp.platform.security.context.DefaultSecurityContext;
 
 @EntityScan(basePackages = {
         "com.erp.business.inventory.domain",
-        "com.erp.business.inventory.shared.domain"
+        "com.erp.business.inventory.shared.domain",
+        "com.erp.platform.shared.domain"
 })
 @EnableJpaRepositories(basePackages = {
-        "com.erp.business.inventory.infrastructure.persistence"
+        "com.erp.business.inventory.infrastructure.persistence",
+        "com.erp.platform.shared.infrastructure.persistence"
 })
 @Import({AuditingConfig.class, PermissionAspect.class, DefaultSecurityContext.class,
         SecurityExceptionHandler.class, com.erp.platform.common.openapi.OpenApiConfig.class})

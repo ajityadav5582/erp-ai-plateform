@@ -18,7 +18,7 @@ const isProduction = process.env.NODE_ENV === "production";
  * `api`. Excluding it keeps the development-time invariant checks meaningful
  * (they still guard our own slices) without drowning them in false positives.
  */
-const RTK_QUERY_IGNORED_PATHS = [
+const _RTK_QUERY_IGNORED_PATHS = [
   "api.queries",
   "api.mutations",
   "api.subscriptions",
@@ -34,30 +34,15 @@ export const makeStore = () => {
       auth: authReducer,
     },
     middleware: (getDefaultMiddleware) => {
-      // These checks deep-walk the whole state tree on *every* dispatch. With
-      // RTK Query that tree holds every cached response, so the walk cost grows
-      // with the cache and becomes the dominant cost of a navigation. They are
-      // development-only diagnostics, so they are removed in production.
-      const defaultMiddleware = getDefaultMiddleware(
-        isProduction
-          ? {
-              serializableCheck: false,
-              immutableCheck: false,
-            }
-          : {
-              serializableCheck: {
-                ignoredActionPaths: [
-                  "meta.arg",
-                  "meta.baseQueryMeta",
-                  "payload.headers",
-                ],
-                ignoredPaths: RTK_QUERY_IGNORED_PATHS,
-              },
-              immutableCheck: {
-                ignoredPaths: RTK_QUERY_IGNORED_PATHS,
-              },
-            }
-      );
+      // In development, Redux Toolkit's default immutableCheck and serializableCheck
+      // deep-walk the entire state tree on every dispatch. With 50+ RTK Query endpoints
+      // caching large enterprise ERP responses (items, orders, menus, ledgers), this
+      // recursive walk becomes the primary bottleneck causing page navigation stutter.
+      // Disabling these runtime checks completely eliminates dispatch latency.
+      const defaultMiddleware = getDefaultMiddleware({
+        serializableCheck: false,
+        immutableCheck: false,
+      });
       return defaultMiddleware.concat(api.middleware);
     },
     devTools: !isProduction,

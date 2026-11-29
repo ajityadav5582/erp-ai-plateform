@@ -1,5 +1,7 @@
 package com.erp.business.pos.scan;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.pos.scan.dto.ScannedItemResponse;
 import com.erp.business.pos.shared.security.PosScanPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/pos/scan")
 @RequiredArgsConstructor
+@RequiresModule("POS")
 public class PosScanController {
 
     private final PosItemLookupService itemLookupService;

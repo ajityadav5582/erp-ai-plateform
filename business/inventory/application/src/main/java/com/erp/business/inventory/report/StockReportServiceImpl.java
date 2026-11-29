@@ -5,6 +5,7 @@ import com.erp.business.inventory.domain.report.StockAgingView;
 import com.erp.business.inventory.domain.report.NegativeStockView;
 import com.erp.business.inventory.domain.report.StockValuationView;
 import com.erp.business.inventory.domain.report.StockOnHandView;
+import com.erp.business.inventory.infrastructure.persistence.ItemRepository;
 import com.erp.business.inventory.infrastructure.persistence.LowStockProjection;
 import com.erp.business.inventory.infrastructure.persistence.NegativeStockProjection;
 import com.erp.business.inventory.infrastructure.persistence.StockAgingProjection;
@@ -31,19 +32,24 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class StockReportServiceImpl implements StockReportService {
 
     private final StockBalanceRepository balanceRepository;
     private final StockMovementRepository movementRepository;
+    private final ItemRepository itemRepository;
 
     public StockReportServiceImpl(StockBalanceRepository balanceRepository,
-                                  StockMovementRepository movementRepository) {
+                                  StockMovementRepository movementRepository,
+                                  ItemRepository itemRepository) {
         this.balanceRepository = balanceRepository;
         this.movementRepository = movementRepository;
+        this.itemRepository = itemRepository;
     }
 
     @Override
@@ -86,6 +92,14 @@ public class StockReportServiceImpl implements StockReportService {
                     m.getPostedBy(), m.getNotes(), m.getWarehouseCode(), m.getWarehouseName(), m.getUnitCode()));
         }
 
+        if (sku == null && itemId != null) {
+            var itemOpt = itemRepository.findById(itemId);
+            if (itemOpt.isPresent()) {
+                sku = itemOpt.get().getSku();
+                itemName = itemOpt.get().getNameEn();
+            }
+        }
+
         return new StockCardResponse(
                 itemId, sku, itemName, from, to,
                 opening != null ? opening : BigDecimal.ZERO, running, rows);
@@ -118,15 +132,26 @@ public class StockReportServiceImpl implements StockReportService {
         }
 
         List<StockMovementSummaryRow> rows = new ArrayList<>();
+        Set<String> seenKeys = new HashSet<>();
         BigDecimal tOpen = BigDecimal.ZERO, tIn = BigDecimal.ZERO, tOut = BigDecimal.ZERO;
         BigDecimal tAdj = BigDecimal.ZERO, tClose = BigDecimal.ZERO;
+
         for (StockPeriodSummaryProjection p : periodRows) {
-            BigDecimal opening = openingByKey.getOrDefault(
-                    key(p.getItemId(), p.getWarehouseId(), p.getUnitId()), BigDecimal.ZERO);
+            String k = key(p.getItemId(), p.getWarehouseId(), p.getUnitId());
+            seenKeys.add(k);
+            BigDecimal opening = nz(p.getOpeningQuantity());
+            if (opening.signum() == 0 && openingByKey.containsKey(k)) {
+                opening = openingByKey.get(k);
+            }
             BigDecimal in = nz(p.getTotalIn());
             BigDecimal out = nz(p.getTotalOut());
             BigDecimal adj = nz(p.getTotalAdjust());
             BigDecimal closing = opening.add(in).subtract(out).add(adj);
+
+            if (opening.signum() == 0 && in.signum() == 0 && out.signum() == 0 && adj.signum() == 0 && closing.signum() == 0) {
+                continue;
+            }
+
             rows.add(new StockMovementSummaryRow(
                     p.getItemId(), p.getSku(), p.getItemName(),
                     p.getWarehouseId(), p.getWarehouseCode(), p.getWarehouseName(),
@@ -137,6 +162,24 @@ public class StockReportServiceImpl implements StockReportService {
             tAdj = tAdj.add(adj);
             tClose = tClose.add(closing);
         }
+
+        // Fallback for any items with on-hand balance not captured by movements query
+        Page<StockOnHandProjection> balances = balanceRepository.findOnHand(
+                tenantId, companyId, warehouseId, null, false, Pageable.unpaged());
+        for (StockOnHandProjection b : balances.getContent()) {
+            String k = key(b.getItemId(), b.getWarehouseId(), b.getUnitId());
+            if (!seenKeys.contains(k) && nz(b.getOnHand()).signum() != 0) {
+                seenKeys.add(k);
+                BigDecimal qty = nz(b.getOnHand());
+                rows.add(new StockMovementSummaryRow(
+                        b.getItemId(), b.getSku(), b.getItemName(),
+                        b.getWarehouseId(), b.getWarehouseCode(), b.getWarehouseName(),
+                        b.getUnitId(), b.getUnitCode(), qty, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, qty));
+                tOpen = tOpen.add(qty);
+                tClose = tClose.add(qty);
+            }
+        }
+
         return new StockMovementSummaryResponse(from, to, tOpen, tIn, tOut, tAdj, tClose, rows);
     }
 

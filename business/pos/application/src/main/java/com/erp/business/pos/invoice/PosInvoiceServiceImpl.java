@@ -59,13 +59,13 @@ public class PosInvoiceServiceImpl implements PosInvoiceService {
     private PosInvoice generateInvoice(Long tenantId, Long companyId, CreatePosInvoiceRequest request) {
         LocalDate invoiceDate = LocalDate.now();
         String fiscalYear = resolveFiscalYear(invoiceDate);
-        String prefix = "RAM";
+        String defaultPrefix = "POS";
 
         PosInvoiceSequence seq = sequenceRepository.findForUpdate(tenantId, companyId, fiscalYear)
                 .orElseGet(() -> {
                     PosInvoiceSequence s = PosInvoiceSequence.builder()
                             .fiscalYear(fiscalYear)
-                            .prefix(prefix)
+                            .prefix(defaultPrefix)
                             .lastNumber(0L)
                             .build();
                     s.assignScope(tenantId, companyId);
@@ -73,6 +73,7 @@ public class PosInvoiceServiceImpl implements PosInvoiceService {
                 });
 
         Long number = seq.nextNumber();
+        String prefix = (seq.getPrefix() != null && !seq.getPrefix().isBlank()) ? seq.getPrefix() : defaultPrefix;
         String invoiceNumber = String.format("%s-%s-%07d", prefix, fiscalYear, number);
 
         boolean vatApplicable = companyRepository.findById(companyId)

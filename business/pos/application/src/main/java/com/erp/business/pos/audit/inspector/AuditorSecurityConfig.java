@@ -24,7 +24,7 @@ import java.time.OffsetDateTime;
  * {@code HttpMethod.GET} is permitted. Each page view, query filter and export
  * executed by an auditor is recorded in {@code fiscal_audit_logs}.
  */
-@Configuration
+@Configuration("posAuditorSecurityConfig")
 public class AuditorSecurityConfig {
 
     public static final String ROLE_TAX_AUDITOR = "ROLE_TAX_AUDITOR";

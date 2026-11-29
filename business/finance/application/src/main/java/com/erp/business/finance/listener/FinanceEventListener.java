@@ -1,0 +1,1282 @@
+package com.erp.business.finance.listener;
+
+import com.erp.business.finance.domain.Account;
+import com.erp.business.finance.domain.AccountClassification;
+import com.erp.business.finance.domain.CompanyFinanceConfig;
+import com.erp.business.finance.domain.JournalVoucher;
+import com.erp.business.finance.domain.JournalVoucherLine;
+import com.erp.business.finance.domain.JournalVoucherType;
+import com.erp.business.finance.domain.SubledgerType;
+import com.erp.business.finance.infrastructure.persistence.AccountRepository;
+import com.erp.business.finance.infrastructure.persistence.CompanyFinanceConfigRepository;
+import com.erp.business.finance.infrastructure.persistence.JournalVoucherRepository;
+import com.erp.business.finance.service.ChartOfAccountsService;
+import com.erp.platform.common.nepali.date.NepaliDate;
+import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.identity.domain.CompanyFiscalYear;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
+import com.erp.platform.shared.event.CompanyCreatedEvent;
+import com.erp.platform.shared.event.CustomerReceiptPostedEvent;
+import com.erp.platform.shared.event.PosSaleCompletedEvent;
+import com.erp.platform.shared.event.PosSessionClosedEvent;
+import com.erp.platform.shared.event.GoodsReceiptLandedCostAllocatedEvent;
+import com.erp.platform.shared.event.PurchaseInvoicePostedEvent;
+import com.erp.platform.shared.event.PurchaseReturnPostedEvent;
+import com.erp.platform.shared.event.SalesDeliveryCompletedEvent;
+import com.erp.platform.shared.event.SalesInvoiceIssuedEvent;
+import com.erp.platform.shared.event.SalesReturnPostedEvent;
+import com.erp.platform.shared.event.StockAdjustmentPostedEvent;
+import com.erp.platform.shared.event.StockTransferDispatchedEvent;
+import com.erp.platform.shared.event.StockTransferReceivedEvent;
+import com.erp.platform.shared.event.SupplierPaymentPostedEvent;
+import com.erp.platform.shared.numbering.DocumentNumberService;
+import com.erp.platform.security.authorization.CompanyModuleResolver;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import com.erp.business.finance.domain.JournalVoucherStatus;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * Decoupled event listener that converts operational ERP events into balanced
+ * double-entry Journal Vouchers when the Finance module is enabled.
+ */
+@Component
+@Slf4j
+@RequiredArgsConstructor
+public class FinanceEventListener {
+
+    private final CompanyFinanceConfigRepository configRepository;
+    private final JournalVoucherRepository voucherRepository;
+    private final DocumentNumberService documentNumberService;
+    private final ChartOfAccountsService coaService;
+    private final AccountRepository accountRepository;
+    private final CompanyFiscalYearRepository fiscalYearRepository;
+    private final ObjectProvider<CompanyModuleResolver> moduleResolverProvider;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.erp.platform.identity.infrastructure.persistence.CompanyRepository companyRepository;
+
+    public void setCompanyRepository(com.erp.platform.identity.infrastructure.persistence.CompanyRepository companyRepository) {
+        this.companyRepository = companyRepository;
+    }
+
+    private boolean isCompanyVatRegistered(Long tenantId, Long companyId) {
+        if (companyRepository == null || tenantId == null || companyId == null) {
+            return false;
+        }
+        try {
+            return companyRepository.findByTenantIdAndId(tenantId, companyId)
+                    .map(com.erp.platform.identity.domain.Company::isVatRegistered)
+                    .orElse(false);
+        } catch (Exception ex) {
+            log.debug("Could not determine VAT registration status for company {}: {}", companyId, ex.getMessage());
+            return false;
+        }
+    }
+
+    private boolean isAlreadyProcessed(Long tenantId, Long companyId, String sourceModule, String sourceReference) {
+        if (tenantId == null || companyId == null || sourceReference == null) {
+            return false;
+        }
+        return voucherRepository.existsByTenantIdAndCompanyIdAndSourceModuleAndSourceReferenceAndStatusNot(
+                tenantId, companyId, sourceModule, sourceReference, JournalVoucherStatus.CANCELLED);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onCompanyCreated(CompanyCreatedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (configRepository.findByTenantIdAndCompanyId(event.tenantId(), event.companyId()).isPresent()) {
+                log.debug("Company finance config already initialized for company {}. Skipping duplicate init.", event.companyId());
+                return;
+            }
+            log.info("Auto-initializing Chart of Accounts and Finance Config for new company {} (VAT={}, businessType={})",
+                    event.companyId(), event.vatRegistered(), event.businessType());
+            coaService.seedCoa(event.tenantId(), event.companyId(), null, "system");
+        } catch (Exception ex) {
+            log.error("Failed to auto-initialize Chart of Accounts for company {}", event.companyId(), ex);
+        }
+    }
+
+    private boolean isFinanceEnabled(Long tenantId, Long companyId) {
+        if (tenantId == null || companyId == null) {
+            return true;
+        }
+        CompanyModuleResolver resolver = moduleResolverProvider != null ? moduleResolverProvider.getIfAvailable() : null;
+        if (resolver != null && !resolver.isModuleEnabled(tenantId, companyId, "FINANCE")) {
+            log.debug("Skipping Finance auto-posting for tenant {} company {}: FINANCE module not enabled", tenantId, companyId);
+            return false;
+        }
+        return true;
+    }
+
+    private Account resolveCashAccount(Long tenantId, Long companyId, Long branchId, CompanyFinanceConfig config) {
+        if (branchId != null) {
+            java.util.Optional<Account> branchCash = accountRepository
+                    .findFirstByTenantIdAndCompanyIdAndBranchIdAndIsBankOrCashTrueAndIsActiveTrue(tenantId, companyId, branchId);
+            if (branchCash.isPresent()) {
+                return branchCash.get();
+            }
+        }
+        return config.getDefaultCashAccount();
+    }
+
+    private Account resolvePaymentAccount(String paymentMethod, Long tenantId, Long companyId, Long branchId, CompanyFinanceConfig config) {
+        if (paymentMethod == null) {
+            return resolveCashAccount(tenantId, companyId, branchId, config);
+        }
+        String method = paymentMethod.trim().toUpperCase();
+        return switch (method) {
+            case "CASH", "PHYSICAL_CASH" ->
+                resolveCashAccount(tenantId, companyId, branchId, config);
+            case "QR", "FONEPAY", "DIGITAL_WALLET", "ESEWA", "KHALTI", "CONNECT_IPS" ->
+                config.getDefaultQrAccount() != null ? config.getDefaultQrAccount() : config.getDefaultBankAccount();
+            case "CARD", "CREDIT_CARD", "DEBIT_CARD", "POS_CARD", "VISA", "MASTERCARD" ->
+                config.getDefaultCardAccount() != null ? config.getDefaultCardAccount() : config.getDefaultBankAccount();
+            case "BANK", "BANK_TRANSFER", "CHEQUE", "NEFT", "RTGS", "ONLINE_BANKING" ->
+                config.getDefaultBankAccount();
+            case "CREDIT", "ON_ACCOUNT", "UDHARO", "ROOM", "ROOM_CHARGE" ->
+                config.getDefaultReceivableAccount();
+            default ->
+                resolveCashAccount(tenantId, companyId, branchId, config);
+        };
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onSalesInvoiceIssued(SalesInvoiceIssuedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "SALES", event.invoiceNumber())) {
+                log.info("Journal voucher already exists for sales invoice {}. Skipping duplicate.", event.invoiceNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostSalesInvoices())) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.invoiceDate())) {
+                log.warn("Cannot auto-post sales invoice {}: Fiscal year is locked", event.invoiceNumber());
+                return;
+            }
+
+            Account receivable = config.getDefaultReceivableAccount();
+            Account sales = config.getDefaultSalesAccount();
+            Account vatOutput = config.getDefaultVatOutputAccount();
+
+            if (receivable == null || sales == null) {
+                log.warn("Cannot auto-post sales invoice {}: default receivable or sales account not mapped", event.invoiceNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.invoiceDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "SV-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.invoiceDate(),
+                    null, event.branchId(),
+                    "Auto-posted Tax Invoice: " + event.invoiceNumber() + " (" + event.customerName() + ")",
+                    "SALES", event.invoiceNumber()
+            );
+
+            int lineNo = 1;
+            // Dr. Accounts Receivable (Total Invoice Amount)
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    lineNo++, receivable, event.totalAmount(),
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                    "Receivable for Invoice " + event.invoiceNumber(), event.invoiceNumber()));
+
+            // Cr. Sales Revenue (Subtotal: Taxable + Non-taxable)
+            BigDecimal netSales = (event.taxableAmount() != null ? event.taxableAmount() : BigDecimal.ZERO)
+                    .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO);
+
+            if (netSales.signum() > 0) {
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, sales, netSales,
+                        SubledgerType.NONE, null, null,
+                        "Sales revenue for Invoice " + event.invoiceNumber(), event.invoiceNumber()));
+            }
+
+            // Cr. VAT Output 13%
+            if (event.vatAmount() != null && event.vatAmount().signum() > 0 && vatOutput != null) {
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, vatOutput, event.vatAmount(),
+                        SubledgerType.NONE, null, null,
+                        "13% Output VAT for Invoice " + event.invoiceNumber(), event.invoiceNumber()));
+            }
+
+            voucher.post("sales-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted sales voucher {} for invoice {}", voucherNumber, event.invoiceNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post sales invoice {} to finance ledger", event.invoiceNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onCustomerReceiptPosted(CustomerReceiptPostedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "SALES", event.receiptNumber())) {
+                log.info("Journal voucher already exists for customer receipt {}. Skipping duplicate.", event.receiptNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostCustomerReceipts())) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.receiptDate())) {
+                log.warn("Cannot auto-post customer receipt {}: Fiscal year is locked", event.receiptNumber());
+                return;
+            }
+
+            Account receivable = config.getDefaultReceivableAccount();
+            Account cashOrBank = resolvePaymentAccount(event.paymentMethod(), event.tenantId(), event.companyId(), event.branchId(), config);
+
+            if (cashOrBank == null || receivable == null) {
+                log.warn("Cannot auto-post receipt {}: cash/bank or receivable account not mapped", event.receiptNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.receiptDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "RV-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.RECEIPT, event.receiptDate(),
+                    null, event.branchId(),
+                    "Customer Receipt: " + event.receiptNumber() + " (" + event.customerName() + ")",
+                    "SALES", event.receiptNumber()
+            );
+
+            int lineNo = 1;
+            // Dr. Cash / Bank
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    lineNo++, cashOrBank, event.receiptAmount(),
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                    "Receipt via " + event.paymentMethod() + ": " + event.receiptNumber(), event.reference()));
+
+            // Cr. Accounts Receivable
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    lineNo++, receivable, event.receiptAmount(),
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                    "Settlement against Customer account", event.receiptNumber()));
+
+            voucher.post("receipt-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted receipt voucher {} for receipt {}", voucherNumber, event.receiptNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post customer receipt {} to finance ledger", event.receiptNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onSupplierPaymentPosted(SupplierPaymentPostedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "PROCUREMENT", event.paymentNumber())) {
+                log.info("Journal voucher already exists for supplier payment {}. Skipping duplicate.", event.paymentNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostSupplierPayments())) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.paymentDate())) {
+                log.warn("Cannot auto-post supplier payment {}: Fiscal year is locked", event.paymentNumber());
+                return;
+            }
+
+            Account cashOrBank = null;
+            if (event.bankAccountId() != null && !event.bankAccountId().isBlank()) {
+                try {
+                    Long accId = Long.parseLong(event.bankAccountId().trim());
+                    cashOrBank = accountRepository.findByTenantIdAndCompanyIdAndId(event.tenantId(), event.companyId(), accId).orElse(null);
+                } catch (NumberFormatException ignored) {
+                    cashOrBank = accountRepository.findByTenantIdAndCompanyIdAndCode(event.tenantId(), event.companyId(), event.bankAccountId().trim()).orElse(null);
+                }
+            }
+            if (cashOrBank == null) {
+                cashOrBank = resolvePaymentAccount(event.paymentMethod(), event.tenantId(), event.companyId(), event.branchId(), config);
+            }
+            Account payable = config.getDefaultPayableAccount();
+
+            if (cashOrBank == null || payable == null) {
+                log.warn("Cannot auto-post supplier payment {}: cash/bank or payable account not mapped", event.paymentNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.paymentDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "PV-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.PAYMENT, event.paymentDate(),
+                    null, event.branchId(),
+                    "Supplier Payment: " + event.paymentNumber() + " (" + event.supplierName() + ")",
+                    "PROCUREMENT", event.paymentNumber()
+            );
+
+            int lineNo = 1;
+            // Dr. Accounts Payable
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    lineNo++, payable, event.paymentAmount(),
+                    SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                    "Payable reduction for " + event.supplierName(), event.paymentNumber()));
+
+            // Cr. Cash / Bank
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    lineNo++, cashOrBank, event.paymentAmount(),
+                    SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                    "Payment via " + event.paymentMethod() + " (" + event.chequeNumber() + ")", event.paymentNumber()));
+
+            voucher.post("payment-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted payment voucher {} for supplier payment {}", voucherNumber, event.paymentNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post supplier payment {} to finance ledger", event.paymentNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPosSaleCompleted(PosSaleCompletedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "POS", event.invoiceNumber())) {
+                log.info("Journal voucher already exists for POS sale {}. Skipping duplicate.", event.invoiceNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostPosSales())) {
+                return;
+            }
+            LocalDate txDate = LocalDate.now();
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), txDate)) {
+                log.warn("Cannot auto-post POS sale {}: Fiscal year is locked", event.invoiceNumber());
+                return;
+            }
+
+            Account sales = config.getDefaultSalesAccount();
+            Account vatOutput = config.getDefaultVatOutputAccount();
+
+            if (sales == null) {
+                log.warn("Cannot auto-post POS sale {}: sales account not mapped", event.invoiceNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), txDate);
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "POS-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.RECEIPT, txDate,
+                    null, event.branchId(),
+                    "POS Retail Sale: " + event.invoiceNumber() + " (" + event.paymentMethod() + ")",
+                    "POS", event.invoiceNumber()
+            );
+
+            int lineNo = 1;
+            boolean isSplit = "SPLIT".equalsIgnoreCase(event.paymentMethod());
+
+            if (isSplit) {
+                BigDecimal cashAmt = event.splitCashAmount() != null ? event.splitCashAmount() : BigDecimal.ZERO;
+                BigDecimal digitalAmt = event.splitDigitalAmount() != null ? event.splitDigitalAmount() : BigDecimal.ZERO;
+                if (cashAmt.signum() == 0 && digitalAmt.signum() == 0 && event.totalAmount() != null) {
+                    cashAmt = event.totalAmount();
+                }
+
+                if (cashAmt.signum() > 0) {
+                    Account cashAcc = resolveCashAccount(event.tenantId(), event.companyId(), event.branchId(), config);
+                    if (cashAcc != null) {
+                        voucher.addLine(JournalVoucherLine.ofDebit(
+                                lineNo++, cashAcc, cashAmt,
+                                event.customerId() != null ? SubledgerType.CUSTOMER : SubledgerType.NONE,
+                                event.customerId(), event.customerName(),
+                                "POS split tender (Cash) " + event.invoiceNumber(), event.invoiceNumber()));
+                    }
+                }
+
+                if (digitalAmt.signum() > 0) {
+                    Account digitalAcc = config.getDefaultQrAccount() != null
+                            ? config.getDefaultQrAccount()
+                            : (config.getDefaultCardAccount() != null ? config.getDefaultCardAccount() : config.getDefaultBankAccount());
+                    if (digitalAcc != null) {
+                        voucher.addLine(JournalVoucherLine.ofDebit(
+                                lineNo++, digitalAcc, digitalAmt,
+                                event.customerId() != null ? SubledgerType.CUSTOMER : SubledgerType.NONE,
+                                event.customerId(), event.customerName(),
+                                "POS split tender (Digital/Card) " + event.invoiceNumber(), event.invoiceNumber()));
+                    }
+                }
+            } else {
+                Account debitAccount = resolvePaymentAccount(event.paymentMethod(), event.tenantId(), event.companyId(), event.branchId(), config);
+                if (debitAccount == null) {
+                    log.warn("Cannot auto-post POS sale {}: debit account not mapped for method {}", event.invoiceNumber(), event.paymentMethod());
+                    return;
+                }
+                boolean isCredit = "CREDIT".equalsIgnoreCase(event.paymentMethod()) || "ROOM_CHARGE".equalsIgnoreCase(event.paymentMethod());
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, debitAccount, event.totalAmount(),
+                        (isCredit || event.customerId() != null) ? SubledgerType.CUSTOMER : SubledgerType.NONE,
+                        event.customerId(), event.customerName(),
+                        "POS receipt " + event.invoiceNumber() + " via " + event.paymentMethod(), event.invoiceNumber()));
+            }
+
+            // Cr. Sales Revenue
+            BigDecimal netSales = (event.taxableAmount() != null ? event.taxableAmount() : BigDecimal.ZERO)
+                    .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO);
+
+            if (netSales.signum() > 0) {
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, sales, netSales,
+                        SubledgerType.NONE, null, null,
+                        "Retail revenue for POS " + event.invoiceNumber(), event.invoiceNumber()));
+            }
+
+            // Cr. VAT Output
+            if (event.vatAmount() != null && event.vatAmount().signum() > 0 && vatOutput != null) {
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, vatOutput, event.vatAmount(),
+                        SubledgerType.NONE, null, null,
+                        "13% VAT for POS " + event.invoiceNumber(), event.invoiceNumber()));
+            }
+
+            voucher.post("pos-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted POS voucher {} for receipt {}", voucherNumber, event.invoiceNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post POS sale {} to finance ledger", event.invoiceNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPurchaseInvoicePosted(PurchaseInvoicePostedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "PROCUREMENT", event.invoiceNumber())) {
+                log.info("Journal voucher already exists for purchase invoice {}. Skipping duplicate.", event.invoiceNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostPurchaseInvoices())) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.invoiceDate())) {
+                log.warn("Cannot auto-post purchase invoice {}: Fiscal year is locked", event.invoiceNumber());
+                return;
+            }
+
+            Account inventory = config.getDefaultInventoryAccount();
+            Account payable = config.getDefaultPayableAccount();
+            Account vatInput = config.getDefaultVatInputAccount();
+
+            if (inventory == null || payable == null) {
+                log.warn("Cannot auto-post purchase invoice {}: default inventory or payable account not mapped", event.invoiceNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.invoiceDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "PIV-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.invoiceDate(),
+                    null, event.branchId(),
+                    "Auto-posted Purchase Bill: " + event.invoiceNumber() + " (" + event.supplierName() + ")",
+                    "PROCUREMENT", event.invoiceNumber()
+            );
+
+            boolean isVat = isCompanyVatRegistered(event.tenantId(), event.companyId());
+
+            int lineNo = 1;
+            // Dr. Inventory Asset / Direct Expense (Net amount: Taxable + Non-taxable)
+            BigDecimal netPurchase = (event.taxableAmount() != null ? event.taxableAmount() : BigDecimal.ZERO)
+                    .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO);
+            if (netPurchase.signum() == 0 && event.subtotalAmount() != null && event.subtotalAmount().signum() > 0) {
+                netPurchase = event.subtotalAmount();
+            }
+
+            if (isVat && vatInput != null && event.vatAmount() != null && event.vatAmount().signum() > 0) {
+                // 1. VAT Registered Entity: Split into Net Inventory and Claimable Input VAT
+                if (netPurchase.signum() > 0) {
+                    voucher.addLine(JournalVoucherLine.ofDebit(
+                            lineNo++, inventory, netPurchase,
+                            SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                            "Purchase of goods/services on bill " + event.invoiceNumber(), event.invoiceNumber()));
+                }
+
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, vatInput, event.vatAmount(),
+                        SubledgerType.NONE, null, null,
+                        "13% Input VAT claim for bill " + event.invoiceNumber(), event.invoiceNumber()));
+            } else {
+                // 2. PAN-Only (Non-VAT) Entity: Gross-Up Rule (Nepal Income Tax Act Sec 15)
+                // Non-recoverable VAT charged by supplier is capitalized into Inventory Asset / Cost
+                BigDecimal grossPurchase = (event.totalAmount() != null && event.totalAmount().signum() > 0)
+                        ? event.totalAmount()
+                        : netPurchase.add(event.vatAmount() != null ? event.vatAmount() : BigDecimal.ZERO);
+
+                if (grossPurchase.signum() > 0) {
+                    voucher.addLine(JournalVoucherLine.ofDebit(
+                            lineNo++, inventory, grossPurchase,
+                            SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                            "Gross purchase cost (including non-recoverable VAT) on bill " + event.invoiceNumber(), event.invoiceNumber()));
+                }
+            }
+
+            // Cr. TDS Payable (if applicable)
+            Account tdsPayable = null;
+            if (event.tdsAmount() != null && event.tdsAmount().signum() > 0) {
+                tdsPayable = config.getDefaultTdsPayableAccount();
+                if (tdsPayable == null) {
+                    tdsPayable = accountRepository.findByTenantIdAndCompanyIdAndCode(event.tenantId(), event.companyId(), "2050")
+                            .orElse(null);
+                }
+                if (tdsPayable != null) {
+                    voucher.addLine(JournalVoucherLine.ofCredit(
+                            lineNo++, tdsPayable, event.tdsAmount(),
+                            SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                            "Withholding Tax (TDS) deducted on bill " + event.invoiceNumber(), event.invoiceNumber()));
+                } else {
+                    log.warn("TDS amount {} deducted on bill {} but no TDS Payable account mapped. Crediting full amount to Accounts Payable to maintain balance.",
+                            event.tdsAmount(), event.invoiceNumber());
+                }
+            }
+
+            // Cr. Accounts Payable (Creditors) - Net Payable after TDS if TDS account is mapped, else full Total
+            BigDecimal apCredit;
+            if (tdsPayable != null && event.netPayableAmount() != null && event.netPayableAmount().signum() > 0) {
+                apCredit = event.netPayableAmount();
+            } else {
+                apCredit = event.totalAmount();
+            }
+
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    lineNo++, payable, apCredit,
+                    SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                    "Accounts Payable to " + event.supplierName() + " for bill " + event.invoiceNumber(), event.invoiceNumber()));
+
+            voucher.post("procurement-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted purchase voucher {} for bill {}", voucherNumber, event.invoiceNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post purchase invoice {} to finance ledger", event.invoiceNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onStockAdjustmentPosted(StockAdjustmentPostedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "INVENTORY", event.adjustmentNumber())) {
+                log.info("Journal voucher already exists for stock adjustment {}. Skipping duplicate.", event.adjustmentNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostStockAdjustments())) {
+                return;
+            }
+            if (event.totalCost() == null || event.totalCost().signum() <= 0) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.adjustmentDate())) {
+                log.warn("Cannot auto-post stock adjustment {}: Fiscal year is locked", event.adjustmentNumber());
+                return;
+            }
+
+            Account inventory = config.getDefaultInventoryAccount();
+            Account shrinkageCogs = config.getDefaultCogsAccount();
+
+            if (inventory == null || shrinkageCogs == null) {
+                log.warn("Cannot auto-post stock adjustment {}: inventory or COGS/shrinkage account not mapped", event.adjustmentNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.adjustmentDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "STK-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.adjustmentDate(),
+                    null, event.branchId(),
+                    "Stock Adjustment: " + event.adjustmentNumber() + " (" + event.adjustmentType() + " - " + (event.reason() != null ? event.reason() : "Audit") + ")",
+                    "INVENTORY", event.adjustmentNumber()
+            );
+
+            int lineNo = 1;
+            if ("INCREASE".equalsIgnoreCase(event.adjustmentType())) {
+                // Physical stock overage: Dr. Inventory Asset, Cr. Stock Adjustment Gain
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, inventory, event.totalCost(),
+                        SubledgerType.NONE, null, null,
+                        "Stock count surplus asset recognition - " + event.adjustmentNumber(), event.adjustmentNumber()));
+
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, shrinkageCogs, event.totalCost(),
+                        SubledgerType.NONE, null, null,
+                        "Stock count surplus gain - " + event.adjustmentNumber(), event.adjustmentNumber()));
+            } else {
+                // Physical stock shortage/damage: Dr. Shrinkage Loss Expense, Cr. Inventory Asset
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, shrinkageCogs, event.totalCost(),
+                        SubledgerType.NONE, null, null,
+                        "Stock shrinkage & loss expense - " + event.adjustmentNumber(), event.adjustmentNumber()));
+
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, inventory, event.totalCost(),
+                        SubledgerType.NONE, null, null,
+                        "Inventory asset reduction from audit count - " + event.adjustmentNumber(), event.adjustmentNumber()));
+            }
+
+            voucher.post("inventory-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted stock adjustment voucher {} for {}", voucherNumber, event.adjustmentNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post stock adjustment {} to finance ledger", event.adjustmentNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onSalesReturnPosted(SalesReturnPostedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "SALES", event.creditNoteNumber())) {
+                log.info("Journal voucher already exists for credit note {}. Skipping duplicate.", event.creditNoteNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostSalesInvoices())) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.returnDate())) {
+                log.warn("Cannot auto-post credit note {}: Fiscal year is locked", event.creditNoteNumber());
+                return;
+            }
+
+            Account receivable = config.getDefaultReceivableAccount();
+            Account sales = config.getDefaultSalesAccount();
+            Account vatOutput = config.getDefaultVatOutputAccount();
+
+            if (receivable == null || sales == null) {
+                log.warn("Cannot auto-post credit note {}: receivable or sales account not mapped", event.creditNoteNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.returnDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "CN-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.returnDate(),
+                    null, event.branchId(),
+                    "Credit Note: " + event.creditNoteNumber() + " against Invoice " + event.invoiceNumber() + " (" + event.customerName() + ")",
+                    "SALES", event.creditNoteNumber()
+            );
+
+            int lineNo = 1;
+            // Dr. Sales Revenue (Return)
+            BigDecimal netReturn = (event.taxableAmount() != null ? event.taxableAmount() : BigDecimal.ZERO)
+                    .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO);
+            if (netReturn.signum() == 0 && event.totalAmount() != null) {
+                netReturn = event.vatAmount() != null ? event.totalAmount().subtract(event.vatAmount()) : event.totalAmount();
+            }
+
+            if (netReturn.signum() > 0) {
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, sales, netReturn,
+                        SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                        "Sales return reversal for Credit Note " + event.creditNoteNumber(), event.creditNoteNumber()));
+            }
+
+            // Dr. VAT Output 13% (Reversal of collected VAT)
+            if (event.vatAmount() != null && event.vatAmount().signum() > 0 && vatOutput != null) {
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, vatOutput, event.vatAmount(),
+                        SubledgerType.NONE, null, null,
+                        "13% Output VAT credit reversal for " + event.creditNoteNumber(), event.creditNoteNumber()));
+            }
+
+            // Cr. Accounts Receivable (Customer balance deduction)
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    lineNo++, receivable, event.totalAmount(),
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                    "Receivable reduction for Credit Note " + event.creditNoteNumber(), event.creditNoteNumber()));
+
+            voucher.post("sales-return-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted sales return voucher {} for credit note {}", voucherNumber, event.creditNoteNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post credit note {} to finance ledger", event.creditNoteNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPurchaseReturnPosted(PurchaseReturnPostedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "PROCUREMENT", event.debitNoteNumber())) {
+                log.info("Journal voucher already exists for debit note {}. Skipping duplicate.", event.debitNoteNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostPurchaseInvoices())) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.returnDate())) {
+                log.warn("Cannot auto-post debit note {}: Fiscal year is locked", event.debitNoteNumber());
+                return;
+            }
+
+            Account payable = config.getDefaultPayableAccount();
+            Account inventory = config.getDefaultInventoryAccount();
+            Account vatInput = config.getDefaultVatInputAccount();
+
+            if (payable == null || inventory == null) {
+                log.warn("Cannot auto-post debit note {}: payable or inventory account not mapped", event.debitNoteNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.returnDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "DN-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.returnDate(),
+                    null, event.branchId(),
+                    "Debit Note: " + event.debitNoteNumber() + " against Invoice " + event.invoiceNumber() + " (" + event.supplierName() + ")",
+                    "PROCUREMENT", event.debitNoteNumber()
+            );
+
+            boolean isVat = isCompanyVatRegistered(event.tenantId(), event.companyId());
+
+            int lineNo = 1;
+            // Dr. Accounts Payable (Reduction in vendor liability)
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    lineNo++, payable, event.totalAmount(),
+                    SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                    "Payable reduction for Debit Note " + event.debitNoteNumber(), event.debitNoteNumber()));
+
+            // Cr. Inventory Asset (Reduction in inventory asset)
+            BigDecimal netReturn = (event.taxableAmount() != null ? event.taxableAmount() : BigDecimal.ZERO)
+                    .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO);
+            if (netReturn.signum() == 0 && event.totalAmount() != null) {
+                netReturn = event.vatAmount() != null ? event.totalAmount().subtract(event.vatAmount()) : event.totalAmount();
+            }
+
+            if (isVat && vatInput != null && event.vatAmount() != null && event.vatAmount().signum() > 0) {
+                // VAT Company: Cr. Inventory (Net) + Cr. VAT Input (Reversal of Claim)
+                if (netReturn.signum() > 0) {
+                    voucher.addLine(JournalVoucherLine.ofCredit(
+                            lineNo++, inventory, netReturn,
+                            SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                            "Inventory outbound credit for Debit Note " + event.debitNoteNumber(), event.debitNoteNumber()));
+                }
+
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, vatInput, event.vatAmount(),
+                        SubledgerType.NONE, null, null,
+                        "13% Input VAT reversal for Debit Note " + event.debitNoteNumber(), event.debitNoteNumber()));
+            } else {
+                // PAN-Only Company: Cr. Inventory at Gross cost (Total debit note amount)
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, inventory, event.totalAmount(),
+                        SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                        "Inventory reversal at gross cost for Debit Note " + event.debitNoteNumber(), event.debitNoteNumber()));
+            }
+
+            voucher.post("purchase-return-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted purchase return voucher {} for debit note {}", voucherNumber, event.debitNoteNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post debit note {} to finance ledger", event.debitNoteNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onSalesDeliveryCompleted(SalesDeliveryCompletedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "DELIVERY", event.deliveryNumber())) {
+                log.info("Journal voucher already exists for sales delivery {}. Skipping duplicate.", event.deliveryNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostSalesInvoices())) {
+                return;
+            }
+            if (event.totalCogsCost() == null || event.totalCogsCost().signum() <= 0) {
+                log.debug("Skipping COGS voucher for delivery {}: total cost is zero", event.deliveryNumber());
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.deliveryDate())) {
+                log.warn("Cannot auto-post delivery COGS {}: Fiscal year is locked", event.deliveryNumber());
+                return;
+            }
+
+            Account cogsAccount = config.getDefaultCogsAccount();
+            Account inventoryAccount = config.getDefaultInventoryAccount();
+
+            if (cogsAccount == null || inventoryAccount == null) {
+                log.warn("Cannot auto-post delivery COGS {}: default COGS or inventory account not mapped", event.deliveryNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.deliveryDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "COG-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.deliveryDate(),
+                    null, event.branchId(),
+                    "Cost of Goods Sold (COGS) for Delivery: " + event.deliveryNumber() + " (" + event.customerName() + ")",
+                    "SALES_DELIVERY", event.deliveryNumber()
+            );
+
+            int lineNo = 1;
+            // Dr. Cost of Goods Sold (COGS Expense)
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    lineNo++, cogsAccount, event.totalCogsCost(),
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                    "COGS for dispatched goods on delivery " + event.deliveryNumber(), event.deliveryNumber()));
+
+            // Cr. Inventory Asset (Reduction of warehouse stock asset)
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    lineNo++, inventoryAccount, event.totalCogsCost(),
+                    SubledgerType.NONE, null, null,
+                    "Inventory asset reduction for delivery " + event.deliveryNumber(), event.deliveryNumber()));
+
+            voucher.post("inventory-cogs-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted COGS voucher {} for delivery {}", voucherNumber, event.deliveryNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post delivery COGS {} to finance ledger", event.deliveryNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPosSessionClosed(PosSessionClosedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "POS_SESSION", event.zReportNumber())) {
+                log.info("Journal voucher already exists for POS session {}. Skipping duplicate.", event.zReportNumber());
+                return;
+            }
+            if (event.variance() == null || event.variance().signum() == 0) {
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostPosSales())) {
+                return;
+            }
+            LocalDate sessionDate = LocalDate.now();
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), sessionDate)) {
+                log.warn("Cannot auto-post POS session variance {}: Fiscal year is locked", event.zReportNumber());
+                return;
+            }
+
+            Account cashInTill = resolveCashAccount(event.tenantId(), event.companyId(), event.branchId(), config);
+            Account expenseOrLoss = config.getDefaultCogsAccount(); // Shrinkage/loss/variance account
+
+            if (cashInTill == null || expenseOrLoss == null) {
+                log.warn("Cannot auto-post POS session variance {}: default cash or expense account not mapped", event.zReportNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), sessionDate);
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "VAR-" + periodKey + "-");
+
+            BigDecimal absVariance = event.variance().abs();
+            boolean isShortage = event.variance().signum() < 0;
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, sessionDate,
+                    null, event.branchId(),
+                    "POS Session Cash " + (isShortage ? "Shortage" : "Overage") + " Variance: " + event.zReportNumber(),
+                    "POS_SESSION", event.zReportNumber()
+            );
+
+            int lineNo = 1;
+            if (isShortage) {
+                // Shortage: Dr. Cash Shortage Expense, Cr. Cash in Till
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, expenseOrLoss, absVariance,
+                        SubledgerType.NONE, null, null,
+                        "Cash shortage expense at session close - " + event.zReportNumber(), event.zReportNumber()));
+
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, cashInTill, absVariance,
+                        SubledgerType.NONE, null, null,
+                        "Cash in till reduction due to shortage - " + event.zReportNumber(), event.zReportNumber()));
+            } else {
+                // Overage: Dr. Cash in Till, Cr. Miscellaneous Gain/Income
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, cashInTill, absVariance,
+                        SubledgerType.NONE, null, null,
+                        "Cash in till surplus at session close - " + event.zReportNumber(), event.zReportNumber()));
+
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, expenseOrLoss, absVariance,
+                        SubledgerType.NONE, null, null,
+                        "Cash overage gain at session close - " + event.zReportNumber(), event.zReportNumber()));
+            }
+
+            voucher.post("pos-session-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted POS session variance voucher {} for {}", voucherNumber, event.zReportNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post POS session variance {} to finance ledger", event.zReportNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onGoodsReceiptLandedCostAllocated(GoodsReceiptLandedCostAllocatedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostPurchaseInvoices())) {
+                return;
+            }
+            if (event.totalLandedCost() == null || event.totalLandedCost().signum() <= 0) {
+                log.debug("Skipping landed cost voucher for GRN {}: total cost is zero", event.receiptNumber());
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.allocationDate())) {
+                log.warn("Cannot auto-post landed cost for GRN {}: Fiscal year is locked", event.receiptNumber());
+                return;
+            }
+
+            if (voucherRepository.findFirstByTenantIdAndCompanyIdAndSourceModuleAndSourceReferenceAndStatusNot(
+                    event.tenantId(), event.companyId(), "LANDED_COST", event.receiptNumber(),
+                    com.erp.business.finance.domain.JournalVoucherStatus.CANCELLED).isPresent()) {
+                log.warn("Landed cost voucher already exists for GRN {}", event.receiptNumber());
+                return;
+            }
+
+            Account inventoryAccount = config.getDefaultInventoryAccount();
+            if (inventoryAccount == null) {
+                inventoryAccount = accountRepository.findByTenantIdAndCompanyIdAndCode(event.tenantId(), event.companyId(), "1040")
+                        .orElse(null);
+            }
+
+            Account payableAccount = config.getDefaultPayableAccount();
+            if (payableAccount == null) {
+                payableAccount = accountRepository.findByTenantIdAndCompanyIdAndCode(event.tenantId(), event.companyId(), "2010")
+                        .orElse(null);
+            }
+
+            if (inventoryAccount == null || payableAccount == null) {
+                log.warn("Cannot auto-post landed cost for GRN {}: default inventory or payable account not mapped", event.receiptNumber());
+                return;
+            }
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.allocationDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "LC-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.allocationDate(),
+                    null, null,
+                    "Landed Cost Allocation (NAS 2) for GRN: " + event.receiptNumber() + " [" + event.allocationMethod() + "]",
+                    "LANDED_COST", event.receiptNumber()
+            );
+
+            int lineNo = 1;
+            // Dr. Inventory Asset (Capitalize freight, customs duties, clearing fees into inventory value)
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    lineNo++, inventoryAccount, event.totalLandedCost(),
+                    SubledgerType.NONE, null, null,
+                    "Capitalized landed cost for GRN " + event.receiptNumber(), event.receiptNumber()));
+
+            // Cr. Landed Cost Clearing / Accounts Payable per charge vendor
+            if (event.charges() != null && !event.charges().isEmpty()) {
+                BigDecimal sumCr = BigDecimal.ZERO;
+                for (GoodsReceiptLandedCostAllocatedEvent.LandedCostCharge charge : event.charges()) {
+                    if (charge.amount() != null && charge.amount().signum() > 0) {
+                        SubledgerType subledger = charge.vendorId() != null ? SubledgerType.SUPPLIER : SubledgerType.NONE;
+                        String desc = charge.chargeType() + (charge.description() != null ? " - " + charge.description() : "");
+                        voucher.addLine(JournalVoucherLine.ofCredit(
+                                lineNo++, payableAccount, charge.amount(),
+                                subledger, charge.vendorId(), charge.vendorName(),
+                                desc, charge.referenceNumber() != null ? charge.referenceNumber() : event.receiptNumber()));
+                        sumCr = sumCr.add(charge.amount());
+                    }
+                }
+                BigDecimal diff = event.totalLandedCost().subtract(sumCr);
+                if (diff.signum() != 0) {
+                    voucher.addLine(JournalVoucherLine.ofCredit(
+                            lineNo++, payableAccount, diff,
+                            SubledgerType.NONE, null, null,
+                            "Landed cost clearing balancing difference", event.receiptNumber()));
+                }
+            } else {
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, payableAccount, event.totalLandedCost(),
+                        SubledgerType.NONE, null, null,
+                        "Landed cost clearing for GRN " + event.receiptNumber(), event.receiptNumber()));
+            }
+
+            voucher.post("procurement-landed-cost-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted Landed Cost voucher {} for GRN {}", voucherNumber, event.receiptNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post landed cost for GRN {} to finance ledger", event.receiptNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onStockTransferDispatched(StockTransferDispatchedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "INVENTORY_TRANSFER", event.transferNumber() + "-DISPATCH")) {
+                log.info("Journal voucher already exists for stock transfer dispatch {}. Skipping duplicate.", event.transferNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (event.totalTransferCost() == null || event.totalTransferCost().signum() <= 0) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.transferDate())) {
+                log.warn("Cannot auto-post stock transfer dispatch {}: Fiscal year is locked", event.transferNumber());
+                return;
+            }
+
+            Account inventoryAccount = config.getDefaultInventoryAccount();
+            if (inventoryAccount == null) {
+                inventoryAccount = accountRepository.findByTenantIdAndCompanyIdAndCode(event.tenantId(), event.companyId(), "1040")
+                        .orElse(null);
+            }
+            if (inventoryAccount == null) {
+                log.warn("Cannot auto-post stock transfer dispatch {}: inventory account 1040 not found", event.transferNumber());
+                return;
+            }
+
+            final Account effectiveInventory = inventoryAccount;
+            Account inTransitAccount = accountRepository.findByTenantIdAndCompanyIdAndCode(event.tenantId(), event.companyId(), "1045")
+                    .orElseGet(() -> {
+                        Account acc = Account.create(
+                                event.tenantId(), event.companyId(), effectiveInventory.getAccountGroup(), "1045",
+                                "Inventory in Transit", "मार्गस्थ मौज्दात",
+                                AccountClassification.INVENTORY, false, false, "NPR", true
+                        );
+                        return accountRepository.save(acc);
+                    });
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.transferDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "TRF-DISP-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.transferDate(),
+                    null, event.sourceBranchId(),
+                    "Inter-Branch Stock Transfer Dispatch: " + event.transferNumber() + " (Wh #" + event.sourceWarehouseId() + " -> Wh #" + event.destinationWarehouseId() + ")",
+                    "INVENTORY", event.transferNumber()
+            );
+
+            int lineNo = 1;
+            // Dr. Inventory In-Transit (1045)
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    lineNo++, inTransitAccount, event.totalTransferCost(),
+                    SubledgerType.NONE, null, null,
+                    "Inventory In-Transit dispatched for " + event.transferNumber(), event.transferNumber()
+            ));
+
+            // Cr. Source Inventory Asset (1040)
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    lineNo++, inventoryAccount, event.totalTransferCost(),
+                    SubledgerType.NONE, null, null,
+                    "Stock transfer dispatch out of source warehouse for " + event.transferNumber(), event.transferNumber()
+            ));
+
+            voucher.post("inventory-transfer-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted Stock Transfer Dispatch voucher {} for {}", voucherNumber, event.transferNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post stock transfer dispatch {} to finance ledger", event.transferNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onStockTransferReceived(StockTransferReceivedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "INVENTORY_TRANSFER", event.transferNumber() + "-RECEIVE")) {
+                log.info("Journal voucher already exists for stock transfer receipt {}. Skipping duplicate.", event.transferNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (event.totalTransferCost() == null || event.totalTransferCost().signum() <= 0) {
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.receiptDate())) {
+                log.warn("Cannot auto-post stock transfer receipt {}: Fiscal year is locked", event.transferNumber());
+                return;
+            }
+
+            Account inventoryAccount = config.getDefaultInventoryAccount();
+            if (inventoryAccount == null) {
+                inventoryAccount = accountRepository.findByTenantIdAndCompanyIdAndCode(event.tenantId(), event.companyId(), "1040")
+                        .orElse(null);
+            }
+            if (inventoryAccount == null) {
+                log.warn("Cannot auto-post stock transfer receipt {}: inventory account 1040 not found", event.transferNumber());
+                return;
+            }
+
+            final Account effectiveInventory = inventoryAccount;
+            Account inTransitAccount = accountRepository.findByTenantIdAndCompanyIdAndCode(event.tenantId(), event.companyId(), "1045")
+                    .orElseGet(() -> {
+                        Account acc = Account.create(
+                                event.tenantId(), event.companyId(), effectiveInventory.getAccountGroup(), "1045",
+                                "Inventory in Transit", "मार्गस्थ मौज्दात",
+                                AccountClassification.INVENTORY, false, false, "NPR", true
+                        );
+                        return accountRepository.save(acc);
+                    });
+
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.receiptDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "TRF-REC-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.receiptDate(),
+                    null, event.destinationBranchId(),
+                    "Inter-Branch Stock Transfer Receipt: " + event.transferNumber() + " (Wh #" + event.sourceWarehouseId() + " -> Wh #" + event.destinationWarehouseId() + ")",
+                    "INVENTORY", event.transferNumber()
+            );
+
+            int lineNo = 1;
+            // Dr. Destination Inventory Asset (1040)
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    lineNo++, inventoryAccount, event.totalTransferCost(),
+                    SubledgerType.NONE, null, null,
+                    "Stock transfer received into destination warehouse for " + event.transferNumber(), event.transferNumber()
+            ));
+
+            // Cr. Inventory In-Transit (1045)
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    lineNo++, inTransitAccount, event.totalTransferCost(),
+                    SubledgerType.NONE, null, null,
+                    "Clear Inventory In-Transit on receipt for " + event.transferNumber(), event.transferNumber()
+            ));
+
+            voucher.post("inventory-transfer-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted Stock Transfer Receipt voucher {} for {}", voucherNumber, event.transferNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post stock transfer receipt {} to finance ledger", event.transferNumber(), ex);
+        }
+    }
+
+    private String resolveFiscalPeriodKey(Long tenantId, Long companyId, LocalDate date) {
+        if (date == null) date = LocalDate.now();
+        if (fiscalYearRepository != null) {
+            try {
+                List<CompanyFiscalYear> fiscalYears = fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
+                for (CompanyFiscalYear fy : fiscalYears) {
+                    if (fy.isDateWithinFiscalPeriod(date)) {
+                        return fy.getCode().replaceAll("[^a-zA-Z0-9-]", "");
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("Could not resolve CompanyFiscalYear from repository: {}", ex.getMessage());
+            }
+        }
+        try {
+            NepaliDate bs = NepaliDateConverter.fromAd(date);
+            int startYear = bs.month() >= 4 ? bs.year() : bs.year() - 1;
+            return startYear + "-" + String.format("%02d", (startYear + 1) % 100);
+        } catch (Exception ex) {
+            return String.valueOf(date.getYear());
+        }
+    }
+
+    private boolean isFiscalYearLocked(Long tenantId, Long companyId, LocalDate date) {
+        if (fiscalYearRepository == null || date == null) return false;
+        try {
+            List<CompanyFiscalYear> fiscalYears = fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
+            for (CompanyFiscalYear fy : fiscalYears) {
+                if (fy.isDateWithinFiscalPeriod(date) && fy.isLocked()) {
+                    return true;
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Error checking fiscal year lock: {}", ex.getMessage());
+        }
+        return false;
+    }
+
+    private CompanyFinanceConfig getOrCreateConfig(Long tenantId, Long companyId) {
+        return configRepository.findByTenantIdAndCompanyId(tenantId, companyId)
+                .orElseGet(() -> {
+                    coaService.seedStandardNepalCoa(tenantId, companyId, "system");
+                    return configRepository.findByTenantIdAndCompanyId(tenantId, companyId)
+                            .orElseGet(() -> configRepository.save(CompanyFinanceConfig.createDefault(tenantId, companyId)));
+                });
+    }
+}

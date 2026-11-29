@@ -33,7 +33,7 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
 
     boolean existsByTenantIdAndCompanyIdAndNameIgnoreCase(Long tenantId, Long companyId, String name);
 
-    @Query("SELECT u FROM Unit u WHERE u.tenantId = :tenantId AND u.companyId = :companyId " +
+    @Query("SELECT u FROM InventoryUnit u WHERE u.tenantId = :tenantId AND u.companyId = :companyId " +
             "AND (LOWER(u.name) LIKE LOWER(CONCAT('%', :query, '%')) " +
             "OR LOWER(u.code) LIKE LOWER(CONCAT('%', :query, '%')))")
     Page<Unit> search(@Param("tenantId") Long tenantId,

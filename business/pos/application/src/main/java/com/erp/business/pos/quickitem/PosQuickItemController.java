@@ -1,5 +1,7 @@
 package com.erp.business.pos.quickitem;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.pos.quickitem.dto.BatchLayoutRequest;
 import com.erp.business.pos.quickitem.dto.CreateQuickItemRequest;
 import com.erp.business.pos.quickitem.dto.PosQuickItemResponse;
@@ -40,6 +42,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/pos/quick-items")
 @RequiredArgsConstructor
+@RequiresModule("POS")
 public class PosQuickItemController {
 
     private static final String BASE_PATH = "/api/v1/pos/quick-items";

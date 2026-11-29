@@ -74,6 +74,40 @@ export interface GetCustomersParams {
   sort?: string;
 }
 
+export interface CustomerStatementLine {
+  date: string;
+  documentType: "INVOICE" | "RECEIPT" | "CREDIT_NOTE";
+  documentId: number;
+  documentNumber: string;
+  referenceNumber: string | null;
+  description: string;
+  debitAmount: number;
+  creditAmount: number;
+  runningBalance: number;
+}
+
+export interface CustomerStatement {
+  customerId: number;
+  customerCode: string;
+  customerName: string;
+  customerPan: string | null;
+  currency: string;
+  fromDate: string | null;
+  toDate: string | null;
+  openingBalance: number;
+  totalInvoiced: number;
+  totalReceived: number;
+  totalReturns: number;
+  closingBalance: number;
+  lines: CustomerStatementLine[];
+}
+
+export interface GetCustomerStatementParams {
+  id: number;
+  fromDate?: string;
+  toDate?: string;
+}
+
 const BASE_URL = "/sales/customers";
 
 /**
@@ -139,6 +173,15 @@ export const customerApi = api.injectEndpoints({
       query: (id) => ({ url: `${BASE_URL}/${id}`, method: "DELETE" }),
       invalidatesTags: (_r, _e, id) => [{ type: "Customer", id }, "Customer"],
     }),
+
+    getCustomerStatement: build.query<CustomerStatement, GetCustomerStatementParams>({
+      query: ({ id, fromDate, toDate }) => ({
+        url: `${BASE_URL}/${id}/statement`,
+        method: "GET",
+        params: { fromDate, toDate },
+      }),
+      providesTags: (_r, _e, { id }) => [{ type: "Customer", id }, "Customer"],
+    }),
   }),
 });
 
@@ -147,6 +190,7 @@ export const {
   useSearchCustomersQuery,
   useGetActiveCustomersQuery,
   useGetCustomerQuery,
+  useGetCustomerStatementQuery,
   useCreateCustomerMutation,
   useUpdateCustomerMutation,
   useActivateCustomerMutation,

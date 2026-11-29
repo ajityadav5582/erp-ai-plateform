@@ -47,6 +47,15 @@ export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps
     }
   }, [item, form]);
 
+  const onInvalid = (errors: Record<string, unknown>) => {
+    const errorCount = Object.keys(errors).length;
+    if (errorCount > 0) {
+      toast.error("Please fill in all required fields marked with * before submitting.", {
+        description: `Please verify: ${Object.keys(errors).join(", ")}`,
+      });
+    }
+  };
+
   const onSubmit = async (values: ItemFormValues) => {
     if (!item) return;
 
@@ -81,15 +90,15 @@ export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[92vh] w-[96vw] max-w-[96vw] sm:max-w-2xl md:max-w-3xl overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <Package className="size-5" />
             </div>
             <div>
-              <DialogTitle>Edit Item</DialogTitle>
-              <DialogDescription>
+              <DialogTitle className="text-lg font-bold">Edit Item</DialogTitle>
+              <DialogDescription className="text-xs">
                 Update details for {item?.nameEn} ({item?.sku})
               </DialogDescription>
             </div>
@@ -97,7 +106,7 @@ export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 py-2">
+          <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="space-y-4 py-2">
             <ItemFormFields
               control={form.control}
               watch={form.watch}
@@ -106,16 +115,17 @@ export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps
               isEdit={true}
             />
 
-            <DialogFooter className="pt-4">
+            <DialogFooter className="sticky bottom-0 z-10 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 bg-background/95 backdrop-blur-xs border-t border-border/80 p-3 sm:p-4 gap-2 sm:gap-3 flex-row justify-end">
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 onClick={() => onOpenChange(false)}
                 disabled={isLoading}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={isLoading}>
+              <Button type="submit" size="sm" disabled={isLoading} className="shadow-xs">
                 {isLoading && <Loader2 className="mr-2 size-4 animate-spin" />}
                 {isLoading ? "Saving..." : "Save Changes"}
               </Button>

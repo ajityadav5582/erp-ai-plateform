@@ -1,5 +1,7 @@
 package com.erp.business.sales.cbms;
 
+import com.erp.platform.security.annotation.RequiresModule;
+
 import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
 import com.erp.business.sales.salesreturn.domain.SalesReturn;
@@ -20,6 +22,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/sales/cbms")
 @RequiredArgsConstructor
+@RequiresModule("SALES")
 public class CbmsController {
 
     private final CbmsSyncWorker syncWorker;

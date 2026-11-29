@@ -16,7 +16,7 @@ import com.erp.business.sales.salesorder.dto.CreateSalesOrderRequest;
 import com.erp.business.sales.salesorder.dto.SalesOrderLineRequest;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
-import com.erp.business.sales.shared.numbering.DocumentNumberService;
+import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesOrderPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
@@ -41,7 +41,7 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
     private final ItemService itemService;
     private final SalesOrderService salesOrderService;
     private final SalesQuotationMapper quotationMapper;
-    private final DocumentNumberService documentNumberService;
+    private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
 
     @Override

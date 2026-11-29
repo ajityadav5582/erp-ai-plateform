@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: erp-monolith-test
+  datasource:
+    url: jdbc:h2:mem:monolith_test;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    generate-ddl: true
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+        dialect: org.hibernate.dialect.H2Dialect
+  flyway:
+    enabled: false
+  main:
+    allow-bean-definition-overriding: true
+
+auth:
+  jwt:
+    secret: test-jwt-secret-key-change-me-in-production-32b
+    issuer: erp-ai-platform-identity
+    access-token-expiry-ms: 900000
+    refresh-token-expiry-ms: 604800000
+  password-reset:
+    token-expiry-ms: 3600000
+    max-failed-login-attempts: 5
+    lockout-duration-ms: 900000
+    return-token-in-response: true
+
+erp:
+  security:
+    jwt:
+      enabled: true
+      secret: test-jwt-secret-key-change-me-in-production-32b
+      issuer: erp-ai-platform-identity
+

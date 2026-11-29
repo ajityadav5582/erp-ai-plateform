@@ -7,7 +7,8 @@ import com.erp.platform.identity.application.dto.BranchListResponse;
 import com.erp.platform.identity.application.dto.BranchResponse;
 import com.erp.platform.identity.application.dto.CreateBranchRequest;
 import com.erp.platform.identity.application.dto.UpdateBranchRequest;
-import com.erp.platform.identity.application.security.RequirePermission;
+import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.identity.domain.exception.BranchNotFoundException;
 import com.erp.platform.identity.domain.exception.BranchOperationException;
 import com.erp.platform.identity.domain.exception.DuplicateBranchCodeException;
@@ -51,7 +52,7 @@ public class BranchController {
      * @return 201 Created with the created branch and a {@code Location} header
      */
     @PostMapping
-    @RequirePermission("BRANCH_CREATE")
+    @RequiresPermission(IdentityPermissions.BRANCH_CREATE)
     public ResponseEntity<BranchResponse> createBranch(
             @Valid @RequestBody CreateBranchRequest request,
             UriComponentsBuilder uriBuilder) {
@@ -70,7 +71,7 @@ public class BranchController {
      * @return 200 OK with a page of branches
      */
     @GetMapping
-    @RequirePermission("BRANCH_READ")
+    @RequiresPermission(value = {IdentityPermissions.BRANCH_VIEW, "BRANCH_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<BranchListResponse>> listBranches(Pageable pageable) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Long companyId = currentCompanyProvider.getCurrentCompanyId();
@@ -85,7 +86,7 @@ public class BranchController {
      * @return 200 OK with the branch
      */
     @GetMapping("/{branchId}")
-    @RequirePermission("BRANCH_READ")
+    @RequiresPermission(value = {IdentityPermissions.BRANCH_VIEW, "BRANCH_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<BranchResponse> getBranchById(@PathVariable Long branchId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Long companyId = currentCompanyProvider.getCurrentCompanyId();
@@ -100,7 +101,7 @@ public class BranchController {
      * @return 200 OK with the branch
      */
     @GetMapping("/by-code")
-    @RequirePermission("BRANCH_READ")
+    @RequiresPermission(value = {IdentityPermissions.BRANCH_VIEW, "BRANCH_READ"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<BranchResponse> getBranchByCode(@RequestParam String code) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Long companyId = currentCompanyProvider.getCurrentCompanyId();
@@ -116,7 +117,7 @@ public class BranchController {
      * @return 200 OK with the updated branch
      */
     @PutMapping("/{branchId}")
-    @RequirePermission("BRANCH_UPDATE")
+    @RequiresPermission(IdentityPermissions.BRANCH_UPDATE)
     public ResponseEntity<BranchResponse> updateBranch(
             @PathVariable Long branchId,
             @Valid @RequestBody UpdateBranchRequest request) {
@@ -134,7 +135,7 @@ public class BranchController {
      * @return 200 OK with the updated branch
      */
     @PatchMapping("/{branchId}")
-    @RequirePermission("BRANCH_UPDATE")
+    @RequiresPermission(IdentityPermissions.BRANCH_UPDATE)
     public ResponseEntity<BranchResponse> patchBranch(
             @PathVariable Long branchId,
             @RequestBody UpdateBranchRequest request) {
@@ -151,7 +152,7 @@ public class BranchController {
      * @return 204 No Content
      */
     @DeleteMapping("/{branchId}")
-    @RequirePermission("BRANCH_DELETE")
+    @RequiresPermission(IdentityPermissions.BRANCH_DELETE)
     public ResponseEntity<Void> deleteBranch(@PathVariable Long branchId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Long companyId = currentCompanyProvider.getCurrentCompanyId();
@@ -166,7 +167,7 @@ public class BranchController {
      * @return 200 OK with the activated branch
      */
     @PostMapping("/{branchId}/activate")
-    @RequirePermission("BRANCH_UPDATE")
+    @RequiresPermission(IdentityPermissions.BRANCH_UPDATE)
     public ResponseEntity<BranchResponse> activateBranch(@PathVariable Long branchId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Long companyId = currentCompanyProvider.getCurrentCompanyId();
@@ -181,7 +182,7 @@ public class BranchController {
      * @return 200 OK with the deactivated branch
      */
     @PostMapping("/{branchId}/deactivate")
-    @RequirePermission("BRANCH_UPDATE")
+    @RequiresPermission(IdentityPermissions.BRANCH_UPDATE)
     public ResponseEntity<BranchResponse> deactivateBranch(@PathVariable Long branchId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
         Long companyId = currentCompanyProvider.getCurrentCompanyId();

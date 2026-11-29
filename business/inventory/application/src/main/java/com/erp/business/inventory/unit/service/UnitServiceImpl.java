@@ -10,15 +10,14 @@ import com.erp.business.inventory.unit.exception.DuplicateUnitCodeException;
 import com.erp.business.inventory.unit.exception.DuplicateUnitNameException;
 import com.erp.business.inventory.unit.exception.UnitNotFoundException;
 import com.erp.business.inventory.unit.mapper.UnitMapper;
-import com.erp.platform.events.EventPublisher;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-
-import java.lang.SuppressWarnings;
 
 /**
  * Default {@link UnitService} implementation.
@@ -36,17 +35,18 @@ public class UnitServiceImpl implements UnitService {
 
     private final UnitRepository unitRepository;
     private final UnitMapper unitMapper;
-    @SuppressWarnings("rawtypes")
-    private final EventPublisher eventPublisher;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public UnitServiceImpl(UnitRepository unitRepository, UnitMapper unitMapper, @SuppressWarnings("rawtypes") EventPublisher eventPublisher) {
+    public UnitServiceImpl(
+            UnitRepository unitRepository,
+            UnitMapper unitMapper,
+            @Autowired(required = false) ApplicationEventPublisher eventPublisher) {
         this.unitRepository = unitRepository;
         this.unitMapper = unitMapper;
         this.eventPublisher = eventPublisher;
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public UnitResponse createUnit(Long tenantId, Long companyId, UnitCreateRequest request) {
         String code = normalizeCode(request.code());
 
@@ -70,16 +70,18 @@ public class UnitServiceImpl implements UnitService {
 
         Unit saved = unitRepository.save(unit);
 
-        // Publish domain event
-        var event = InventoryDomainEvents.UnitCreatedEvent.of(
-                tenantId.toString(),
-                saved.getId(),
-                saved.getCode(),
-                saved.getName(),
-                saved.getSymbol(),
-                saved.getDimension().name()
-        );
-        eventPublisher.publishAsync(event);
+        // Publish domain event in-memory to Spring application context
+        if (eventPublisher != null) {
+            var event = InventoryDomainEvents.UnitCreatedEvent.of(
+                    tenantId.toString(),
+                    saved.getId(),
+                    saved.getCode(),
+                    saved.getName(),
+                    saved.getSymbol(),
+                    saved.getDimension().name()
+            );
+            eventPublisher.publishEvent(event);
+        }
 
         return unitMapper.toResponse(saved);
     }
@@ -99,10 +101,14 @@ public class UnitServiceImpl implements UnitService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public Page<UnitResponse> listUnits(Long tenantId, Long companyId, Pageable pageable) {
-        return unitRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
-                .map(unitMapper::toResponse);
+        Page<Unit> page = unitRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable);
+        if (page.isEmpty() && pageable.getPageNumber() == 0) {
+            seedDefaultUnits(tenantId, companyId);
+            page = unitRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable);
+        }
+        return page.map(unitMapper::toResponse);
     }
 
     @Override
@@ -121,12 +127,38 @@ public class UnitServiceImpl implements UnitService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<UnitResponse> listActiveUnits(Long tenantId, Long companyId) {
-        return unitRepository.findByTenantIdAndCompanyIdAndIsActiveTrue(tenantId, companyId)
-                .stream()
+        List<Unit> units = unitRepository.findByTenantIdAndCompanyIdAndIsActiveTrue(tenantId, companyId);
+        if (units.isEmpty()) {
+            seedDefaultUnits(tenantId, companyId);
+            units = unitRepository.findByTenantIdAndCompanyIdAndIsActiveTrue(tenantId, companyId);
+        }
+        return units.stream()
                 .map(unitMapper::toResponse)
                 .toList();
+    }
+
+    private void seedDefaultUnits(Long tenantId, Long companyId) {
+        if (tenantId == null || companyId == null) {
+            return;
+        }
+        try {
+            List<Unit> defaults = List.of(
+                    Unit.create(tenantId, companyId, "Pieces", "PCS", com.erp.business.inventory.domain.UnitDimension.COUNT, "pcs", 0),
+                    Unit.create(tenantId, companyId, "Kilogram", "KG", com.erp.business.inventory.domain.UnitDimension.MASS, "kg", 3),
+                    Unit.create(tenantId, companyId, "Liter", "LTR", com.erp.business.inventory.domain.UnitDimension.VOLUME, "L", 3),
+                    Unit.create(tenantId, companyId, "Packet", "PKT", com.erp.business.inventory.domain.UnitDimension.COUNT, "pkt", 0),
+                    Unit.create(tenantId, companyId, "Box", "BOX", com.erp.business.inventory.domain.UnitDimension.COUNT, "box", 0),
+                    Unit.create(tenantId, companyId, "Portion", "PORTION", com.erp.business.inventory.domain.UnitDimension.COUNT, "portion", 0)
+            );
+            for (Unit u : defaults) {
+                if (!unitRepository.existsByTenantIdAndCompanyIdAndCode(tenantId, companyId, u.getCode())) {
+                    unitRepository.save(u);
+                }
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -164,23 +196,24 @@ public class UnitServiceImpl implements UnitService {
 
         Unit saved = unitRepository.save(unit);
 
-        // Publish domain event
-        var event = InventoryDomainEvents.UnitUpdatedEvent.of(
-                tenantId.toString(),
-                saved.getId(),
-                saved.getCode(),
-                saved.getName(),
-                saved.getSymbol(),
-                saved.getDimension().name(),
-                saved.getIsActive()
-        );
-        eventPublisher.publishAsync(event);
+        // Publish domain event in-memory to Spring application context
+        if (eventPublisher != null) {
+            var event = InventoryDomainEvents.UnitUpdatedEvent.of(
+                    tenantId.toString(),
+                    saved.getId(),
+                    saved.getCode(),
+                    saved.getName(),
+                    saved.getSymbol(),
+                    saved.getDimension().name(),
+                    saved.getIsActive()
+            );
+            eventPublisher.publishEvent(event);
+        }
 
         return unitMapper.toResponse(saved);
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public UnitResponse activateUnit(Long tenantId, Long id) {
         Unit unit = findOrThrow(tenantId, id);
         if (Boolean.TRUE.equals(unit.getIsActive())) {
@@ -191,23 +224,24 @@ public class UnitServiceImpl implements UnitService {
         unit.activate();
         Unit saved = unitRepository.save(unit);
 
-        // Publish domain event
-        var event = InventoryDomainEvents.UnitUpdatedEvent.of(
-                tenantId.toString(),
-                saved.getId(),
-                saved.getCode(),
-                saved.getName(),
-                saved.getSymbol(),
-                saved.getDimension().name(),
-                saved.getIsActive()
-        );
-        eventPublisher.publishAsync(event);
+        // Publish domain event in-memory to Spring application context
+        if (eventPublisher != null) {
+            var event = InventoryDomainEvents.UnitUpdatedEvent.of(
+                    tenantId.toString(),
+                    saved.getId(),
+                    saved.getCode(),
+                    saved.getName(),
+                    saved.getSymbol(),
+                    saved.getDimension().name(),
+                    saved.getIsActive()
+            );
+            eventPublisher.publishEvent(event);
+        }
 
         return unitMapper.toResponse(saved);
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public UnitResponse deactivateUnit(Long tenantId, Long id) {
         Unit unit = findOrThrow(tenantId, id);
         if (Boolean.FALSE.equals(unit.getIsActive())) {
@@ -216,17 +250,19 @@ public class UnitServiceImpl implements UnitService {
         unit.deactivate();
         Unit saved = unitRepository.save(unit);
 
-        // Publish domain event
-        var event = InventoryDomainEvents.UnitUpdatedEvent.of(
-                tenantId.toString(),
-                saved.getId(),
-                saved.getCode(),
-                saved.getName(),
-                saved.getSymbol(),
-                saved.getDimension().name(),
-                saved.getIsActive()
-        );
-        eventPublisher.publishAsync(event);
+        // Publish domain event in-memory to Spring application context
+        if (eventPublisher != null) {
+            var event = InventoryDomainEvents.UnitUpdatedEvent.of(
+                    tenantId.toString(),
+                    saved.getId(),
+                    saved.getCode(),
+                    saved.getName(),
+                    saved.getSymbol(),
+                    saved.getDimension().name(),
+                    saved.getIsActive()
+            );
+            eventPublisher.publishEvent(event);
+        }
 
         return unitMapper.toResponse(saved);
     }

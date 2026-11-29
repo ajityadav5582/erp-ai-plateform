@@ -32,12 +32,12 @@ import { toast } from "sonner";
 import {
   useGetPosSessionsQuery,
   useOpenPosSessionMutation,
-  useClosePosSessionMutation,
   type PosSession,
 } from "@/services/pos-session.service";
 import { useGetPosRegistersQuery as useRegisters } from "@/services/pos-register.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { PosSessionStatusBadge } from "@/components/pos/pos-status-badge";
+import { SessionCloseModal } from "@/components/pos/session-close-modal";
 import { formatPosCurrency as currency } from "@/lib/pos-format";
 
 /**
@@ -52,7 +52,6 @@ export default function PosSessionsPage() {
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
   const [isOpenOpen, setIsOpenOpen] = React.useState(false);
   const [closeTarget, setCloseTarget] = React.useState<PosSession | null>(null);
-  const [closingCash, setClosingCash] = React.useState("");
   const [reportTarget, setReportTarget] = React.useState<PosSession | null>(null);
 
   const { data, isLoading, isFetching, refetch } = useGetPosSessionsQuery({
@@ -62,7 +61,6 @@ export default function PosSessionsPage() {
   });
   const { data: registers } = useRegisters({ status: "ACTIVE", size: 100 });
   const [openSession, { isLoading: isOpening }] = useOpenPosSessionMutation();
-  const [closeSession, { isLoading: isClosing }] = useClosePosSessionMutation();
 
   const [openForm, setOpenForm] = React.useState({ registerId: "", openingCashAmount: "0" });
 
@@ -82,22 +80,6 @@ export default function PosSessionsPage() {
       setOpenForm({ registerId: "", openingCashAmount: "0" });
     } catch (error) {
       toast.error(getApiErrorMessage(error) || "Could not open the session.");
-    }
-  };
-
-  const onSubmitClose = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!closeTarget) return;
-    try {
-      await closeSession({
-        id: closeTarget.id,
-        body: { closingCashAmount: Number(closingCash) || 0 },
-      }).unwrap();
-      toast.success("Session closed.");
-      setCloseTarget(null);
-      setClosingCash("");
-    } catch (error) {
-      toast.error(getApiErrorMessage(error) || "Could not close the session.");
     }
   };
 
@@ -181,10 +163,7 @@ export default function PosSessionsPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setCloseTarget(session);
-                        setClosingCash("");
-                      }}
+                      onClick={() => setCloseTarget(session)}
                     >
                       <DoorClosed className="mr-1 h-4 w-4" /> Close
                     </Button>
@@ -229,10 +208,7 @@ export default function PosSessionsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => {
-                            setCloseTarget(session);
-                            setClosingCash("");
-                          }}
+                          onClick={() => setCloseTarget(session)}
                         >
                           Close
                         </Button>
@@ -302,68 +278,16 @@ export default function PosSessionsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={closeTarget !== null} onOpenChange={(open) => !open && setCloseTarget(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Close session</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={onSubmitClose} className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Count the physical cash in the drawer. The variance against expected cash is recorded
-              automatically.
-            </p>
-            {closeTarget && (
-              <div className="rounded-lg border p-3 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Opening cash</span>
-                  <span>{currency(closeTarget.openingCashAmount)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Cash sales</span>
-                  <span>{currency(closeTarget.totalCashSales)}</span>
-                </div>
-                <div className="flex justify-between font-medium">
-                  <span>Expected cash</span>
-                  <span>{currency(closeTarget.openingCashAmount + closeTarget.totalCashSales)}</span>
-                </div>
-              </div>
-            )}
-            <div className="space-y-1">
-              <Label htmlFor="closing-cash">Closing cash</Label>
-              <Input
-                id="closing-cash"
-                type="number"
-                min={0}
-                step="0.01"
-                value={closingCash}
-                onChange={(e) => setClosingCash(e.target.value)}
-                required
-              />
-            </div>
-            {closeTarget && closingCash.trim() !== "" && (
-              <p
-                className={
-                  Math.abs(
-                    (Number(closingCash) || 0) -
-                      (closeTarget.openingCashAmount + closeTarget.totalCashSales)
-                  ) < 0.005
-                    ? "text-sm text-emerald-600"
-                    : "text-sm text-amber-600"
-                }
-              >
-                Variance:{" "}
-                {currency(
-                  (Number(closingCash) || 0) -
-                    (closeTarget.openingCashAmount + closeTarget.totalCashSales)
-                )}
-              </p>
-            )}
-            <Button type="submit" className="w-full" disabled={isClosing}>
-              {isClosing ? "Closing…" : "Close session"}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <SessionCloseModal
+        open={closeTarget !== null}
+        onOpenChange={(open) => !open && setCloseTarget(null)}
+        session={closeTarget}
+        onClosed={(closedSession) => {
+          setCloseTarget(null);
+          setReportTarget(closedSession);
+          void refetch();
+        }}
+      />
 
       {/* Z-report */}
       <Dialog open={reportTarget !== null} onOpenChange={(open) => !open && setReportTarget(null)}>
