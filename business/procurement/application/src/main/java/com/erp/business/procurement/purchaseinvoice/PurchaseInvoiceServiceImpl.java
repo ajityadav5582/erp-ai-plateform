@@ -18,7 +18,13 @@ import com.erp.business.inventory.interfaces.item.ItemService;
 import com.erp.business.inventory.interfaces.supplier.SupplierService;
 import com.erp.business.inventory.interfaces.tax.TaxRateService;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
@@ -64,6 +70,14 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     private final TaxRateService taxRateService;
     private final GoodsReceiptService goodsReceiptService;
     private final ApplicationEventPublisher eventPublisher;
+    private final BusinessContextAccessor context;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
 
     public PurchaseInvoiceServiceImpl(
             PurchaseInvoiceRepository invoiceRepository,
@@ -71,8 +85,9 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             ItemService itemService,
             SupplierService supplierService,
             TaxRateService taxRateService,
-            GoodsReceiptService goodsReceiptService) {
-        this(invoiceRepository, receiptRepository, itemService, supplierService, taxRateService, goodsReceiptService, null);
+            GoodsReceiptService goodsReceiptService,
+            BusinessContextAccessor context) {
+        this(invoiceRepository, receiptRepository, itemService, supplierService, taxRateService, goodsReceiptService, null, context);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -83,7 +98,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             SupplierService supplierService,
             TaxRateService taxRateService,
             GoodsReceiptService goodsReceiptService,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            BusinessContextAccessor context) {
         this.invoiceRepository = invoiceRepository;
         this.receiptRepository = receiptRepository;
         this.itemService = itemService;
@@ -91,6 +107,7 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         this.taxRateService = taxRateService;
         this.goodsReceiptService = goodsReceiptService;
         this.eventPublisher = eventPublisher;
+        this.context = java.util.Objects.requireNonNull(context, "BusinessContextAccessor is required");
     }
 
     @Override
@@ -131,15 +148,20 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         GoodsReceiptResponse grn = goodsReceiptService.record(tenantId, companyId, grnRequest, actor);
 
         // 2. Map receipt lines into invoice lines
+        Boolean applyVat = request.applyVat();
         List<CreateInvoiceRequest.Line> invoiceLines = grn.lines().stream()
                 .map(l -> new CreateInvoiceRequest.Line(
                         l.id(),
                         l.receivedQuantity(),
                         l.unitPrice(),
                         BigDecimal.ZERO,
+                        Boolean.FALSE.equals(applyVat) ? BigDecimal.ZERO : null,
                         null,
-                        null,
-                        null
+                        Boolean.FALSE.equals(applyVat)
+                                ? com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE
+                                : Boolean.TRUE.equals(applyVat)
+                                        ? com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE
+                                        : null
                 ))
                 .toList();
 
@@ -167,6 +189,16 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                 .findByIdForUpdate(tenantId, companyId, request.goodsReceiptId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Goods receipt " + request.goodsReceiptId() + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Goods receipt " + request.goodsReceiptId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
 
         if (receipt.getStatus() != GoodsReceiptStatus.POSTED) {
             throw new ValidationException(
@@ -200,6 +232,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                 receipt,
                 request.notes());
         invoice.assignScope(tenantId, companyId);
+        Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, request.invoiceDate());
+        invoice.assignFiscalYear(activeFiscalYearId);
         invoice.configureTds(request.isTdsApplicable(), request.tdsRate());
 
         // Snapshot supplier VAT registration details at invoice creation time.
@@ -244,6 +278,10 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             throw new ValidationException("Supplier is required for direct invoice");
         }
 
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(request.branchId())
+                : request.branchId();
+
         SupplierService.SupplierResponse supplier = supplierService.findById(request.supplierId())
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier " + request.supplierId() + " was not found"));
 
@@ -254,6 +292,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                             + request.invoiceNumber());
         }
 
+        Long resolvedFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, request.invoiceDate());
+
         PurchaseInvoice invoice = PurchaseInvoice.direct(
                 request.invoiceNumber(),
                 request.invoiceDate(),
@@ -262,8 +302,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                 supplier.getCode(),
                 supplier.getName(),
                 request.currency(),
-                request.branchId(),
-                request.fiscalYearId(),
+                branchId,
+                resolvedFiscalYearId,
                 request.notes());
         invoice.assignScope(tenantId, companyId);
         invoice.configureTds(request.isTdsApplicable(), request.tdsRate());
@@ -308,10 +348,14 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         }
 
         com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory category = requested.taxCategory();
+        if (category == null && requested.taxRate() != null && requested.taxRate().signum() == 0) {
+            category = com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
+        }
         if (category == null && item.getTaxabilityType() != null) {
             category = switch (item.getTaxabilityType().toUpperCase()) {
                 case "EXEMPT" -> com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.EXEMPT;
                 case "ZERO_RATED" -> com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.ZERO_RATED;
+                case "NON_TAXABLE" -> com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
                 default -> com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE;
             };
         }
@@ -334,6 +378,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         if (category == com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE) {
             if (requested.taxRate() != null && requested.taxRate().signum() >= 0) {
                 taxRate = requested.taxRate();
+            } else if (item.getVatRate() != null && item.getVatRate().signum() == 0) {
+                taxRate = BigDecimal.ZERO;
             } else {
                 com.erp.business.inventory.interfaces.tax.TaxRateService.TaxRate tr =
                         taxRateService.findActive(invoice.getTenantId(), invoice.getCompanyId(), "VAT", invoice.getInvoiceDate());
@@ -408,6 +454,9 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             }
         }
         com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory category = requested.taxCategory();
+        if (category == null && requested.taxRate() != null && requested.taxRate().signum() == 0) {
+            category = com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
+        }
         if (category == null && receiptLine.getTaxCategory() != null) {
             category = receiptLine.getTaxCategory();
         }
@@ -415,6 +464,7 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             category = switch (item.getTaxabilityType().toUpperCase()) {
                 case "EXEMPT" -> com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.EXEMPT;
                 case "ZERO_RATED" -> com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.ZERO_RATED;
+                case "NON_TAXABLE" -> com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
                 default -> com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE;
             };
         }
@@ -440,13 +490,17 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
 
         BigDecimal taxRate = BigDecimal.ZERO;
         if (category == com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE) {
-            com.erp.business.inventory.interfaces.tax.TaxRateService.TaxRate tr =
-                    taxRateService.findActive(invoice.getTenantId(), invoice.getCompanyId(), "VAT", invoice.getInvoiceDate());
-            if (tr == null) {
-                throw new com.erp.platform.common.exception.ValidationException(
-                        "No active VAT tax rate configured for company " + invoice.getCompanyId());
+            if (requested.taxRate() != null && requested.taxRate().signum() >= 0) {
+                taxRate = requested.taxRate();
+            } else {
+                com.erp.business.inventory.interfaces.tax.TaxRateService.TaxRate tr =
+                        taxRateService.findActive(invoice.getTenantId(), invoice.getCompanyId(), "VAT", invoice.getInvoiceDate());
+                if (tr == null) {
+                    throw new com.erp.platform.common.exception.ValidationException(
+                            "No active VAT tax rate configured for company " + invoice.getCompanyId());
+                }
+                taxRate = tr.rate();
             }
-            taxRate = tr.rate();
         }
 
         try {
@@ -483,17 +537,35 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     @Transactional(readOnly = true)
     @RequiresPermission(ProcurementPermissions.PURCHASE_INVOICE_VIEW)
     public PurchaseInvoiceResponse getById(Long tenantId, Long companyId, Long id) {
-        return toResponse(invoiceRepository
+        PurchaseInvoice invoice = invoiceRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Purchase invoice " + id + " was not found")));
+                        "Purchase invoice " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && invoice.getBranchId() != null
+                && !selectedBranch.equals(invoice.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase invoice " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && invoice.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+        }
+
+        return toResponse(invoice);
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(ProcurementPermissions.PURCHASE_INVOICE_VIEW)
     public Page<PurchaseInvoiceResponse> findAll(Long tenantId, Long companyId, Pageable pageable) {
-        return invoiceRepository.findInScope(tenantId, companyId, pageable).map(this::toResponse);
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch == null) {
+            return invoiceRepository.findInScope(tenantId, companyId, pageable)
+                    .map(this::toResponse);
+        }
+        return invoiceRepository.findInScopeByBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                .map(this::toResponse);
     }
 
     @Override
@@ -510,11 +582,20 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     public Page<PurchaseInvoiceResponse> findOutstanding(Long tenantId, Long companyId,
                                                           Long supplierId,
                                                           Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
         if (supplierId != null) {
-            return invoiceRepository.findOutstandingBySupplier(tenantId, companyId, supplierId, pageable)
+            if (selectedBranch == null) {
+                return invoiceRepository.findOutstandingBySupplier(tenantId, companyId, supplierId, pageable)
+                        .map(this::toResponse);
+            }
+            return invoiceRepository.findOutstandingBySupplierAndBranchOrNull(tenantId, companyId, supplierId, selectedBranch, pageable)
                     .map(this::toResponse);
         }
-        return invoiceRepository.findOutstanding(tenantId, companyId, pageable)
+        if (selectedBranch == null) {
+            return invoiceRepository.findOutstanding(tenantId, companyId, pageable)
+                    .map(this::toResponse);
+        }
+        return invoiceRepository.findOutstandingByBranchOrNull(tenantId, companyId, selectedBranch, pageable)
                 .map(this::toResponse);
     }
 
@@ -599,6 +680,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             eventPublisher.publishEvent(new PurchaseInvoicePostedEvent(
                     invoice.getTenantId(),
                     invoice.getCompanyId(),
+                    invoice.getBranchId(),
+                    invoice.getFiscalYearId(),
                     invoice.getId(),
                     invoice.getInvoiceNumber(),
                     invoice.getInvoiceDate(),
@@ -621,5 +704,24 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         } catch (Exception ex) {
             log.error("Failed to publish PurchaseInvoicePostedEvent for invoice {}", invoice.getInvoiceNumber(), ex);
         }
+    }
+
+    private Long resolveReadBranch() {
+        if (branchScopeGuard != null) {
+            return branchScopeGuard.resolveAuthorizedReadBranch(null, true);
+        }
+        return requireReadBranch();
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when none is
+     * selected so an unscoped request can never list other branches' invoices.
+     */
+    private Long requireReadBranch() {
+        Long branchId = BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
     }
 }

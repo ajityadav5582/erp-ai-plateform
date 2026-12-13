@@ -16,6 +16,12 @@ import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetVatReturnQuery } from "@/services/report.service";
+import { axiosInstance } from "@/services/http-client";
+import { useAppSelector } from "@/store/hooks";
+import {
+  BranchRequiredBanner,
+  ReportErrorBanner,
+} from "@/components/common/branch-scope-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -50,6 +56,7 @@ const NEPALI_MONTHS = [
 export default function VatReturnAnnex10Page() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
   const companyId = selectedCompany?.id ?? 1;
   const fiscalYearId = fiscalSelection?.fiscalYearId;
   const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered ?? fiscalSelection?.vatRegistered);
@@ -65,29 +72,28 @@ export default function VatReturnAnnex10Page() {
     };
   }, [companyId, fiscalYearId, selectedMonth]);
 
-  const { data, isLoading, isFetching, refetch } = useGetVatReturnQuery(
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetVatReturnQuery(
     queryParams,
-    { skip: !companyId }
+    { skip: !companyId || !activeBranchId }
   );
 
   const handleExportPdf = async () => {
+    if (!activeBranchId) {
+      toast.error("Please select an active branch before exporting Annex 10 PDF.");
+      return;
+    }
     setIsExportingPdf(true);
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-      const params = new URLSearchParams();
-      params.append("companyId", String(companyId));
-      if (fiscalYearId) params.append("fiscalYearId", String(fiscalYearId));
-      params.append("nepaliMonth", String(selectedMonth));
+      const params: Record<string, string> = {};
+      if (fiscalYearId) params.fiscalYearId = String(fiscalYearId);
+      params.nepaliMonth = String(selectedMonth);
 
-      const response = await fetch(`/api/v1/reports/vat/annex-10/export-pdf?${params.toString()}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      const response = await axiosInstance.get("/api/v1/reports/vat/annex-10/export-pdf", {
+        params,
+        responseType: "blob",
       });
 
-      if (!response.ok) {
-        throw new Error("Failed to export PDF report");
-      }
-
-      const blob = await response.blob();
+      const blob = response.data as Blob;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -138,6 +144,9 @@ export default function VatReturnAnnex10Page() {
         icon={Scale}
         companyName={selectedCompany?.name}
         companyType={selectedCompany?.businessType}
+        activeBranchId={activeBranchId}
+        activeBranchName={activeBranchName}
+        branchFallbackLabel="Select Branch"
         fiscalYearActive={!!fiscalSelection?.fiscalYearId}
         onRefresh={refetch}
         isRefreshing={isFetching}
@@ -147,10 +156,21 @@ export default function VatReturnAnnex10Page() {
             onPrint={handlePrint}
             onCopyData={handleCopyJson}
             isExportingPdf={isExportingPdf}
-            disabled={!data}
+            disabled={!data || !activeBranchId}
           />
         }
       />
+
+      {!activeBranchId && (
+        <BranchRequiredBanner description="Select an active branch from the header switcher before viewing or exporting Annex 10 VAT Return." />
+      )}
+      {isError && activeBranchId && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load Annex 10 VAT Return for the selected branch."
+          onRetry={refetch}
+        />
+      )}
 
       {/* Advisory Guard for PAN-only companies */}
       {!isCompanyVatRegistered && (

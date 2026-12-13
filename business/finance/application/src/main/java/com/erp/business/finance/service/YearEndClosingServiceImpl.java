@@ -341,14 +341,29 @@ public class YearEndClosingServiceImpl implements YearEndClosingService {
 
         // 5. Lock closed fiscal year
         fy.lock(actor);
+        if (request.nextFiscalYearId() != null) {
+            fy.deactivate();
+        }
         fiscalYearRepository.save(fy);
 
-        // 6. If target next fiscal year is provided, activate it
+        // 6. If target next fiscal year is provided, deactivate any existing active row first,
+        // flush so the single-active partial unique index holds, then activate the next fiscal year.
         String nextFyCode = null;
         if (request.nextFiscalYearId() != null) {
             CompanyFiscalYear nextFy = fiscalYearRepository.findByTenantIdAndCompanyIdAndId(
                     tenantId, companyId, request.nextFiscalYearId())
                     .orElseThrow(() -> new ResourceNotFoundException("Target next fiscal year " + request.nextFiscalYearId() + " not found"));
+            List<CompanyFiscalYear> existingYears =
+                    fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
+            if (existingYears != null) {
+                for (CompanyFiscalYear existing : existingYears) {
+                    if (existing.isActive() && !request.nextFiscalYearId().equals(existing.getId())) {
+                        existing.deactivate();
+                        fiscalYearRepository.save(existing);
+                    }
+                }
+            }
+            fiscalYearRepository.flush();
             nextFy.activate();
             fiscalYearRepository.save(nextFy);
             nextFyCode = nextFy.getCode();

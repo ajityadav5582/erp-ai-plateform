@@ -17,9 +17,13 @@ import com.erp.business.sales.receipt.infrastructure.persistence.CustomerReceipt
 import com.erp.business.sales.receipt.infrastructure.persistence.CustomerReceiptRepository;
 import com.erp.business.sales.receipt.mapper.CustomerReceiptMapper;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.CustomerReceiptPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.shared.event.CustomerReceiptPostedEvent;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +64,13 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
     private final BusinessContextAccessor context;
     private final ApplicationEventPublisher eventPublisher;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     public CustomerReceiptServiceImpl(CustomerReceiptRepository receiptRepository,
                                       CustomerReceiptAllocationRepository allocationRepository,
                                       CustomerRepository customerRepository,
@@ -97,8 +108,9 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
             throw new IllegalArgumentException("Receipt payment amount must be greater than zero.");
         }
 
-        String periodKey = context.findFiscalYearId() != null
-                ? "FY" + context.findFiscalYearId() : "CY" + request.receiptDate().getYear();
+        Long fiscalYearId = resolveWritableFiscalYearId(null, request.receiptDate());
+        String periodKey = fiscalYearId != null
+                ? "FY" + fiscalYearId : "CY" + request.receiptDate().getYear();
         String receiptNumber = documentNumberService.nextNumber(
                 tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
@@ -158,10 +170,14 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         BigDecimal unallocated = request.amount().subtract(totalAllocated)
                 .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.requireWritableBranch()
+                : BranchReadScope.resolveReadBranchId();
+
         CustomerReceipt receipt = CustomerReceipt.multi(
                 receiptNumber, customer.getId(), customer.getCode(), customer.getName(),
                 request.amount(), unallocated, request.paymentMethod(), request.receiptDate(),
-                context.findFiscalYearId(), null, request.reference(), request.notes(),
+                resolveWritableFiscalYearId(null, request.receiptDate()), branchId, request.reference(), request.notes(),
                 currentUser());
         receipt.assignScope(tenantId, companyId);
 
@@ -190,10 +206,14 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         Customer customer = customerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.customerId())
                 .orElseThrow(() -> new IllegalArgumentException("Customer not found with ID: " + request.customerId()));
 
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.requireWritableBranch()
+                : BranchReadScope.resolveReadBranchId();
+
         CustomerReceipt receipt = CustomerReceipt.multi(
                 receiptNumber, customer.getId(), customer.getCode(), customer.getName(),
                 request.amount(), request.amount(), request.paymentMethod(), request.receiptDate(),
-                context.findFiscalYearId(), null, request.reference(), request.notes(),
+                resolveWritableFiscalYearId(null, request.receiptDate()), branchId, request.reference(), request.notes(),
                 currentUser());
         receipt.assignScope(tenantId, companyId);
 
@@ -207,6 +227,9 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                                                                String receiptNumber) {
         SalesInvoiceResponse invoice = salesInvoiceService.getInvoiceById(tenantId, companyId, request.invoiceId());
         validateInvoiceForPayment(invoice);
+        if (branchScopeGuard != null && invoice.branchId() != null) {
+            branchScopeGuard.assertBranchAccess(invoice.branchId());
+        }
 
         BigDecimal allocatedAmount;
         BigDecimal unallocatedAmount;
@@ -225,7 +248,8 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                 receiptNumber, invoice.id(), invoice.invoiceNumber(),
                 invoice.customerId(), invoice.customerCode(), invoice.customerName(),
                 request.amount(), request.paymentMethod(), request.receiptDate(),
-                invoice.fiscalYearId(), invoice.branchId(), request.reference(), request.notes(),
+                resolveWritableFiscalYearId(invoice.fiscalYearId(), request.receiptDate()),
+                invoice.branchId(), request.reference(), request.notes(),
                 currentUser());
         receipt.setUnallocatedAmount(unallocatedAmount);
         receipt.assignScope(tenantId, companyId);
@@ -254,6 +278,18 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         CustomerReceipt receipt = receiptRepository
                 .findByTenantIdAndCompanyIdAndIdForUpdate(tenantId, companyId, request.advanceReceiptId())
                 .orElseThrow(() -> new IllegalArgumentException("Customer receipt not found with ID: " + request.advanceReceiptId()));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Customer receipt " + receipt.getId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
+        resolveWritableFiscalYearId(receipt.getFiscalYearId(), null);
+
         if (receipt.getStatus() != ReceiptStatus.POSTED) {
             throw new IllegalStateException("Cannot apply advance from a " + receipt.getStatus() + " receipt.");
         }
@@ -291,6 +327,17 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         return receiptMapper.toResponse(saved);
     }
 
+    private Long resolveWritableFiscalYearId(Long fallbackFiscalYearId, java.time.LocalDate receiptDate) {
+        Long activeFiscalYearId = context.findFiscalYearId();
+        Long fiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
+                ? activeFiscalYearId
+                : fallbackFiscalYearId;
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, receiptDate);
+        }
+        return fiscalYearId;
+    }
+
     private void validateInvoiceForPayment(SalesInvoiceResponse invoice) {
         if (invoice.status() == com.erp.business.sales.invoice.domain.SalesInvoiceStatus.DRAFT) {
             throw new IllegalStateException("Cannot record payment: Invoice " + invoice.invoiceNumber()
@@ -322,13 +369,36 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                 .findByTenantIdAndCompanyIdAndReceiptNumber(tenantId, companyId, receiptNumber)
                 .orElseThrow(() -> new CustomerReceiptNotFoundException(
                         "Customer receipt not found with number: " + receiptNumber));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Customer receipt " + receipt.getId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
+        resolveWritableFiscalYearId(receipt.getFiscalYearId(), null);
+
         return receiptMapper.toResponse(receipt);
+    }
+
+    private Long resolveReadBranch() {
+        return branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(CustomerReceiptPermissions.CUSTOMER_RECEIPT_VIEW)
     public Page<CustomerReceiptResponse> listReceipts(Long tenantId, Long companyId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return receiptRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                    .map(receiptMapper::toResponse);
+        }
         return receiptRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
                 .map(receiptMapper::toResponse);
     }
@@ -338,6 +408,11 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
     @RequiresPermission(CustomerReceiptPermissions.CUSTOMER_RECEIPT_VIEW)
     public Page<CustomerReceiptResponse> listReceiptsByStatus(Long tenantId, Long companyId,
                                                              ReceiptStatus status, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return receiptRepository.findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(tenantId, companyId, status, selectedBranch, pageable)
+                    .map(receiptMapper::toResponse);
+        }
         return receiptRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
                 .map(receiptMapper::toResponse);
     }
@@ -347,6 +422,11 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
     @RequiresPermission(CustomerReceiptPermissions.CUSTOMER_RECEIPT_VIEW)
     public Page<CustomerReceiptResponse> listReceiptsByInvoice(Long tenantId, Long companyId,
                                                               Long invoiceId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return receiptRepository.findByTenantIdAndCompanyIdAndInvoiceIdAndBranchOrNull(tenantId, companyId, invoiceId, selectedBranch, pageable)
+                    .map(receiptMapper::toResponse);
+        }
         return receiptRepository.findByTenantIdAndCompanyIdAndInvoiceId(tenantId, companyId, invoiceId, pageable)
                 .map(receiptMapper::toResponse);
     }
@@ -356,6 +436,11 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
     @RequiresPermission(CustomerReceiptPermissions.CUSTOMER_RECEIPT_VIEW)
     public Page<CustomerReceiptResponse> listReceiptsByCustomer(Long tenantId, Long companyId,
                                                                Long customerId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch, pageable)
+                    .map(receiptMapper::toResponse);
+        }
         return receiptRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId, pageable)
                 .map(receiptMapper::toResponse);
     }
@@ -364,6 +449,11 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
     @Transactional(readOnly = true)
     @RequiresPermission(CustomerReceiptPermissions.CUSTOMER_RECEIPT_VIEW)
     public Page<CustomerReceiptResponse> searchReceipts(Long tenantId, Long companyId, String term, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return receiptRepository.searchByNumberAndBranchOrNull(tenantId, companyId, term, selectedBranch, pageable)
+                    .map(receiptMapper::toResponse);
+        }
         return receiptRepository.searchByNumber(tenantId, companyId, term, pageable)
                 .map(receiptMapper::toResponse);
     }
@@ -398,9 +488,22 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
     }
 
     private CustomerReceipt loadReceipt(Long tenantId, Long companyId, Long id) {
-        return receiptRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        CustomerReceipt receipt = receiptRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new CustomerReceiptNotFoundException(
                         "Customer receipt not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Customer receipt " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
+        resolveWritableFiscalYearId(receipt.getFiscalYearId(), null);
+
+        return receipt;
     }
 
     private String currentUser() {

@@ -17,6 +17,7 @@ public record PosSessionResponse(
         Long registerId,
         String registerCode,
         String registerName,
+        Long branchId,
         Long fiscalYearId,
         String cashierId,
         String cashierName,

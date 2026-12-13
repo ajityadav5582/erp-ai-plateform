@@ -34,9 +34,9 @@ export interface CreatePosRegisterRequest {
   registerCode: string;
   registerName: string;
   warehouseId: number;
-  warehouseCode: string;
-  warehouseName: string;
-  branchId?: number;
+  warehouseCode?: string;
+  warehouseName?: string;
+  branchId: number;
   branchName?: string;
   notes?: string;
 }

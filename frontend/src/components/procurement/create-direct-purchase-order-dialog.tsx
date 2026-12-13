@@ -23,6 +23,7 @@ import {
   useGetActiveItemsQuery,
   type ItemListResponse,
 } from "@/services/item.service";
+import { useAppSelector } from "@/store/hooks";
 import { useGetBranchesQuery } from "@/services/branch.service";
 import {
   useGetWarehousesQuery,
@@ -141,12 +142,18 @@ export function CreateDirectPurchaseOrderDialog({
   const [submitOrder, { isLoading: isSubmitting }] = useSubmitPurchaseOrderMutation();
 
   const isSaving = isCreating || isSubmitting;
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const availableBranches = useAppSelector((state) => state.branch.availableBranches);
 
   // Reset form when opened
   useEffect(() => {
     if (open) {
       setSelectedSupplier(null);
-      setBranchId(branches.length > 0 && branches[0] ? String(branches[0].id) : "");
+      const preferred =
+        (activeBranchId != null && availableBranches.find((b) => b.id === activeBranchId)) ||
+        (activeBranchId != null && branches.find((b) => b.id === activeBranchId)) ||
+        availableBranches[0];
+      setBranchId(preferred ? String(preferred.id) : "");
       setWarehouseId(warehouses.length > 0 && warehouses[0] ? String(warehouses[0].id) : "");
       setOrderDate(todayISO());
       setExpectedDeliveryDate("");
@@ -155,7 +162,7 @@ export function CreateDirectPurchaseOrderDialog({
       setLines([createInitialLine()]);
       setErrors({});
     }
-  }, [open, branches, warehouses]);
+  }, [open, branches, availableBranches, warehouses, activeBranchId]);
 
   // Derived financial computations
   const calculations = useMemo(() => {

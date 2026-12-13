@@ -30,6 +30,7 @@ import {
 import { useGetActiveItemsQuery, type ItemListResponse } from "@/services/item.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useSelectedCompany } from "@/config/company-context";
+import { useAppSelector } from "@/store/hooks";
 import {
   emptyLineValues,
   requisitionEditDefaults,
@@ -39,6 +40,8 @@ import {
   toCreateRequisitionRequest,
   toUpdateRequisitionRequest,
   type RequisitionFormValues,
+  calculateEstimatedBreakdown,
+  calculateLineTotals,
 } from "@/components/requisitions/requisition-form";
 import { ItemCombobox } from "@/components/requisitions/item-combobox";
 
@@ -115,6 +118,11 @@ export function CreateRequisitionDialog({
   const isLoading = isCreating || isUpdating;
   const isEditing = Boolean(editing);
   const selectedCompany = useSelectedCompany();
+  const { activeBranchId, availableBranches } = useAppSelector((state) => state.branch);
+  const activeAssignedBranches = useMemo(
+    () => availableBranches.filter((b) => b.status === "ACTIVE"),
+    [availableBranches]
+  );
 
   // In edit mode the line descriptions come from the document's own frozen
   // snapshot, not the live catalogue: an item renamed after the requisition was
@@ -132,13 +140,16 @@ export function CreateRequisitionDialog({
     },
   });
 
-  // Active branches are the only ones that can raise demand, so the list is
-  // filtered server-side rather than client-side.
+  // Prefer the current user's active assigned branches from Redux SSOT; fall back to
+  // paginated branch query only if the slice has not been populated yet.
   const { data: branchData } = useGetBranchesQuery(
     { page: 0, size: 100, status: "ACTIVE", sort: "branchName,asc" },
-    { skip: !open }
+    { skip: !open || activeAssignedBranches.length > 0 }
   );
-  const branches = useMemo(() => branchData?.content ?? [], [branchData]);
+  const branches = useMemo(
+    () => (activeAssignedBranches.length > 0 ? activeAssignedBranches : branchData?.content ?? []),
+    [activeAssignedBranches, branchData]
+  );
 
   // Departments are scoped to a branch, so the list is fetched with the selected
   // branch and re-fetched when it changes. A department from another branch is
@@ -159,8 +170,7 @@ export function CreateRequisitionDialog({
     [departmentData]
   );
 
-  // Receiving sites only. Quarantine and transit are somewhere goods pass
-  // through, not somewhere a branch asks for stock to end up.
+  // Receiving sites scoped to the chosen branch. Quarantine and transit are excluded.
   const { data: warehouseData } = useGetWarehousesQuery(
     { page: 0, size: 100, sort: "name,asc" },
     { skip: !open }
@@ -170,9 +180,10 @@ export function CreateRequisitionDialog({
       (warehouseData?.content ?? []).filter(
         (w) =>
           w.isActive &&
-          !(w.type && NON_RECEIVING_WAREHOUSE_TYPES.includes(w.type))
+          !(w.type && NON_RECEIVING_WAREHOUSE_TYPES.includes(w.type)) &&
+          (!selectedBranchId || w.branchId == null || String(w.branchId) === selectedBranchId)
       ),
-    [warehouseData]
+    [warehouseData, selectedBranchId]
   );
 
   // Fetch active items for inline combobox search (up to 500 items for instant client-side lookup)
@@ -235,12 +246,27 @@ export function CreateRequisitionDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing?.id]);
 
-  // Pre-fill the branch when opened from a branch-filtered list
+  // Pre-fill the branch when opened from a branch-filtered list or global active branch
+  const effectiveBranchId = defaultBranchId ?? activeBranchId;
   useEffect(() => {
-    if (open && defaultBranchId && !editing) {
-      form.setValue("branchId", String(defaultBranchId));
+    if (open && effectiveBranchId && !editing) {
+      form.setValue("branchId", String(effectiveBranchId));
     }
-  }, [open, defaultBranchId, editing, form]);
+  }, [open, effectiveBranchId, editing, form]);
+
+  // Clear stale warehouse selection if branch changes away from selected warehouse
+  useEffect(() => {
+    const currentWarehouseId = form.getValues("warehouseId");
+    if (
+      open &&
+      selectedBranchId &&
+      currentWarehouseId &&
+      warehouseData?.content &&
+      !warehouses.some((w) => String(w.id) === currentWarehouseId)
+    ) {
+      form.setValue("warehouseId", "");
+    }
+  }, [open, selectedBranchId, warehouseData, warehouses, form]);
 
   const watchedLines = form.watch("lines");
   const requestDate = form.watch("requestDate");
@@ -250,10 +276,17 @@ export function CreateRequisitionDialog({
   // Sync AD and BS dates
   const setRequestDateAd = (adISO: string) => {
     form.setValue("requestDate", adISO, { shouldValidate: true, shouldDirty: true });
-    form.setValue("requestDateNp", safeAdToBsISO(adISO) ?? "", {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
+    if (!adISO) {
+      form.setValue("requestDateNp", "", { shouldValidate: true, shouldDirty: true });
+      return;
+    }
+    const bsISO = safeAdToBsISO(adISO);
+    if (bsISO) {
+      form.setValue("requestDateNp", bsISO, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+    }
   };
 
   const setRequestDateNp = (bsISO: string) => {
@@ -295,24 +328,11 @@ export function CreateRequisitionDialog({
     }
   }, []);
 
-  // Estimated breakdown
+  // Estimated breakdown - uses the same logic as the table line totals and backend
   const estimatedBreakdown = useMemo(() => {
-    return (watchedLines ?? []).reduce(
-      (acc, line) => {
-        const quantity = Number(line.quantity);
-        const price = Number(line.estimatedUnitPrice);
-        const taxRate = Number(line.taxRate);
-        if (Number.isNaN(quantity) || Number.isNaN(price)) return acc;
-        const net = quantity * price;
-        const tax = Number.isNaN(taxRate) ? 0 : (net * taxRate) / 100;
-        acc.net += net;
-        acc.tax += tax;
-        acc.total += net + tax;
-        return acc;
-      },
-      { net: 0, tax: 0, total: 0 }
-    );
-  }, [watchedLines]);
+    const lines = (watchedLines ?? []) as Array<{ quantity: string | number; estimatedUnitPrice: string | number; taxRate: string | number }>;
+    return calculateEstimatedBreakdown(lines);
+  }, [JSON.stringify(watchedLines)]);
 
   // Handle inline item selection with intelligent defaults auto-fill
   const handleItemSelect = (
@@ -831,14 +851,13 @@ export function CreateRequisitionDialog({
                       <TableHead className="w-10" />
                     </TableRow>
                   </TableHeader>
-                  <TableBody>
-                    {fields.map((field, index) => {
-                      const lineQty = Number(form.watch(`lines.${index}.quantity`) || 0);
-                      const linePrice = Number(form.watch(`lines.${index}.estimatedUnitPrice`) || 0);
-                      const lineTax = Number(form.watch(`lines.${index}.taxRate`) || 0);
-                      const net = lineQty * linePrice;
-                      const tax = (net * lineTax) / 100;
-                      const lineTotal = net + tax;
+                   <TableBody>
+                     {fields.map((field, index) => {
+                         const { net, tax, total: lineTotal } = calculateLineTotals(
+                           form.watch(`lines.${index}.quantity`) || 0,
+                           form.watch(`lines.${index}.estimatedUnitPrice`) || 0,
+                           form.watch(`lines.${index}.taxRate`) || 0
+                         );
 
                       return (
                         <TableRow key={field.id} className="hover:bg-muted/20">
@@ -998,12 +1017,11 @@ export function CreateRequisitionDialog({
               {/* Mobile View: Touch-Friendly Responsive Cards */}
               <div className="space-y-3 md:hidden">
                 {fields.map((field, index) => {
-                  const lineQty = Number(form.watch(`lines.${index}.quantity`) || 0);
-                  const linePrice = Number(form.watch(`lines.${index}.estimatedUnitPrice`) || 0);
-                  const lineTax = Number(form.watch(`lines.${index}.taxRate`) || 0);
-                  const net = lineQty * linePrice;
-                  const tax = (net * lineTax) / 100;
-                  const lineTotal = net + tax;
+                  const { total: lineTotal } = calculateLineTotals(
+                    form.watch(`lines.${index}.quantity`) || 0,
+                    form.watch(`lines.${index}.estimatedUnitPrice`) || 0,
+                    form.watch(`lines.${index}.taxRate`) || 0
+                  );
                   const selectedItemId = form.watch(`lines.${index}.itemId`);
                   const currentSnapshot = itemSnapshot.get(Number(selectedItemId));
 

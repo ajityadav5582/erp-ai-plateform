@@ -278,12 +278,12 @@ export default function GeneralLedgerPage() {
               <div className="p-8 text-center text-xs text-muted-foreground animate-pulse">
                 खाता विवरण लोड हुँदैछ (Loading ledger transactions)...
               </div>
-            ) : ledger.lines.length === 0 ? (
+            ) : ledger.entries.length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground border rounded-lg">
                 यस अवधिमा कुनै कारोबार भएको छैन (No transactions found).
               </div>
             ) : (
-              ledger.lines.map((line, idx) => (
+              ledger.entries.map((line, idx) => (
                 <Card key={idx} className="p-3 space-y-2 border shadow-sm">
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -380,14 +380,14 @@ export default function GeneralLedgerPage() {
                       खाता विवरण लोड हुँदैछ (Loading ledger transactions)...
                     </TableCell>
                   </TableRow>
-                ) : ledger.lines.length === 0 ? (
+                ) : ledger.entries.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className="h-24 text-center text-muted-foreground text-xs">
                       यस अवधिमा कुनै कारोबार भएको छैन (No transactions found in this period).
                     </TableCell>
                   </TableRow>
                 ) : (
-                  ledger.lines.map((line, idx) => (
+                  ledger.entries.map((line, idx) => (
                     <TableRow key={idx} className="text-xs hover:bg-muted/20 transition-colors">
                       <TableCell>
                         <div className="font-medium text-foreground">

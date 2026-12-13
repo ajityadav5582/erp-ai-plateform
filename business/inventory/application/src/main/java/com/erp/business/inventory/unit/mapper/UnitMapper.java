@@ -4,6 +4,7 @@ import com.erp.business.inventory.domain.Unit;
 import com.erp.business.inventory.unit.dto.UnitResponse;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -34,7 +35,10 @@ public class UnitMapper {
                 toLocalDateTime(unit.getUpdatedAt()),
                 unit.getCreatedBy(),
                 unit.getUpdatedBy(),
-                unit.getVersion()
+                unit.getVersion(),
+                unit.getBaseUnitId(),
+                unit.getConversionFactor(),
+                unit.getIsBaseUnit()
         );
     }
 

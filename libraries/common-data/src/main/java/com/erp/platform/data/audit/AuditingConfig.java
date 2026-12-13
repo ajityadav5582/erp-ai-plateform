@@ -1,5 +1,6 @@
 package com.erp.platform.data.audit;
 
+import com.erp.platform.common.tenancy.TenantContext;
 import com.erp.platform.common.tenancy.TenantContextHolder;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
@@ -36,7 +37,10 @@ public class AuditingConfig implements AuditorAware<String> {
             return Optional.of(userId);
         }
 
-        String tenantId = TenantContextHolder.getTenantId();
+        String tenantId = TenantContext.getTenantId();
+        if (tenantId == null || tenantId.isBlank()) {
+            tenantId = TenantContextHolder.getTenantId();
+        }
         if (tenantId != null && !tenantId.isBlank()) {
             return Optional.of("tenant:" + tenantId);
         }

@@ -55,6 +55,9 @@ class SupplierPaymentMultiInvoiceTest {
     @Mock
     private SupplierService supplierService;
 
+    @Mock
+    private com.erp.platform.business.context.BusinessContextAccessor context;
+
     private SupplierPaymentServiceImpl paymentService;
 
     private final Long tenantId = 1L;
@@ -64,12 +67,14 @@ class SupplierPaymentMultiInvoiceTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(context.findFiscalYearId()).thenReturn(2026L);
         paymentService = new SupplierPaymentServiceImpl(
                 paymentRepository,
                 invoiceRepository,
                 purchaseReturnRepository,
                 sequenceRepository,
-                supplierService
+                supplierService,
+                context
         );
     }
 

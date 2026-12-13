@@ -1,11 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
+  AlertCircle,
+  AlertTriangle,
+  Building2,
   CheckCircle2,
   Eye,
   FileCheck2,
+  FileSpreadsheet,
   MoreVertical,
   Plus,
   RefreshCw,
@@ -19,6 +24,7 @@ import {
   useRetryStockPostMutation,
   type PurchaseReturnStatus,
 } from "@/services/purchase-return.service";
+import { useAppSelector } from "@/store/hooks";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { formatDate, formatMoney } from "@/lib/procurement-format";
 import { PurchaseReturnStatusBadge } from "@/components/procurement/procurement-status-badge";
@@ -75,9 +81,13 @@ const SCOPE_TABS: ScopeTab[] = [
 export default function PurchaseReturnsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
 
-  const page = Number(searchParams.get("page") ?? "0");
+  const pageParam = Number(searchParams.get("page") ?? "0");
+  const page = Number.isFinite(pageParam) && pageParam >= 0 ? pageParam : 0;
+
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [activeScope, setActiveScope] = useState<ReturnScope>("all");
 
   const [createDialogOpen, setCreateDialogOpen] = useState(
@@ -85,6 +95,58 @@ export default function PurchaseReturnsPage() {
   );
   const [selectedReturnId, setSelectedReturnId] = useState<number | null>(null);
   const [detailsSheetOpen, setDetailsSheetOpen] = useState(false);
+
+  // Sync URL action=new when navigated to from shortcuts/other pages
+  useEffect(() => {
+    if (searchParams.get("action") === "new") {
+      setCreateDialogOpen(true);
+    }
+  }, [searchParams]);
+
+  // Debounce search term and reset pagination on change
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  const resetPageToZero = () => {
+    if (page === 0) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("page", "0");
+    router.replace(`?${params.toString()}`);
+  };
+
+  // Reset pagination whenever active branch changes
+  useEffect(() => {
+    if (page !== 0) {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("page", "0");
+      router.replace(`?${params.toString()}`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBranchId]);
+
+  const handleScopeChange = (val: string) => {
+    setActiveScope(val as ReturnScope);
+    resetPageToZero();
+  };
+
+  const handleSearchChange = (val: string) => {
+    setSearchTerm(val);
+    resetPageToZero();
+  };
+
+  const handleDialogOpenChange = (open: boolean) => {
+    setCreateDialogOpen(open);
+    if (!open && searchParams.get("action") === "new") {
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("action");
+      const query = params.toString();
+      router.replace(query ? `?${query}` : "/purchase-returns");
+    }
+  };
 
   const queryStatus: PurchaseReturnStatus | undefined =
     activeScope === "draft"
@@ -97,12 +159,16 @@ export default function PurchaseReturnsPage() {
       ? "CANCELLED"
       : undefined;
 
-  const { data, isLoading, isFetching, refetch } = useGetPurchaseReturnsQuery({
-    page,
-    size: 20,
-    status: queryStatus,
-    search: searchTerm.trim() || undefined,
-  });
+  const { data, isLoading, isFetching, isError, error, refetch } =
+    useGetPurchaseReturnsQuery(
+      {
+        page,
+        size: 20,
+        status: queryStatus,
+        search: debouncedSearch || undefined,
+      },
+      { skip: !activeBranchId }
+    );
 
   const [approveReturn] = useApprovePurchaseReturnMutation();
   const [postReturn] = usePostPurchaseReturnMutation();
@@ -111,23 +177,29 @@ export default function PurchaseReturnsPage() {
   const rawContent = data?.content;
   const returns = useMemo(() => rawContent ?? [], [rawContent]);
   const totalElements = data?.totalElements ?? 0;
-  const totalPages = data?.totalPages ?? 1;
+  const totalPages = Math.max(1, data?.totalPages ?? 1);
 
   // Summary statistics for active page
   const summary = useMemo(() => {
     let totalVal = 0;
     let totalVat = 0;
     let postedCount = 0;
+    let failedStockCount = 0;
 
     for (const r of returns) {
       if (r.status !== "CANCELLED") {
         totalVal += r.totalAmount;
         totalVat += r.taxAmount;
       }
-      if (r.status === "POSTED") postedCount++;
+      if (r.status === "POSTED") {
+        postedCount++;
+        if (r.stockPostStatus === "FAILED") {
+          failedStockCount++;
+        }
+      }
     }
 
-    return { totalVal, totalVat, postedCount };
+    return { totalVal, totalVat, postedCount, failedStockCount };
   }, [returns]);
 
   const handleOpenDetails = (id: number) => {
@@ -174,22 +246,64 @@ export default function PurchaseReturnsPage() {
         count={totalElements}
         countLabel="Returns"
         actions={
-          <Button
-            onClick={() => setCreateDialogOpen(true)}
-            size="sm"
-            className="gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            <Plus className="size-4" />
-            <span>Create Return / Debit Note</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant={activeBranchId ? "secondary" : "outline"}
+              className="h-8 gap-1.5 px-2.5 text-xs"
+            >
+              <Building2 className="size-3.5" />
+              {activeBranchId ? activeBranchName || `Branch #${activeBranchId}` : "All / Unselected Branch"}
+            </Badge>
+            <Button variant="outline" size="sm" asChild className="gap-1.5">
+              <Link href="/reports/vat/annex-7">
+                <FileSpreadsheet className="size-4" />
+                <span>Annex 7 Register</span>
+              </Link>
+            </Button>
+            <Button
+              onClick={() => setCreateDialogOpen(true)}
+              size="sm"
+              className="gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              <Plus className="size-4" />
+              <span>Create Return / Debit Note</span>
+            </Button>
+          </div>
         }
       />
+
+      {/* Branch Guidance Banner */}
+      {!activeBranchId && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+          <div>
+            <p className="font-semibold">No specific branch selected</p>
+            <p className="text-[11px] opacity-90 mt-0.5">
+              Select a branch in the header switcher to create new Debit Notes or filter branch-scoped vendor returns.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Error State Banner */}
+      {isError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3.5 text-xs">
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>Failed to load purchase returns: {getApiErrorMessage(error)}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()} className="h-7 gap-1 text-xs">
+            <RefreshCw className="size-3" />
+            <span>Retry</span>
+          </Button>
+        </div>
+      )}
 
       {/* KPI Highlights Bar */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-border/80 bg-card p-3.5 shadow-xs">
           <span className="text-[11px] font-semibold text-muted-foreground uppercase">
-            Total Return Notes
+            Matching Return Notes
           </span>
           <p className="mt-1 text-xl font-bold font-mono text-foreground">
             {totalElements}
@@ -197,7 +311,7 @@ export default function PurchaseReturnsPage() {
         </div>
         <div className="rounded-xl border border-border/80 bg-card p-3.5 shadow-xs">
           <span className="text-[11px] font-semibold text-muted-foreground uppercase">
-            Total Value Returned
+            Page Value Returned
           </span>
           <p className="mt-1 text-xl font-bold font-mono text-destructive">
             {formatMoney(summary.totalVal, "NPR")}
@@ -205,7 +319,7 @@ export default function PurchaseReturnsPage() {
         </div>
         <div className="rounded-xl border border-border/80 bg-card p-3.5 shadow-xs">
           <span className="text-[11px] font-semibold text-muted-foreground uppercase">
-            Reversed Input VAT
+            Page Reversed Input VAT
           </span>
           <p className="mt-1 text-xl font-bold font-mono text-foreground">
             {formatMoney(summary.totalVat, "NPR")}
@@ -213,11 +327,18 @@ export default function PurchaseReturnsPage() {
         </div>
         <div className="rounded-xl border border-border/80 bg-card p-3.5 shadow-xs">
           <span className="text-[11px] font-semibold text-muted-foreground uppercase">
-            Posted & Dispatched
+            Posted (This Page)
           </span>
-          <p className="mt-1 text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
-            {summary.postedCount} Notes
-          </p>
+          <div className="mt-1 flex items-baseline gap-2">
+            <p className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+              {summary.postedCount} Notes
+            </p>
+            {summary.failedStockCount > 0 && (
+              <span className="text-[11px] font-medium text-destructive">
+                ({summary.failedStockCount} stock retry needed)
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -226,13 +347,13 @@ export default function PurchaseReturnsPage() {
         <ScopeTabs
           tabs={SCOPE_TABS}
           value={activeScope}
-          onValueChange={(val) => setActiveScope(val as ReturnScope)}
+          onValueChange={handleScopeChange}
           ariaLabel="Filter purchase returns"
         />
         <ListToolbar
           searchPlaceholder="Search by debit note, invoice, or vendor…"
           searchValue={searchTerm}
-          onSearchChange={setSearchTerm}
+          onSearchChange={handleSearchChange}
         />
       </div>
 
@@ -253,19 +374,25 @@ export default function PurchaseReturnsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading || isFetching ? (
+            {!activeBranchId ? (
+              <TableEmptyRow
+                columns={9}
+                title="Branch selection required"
+                description="Choose an operating branch in the top header bar to view or create Purchase Returns."
+              />
+            ) : isLoading || isFetching ? (
               <TableSkeletonRows columns={9} rows={8} />
             ) : returns.length === 0 ? (
               <TableEmptyRow
                 columns={9}
                 title={
-                  searchTerm
-                    ? `No purchase returns found matching "${searchTerm}".`
+                  debouncedSearch
+                    ? `No purchase returns found matching "${debouncedSearch}".`
                     : "No purchase returns or debit notes recorded yet."
                 }
                 description={
-                  searchTerm
-                    ? "Try clearing search or changing filters."
+                  debouncedSearch
+                    ? "Try clearing search or changing status filters."
                     : "Click 'Create Return / Debit Note' to issue your first vendor return."
                 }
               />
@@ -303,15 +430,19 @@ export default function PurchaseReturnsPage() {
                   {/* Source Invoice */}
                   <TableCell className="text-xs font-mono">
                     <div className="text-primary font-medium">{ret.invoiceNumber}</div>
-                    {ret.grnNumber && (
+                    {ret.grnNumber ? (
                       <div className="text-[10px] text-muted-foreground">
                         GRN: {ret.grnNumber}
+                      </div>
+                    ) : (
+                      <div className="text-[10px] text-muted-foreground">
+                        WH: {ret.warehouseName || "Direct"}
                       </div>
                     )}
                   </TableCell>
 
                   {/* Reason */}
-                  <TableCell className="text-xs text-muted-foreground truncate max-w-[200px]">
+                  <TableCell className="text-xs text-muted-foreground truncate max-w-[200px]" title={ret.reason}>
                     {ret.reason}
                   </TableCell>
 
@@ -413,7 +544,7 @@ export default function PurchaseReturnsPage() {
       {/* Modals */}
       <CreatePurchaseReturnDialog
         open={createDialogOpen}
-        onOpenChange={setCreateDialogOpen}
+        onOpenChange={handleDialogOpenChange}
         onCreated={() => refetch()}
       />
 

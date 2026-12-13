@@ -1,5 +1,7 @@
 package com.erp.business.pos.restaurant.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -37,7 +39,13 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class PosTable extends TenantScopedEntity<Long> {
+public class PosTable extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 

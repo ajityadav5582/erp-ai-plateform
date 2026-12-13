@@ -178,6 +178,7 @@ export default function PosTerminalPage() {
           payload: checkoutPayload,
           tempReceiptNumber: tempSeq,
           companyId: session.companyId,
+          branchId: session.branchId ?? null,
           cashierName: session.cashierName,
           registerCode: session.registerCode,
           registerName: session.registerName,
@@ -187,6 +188,7 @@ export default function PosTerminalPage() {
         await enqueueOfflineTransaction({
           tempReceiptNumber: tempSeq,
           companyId: session.companyId,
+          branchId: session.branchId ?? null,
           payload: checkoutPayload,
           receipt: offlineSlip,
           createdAt: new Date().toISOString(),
@@ -233,6 +235,7 @@ export default function PosTerminalPage() {
           payload: checkoutPayload,
           tempReceiptNumber: tempSeq,
           companyId: session.companyId,
+          branchId: session.branchId ?? null,
           cashierName: session.cashierName,
           registerCode: session.registerCode,
           registerName: session.registerName,
@@ -242,6 +245,7 @@ export default function PosTerminalPage() {
         await enqueueOfflineTransaction({
           tempReceiptNumber: tempSeq,
           companyId: session.companyId,
+          branchId: session.branchId ?? null,
           payload: checkoutPayload,
           receipt: offlineSlip,
           createdAt: new Date().toISOString(),

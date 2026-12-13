@@ -1,6 +1,7 @@
 package com.erp.business.inventory.infrastructure.persistence;
 
 import com.erp.business.inventory.domain.StockBalance;
+import com.erp.business.inventory.report.dto.StockAlertDto;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -35,44 +36,56 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
             @Param("itemId") Long itemId,
             @Param("unitId") Long unitId);
 
+    /**
+     * Checks if an item has any non-zero stock on hand across all warehouses and units.
+     * Returns true if the item has on_hand_qty > 0 or reserved_qty > 0 in any stock balance.
+     */
+    @Query("SELECT CASE WHEN COUNT(sb) > 0 THEN true ELSE false END " +
+            "FROM StockBalance sb " +
+            "WHERE sb.tenantId = :tenantId " +
+            "  AND sb.companyId = :companyId " +
+            "  AND sb.itemId = :itemId " +
+            "  AND (sb.onHandQty > 0 OR sb.reservedQty > 0)")
+    boolean hasNonZeroStock(@Param("tenantId") Long tenantId,
+                            @Param("companyId") Long companyId,
+                            @Param("itemId") Long itemId);
+
     @Query(nativeQuery = true,
-            value = """
-                SELECT sb.item_id AS itemId,
-                       i.sku AS sku,
-                       i.name_en AS itemName,
-                       sb.unit_id AS unitId,
-                       u.code AS unitCode,
-                       sb.warehouse_id AS warehouseId,
-                       w.code AS warehouseCode,
-                       w.name AS warehouseName,
-                       sb.on_hand_qty AS onHand,
-                       sb.reserved_qty AS reserved,
-                       (sb.on_hand_qty - sb.reserved_qty) AS available,
-                       sb.last_movement_at AS lastMovementAt
-                FROM stock_balances sb
-                JOIN items i ON i.id = sb.item_id AND i.tenant_id = sb.tenant_id AND i.company_id = sb.company_id
-                JOIN inventory_units u ON u.id = sb.unit_id AND u.tenant_id = sb.tenant_id AND u.company_id = sb.company_id
-                JOIN warehouses w ON w.id = sb.warehouse_id AND w.tenant_id = sb.tenant_id AND w.company_id = sb.company_id
-                WHERE sb.tenant_id = :tenantId
-                  AND sb.company_id = :companyId
-                  AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
-                  AND (:itemId IS NULL OR sb.item_id = :itemId)
-                  AND (:inStockOnly = FALSE OR sb.on_hand_qty > 0)
-                """,
-            countQuery = """
-                SELECT COUNT(*)
-                FROM stock_balances sb
-                JOIN items i ON i.id = sb.item_id AND i.tenant_id = sb.tenant_id AND i.company_id = sb.company_id
-                JOIN inventory_units u ON u.id = sb.unit_id AND u.tenant_id = sb.tenant_id AND u.company_id = sb.company_id
-                JOIN warehouses w ON w.id = sb.warehouse_id AND w.tenant_id = sb.tenant_id AND w.company_id = sb.company_id
-                WHERE sb.tenant_id = :tenantId
-                  AND sb.company_id = :companyId
-                  AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
-                  AND (:itemId IS NULL OR sb.item_id = :itemId)
-                  AND (:inStockOnly = FALSE OR sb.on_hand_qty > 0)
-                """)
+            value = "SELECT sb.item_id AS itemId, " +
+                    "i.sku AS sku, " +
+                    "i.name_en AS itemName, " +
+                    "sb.unit_id AS unitId, " +
+                    "u.code AS unitCode, " +
+                    "sb.warehouse_id AS warehouseId, " +
+                    "w.code AS warehouseCode, " +
+                    "w.name AS warehouseName, " +
+                    "sb.on_hand_qty AS onHand, " +
+                    "sb.reserved_qty AS reserved, " +
+                    "(sb.on_hand_qty - sb.reserved_qty) AS available, " +
+                    "sb.last_movement_at AS lastMovementAt " +
+                  "FROM stock_balances sb " +
+                  "JOIN items i ON i.id = sb.item_id AND i.tenant_id = sb.tenant_id AND i.company_id = sb.company_id " +
+                  "JOIN inventory_units u ON u.id = sb.unit_id AND u.tenant_id = sb.tenant_id AND u.company_id = sb.company_id " +
+                  "JOIN warehouses w ON w.id = sb.warehouse_id AND w.tenant_id = sb.tenant_id AND w.company_id = sb.company_id " +
+                  "WHERE sb.tenant_id = :tenantId " +
+                    "AND sb.company_id = :companyId " +
+                    "AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId) " +
+                    "AND (:itemId IS NULL OR sb.item_id = :itemId) " +
+                    "AND (:inStockOnly = FALSE OR sb.on_hand_qty > 0) " +
+                    "AND (:branchId IS NULL OR w.branch_id = :branchId OR w.branch_id IS NULL) ",
+            countQuery = "SELECT COUNT(*) " +
+                  "FROM stock_balances sb " +
+                  "JOIN items i ON i.id = sb.item_id AND i.tenant_id = sb.tenant_id AND i.company_id = sb.company_id " +
+                  "JOIN inventory_units u ON u.id = sb.unit_id AND u.tenant_id = sb.tenant_id AND u.company_id = sb.company_id " +
+                  "JOIN warehouses w ON w.id = sb.warehouse_id AND w.tenant_id = sb.tenant_id AND w.company_id = sb.company_id " +
+                  "WHERE sb.tenant_id = :tenantId " +
+                    "AND sb.company_id = :companyId " +
+                    "AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId) " +
+                    "AND (:itemId IS NULL OR sb.item_id = :itemId) " +
+                    "AND (:inStockOnly = FALSE OR sb.on_hand_qty > 0) " +
+                    "AND (:branchId IS NULL OR w.branch_id = :branchId OR w.branch_id IS NULL) ")
     Page<StockOnHandProjection> findOnHand(
-            Long tenantId, Long companyId, Long warehouseId, Long itemId, boolean inStockOnly, Pageable pageable);
+            Long tenantId, Long companyId, Long warehouseId, Long itemId, boolean inStockOnly, Long branchId, Pageable pageable);
 
     @Query(nativeQuery = true,
             value = """
@@ -253,4 +266,37 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                   AND EXTRACT(EPOCH FROM (now() - sb.last_movement_at)) / 86400 >= :minDays
                 """)
     Page<StockAgingProjection> findAging(Long tenantId, Long companyId, Long warehouseId, long minDays, Pageable pageable);
+
+    @Query("""
+            SELECT new com.erp.business.inventory.report.dto.StockAlertDto(
+                sb.itemId,
+                i.sku,
+                i.nameEn,
+                sb.warehouseId,
+                w.code,
+                w.name,
+                w.branchId,
+                sb.unitId,
+                u.code,
+                sb.onHandQty,
+                sb.reservedQty,
+                i.minStockLevel,
+                i.reorderLevel,
+                i.reorderQuantity,
+                w.allowNegativeStock,
+                sb.lastMovementAt
+            )
+            FROM StockBalance sb
+            JOIN Item i ON i.id = sb.itemId AND i.tenantId = sb.tenantId AND i.companyId = sb.companyId
+            JOIN InventoryUnit u ON u.id = sb.unitId AND u.tenantId = sb.tenantId AND u.companyId = sb.companyId
+            JOIN Warehouse w ON w.id = sb.warehouseId AND w.tenantId = sb.tenantId AND w.companyId = sb.companyId
+            WHERE sb.tenantId = :tenantId
+              AND sb.companyId = :companyId
+              AND (:branchId IS NULL OR w.branchId = :branchId OR w.branchId IS NULL)
+              AND (sb.onHandQty < 0 OR sb.onHandQty <= COALESCE(i.reorderLevel, 0))
+            ORDER BY sb.onHandQty ASC
+            """)
+    List<StockAlertDto> findStockAlerts(@Param("tenantId") Long tenantId,
+                                        @Param("companyId") Long companyId,
+                                        @Param("branchId") Long branchId);
 }

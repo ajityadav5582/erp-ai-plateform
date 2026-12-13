@@ -153,6 +153,7 @@ export interface FastMatchPoRequest {
   warehouseId?: number;
   deliveryChallanNo?: string;
   notes?: string;
+  applyVat?: boolean;
 }
 
 const BASE_URL = "/procurement/purchase-invoices";

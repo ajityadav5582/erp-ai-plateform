@@ -15,6 +15,12 @@ import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetTdsRegisterQuery } from "@/services/tds-register.service";
+import { useAppSelector } from "@/store/hooks";
+import {
+  BranchRequiredBanner,
+  BranchScopeBadge,
+  ReportErrorBanner,
+} from "@/components/common/branch-scope-status";
 import { NepaliDatePicker } from "@/components/ui/nepali-date-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -55,6 +61,7 @@ const NEPALI_MONTHS = [
 export default function TdsRegisterPage() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
   const companyId = selectedCompany?.id ?? 1;
   const fiscalYearId = fiscalSelection?.fiscalYearId;
 
@@ -72,8 +79,8 @@ export default function TdsRegisterPage() {
     };
   }, [companyId, fiscalYearId, selectedMonth, fromDate, toDate]);
 
-  const { data, isLoading, refetch } = useGetTdsRegisterQuery(queryParams, {
-    skip: !companyId,
+  const { data, isLoading, isError, error, refetch } = useGetTdsRegisterQuery(queryParams, {
+    skip: !companyId || !activeBranchId,
   });
 
   const handleExportCSV = () => {
@@ -143,11 +150,16 @@ export default function TdsRegisterPage() {
       {/* Title & Action Bar */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Percent className="h-7 w-7 text-primary" />
             <h1 className="text-2xl font-bold tracking-tight">
               TDS Withholding Tax Register (कर कट्टी प्रतिवेदन)
             </h1>
+            <BranchScopeBadge
+              activeBranchId={activeBranchId}
+              activeBranchName={activeBranchName}
+              fallbackLabel="Select Branch"
+            />
           </div>
           <p className="text-sm text-muted-foreground mt-1">
             Statutory withholding tax register under Nepal Income Tax Act 2058 (आयकर ऐन २०५८, दफा ८७, ८८, ८९) for e-TDS return filing.
@@ -159,7 +171,7 @@ export default function TdsRegisterPage() {
             variant="outline"
             size="sm"
             onClick={handleExportCSV}
-            disabled={!data || data.entries.length === 0}
+            disabled={!activeBranchId || !data || data.entries.length === 0}
           >
             <Download className="h-4 w-4 mr-2" />
             Export e-TDS CSV
@@ -168,7 +180,7 @@ export default function TdsRegisterPage() {
             variant="outline"
             size="sm"
             onClick={() => window.print()}
-            disabled={!data || data.entries.length === 0}
+            disabled={!activeBranchId || !data || data.entries.length === 0}
           >
             <Printer className="h-4 w-4 mr-2" />
             Print
@@ -177,13 +189,24 @@ export default function TdsRegisterPage() {
             variant="outline"
             size="sm"
             onClick={() => refetch()}
-            disabled={isLoading}
+            disabled={isLoading || !activeBranchId}
           >
             <RotateCcw className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
         </div>
       </div>
+
+      {!activeBranchId && (
+        <BranchRequiredBanner description="Select an active branch from the header switcher before viewing or exporting the TDS Withholding Tax Register." />
+      )}
+      {isError && activeBranchId && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load TDS Register for the selected branch."
+          onRetry={refetch}
+        />
+      )}
 
       {/* Filter Card */}
       <Card>

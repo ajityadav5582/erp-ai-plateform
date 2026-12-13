@@ -4,10 +4,13 @@ import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { axiosInstance } from "@/services/http-client";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { toast } from "sonner";
+import {
+  useGetPosCompanyConfigQuery,
+  useSavePosCompanyConfigMutation,
+  type PosCompanyConfig,
+} from "@/services/company-config.service";
 import {
   Loader2,
   Banknote,
@@ -86,19 +89,7 @@ const schema = z
 
 type FormValues = z.infer<typeof schema>;
 
-export interface PosCompanyConfig {
-  id: number;
-  tenantId: number;
-  companyId: number;
-  enabledPaymentMethods: string | null;
-  cashRounding: boolean;
-  serviceChargePercent: number;
-  tipHandling: string;
-  defaultRegisterId: number | null;
-  defaultWarehouseId: number | null;
-  priceListId: number | null;
-  restaurantSettings: string | null;
-}
+export type { PosCompanyConfig };
 
 interface Props {
   companyId: number;
@@ -111,7 +102,6 @@ export default function PosRestaurantSettingsTab({
   tenantId,
   isRestaurantOrHospitality = true,
 }: Props) {
-  const queryClient = useQueryClient();
 
   const { data: registersData } = useGetPosRegistersQuery({ size: 100 });
   const registers = registersData?.content ?? [];
@@ -144,22 +134,10 @@ export default function PosRestaurantSettingsTab({
     isLoading,
     isError,
     error: queryError,
-  } = useQuery<PosCompanyConfig | null>({
-    queryKey: ["pos-company-config", companyId, tenantId],
-    queryFn: async () => {
-      try {
-        const res = await axiosInstance.get(
-          `/pos/company-config?tenantId=${tenantId}&companyId=${companyId}`
-        );
-        return res.data as PosCompanyConfig;
-      } catch (e: unknown) {
-        const err = e as { response?: { status?: number } };
-        if (err?.response?.status === 404) return null;
-        throw e;
-      }
-    },
-    enabled: companyId > 0 && !!tenantId,
-  });
+  } = useGetPosCompanyConfigQuery(
+    { tenantId: tenantId ?? "", companyId },
+    { skip: companyId <= 0 || !tenantId }
+  );
 
   useEffect(() => {
     if (config) {
@@ -199,51 +177,7 @@ export default function PosRestaurantSettingsTab({
     }
   }, [config, form, isRestaurantOrHospitality]);
 
-  const mutation = useMutation({
-    mutationFn: async (values: FormValues) => {
-      const restaurantSettings = JSON.stringify({
-        dineIn: values.dineIn,
-        takeaway: values.takeaway,
-        delivery: values.delivery,
-        tableManagement: values.tableManagement,
-        kot: values.kot,
-        kds: values.kds,
-        kitchenPrinter: values.kitchenPrinter,
-        waiterAssignment: values.waiterAssignment,
-        orderNotes: values.orderNotes,
-      });
-
-      const enabledMethodsStr = values.enabledPaymentMethods.join(",");
-
-      const payload = {
-        enabledPaymentMethods: enabledMethodsStr,
-        cashRounding: values.cashRounding,
-        serviceChargePercent: values.serviceChargePercent,
-        tipHandling: values.tipHandling,
-        defaultRegisterId:
-          values.defaultRegisterId && values.defaultRegisterId !== "none"
-            ? Number(values.defaultRegisterId)
-            : null,
-        defaultWarehouseId:
-          values.defaultWarehouseId && values.defaultWarehouseId !== "none"
-            ? Number(values.defaultWarehouseId)
-            : null,
-        priceListId: config?.priceListId ?? null,
-        restaurantSettings,
-      };
-
-      const res = await axiosInstance.put(
-        `/pos/company-config?tenantId=${tenantId}&companyId=${companyId}`,
-        payload
-      );
-      return res.data as PosCompanyConfig;
-    },
-    onSuccess: () => {
-      toast.success("POS company settings saved successfully");
-      queryClient.invalidateQueries({ queryKey: ["pos-company-config", companyId, tenantId] });
-    },
-    onError: (e) => toast.error(getApiErrorMessage(e) || "Failed to save settings"),
-  });
+  const [savePosConfig, { isLoading: isSaving }] = useSavePosCompanyConfigMutation();
 
   if (isLoading) {
     return (
@@ -261,7 +195,46 @@ export default function PosRestaurantSettingsTab({
     );
   }
 
-  const onSubmit = (values: FormValues) => mutation.mutate(values);
+  const onSubmit = async (values: FormValues) => {
+    if (!tenantId || companyId <= 0) return;
+    const restaurantSettings = JSON.stringify({
+      dineIn: values.dineIn,
+      takeaway: values.takeaway,
+      delivery: values.delivery,
+      tableManagement: values.tableManagement,
+      kot: values.kot,
+      kds: values.kds,
+      kitchenPrinter: values.kitchenPrinter,
+      waiterAssignment: values.waiterAssignment,
+      orderNotes: values.orderNotes,
+    });
+
+    const enabledMethodsStr = values.enabledPaymentMethods.join(",");
+
+    const payload = {
+      enabledPaymentMethods: enabledMethodsStr,
+      cashRounding: values.cashRounding,
+      serviceChargePercent: values.serviceChargePercent,
+      tipHandling: values.tipHandling,
+      defaultRegisterId:
+        values.defaultRegisterId && values.defaultRegisterId !== "none"
+          ? Number(values.defaultRegisterId)
+          : null,
+      defaultWarehouseId:
+        values.defaultWarehouseId && values.defaultWarehouseId !== "none"
+          ? Number(values.defaultWarehouseId)
+          : null,
+      priceListId: config?.priceListId ?? null,
+      restaurantSettings,
+    };
+
+    try {
+      await savePosConfig({ tenantId, companyId, payload }).unwrap();
+      toast.success("POS company settings saved successfully");
+    } catch (e) {
+      toast.error(getApiErrorMessage(e) || "Failed to save settings");
+    }
+  };
 
   const toggle = (name: keyof FormValues, label: string, description?: string, icon?: React.ReactNode) => (
     <FormField
@@ -552,8 +525,8 @@ export default function PosRestaurantSettingsTab({
         )}
 
         <div className="flex items-center justify-end gap-3 pt-2">
-          <Button type="submit" disabled={mutation.isPending} className="min-w-36">
-            {mutation.isPending ? (
+          <Button type="submit" disabled={isSaving} className="min-w-36">
+            {isSaving ? (
               <>
                 <Loader2 className="size-4 mr-2 animate-spin" />
                 Saving…

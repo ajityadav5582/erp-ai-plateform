@@ -1,5 +1,7 @@
 package com.erp.business.pos.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -66,7 +68,13 @@ import java.util.Objects;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class PosRegister extends TenantScopedEntity<Long> {
+public class PosRegister extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 
@@ -223,8 +231,12 @@ public class PosRegister extends TenantScopedEntity<Long> {
             throw new IllegalArgumentException("Register name is required");
         }
         this.registerName = registerName.trim();
-        this.branchId = branchId;
-        this.branchName = branchName;
+        if (branchId != null) {
+            this.branchId = branchId;
+        }
+        if (branchName != null) {
+            this.branchName = branchName.isBlank() ? null : branchName.trim();
+        }
         this.notes = notes;
     }
 

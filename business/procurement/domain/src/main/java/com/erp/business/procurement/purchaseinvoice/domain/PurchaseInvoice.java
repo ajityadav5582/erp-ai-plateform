@@ -1,5 +1,7 @@
 package com.erp.business.procurement.purchaseinvoice.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.business.procurement.goodsreceipt.domain.GoodsReceipt;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.CascadeType;
@@ -82,7 +84,13 @@ import java.util.List;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class PurchaseInvoice extends TenantScopedEntity<Long> {
+public class PurchaseInvoice extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 
@@ -151,6 +159,12 @@ public class PurchaseInvoice extends TenantScopedEntity<Long> {
         this.supplierVatRegistrationStatus = status;
         this.supplierVatRegistrationNumber = vatNumber;
         this.supplierTaxId = taxId;
+    }
+
+    public void assignFiscalYear(Long fiscalYearId) {
+        if (fiscalYearId != null) {
+            this.fiscalYearId = fiscalYearId;
+        }
     }
 
     @Column(name = "currency", nullable = false, length = 3)

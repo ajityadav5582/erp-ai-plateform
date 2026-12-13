@@ -98,7 +98,8 @@ public class WarehouseServiceAdapter implements WarehouseService {
                 WarehouseType.valueOf(request.getWarehouseType()),
                 request.getBranchId(),
                 request.getAddress(),
-                null  // phone - not provided in interface request
+                null,  // phone - not provided in interface request
+                request.getAllowNegativeStock()
         );
         com.erp.business.inventory.warehouse.dto.WarehouseResponse internal = internalWarehouseService.createWarehouse(tenantId, companyId, internalRequest);
         return mapToInterface(internal);
@@ -114,6 +115,8 @@ public class WarehouseServiceAdapter implements WarehouseService {
             @Override public String getWarehouseType() { return internal.type().name(); }
             @Override public Boolean getIsActive() { return internal.isActive(); }
             @Override public Boolean getIsDefault() { return internal.isDefault(); }
+            @Override public Long getBranchId() { return internal.branchId(); }
+            @Override public Boolean getAllowNegativeStock() { return internal.allowNegativeStock(); }
         };
     }
 }

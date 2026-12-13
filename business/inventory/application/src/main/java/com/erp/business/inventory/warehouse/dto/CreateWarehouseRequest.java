@@ -41,6 +41,8 @@ public record CreateWarehouseRequest(
         String address,
 
         @Size(max = 32, message = "Phone must not exceed 32 characters")
-        String phone
+        String phone,
+
+        Boolean allowNegativeStock
 ) {
 }

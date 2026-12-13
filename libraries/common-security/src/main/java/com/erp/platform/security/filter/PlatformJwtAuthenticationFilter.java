@@ -1,6 +1,7 @@
 package com.erp.platform.security.filter;
 
 import com.erp.platform.common.context.RequestContext;
+import com.erp.platform.common.tenancy.FiscalYearContext;
 import com.erp.platform.common.tenancy.TenantContext;
 import com.erp.platform.security.authentication.AuthenticatedUser;
 import com.erp.platform.security.token.PlatformTokenClaims;
@@ -108,6 +109,7 @@ public class PlatformJwtAuthenticationFilter extends OncePerRequestFilter {
             // Always clear thread-locals to avoid leaking context between pooled threads.
             TenantContext.clear();
             RequestContext.clear();
+            FiscalYearContext.clear();
             SecurityContextHolder.clearContext();
         }
     }
@@ -116,7 +118,7 @@ public class PlatformJwtAuthenticationFilter extends OncePerRequestFilter {
      * Accepts only positive numeric header values to prevent injection of
      * malformed content into the request context.
      */
-    private static String sanitizeNumericHeader(String value) {
+    public static String sanitizeNumericHeader(String value) {
         if (value == null || value.isBlank()) {
             return null;
         }

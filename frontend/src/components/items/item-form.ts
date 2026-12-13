@@ -103,22 +103,28 @@ export const itemFormSchema = z
   isManufactured: z.boolean(),
   isPrescriptionRequired: z.boolean(),
   isSerialTracked: z.boolean(),
-  warrantyMonths: z
-    .string()
-    .refine((v) => v === "" || (!Number.isNaN(Number(v)) && Number(v) >= 0), {
-      message: "Warranty months must be zero or greater",
-    })
-    .optional(),
-  additionalBarcodes: z.array(z.string()).optional(),
-  minStockLevel: nonNegativeDecimal("Minimum stock level"),
-  reorderLevel: nonNegativeDecimal("Reorder level"),
-  reorderQuantity: nonNegativeDecimal("Reorder quantity"),
+    warrantyMonths: z
+      .string()
+      .refine((v) => v === "" || (!Number.isNaN(Number(v)) && Number(v) >= 0), {
+        message: "Warranty months must be zero or greater",
+      })
+      .optional(),
+    additionalBarcodes: z.array(z.string()).optional(),
+    minStockLevel: nonNegativeDecimal("Minimum stock level"),
+    reorderLevel: nonNegativeDecimal("Reorder level"),
+    reorderQuantity: nonNegativeDecimal("Reorder quantity"),
 
-  // --- Initial Opening Stock (Create only) ---
-  openingQuantity: nonNegativeDecimal("Opening quantity").optional().or(z.literal("")),
-  openingCostPrice: nonNegativeDecimal("Opening cost price").optional().or(z.literal("")),
-  openingWarehouseId: z.string().optional().or(z.literal("")),
-  })
+    // --- Recipe (JSON string for react-hook-form) ---
+    recipeRows: z.string().optional(),
+    // --- Recipe Yield ---
+    yieldQty: nonNegativeDecimal("Yield quantity").optional().or(z.literal("")),
+    yieldUomId: z.string().optional().or(z.literal("")),
+
+    // --- Initial Opening Stock (Create only) ---
+    openingQuantity: nonNegativeDecimal("Opening quantity").optional().or(z.literal("")),
+    openingCostPrice: nonNegativeDecimal("Opening cost price").optional().or(z.literal("")),
+    openingWarehouseId: z.string().optional().or(z.literal("")),
+    })
   .superRefine((values, ctx) => {
     // Opening stock validation
     const openingQty = values.openingQuantity ? Number(values.openingQuantity) : 0;
@@ -262,7 +268,10 @@ export const itemFormDefaults: ItemFormValues = {
   minStockLevel: "",
   reorderLevel: "",
   reorderQuantity: "",
-  openingQuantity: "",
+    recipeRows: "",
+    yieldQty: "",
+    yieldUomId: "",
+    openingQuantity: "",
   openingCostPrice: "",
   openingWarehouseId: "",
 };
@@ -620,5 +629,8 @@ export function itemToFormValues(item: Item): ItemFormValues {
     minStockLevel: item.minStockLevel === null ? "" : String(item.minStockLevel),
     reorderLevel: item.reorderLevel === null ? "" : String(item.reorderLevel),
     reorderQuantity: item.reorderQuantity === null ? "" : String(item.reorderQuantity),
+    recipeRows: "",
+    yieldQty: "",
+    yieldUomId: "",
   };
 }

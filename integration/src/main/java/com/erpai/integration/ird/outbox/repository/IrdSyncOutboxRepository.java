@@ -77,7 +77,19 @@ public interface IrdSyncOutboxRepository extends JpaRepository<IrdSyncOutboxEnti
 
     Optional<IrdSyncOutboxEntity> findByCompanyIdAndSourceTransactionId(Long companyId, Long sourceTransactionId);
 
-    long countByCompanyIdAndSyncStatus(Long companyId, com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus status);
+    List<IrdSyncOutboxEntity> findByCompanyIdAndSyncStatusIn(
+            Long companyId,
+            List<com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus> statuses);
 
-    List<IrdSyncOutboxEntity> findByCompanyIdAndSyncStatusIn(Long companyId, List<com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus> statuses);
+    long countByTenantIdAndCompanyIdAndSyncStatus(
+            Long tenantId,
+            Long companyId,
+            com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus status);
+
+    List<IrdSyncOutboxEntity> findByTenantIdAndCompanyIdAndSyncStatusIn(
+            Long tenantId,
+            Long companyId,
+            List<com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus> statuses);
+
+    Optional<IrdSyncOutboxEntity> findByIdAndTenantId(UUID id, Long tenantId);
 }

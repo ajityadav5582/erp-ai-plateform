@@ -26,6 +26,10 @@ public interface PurchaseReturnService {
 
     Page<PurchaseReturnResponse> searchReturns(Long tenantId, Long companyId, String term, Pageable pageable);
 
+    default Page<PurchaseReturnResponse> searchReturns(Long tenantId, Long companyId, PurchaseReturnStatus status, String term, Pageable pageable) {
+        return searchReturns(tenantId, companyId, term, pageable);
+    }
+
     PurchaseReturnResponse approveReturn(Long tenantId, Long companyId, Long id);
 
     PurchaseReturnResponse postReturn(Long tenantId, Long companyId, Long id);

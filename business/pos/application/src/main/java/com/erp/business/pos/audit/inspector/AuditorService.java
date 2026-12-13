@@ -34,7 +34,7 @@ public class AuditorService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> bills(Long companyId, LocalDate from, LocalDate to) {
-        List<Object[]> rows = transactionRepository.findSalesBook(companyId);
+        List<Object[]> rows = transactionRepository.findSalesBook(companyId, null);
         List<Map<String, Object>> bills = new ArrayList<>();
         List<Long> gaps = new ArrayList<>();
         long expected = -1;
@@ -72,7 +72,7 @@ public class AuditorService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> voids(Long companyId, LocalDate from, LocalDate to) {
-        List<Object[]> rows = transactionRepository.findCreditNotes(companyId);
+        List<Object[]> rows = transactionRepository.findCreditNotes(companyId, null);
         List<Map<String, Object>> out = new ArrayList<>();
         for (Object[] r : rows) {
             Map<String, Object> m = new LinkedHashMap<>();

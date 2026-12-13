@@ -80,11 +80,11 @@ public interface UserRoleRepository extends JpaRepository<UserRole, Long> {
 
     @Modifying
     @Query("DELETE FROM UserRole ur WHERE ur.userId = :userId AND EXISTS (SELECT u.id FROM User u WHERE u.id = ur.userId AND u.tenantId = :tenantId)")
-    long deleteByUserIdAndTenantId(@Param("userId") Long userId, @Param("tenantId") Long tenantId);
+    int deleteByUserIdAndTenantId(@Param("userId") Long userId, @Param("tenantId") Long tenantId);
 
     @Modifying
     @Query("DELETE FROM UserRole ur WHERE ur.roleId = :roleId AND EXISTS (SELECT r.id FROM Role r WHERE r.id = ur.roleId AND (r.tenantId = :tenantId OR (r.tenantId IS NULL AND r.roleType = com.erp.platform.identity.domain.RoleType.SYSTEM))) AND EXISTS (SELECT u.id FROM User u WHERE u.id = ur.userId AND u.tenantId = :tenantId)")
-    long deleteByRoleIdAndTenantId(@Param("roleId") Long roleId, @Param("tenantId") Long tenantId);
+    int deleteByRoleIdAndTenantId(@Param("roleId") Long roleId, @Param("tenantId") Long tenantId);
 
     @Query("""
             SELECT ur FROM UserRole ur JOIN User u ON u.id = ur.userId JOIN Role r ON r.id = ur.roleId

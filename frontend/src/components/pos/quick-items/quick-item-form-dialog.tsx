@@ -265,11 +265,14 @@ export function QuickItemFormDialog({
                                 "flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted",
                                 String(it.id) === field.value && "bg-muted",
                               )}
-                              onClick={() => {
-                                field.onChange(String(it.id));
-                                setSelectedItem(it);
-                                setComboboxOpen(false);
-                              }}
+                               onClick={() => {
+                                 field.onChange(String(it.id));
+                                 setSelectedItem(it);
+                                 if (!form.getValues("defaultPrice")) {
+                                   form.setValue("defaultPrice", String(it.sellingPrice ?? ""));
+                                 }
+                                 setComboboxOpen(false);
+                               }}
                             >
                               <span className="font-medium">{it.sku} — {it.nameEn}</span>
                               <span className="text-xs text-muted-foreground">

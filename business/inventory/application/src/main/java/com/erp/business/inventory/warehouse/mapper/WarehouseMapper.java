@@ -24,6 +24,7 @@ public class WarehouseMapper {
                 warehouse.getPhone(),
                 warehouse.getIsActive(),
                 warehouse.getIsDefault(),
+                warehouse.getAllowNegativeStock(),
                 toLocalDateTime(warehouse.getCreatedAt()),
                 toLocalDateTime(warehouse.getUpdatedAt()),
                 warehouse.getCreatedBy(),

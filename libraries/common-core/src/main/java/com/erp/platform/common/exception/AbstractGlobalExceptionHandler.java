@@ -298,17 +298,6 @@ public abstract class AbstractGlobalExceptionHandler {
         log.error("Unexpected error processing {} {}", request.getMethod(), request.getRequestURI(), ex);
         String message = "An unexpected error occurred while processing " + request.getMethod()
                 + " " + request.getRequestURI();
-        // Include root cause details for better diagnostics
-        Throwable rootCause = ex;
-        while (rootCause.getCause() != null && rootCause.getCause() != rootCause) {
-            rootCause = rootCause.getCause();
-        }
-        String rootMsg = rootCause.getMessage();
-        if (rootMsg != null && !rootMsg.isBlank()) {
-            message = message + ": " + rootCause.getClass().getSimpleName() + " - " + rootMsg;
-        } else {
-            message = message + ": " + ex.getClass().getSimpleName();
-        }
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", message, request);
     }
 

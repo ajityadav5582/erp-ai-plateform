@@ -31,6 +31,15 @@ public class UserBranchNotFoundException extends UserBranchOperationException {
         super("User-branch assignment not found for user ID: " + userId + " and branch ID: " + branchId);
     }
 
+    /**
+     * Creates a new UserBranchNotFoundException for a missing public assignment UUID.
+     *
+     * @param userBranchId the public user-branch assignment UUID that was not found
+     */
+    public UserBranchNotFoundException(java.util.UUID userBranchId) {
+        super("User-branch assignment not found with ID: " + userBranchId);
+    }
+
     public UserBranchNotFoundException(String message) {
         super(message);
     }

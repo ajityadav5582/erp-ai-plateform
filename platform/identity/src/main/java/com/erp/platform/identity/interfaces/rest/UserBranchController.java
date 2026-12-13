@@ -8,6 +8,7 @@ import com.erp.platform.identity.application.dto.UserBranchResponse;
 import com.erp.platform.identity.application.security.IdentityPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
+import java.util.UUID;
 import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -71,7 +72,7 @@ public class UserBranchController {
      */
     @DeleteMapping("/{userBranchId}")
     @RequiresPermission(value = {IdentityPermissions.USER_UPDATE, "USER_BRANCH_DELETE"}, logical = RequiresPermission.LogicalOperator.OR)
-    public ResponseEntity<Void> removeBranch(@PathVariable Long userBranchId) {
+    public ResponseEntity<Void> removeBranch(@PathVariable UUID userBranchId) {
         userBranchService.removeBranch(userBranchId);
         return ResponseEntity.noContent().build();
     }

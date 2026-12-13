@@ -36,11 +36,16 @@ public class DebitNoteRegisterServiceImpl implements DebitNoteRegisterService {
 
     @Override
     public Annex7DebitNoteResponse generateReport(Long tenantId, Long companyId, Long fiscalYearId, Integer nepaliMonth) {
+        return generateReport(tenantId, companyId, fiscalYearId, nepaliMonth, null);
+    }
+
+    @Override
+    public Annex7DebitNoteResponse generateReport(Long tenantId, Long companyId, Long fiscalYearId, Integer nepaliMonth, Long branchId) {
         String companyName = "Company";
         String companyPan = "—";
         try {
             List<Map<String, Object>> comp = jdbc.queryForList(
-                    "SELECT company_name, pan_number FROM companies WHERE company_id = ? AND tenant_id = ?",
+                    "SELECT company_name, pan_number FROM companies WHERE id = ? AND tenant_id = ?",
                     companyId, tenantId);
             if (!comp.isEmpty()) {
                 companyName = str(comp.get(0).get("company_name"));
@@ -51,25 +56,48 @@ public class DebitNoteRegisterServiceImpl implements DebitNoteRegisterService {
         }
 
         String fiscalYearCode = "All";
+        List<FiscalYearRange> companyFiscalYears = new ArrayList<>();
         if (fiscalYearId != null) {
             try {
                 List<Map<String, Object>> fy = jdbc.queryForList(
-                        "SELECT code FROM company_fiscal_years WHERE id = ? AND tenant_id = ?",
-                        fiscalYearId, tenantId);
-                if (!fy.isEmpty()) {
-                    fiscalYearCode = str(fy.get(0).get("code"));
+                        "SELECT id, code, start_date_ad, end_date_ad FROM company_fiscal_years WHERE company_id = ? AND tenant_id = ?",
+                        companyId, tenantId);
+                for (Map<String, Object> fyRow : fy) {
+                    Long fyRowId = fyRow.get("id") instanceof Number n ? n.longValue() : null;
+                    String code = str(fyRow.get("code"));
+                    if (fyRowId != null && fyRowId.equals(fiscalYearId)) {
+                        fiscalYearCode = code;
+                    } else if (fyRowId == null && !code.isEmpty() && "All".equals(fiscalYearCode)) {
+                        fiscalYearCode = code;
+                    }
+                    LocalDate startAd = toLocalDate(fyRow.get("start_date_ad"));
+                    LocalDate endAd = toLocalDate(fyRow.get("end_date_ad"));
+                    if (fyRowId != null && startAd != null && endAd != null) {
+                        companyFiscalYears.add(new FiscalYearRange(fyRowId, startAd, endAd));
+                    }
+                }
+                if ("All".equals(fiscalYearCode)) {
+                    List<Map<String, Object>> singleFy = jdbc.queryForList(
+                            "SELECT code FROM company_fiscal_years WHERE id = ? AND tenant_id = ?",
+                            fiscalYearId, tenantId);
+                    if (!singleFy.isEmpty()) {
+                        fiscalYearCode = str(singleFy.get(0).get("code"));
+                    }
                 }
             } catch (Exception ignored) {}
         }
 
         StringBuilder sql = new StringBuilder("""
-            SELECT pr.id, pr.debit_note_number, pr.return_date, pr.return_date_np,
+            SELECT pr.id, pr.debit_note_number, pr.fiscal_year_id, pr.return_date, pr.return_date_np,
                    pr.invoice_number, pr.supplier_name, pr.supplier_pan_number,
                    pr.subtotal_amount, pr.tax_amount, pr.total_amount, pr.reason, pr.status,
-                   prl.item_name, prl.return_quantity, prl.uom_code, prl.tax_category, prl.unit_price
+                   prl.item_name, prl.return_quantity, prl.uom_code, prl.tax_category, prl.unit_price,
+                   prl.tax_rate, prl.taxable_amount AS line_taxable_amount,
+                   prl.tax_amount AS line_tax_amount, prl.subtotal_amount AS line_subtotal_amount,
+                   prl.total_amount AS line_total_amount
             FROM purchase_returns pr
             LEFT JOIN purchase_return_lines prl ON pr.id = prl.purchase_return_id
-            WHERE pr.tenant_id = ? AND pr.company_id = ? AND pr.status != 'CANCELLED'
+            WHERE pr.tenant_id = ? AND pr.company_id = ? AND pr.status = 'POSTED'
         """);
 
         List<Object> params = new ArrayList<>();
@@ -77,8 +105,13 @@ public class DebitNoteRegisterServiceImpl implements DebitNoteRegisterService {
         params.add(companyId);
 
         if (fiscalYearId != null) {
-            sql.append(" AND pr.fiscal_year_id = ?");
+            sql.append(" AND (pr.fiscal_year_id = ? OR pr.fiscal_year_id IS NULL)");
             params.add(fiscalYearId);
+        }
+
+        if (branchId != null) {
+            sql.append(" AND (pr.branch_id IS NULL OR pr.branch_id = ?)");
+            params.add(branchId);
         }
 
         sql.append(" ORDER BY pr.return_date ASC, pr.id ASC, prl.line_number ASC");
@@ -94,6 +127,18 @@ public class DebitNoteRegisterServiceImpl implements DebitNoteRegisterService {
 
         for (Map<String, Object> r : rows) {
             LocalDate returnDate = toLocalDate(r.get("return_date"));
+            Long rowFiscalYearId = r.get("fiscal_year_id") instanceof Number n ? n.longValue() : null;
+            if (fiscalYearId != null && rowFiscalYearId == null && returnDate != null && !companyFiscalYears.isEmpty()) {
+                Long matchedFyId = companyFiscalYears.stream()
+                        .filter(range -> !returnDate.isBefore(range.startAd()) && !returnDate.isAfter(range.endAd()))
+                        .map(FiscalYearRange::id)
+                        .findFirst()
+                        .orElse(null);
+                if (matchedFyId != null && !matchedFyId.equals(fiscalYearId)) {
+                    continue;
+                }
+            }
+
             String returnDateNp = str(r.get("return_date_np"));
 
             if (returnDate != null && (returnDateNp == null || returnDateNp.isBlank())) {
@@ -124,21 +169,50 @@ public class DebitNoteRegisterServiceImpl implements DebitNoteRegisterService {
             BigDecimal lineTotal = ZERO;
 
             BigDecimal docTax = bd(r.get("tax_amount"));
-            boolean isTaxable = "TAXABLE".equalsIgnoreCase(taxCat) || (taxCat == null && docTax.signum() > 0);
-            if (!isTaxable) {
-                lineExempt = lineQty.multiply(linePrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineTotal = lineExempt;
+            BigDecimal lineTaxFromDb = bd(r.get("line_tax_amount"));
+            boolean hasPersistedLineAmounts = r.get("line_subtotal_amount") != null || r.get("line_total_amount") != null;
+            boolean isTaxable = "TAXABLE".equalsIgnoreCase(taxCat)
+                    || (taxCat.isBlank() && (lineTaxFromDb.signum() > 0 || docTax.signum() > 0));
+
+            if (hasPersistedLineAmounts) {
+                if (!isTaxable) {
+                    lineExempt = bd(r.get("line_subtotal_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineTotal = r.get("line_total_amount") != null
+                            ? bd(r.get("line_total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                            : lineExempt;
+                } else {
+                    lineTaxable = (r.get("line_taxable_amount") != null
+                            ? bd(r.get("line_taxable_amount"))
+                            : bd(r.get("line_subtotal_amount"))).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineVat = lineTaxFromDb.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineTotal = r.get("line_total_amount") != null
+                            ? bd(r.get("line_total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                            : lineTaxable.add(lineVat);
+                }
             } else {
-                lineTaxable = lineQty.multiply(linePrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineVat = lineTaxable.multiply(new BigDecimal("0.13")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineTotal = lineTaxable.add(lineVat);
+                if (!isTaxable) {
+                    lineExempt = lineQty.multiply(linePrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineTotal = lineExempt;
+                } else {
+                    lineTaxable = lineQty.multiply(linePrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    BigDecimal rate = r.get("tax_rate") != null
+                            ? bd(r.get("tax_rate")).divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP)
+                            : new BigDecimal("0.13");
+                    lineVat = lineTaxable.multiply(rate).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineTotal = lineTaxable.add(lineVat);
+                }
             }
 
             // If line breakdown isn't present, fall back to aggregate document amounts
             if (lineTotal.signum() == 0 && r.get("item_name") == null) {
-                lineTaxable = bd(r.get("subtotal_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineVat = bd(r.get("tax_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineTotal = bd(r.get("total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                if (docTax.signum() > 0) {
+                    lineTaxable = bd(r.get("subtotal_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineVat = docTax.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineTotal = bd(r.get("total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                } else {
+                    lineExempt = bd(r.get("subtotal_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineTotal = bd(r.get("total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                }
             }
 
             totalTaxable = totalTaxable.add(lineTaxable);
@@ -146,8 +220,10 @@ public class DebitNoteRegisterServiceImpl implements DebitNoteRegisterService {
             totalVat = totalVat.add(lineVat);
             grandTotal = grandTotal.add(lineTotal);
 
+            Long rowId = r.get("id") instanceof Number n ? n.longValue() : null;
+
             entries.add(new Annex7DebitNoteResponse.DebitNoteRow(
-                    (Long) r.get("id"),
+                    rowId,
                     str(r.get("debit_note_number")),
                     returnDate,
                     returnDateNp,
@@ -206,11 +282,14 @@ public class DebitNoteRegisterServiceImpl implements DebitNoteRegisterService {
         if (val == null) return null;
         if (val instanceof LocalDate ld) return ld;
         if (val instanceof Date d) return d.toLocalDate();
+        if (val instanceof java.sql.Timestamp ts) return ts.toLocalDateTime().toLocalDate();
         try {
             return LocalDate.parse(val.toString().trim().substring(0, 10));
         } catch (Exception e) {
             return null;
         }
     }
+
+    private record FiscalYearRange(Long id, LocalDate startAd, LocalDate endAd) {}
 }
 

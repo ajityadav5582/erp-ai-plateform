@@ -59,6 +59,16 @@ public interface BranchService {
     Page<BranchListResponse> listBranches(Long tenantId, Long companyId, Pageable pageable);
 
     /**
+     * Lists the branches assigned to the given user within the active company.
+     *
+     * @param tenantId  the tenant ID
+     * @param companyId the active company ID
+     * @param userId    the authenticated user ID
+     * @return the assigned branches
+     */
+    java.util.List<BranchListResponse> listMyBranches(Long tenantId, Long companyId, Long userId);
+
+    /**
      * Update an existing branch of the active company.
      *
      * @param tenantId the tenant ID

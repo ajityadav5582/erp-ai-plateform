@@ -1,5 +1,7 @@
 package com.erp.business.finance.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.CascadeType;
@@ -59,7 +61,13 @@ import java.util.List;
 @ToString(callSuper = true, exclude = "lines")
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
 @SuppressWarnings("serial")
-public class JournalVoucher extends TenantScopedEntity<Long> {
+public class JournalVoucher extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
     private static final int MONEY_SCALE = 4;

@@ -1,5 +1,8 @@
 package com.erp.platform.identity.domain.exception;
 
+import com.erp.platform.common.exception.BaseApiException;
+import org.springframework.http.HttpStatus;
+
 /**
  * Exception thrown when a department cannot be found.
  *
@@ -7,15 +10,15 @@ package com.erp.platform.identity.domain.exception;
  *
  * @since 1.0.0
  */
-public class DepartmentNotFoundException extends DepartmentOperationException {
+public class DepartmentNotFoundException extends BaseApiException {
 
     private static final long serialVersionUID = 1L;
 
     public DepartmentNotFoundException(String message) {
-        super(message);
+        super(HttpStatus.NOT_FOUND, "DEPARTMENT_NOT_FOUND", message);
     }
 
     public DepartmentNotFoundException(String message, Throwable cause) {
-        super(message, cause);
+        super(HttpStatus.NOT_FOUND, "DEPARTMENT_NOT_FOUND", message, cause);
     }
 }

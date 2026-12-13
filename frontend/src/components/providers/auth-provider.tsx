@@ -15,6 +15,8 @@ import {
   type AuthStatus,
   type AuthUser,
 } from "@/store/slices/auth.slice";
+import { clearBranchSelection } from "@/store/slices/branch.slice";
+import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
 import {
   useLoginMutation,
   useLogoutMutation,
@@ -203,6 +205,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     registerUnauthenticatedHandler(() => {
       dispatch(logoutAction());
+      dispatch(clearBranchSelection());
       clearTokenSnapshot();
       clearAuthCookies();
       clearCachedUser();
@@ -414,6 +417,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // hung) backend left the app stuck on "Signing out…" — with no
     // popup and no redirect — for up to the 30s Axios timeout.
     dispatch(logoutAction());
+    dispatch(clearBranchSelection());
+    // Clear the persisted company/fiscal-year selection so a shared device does
+    // not leak the previous user's organizational context after sign-out.
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
+    }
     // Wipe the RTK Query cache along with the session. The cache
     // lives in the Redux store and survives client-side navigation,
     // so without this the next login (possibly a different user on a

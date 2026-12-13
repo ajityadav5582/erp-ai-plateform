@@ -31,8 +31,10 @@ dependencies {
     // Domain entities + shared TenantScopedEntity live in the sibling domain module.
     // It is exposed as `api` so the JPA annotations and OptimisticLock base class
     // remain on the compile classpath of anything consuming this module.
-     api project(':business:sales:domain')
-     implementation project(':business:pos:domain')// Inventory interfaces for cross-module communication (Item, Warehouse, Unit,
+    api project(':business:sales:interfaces')
+    api project(':business:sales:domain')
+    implementation project(':business:pos:interfaces')
+    // Inventory interfaces for cross-module communication (Item, Warehouse, Unit,
     // and the outbound stock-issue port). Replaces a direct dependency on
     // inventory:application to maintain module boundaries.
     implementation project(':business:inventory:interfaces')
@@ -81,6 +83,13 @@ dependencies {
     testImplementation project(':libraries:common-testing')
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {

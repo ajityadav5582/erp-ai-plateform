@@ -18,6 +18,7 @@ public record BranchListResponse(
     String address,
     String wardNo,
     BranchStatus status,
-    LocalDateTime createdAt
+    LocalDateTime createdAt,
+    boolean isPrimary
 ) {
 }

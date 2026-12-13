@@ -116,6 +116,18 @@ const CAPABILITIES_BY_BUSINESS_TYPE: Record<BusinessType, PosCapabilities> = {
   OTHER: DEFAULT_CAPABILITIES,
 };
 
+const HOSPITALITY_BUSINESS_TYPES: ReadonlySet<BusinessType> = new Set([
+  "RESTAURANT",
+  "CAFE",
+  "HOTEL",
+]);
+
+export function isHospitalityBusinessType(
+  businessType: BusinessType | null | undefined
+): boolean {
+  return businessType != null && HOSPITALITY_BUSINESS_TYPES.has(businessType);
+}
+
 export function getPosCapabilities(
   businessType: BusinessType | null | undefined
 ): PosCapabilities {
@@ -126,4 +138,9 @@ export function getPosCapabilities(
 export function usePosCapabilities(): PosCapabilities {
   const company = useCompanyContext().company;
   return getPosCapabilities(company?.businessType ?? null);
+}
+
+export function useIsHospitalityPos(): boolean {
+  const company = useCompanyContext().company;
+  return isHospitalityBusinessType(company?.businessType ?? null);
 }

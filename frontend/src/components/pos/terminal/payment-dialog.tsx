@@ -29,8 +29,7 @@ import { useGetActiveCustomersQuery } from "@/services/customer.service";
 import { useSelectedCompany } from "@/config/company-context";
 import { formatPosCurrency } from "@/lib/pos-format";
 import { useAppSelector } from "@/store/hooks";
-import { useQuery } from "@tanstack/react-query";
-import { axiosInstance } from "@/services/http-client";
+import { useGetPosCompanyConfigQuery } from "@/services/company-config.service";
 
 const METHOD_ICONS: Record<PosPaymentMethod, React.ReactNode> = {
   CASH: <Banknote className="h-5 w-5" />,
@@ -86,21 +85,10 @@ export function PaymentDialog({
   const tenantId = useAppSelector((s) => s.auth.tenantId);
   const companyId = selectedCompany?.id;
 
-  const { data: posConfig } = useQuery({
-    queryKey: ["pos-company-config", companyId, tenantId],
-    queryFn: async () => {
-      if (!companyId || !tenantId) return null;
-      try {
-        const res = await axiosInstance.get(
-          `/pos/company-config?tenantId=${tenantId}&companyId=${companyId}`
-        );
-        return res.data;
-      } catch {
-        return null;
-      }
-    },
-    enabled: !!companyId && !!tenantId && open,
-  });
+  const { data: posConfig } = useGetPosCompanyConfigQuery(
+    { tenantId: tenantId ?? "", companyId: companyId ?? 0 },
+    { skip: !companyId || !tenantId || !open }
+  );
 
   const availableMethods = React.useMemo(() => {
     if (!posConfig?.enabledPaymentMethods) {

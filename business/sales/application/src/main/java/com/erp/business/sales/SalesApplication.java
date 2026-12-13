@@ -63,7 +63,6 @@ import com.erp.platform.security.context.DefaultSecurityContext;
         "com.erp.business.sales.receipt.domain",
         "com.erp.business.sales.salesreturn.domain",
         "com.erp.business.sales.shared.domain",
-        "com.erp.business.pos.domain",
         "com.erp.platform.identity.domain",
         "com.erpai.integration.ird.domain",
         "com.erpai.integration.ird.outbox.entity"
@@ -83,7 +82,10 @@ import com.erp.platform.security.context.DefaultSecurityContext;
         "com.erpai.integration.ird.outbox.repository"
 })
 @Import({AuditingConfig.class, PermissionAspect.class, DefaultSecurityContext.class,
-        SecurityExceptionHandler.class, com.erp.platform.common.openapi.OpenApiConfig.class})
+        SecurityExceptionHandler.class, com.erp.platform.common.openapi.OpenApiConfig.class,
+        com.erp.platform.identity.application.IdentityFiscalYearContextResolver.class,
+        com.erp.platform.identity.application.FiscalYearScopeGuard.class,
+        com.erp.platform.identity.interfaces.rest.filter.FiscalYearFilter.class})
 public class SalesApplication {
 
     public static void main(String[] args) {

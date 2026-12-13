@@ -40,6 +40,14 @@ export const NON_RECEIVING_WAREHOUSE_TYPES: readonly WarehouseType[] = [
   "SCRAP",
 ];
 
+/** Storage kinds that cannot back a POS checkout register. */
+export const NON_SELLABLE_POS_WAREHOUSE_TYPES: readonly WarehouseType[] = [
+  "TRANSIT",
+  "QUARANTINE",
+  "RETURNS",
+  "SCRAP",
+];
+
 export function formatWarehouseType(type: string | null | undefined): string {
   if (!type) return "—";
   return WAREHOUSE_TYPE_LABELS[type as WarehouseType] ?? type;
@@ -251,6 +259,19 @@ export const warehouseApi = api.injectEndpoints({
       ],
     }),
 
+    /** Assigns a branch-scoped warehouse as the default warehouse for its branch. */
+    setBranchDefaultWarehouse: build.mutation<Warehouse, number>({
+      query: (warehouseId) => ({
+        url: `/inventory/warehouses/${warehouseId}/branch-default`,
+        method: "POST",
+      }),
+      invalidatesTags: (_result, _error, warehouseId) => [
+        { type: "Warehouse", id: warehouseId },
+        "Warehouse",
+        "Branch",
+      ],
+    }),
+
     activateWarehouse: build.mutation<Warehouse, number>({
       query: (warehouseId) => ({
         url: `/inventory/warehouses/${warehouseId}/activate`,
@@ -286,6 +307,7 @@ export const {
   useUpdateWarehouseMutation,
   usePatchWarehouseMutation,
   useSetDefaultWarehouseMutation,
+  useSetBranchDefaultWarehouseMutation,
   useActivateWarehouseMutation,
   useDeactivateWarehouseMutation,
 } = warehouseApi;

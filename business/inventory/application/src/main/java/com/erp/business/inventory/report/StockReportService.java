@@ -5,6 +5,7 @@ import com.erp.business.inventory.domain.report.StockAgingView;
 import com.erp.business.inventory.domain.report.NegativeStockView;
 import com.erp.business.inventory.domain.report.StockValuationView;
 import com.erp.business.inventory.domain.report.StockOnHandView;
+import com.erp.business.inventory.report.dto.StockAlertDto;
 import com.erp.business.inventory.report.dto.StockCardResponse;
 import com.erp.business.inventory.report.dto.StockMovementSummaryResponse;
 import com.erp.business.inventory.report.dto.StockValuationResponse;
@@ -12,6 +13,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Read-only stock reporting queries.
@@ -84,4 +86,9 @@ public interface StockReportService {
      */
     Page<StockAgingView> aging(Long tenantId, Long companyId, Long warehouseId, long minDays,
                                Pageable pageable);
+
+    /**
+     * Low-stock and negative-stock alerts filtered by tenant, company, and branch.
+     */
+    List<StockAlertDto> findAlerts(Long tenantId, Long companyId, Long branchId);
 }

@@ -1,5 +1,6 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
+import { axiosInstance } from "./http-client";
 
 export interface AuditorBill {
   billNumber: string;
@@ -72,12 +73,11 @@ export const posAuditorApi = api.injectEndpoints({
       {
         queryFn: async ({ companyId, from, to }) => {
           try {
-            const response = await fetch(`/api/v1/pos/auditor/dossier?companyId=${companyId}${from ? `&from=${from}` : ``}${to ? `&to=${to}` : ``}`, {
-              headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+            const response = await axiosInstance.get("/api/v1/pos/auditor/dossier", {
+              params: { companyId, from, to },
+              responseType: "blob",
             });
-            if (!response.ok) return { error: { status: response.status, error: "Failed to download dossier" } as ApiError };
-            const blob = await response.blob();
-            return { data: blob };
+            return { data: response.data as Blob };
           } catch (error) {
             return { error: { error: String(error) } as ApiError };
           }

@@ -141,7 +141,7 @@ public class PosQuickItemServiceImpl implements PosQuickItemService {
     @RequiresPermission(PosQuickItemPermissions.POS_QUICK_ITEM_VIEW)
     public List<PosQuickItemResponse> loadGrid(Long tenantId, Long companyId, Long registerId) {
         return quickItemRepository.findGridForRegister(tenantId, companyId, registerId).stream()
-                .map(quickItemMapper::toResponse)
+                .map(this::toResponseWithResolvedPrice)
                 .toList();
     }
 
@@ -296,6 +296,32 @@ public class PosQuickItemServiceImpl implements PosQuickItemService {
         return quickItemRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new PosQuickItemNotFoundException(
                         "Quick item not found with ID: " + id));
+    }
+
+    /**
+     * Maps a tile to its read model, falling back to the catalogue's current
+     * selling price when the tile carries no price override. Without this a tile
+     * created without a {@code defaultPrice} renders with no price on the
+     * terminal even though the underlying item is priced.
+     */
+    private PosQuickItemResponse toResponseWithResolvedPrice(PosQuickItem quickItem) {
+        PosQuickItemResponse base = quickItemMapper.toResponse(quickItem);
+        BigDecimal effectivePrice = base.defaultPrice();
+        if (effectivePrice == null && base.itemId() != null) {
+            ItemService.ItemResponse item = itemService.findById(base.itemId()).orElse(null);
+            if (item != null) {
+                effectivePrice = item.getSellingPrice();
+            }
+        }
+        if (effectivePrice == null) {
+            return base;
+        }
+        return new PosQuickItemResponse(
+                base.id(), base.tenantId(), base.companyId(), base.registerId(),
+                base.itemId(), base.itemCode(), base.itemName(), base.uomCode(),
+                effectivePrice, base.gridRow(), base.gridCol(), base.displayColor(),
+                base.displayIcon(), base.sortOrder(), base.isActive(),
+                base.createdAt(), base.updatedAt(), base.version());
     }
 
     /**

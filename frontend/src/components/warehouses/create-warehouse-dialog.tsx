@@ -13,6 +13,7 @@ import {
 } from "@/services/warehouse.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useSelectedCompany } from "@/config/company-context";
+import { useAppSelector } from "@/store/hooks";
 
 import {
   Dialog,
@@ -95,6 +96,7 @@ export function CreateWarehouseDialog({
 }: CreateWarehouseDialogProps) {
   const [createWarehouse, { isLoading }] = useCreateWarehouseMutation();
   const selectedCompany = useSelectedCompany();
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
 
   const form = useForm<CreateWarehouseFormValues>({
     resolver: zodResolver(createWarehouseSchema),
@@ -108,13 +110,14 @@ export function CreateWarehouseDialog({
     },
   });
 
-  // Reset the form whenever the dialog closes so stale input does not leak into
-  // the next open cycle.
+  // Reset on close, and pre-fill active branch when opened
   useEffect(() => {
     if (!open) {
       form.reset();
+    } else if (activeBranchId != null) {
+      form.setValue("branchId", String(activeBranchId));
     }
-  }, [open, form]);
+  }, [open, activeBranchId, form]);
 
   const onSubmit = async (values: CreateWarehouseFormValues) => {
     if (!selectedCompany) {

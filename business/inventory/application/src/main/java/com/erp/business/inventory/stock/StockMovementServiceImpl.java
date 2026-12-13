@@ -3,9 +3,12 @@ package com.erp.business.inventory.stock;
 import com.erp.business.inventory.domain.Item;
 import com.erp.business.inventory.domain.StockBalance;
 import com.erp.business.inventory.domain.StockMovement;
+import com.erp.business.inventory.domain.Warehouse;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.business.inventory.domain.StockMovementType;
 import com.erp.business.inventory.domain.Unit;
-import com.erp.business.inventory.domain.Warehouse;
 import com.erp.business.inventory.infrastructure.persistence.ItemRepository;
 import com.erp.business.inventory.infrastructure.persistence.StockBalanceRepository;
 import com.erp.business.inventory.infrastructure.persistence.StockMovementRepository;
@@ -13,6 +16,7 @@ import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
 import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository;
 import com.erp.business.inventory.interfaces.stock.StockMovementLineRequest;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,6 +51,19 @@ public class StockMovementServiceImpl implements StockMovementService {
     private final WarehouseRepository warehouseRepository;
     private final ItemRepository itemRepository;
     private final UnitRepository unitRepository;
+
+    private BranchScopeGuard branchScopeGuard;
+    private BusinessContextAccessor businessContextAccessor;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBusinessContextAccessor(BusinessContextAccessor businessContextAccessor) {
+        this.businessContextAccessor = businessContextAccessor;
+    }
 
     @Override
     @Transactional
@@ -140,6 +157,9 @@ public class StockMovementServiceImpl implements StockMovementService {
      */
     private StockMovementBatchResult postBatch(Long tenantId, Long companyId,
                                           StockMovementType type, StockReceiptRequest request) {
+        for (var line : request.lines()) {
+            validateWarehouseAccess(tenantId, companyId, line.warehouseId(), request.sourceBranchId());
+        }
         List<StockMovement> existing = movementRepository
                 .findByTenantIdAndCompanyIdAndReferenceTypeAndReferenceIdAndMovementType(
                         tenantId, companyId, request.referenceType(), request.referenceId(), type);
@@ -166,7 +186,8 @@ public class StockMovementServiceImpl implements StockMovementService {
                     line.warehouseId(), line.itemId(), unitId, line.quantity(),
                     line.unitCost(), line.batchNumber(), line.expiryDate(),
                     request.referenceType(), request.referenceId(), request.referenceNumber(),
-                    when, request.postedBy(), request.notes()));
+                    when, request.postedBy(), request.notes(),
+                    request.sourceBranchId(), request.fiscalYearId()));
         }
         return new StockMovementBatchResult(posted, false);
     }
@@ -241,6 +262,7 @@ public class StockMovementServiceImpl implements StockMovementService {
     @Transactional(readOnly = true)
     public Page<StockMovement> listByWarehouse(Long tenantId, Long companyId,
                                                Long warehouseId, Pageable pageable) {
+        assertWarehouseInBranch(tenantId, companyId, warehouseId);
         return movementRepository.findByTenantIdAndCompanyIdAndWarehouseId(
                 tenantId, companyId, warehouseId, pageable);
     }
@@ -249,22 +271,26 @@ public class StockMovementServiceImpl implements StockMovementService {
     @Transactional(readOnly = true)
     public Page<StockMovement> listByItem(Long tenantId, Long companyId,
                                           Long itemId, Pageable pageable) {
-        return movementRepository.findByTenantIdAndCompanyIdAndItemId(
-                tenantId, companyId, itemId, pageable);
+        List<Long> warehouseIds = resolveWarehouseIds(tenantId, companyId);
+        return movementRepository.findByTenantIdAndCompanyIdAndItemIdAndWarehouseIdIn(
+                tenantId, companyId, itemId, warehouseIds, pageable);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<StockMovement> listByWarehouseAndItem(Long tenantId, Long companyId,
                                                       Long warehouseId, Long itemId, Pageable pageable) {
+        assertWarehouseInBranch(tenantId, companyId, warehouseId);
         return movementRepository.findByTenantIdAndCompanyIdAndWarehouseIdAndItemId(
                 tenantId, companyId, warehouseId, itemId, pageable);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<StockMovement> findByReference(String referenceType, Long referenceId) {
-        return movementRepository.findByReferenceTypeAndReferenceId(referenceType, referenceId);
+    public List<StockMovement> findByReference(Long tenantId, Long companyId, String referenceType, Long referenceId) {
+        List<Long> warehouseIds = resolveWarehouseIds(tenantId, companyId);
+        return movementRepository.findByTenantIdAndCompanyIdAndReferenceTypeAndReferenceIdAndWarehouseIdIn(
+                tenantId, companyId, referenceType, referenceId, warehouseIds);
     }
 
     @Override
@@ -312,6 +338,18 @@ public class StockMovementServiceImpl implements StockMovementService {
                                BigDecimal unitCost, String batchNumber, java.time.LocalDate expiryDate,
                                String referenceType, Long referenceId, String referenceNumber,
                                Instant movementDate, String postedBy, String notes) {
+        return post(tenantId, companyId, type, warehouseId, itemId, unitId, quantity,
+                unitCost, batchNumber, expiryDate, referenceType, referenceId, referenceNumber,
+                movementDate, postedBy, notes, null, null);
+    }
+
+    private StockMovement post(Long tenantId, Long companyId, StockMovementType type,
+                               Long warehouseId, Long itemId, Long unitId,
+                               BigDecimal quantity,
+                               BigDecimal unitCost, String batchNumber, java.time.LocalDate expiryDate,
+                               String referenceType, Long referenceId, String referenceNumber,
+                               Instant movementDate, String postedBy, String notes,
+                               Long sourceBranchId, Long fiscalYearId) {
 
         if (quantity == null || quantity.signum() == 0) {
             throw new IllegalArgumentException("Movement quantity must be non-zero");
@@ -319,6 +357,8 @@ public class StockMovementServiceImpl implements StockMovementService {
         if (type != StockMovementType.ADJUST && quantity.signum() < 0) {
             throw new IllegalArgumentException("Only ADJUST movements may carry a negative quantity");
         }
+
+        validateWarehouseAccess(tenantId, companyId, warehouseId, null);
 
         Warehouse warehouse = warehouseRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
@@ -350,12 +390,17 @@ public class StockMovementServiceImpl implements StockMovementService {
             }
         }
 
+        Long effectiveBranchId = sourceBranchId != null ? sourceBranchId : warehouse.getBranchId();
+        Long effectiveFiscalYearId = fiscalYearId != null
+                ? fiscalYearId
+                : (businessContextAccessor != null ? businessContextAccessor.findFiscalYearId() : null);
+
         StockMovement movement = StockMovement.create(
                 tenantId, companyId, type, warehouseId, itemId, unitId, quantity,
                 effectiveCost, batchNumber, expiryDate,
                 referenceType, referenceId, referenceNumber,
                 movementDate != null ? movementDate : Instant.now(),
-                postedBy, notes);
+                postedBy, notes, effectiveBranchId, effectiveFiscalYearId);
 
         StockMovement saved = movementRepository.save(movement);
         applyToBalance(tenantId, companyId, warehouseId, itemId, unitId, saved,
@@ -422,5 +467,57 @@ public class StockMovementServiceImpl implements StockMovementService {
 
         balance.applyMovement(movement);
         balanceRepository.save(balance);
+    }
+
+
+    private void validateWarehouseAccess(Long tenantId, Long companyId, Long warehouseId, Long sourceBranchId) {
+        if (warehouseId == null || warehouseRepository == null) {
+            return;
+        }
+        Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
+                .orElseThrow(() -> new UnauthorizedBranchAccessException(
+                        "Warehouse " + warehouseId + " does not belong to this company"));
+
+        if (branchScopeGuard != null) {
+            if (sourceBranchId != null) {
+                branchScopeGuard.assertWarehouseWriteAccess(warehouse.getBranchId(), sourceBranchId);
+            } else {
+                branchScopeGuard.verifyBranchOwnership(tenantId, companyId, warehouse.getBranchId());
+            }
+        }
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when none is selected.
+     */
+    private Long requireReadBranch() {
+        Long branchId = com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
+    }
+
+    /**
+     * Resolves the set of warehouse ids visible to the selected branch (the branch's
+     * own warehouses plus company-wide warehouses with no branch).
+     */
+    private List<Long> resolveWarehouseIds(Long tenantId, Long companyId) {
+        Long branchId = requireReadBranch();
+        return warehouseRepository
+                .findWarehouseIdsByTenantIdAndCompanyIdAndBranchIdOrBranchIdIsNull(tenantId, companyId, branchId);
+    }
+
+    /**
+     * Ensures the given warehouse is visible to the selected branch.
+     */
+    private void assertWarehouseInBranch(Long tenantId, Long companyId, Long warehouseId) {
+        Long branchId = requireReadBranch();
+        Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
+                .orElseThrow(() -> new UnauthorizedBranchAccessException(
+                        "Warehouse " + warehouseId + " does not belong to company " + companyId));
+        if (branchScopeGuard != null) {
+            branchScopeGuard.assertWarehouseBranchAccess(warehouse.getBranchId(), branchId);
+        }
     }
 }

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -24,6 +25,11 @@ public class VatReturnServiceImpl implements VatReturnService {
 
     @Override
     public VatReturnResponse compute(Long tenantId, Long companyId, Long fiscalYearId, int nepaliMonth) {
+        return compute(tenantId, companyId, fiscalYearId, nepaliMonth, null);
+    }
+
+    @Override
+    public VatReturnResponse compute(Long tenantId, Long companyId, Long fiscalYearId, int nepaliMonth, Long branchId) {
         BigDecimal totalSales = BigDecimal.ZERO;
         BigDecimal taxExemptSales = BigDecimal.ZERO;
         BigDecimal zeroRatedExports = BigDecimal.ZERO;
@@ -31,10 +37,18 @@ public class VatReturnServiceImpl implements VatReturnService {
         BigDecimal outputVat = BigDecimal.ZERO;
         BigDecimal lessSalesReturnVat = BigDecimal.ZERO;
 
-        List<Map<String, Object>> sales = jdbc.queryForList(
+        StringBuilder salesSql = new StringBuilder(
                 "SELECT total_amount, taxable_amount, exempt_amount, zero_rated_amount, vat_amount, invoice_date, status " +
-                        "FROM sales_invoices WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?",
-                tenantId, companyId, fiscalYearId);
+                        "FROM sales_invoices WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?");
+        List<Object> salesParams = new ArrayList<>();
+        salesParams.add(tenantId);
+        salesParams.add(companyId);
+        salesParams.add(fiscalYearId);
+        if (branchId != null) {
+            salesSql.append(" AND branch_id = ?");
+            salesParams.add(branchId);
+        }
+        List<Map<String, Object>> sales = jdbc.queryForList(salesSql.toString(), salesParams.toArray());
         for (Map<String, Object> r : sales) {
             String status = str(r.get("status"));
             if ("CANCELLED".equalsIgnoreCase(status)) continue;
@@ -52,12 +66,19 @@ public class VatReturnServiceImpl implements VatReturnService {
 
         // Incorporate retail POS transactions that were not converted to wholesale B2B invoices
         try {
-            List<Map<String, Object>> posSales = jdbc.queryForList(
+            StringBuilder posSql = new StringBuilder(
                     "SELECT pt.total_amount, pt.taxable_amount, pt.exempt_amount, pt.zero_rated_amount, pt.vat_amount, pt.transaction_date, pt.status " +
                             "FROM pos_transactions pt " +
                             "WHERE pt.tenant_id = ? AND pt.company_id = ? AND pt.status = 'COMPLETED' " +
-                            "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id)",
-                    tenantId, companyId);
+                            "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id)");
+            List<Object> posParams = new ArrayList<>();
+            posParams.add(tenantId);
+            posParams.add(companyId);
+            if (branchId != null) {
+                posSql.append(" AND pt.branch_id = ?");
+                posParams.add(branchId);
+            }
+            List<Map<String, Object>> posSales = jdbc.queryForList(posSql.toString(), posParams.toArray());
             for (Map<String, Object> r : posSales) {
                 LocalDate d = toLocalDate(r.get("transaction_date"));
                 if (d == null) continue;
@@ -74,9 +95,17 @@ public class VatReturnServiceImpl implements VatReturnService {
             // Allows standalone operation when pos_transactions is not queried
         }
 
-        List<Map<String, Object>> sreturns = jdbc.queryForList(
-                "SELECT vat_amount, return_date FROM sales_returns WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?",
-                tenantId, companyId, fiscalYearId);
+        StringBuilder srSql = new StringBuilder(
+                "SELECT vat_amount, return_date FROM sales_returns WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?");
+        List<Object> srParams = new ArrayList<>();
+        srParams.add(tenantId);
+        srParams.add(companyId);
+        srParams.add(fiscalYearId);
+        if (branchId != null) {
+            srSql.append(" AND branch_id = ?");
+            srParams.add(branchId);
+        }
+        List<Map<String, Object>> sreturns = jdbc.queryForList(srSql.toString(), srParams.toArray());
         for (Map<String, Object> r : sreturns) {
             LocalDate d = toLocalDate(r.get("return_date"));
             if (d == null) continue;
@@ -96,10 +125,18 @@ public class VatReturnServiceImpl implements VatReturnService {
         BigDecimal totalEligibleInputVat = BigDecimal.ZERO;
         BigDecimal lessPurchaseReturnVat = BigDecimal.ZERO;
 
-        List<Map<String, Object>> purchases = jdbc.queryForList(
+        StringBuilder purSql = new StringBuilder(
                 "SELECT total_amount, subtotal_amount, tax_amount, invoice_date, status FROM purchase_invoices " +
-                        "WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?",
-                tenantId, companyId, fiscalYearId);
+                        "WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?");
+        List<Object> purParams = new ArrayList<>();
+        purParams.add(tenantId);
+        purParams.add(companyId);
+        purParams.add(fiscalYearId);
+        if (branchId != null) {
+            purSql.append(" AND branch_id = ?");
+            purParams.add(branchId);
+        }
+        List<Map<String, Object>> purchases = jdbc.queryForList(purSql.toString(), purParams.toArray());
         for (Map<String, Object> r : purchases) {
             String status = str(r.get("status"));
             if ("CANCELLED".equalsIgnoreCase(status)) continue;
@@ -117,9 +154,17 @@ public class VatReturnServiceImpl implements VatReturnService {
         }
 
         try {
-            List<Map<String, Object>> pret = jdbc.queryForList(
-                    "SELECT tax_amount, return_date FROM purchase_returns WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?",
-                    tenantId, companyId, fiscalYearId);
+            StringBuilder pretSql = new StringBuilder(
+                    "SELECT tax_amount, return_date FROM purchase_returns WHERE tenant_id = ? AND company_id = ? AND status = 'POSTED' AND (fiscal_year_id = ? OR fiscal_year_id IS NULL)");
+            List<Object> pretParams = new ArrayList<>();
+            pretParams.add(tenantId);
+            pretParams.add(companyId);
+            pretParams.add(fiscalYearId);
+            if (branchId != null) {
+                pretSql.append(" AND (branch_id IS NULL OR branch_id = ?)");
+                pretParams.add(branchId);
+            }
+            List<Map<String, Object>> pret = jdbc.queryForList(pretSql.toString(), pretParams.toArray());
             for (Map<String, Object> r : pret) {
                 LocalDate d = toLocalDate(r.get("return_date"));
                 if (d == null) continue;

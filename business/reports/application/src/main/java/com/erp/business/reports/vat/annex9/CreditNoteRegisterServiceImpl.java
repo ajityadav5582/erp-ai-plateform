@@ -35,6 +35,11 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
 
     @Override
     public Annex9CreditNoteResponse generateReport(Long tenantId, Long companyId, Long fiscalYearId, Integer nepaliMonth) {
+        return generateReport(tenantId, companyId, fiscalYearId, nepaliMonth, null);
+    }
+
+    @Override
+    public Annex9CreditNoteResponse generateReport(Long tenantId, Long companyId, Long fiscalYearId, Integer nepaliMonth, Long branchId) {
         String companyName = "Company";
         String companyPan = "—";
         try {
@@ -79,6 +84,11 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
         if (fiscalYearId != null) {
             sql.append(" AND sr.fiscal_year_id = ?");
             params.add(fiscalYearId);
+        }
+
+        if (branchId != null) {
+            sql.append(" AND sr.branch_id = ?");
+            params.add(branchId);
         }
 
         sql.append(" ORDER BY sr.return_date ASC, sr.id ASC, srl.line_number ASC");
@@ -188,6 +198,11 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
             if (fiscalYearId != null) {
                 posSql.append(" AND pt.fiscal_year_id = ?");
                 posParams.add(fiscalYearId);
+            }
+
+            if (branchId != null) {
+                posSql.append(" AND pt.branch_id = ?");
+                posParams.add(branchId);
             }
 
             posSql.append(" ORDER BY pt.transaction_date ASC, pt.id ASC");

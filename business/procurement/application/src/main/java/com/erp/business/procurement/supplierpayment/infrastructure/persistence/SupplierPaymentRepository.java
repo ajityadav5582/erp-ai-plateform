@@ -46,12 +46,24 @@ public interface SupplierPaymentRepository extends JpaRepository<SupplierPayment
          + "AND p.companyId = :companyId")
     Page<SupplierPayment> findInScope(Long tenantId, Long companyId, Pageable pageable);
 
+    @Query("SELECT p FROM SupplierPayment p WHERE p.tenantId = :tenantId "
+         + "AND p.companyId = :companyId "
+         + "AND (p.branchId IS NULL OR p.branchId = :branchId)")
+    Page<SupplierPayment> findInScopeByBranchOrNull(Long tenantId, Long companyId, Long branchId, Pageable pageable);
+
     /** The payments made against one invoice, whether directly or via multi-invoice allocation. */
     @Query("SELECT DISTINCT p FROM SupplierPayment p LEFT JOIN p.allocations a "
          + "WHERE p.tenantId = :tenantId AND p.companyId = :companyId "
          + "AND (p.purchaseInvoiceId = :invoiceId OR a.purchaseInvoiceId = :invoiceId)")
     Page<SupplierPayment> findByInvoice(Long tenantId, Long companyId, Long invoiceId,
                                         Pageable pageable);
+
+    @Query("SELECT DISTINCT p FROM SupplierPayment p LEFT JOIN p.allocations a "
+         + "WHERE p.tenantId = :tenantId AND p.companyId = :companyId "
+         + "AND (p.purchaseInvoiceId = :invoiceId OR a.purchaseInvoiceId = :invoiceId) "
+         + "AND (p.branchId IS NULL OR p.branchId = :branchId)")
+    Page<SupplierPayment> findByInvoiceAndBranchOrNull(Long tenantId, Long companyId, Long invoiceId,
+                                        Long branchId, Pageable pageable);
 
     /**
      * Payments with unallocated funds (advance credits) available for a supplier.
@@ -64,6 +76,18 @@ public interface SupplierPaymentRepository extends JpaRepository<SupplierPayment
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
             @Param("supplierId") Long supplierId);
+
+    @Query("SELECT p FROM SupplierPayment p WHERE p.tenantId = :tenantId "
+         + "AND p.companyId = :companyId AND p.supplierId = :supplierId "
+         + "AND p.status = com.erp.business.procurement.supplierpayment.domain.SupplierPaymentStatus.POSTED "
+         + "AND p.unallocatedAmount > 0 "
+         + "AND (p.branchId IS NULL OR p.branchId = :branchId) "
+         + "ORDER BY p.paymentDate ASC, p.id ASC")
+    java.util.List<SupplierPayment> findAvailableAdvancesByBranchOrNull(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("supplierId") Long supplierId,
+            @Param("branchId") Long branchId);
 
     java.util.List<SupplierPayment> findByTenantIdAndCompanyIdAndSupplierId(
             Long tenantId, Long companyId, Long supplierId);

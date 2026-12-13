@@ -1,5 +1,7 @@
 package com.erp.business.procurement.purchaserequisition.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -65,7 +67,13 @@ import java.util.Objects;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class PurchaseRequisitionApprovalPolicy extends TenantScopedEntity<Long> {
+public class PurchaseRequisitionApprovalPolicy extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_OPTIONAL;
+    }
+
 
     private static final long serialVersionUID = 1L;
 

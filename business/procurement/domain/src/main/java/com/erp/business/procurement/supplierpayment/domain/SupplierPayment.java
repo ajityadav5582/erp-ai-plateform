@@ -1,5 +1,7 @@
 package com.erp.business.procurement.supplierpayment.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoice;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.CascadeType;
@@ -64,7 +66,13 @@ import java.util.List;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class SupplierPayment extends TenantScopedEntity<Long> {
+public class SupplierPayment extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 
@@ -153,6 +161,12 @@ public class SupplierPayment extends TenantScopedEntity<Long> {
 
     @Column(name = "cancellation_reason", length = 500)
     private String cancellationReason;
+
+    public void assignFiscalYear(Long fiscalYearId) {
+        if (fiscalYearId != null) {
+            this.fiscalYearId = fiscalYearId;
+        }
+    }
 
     /**
      * Adds an allocation to this payment.

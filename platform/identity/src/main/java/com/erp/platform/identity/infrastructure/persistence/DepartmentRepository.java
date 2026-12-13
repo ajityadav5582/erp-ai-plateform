@@ -82,6 +82,16 @@ public interface DepartmentRepository extends JpaRepository<Department, Long> {
     List<Department> findByTenantIdAndBranchId(Long tenantId, Long branchId);
 
     /**
+     * Finds all departments for a specific tenant and branch, paginated.
+     *
+     * @param tenantId the tenant ID
+     * @param branchId the branch ID
+     * @param pageable the pagination parameters
+     * @return a page of departments for the branch in the tenant
+     */
+    Page<Department> findByTenantIdAndBranchId(Long tenantId, Long branchId, Pageable pageable);
+
+    /**
      * Finds all active departments for a specific branch in a tenant.
      *
      * <p>Used for operational queries and dropdown selections.

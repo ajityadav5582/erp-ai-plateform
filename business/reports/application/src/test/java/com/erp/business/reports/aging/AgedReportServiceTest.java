@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -113,6 +114,22 @@ class AgedReportServiceTest {
         assertEquals(0, response.grandTotalOutstanding().compareTo(new BigDecimal("40000.00")));
         assertEquals(1, response.suppliers().size());
         assertEquals("Everest Cement", response.suppliers().get(0).supplierName());
+    }
+
+    @Test
+    @DisplayName("generateAgedReceivables with branchId applies a branch_id filter")
+    void generateAgedReceivables_branchFiltered() {
+        Map<String, Object> comp = new HashMap<>();
+        comp.put("company_name", "Himalayan Tech Pvt Ltd");
+        comp.put("pan_number", "600123456");
+        when(jdbc.queryForList(contains("FROM companies"), eq(companyId), eq(tenantId)))
+                .thenReturn(List.of(comp));
+        when(jdbc.queryForList(contains("branch_id"), any(Object[].class)))
+                .thenReturn(new ArrayList<>());
+
+        agedReportService.generateAgedReceivables(tenantId, companyId, asOfDate, 7L);
+
+        verify(jdbc).queryForList(contains("branch_id"), any(Object[].class));
     }
 
     private Map<String, Object> createInvoiceRow(Long id, String invoiceNo, String invoiceDate, String dueDate,

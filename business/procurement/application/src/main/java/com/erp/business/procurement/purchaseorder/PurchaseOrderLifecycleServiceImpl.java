@@ -5,6 +5,10 @@ import com.erp.business.procurement.purchaseorder.domain.PurchaseOrderStatus;
 import com.erp.business.procurement.purchaseorder.dto.PurchaseOrderDecisionRequest;
 import com.erp.business.procurement.purchaseorder.dto.PurchaseOrderResponse;
 import com.erp.business.procurement.purchaseorder.infrastructure.persistence.PurchaseOrderRepository;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.business.procurement.shared.security.PurchaseOrderPermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.exception.ValidationException;
@@ -35,6 +39,13 @@ public class PurchaseOrderLifecycleServiceImpl implements PurchaseOrderLifecycle
 
     private final PurchaseOrderRepository orderRepository;
     private final PurchaseOrderAssembler assembler;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
 
     @Override
     @Transactional
@@ -92,6 +103,16 @@ public class PurchaseOrderLifecycleServiceImpl implements PurchaseOrderLifecycle
                 .findByIdForUpdate(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Purchase order " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && order.getBranchId() != null
+                && !selectedBranch.equals(order.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase order " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && order.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(order.getBranchId());
+        }
 
         try {
             order.transitionTo(target, actor, request == null ? null : request.reason());

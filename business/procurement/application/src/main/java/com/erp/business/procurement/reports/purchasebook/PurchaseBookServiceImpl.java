@@ -5,6 +5,9 @@ import com.erp.business.procurement.purchaseinvoice.infrastructure.persistence.P
 import com.erp.business.procurement.purchaseinvoice.infrastructure.persistence.PurchaseInvoiceRepository;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -25,6 +28,13 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
     private final PurchaseInvoiceRepository repository;
     private final PurchaseInvoiceLineRepository lineRepository;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     public PurchaseBookServiceImpl(PurchaseInvoiceRepository repository,
                                   PurchaseInvoiceLineRepository lineRepository) {
         this.repository = repository;
@@ -37,7 +47,12 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
                                                Pageable pageable) {
         LocalDate from = toAd(startDateNp);
         LocalDate to = toAd(endDateNp);
-        Page<Object[]> page = repository.findPurchaseBook(tenantId, companyId, fiscalYearId, supplierId, from, to, pageable);
+        Long selectedBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
+        Page<Object[]> page = selectedBranch != null
+                ? repository.findPurchaseBookByBranch(tenantId, companyId, fiscalYearId, supplierId, from, to, selectedBranch, pageable)
+                : repository.findPurchaseBook(tenantId, companyId, fiscalYearId, supplierId, from, to, pageable);
 
         // Collect invoice IDs for grouped line aggregation (avoids N+1)
         List<Long> invoiceIds = new ArrayList<>();

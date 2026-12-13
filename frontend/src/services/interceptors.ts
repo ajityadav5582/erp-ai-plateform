@@ -35,7 +35,7 @@ interface AuthRequestConfig extends InternalAxiosRequestConfig {
  */
 export function setupInterceptors(): void {
   axiosInstance.interceptors.request.use(
-    (config: InternalAxiosRequestConfig) => {
+    async (config: InternalAxiosRequestConfig) => {
       const token = getAccessToken();
       if (token && config.headers) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -45,12 +45,45 @@ export function setupInterceptors(): void {
       // company and fiscal year from these headers instead of query params.
       const selection = readActiveFiscalSelection();
       if (selection && config.headers) {
-        if (selection.companyId) {
+        if (typeof selection.companyId === "number" && Number.isInteger(selection.companyId) && selection.companyId > 0) {
           config.headers["X-Company-Id"] = String(selection.companyId);
         }
-        if (selection.fiscalYearId) {
+        if (typeof selection.fiscalYearId === "number" && Number.isInteger(selection.fiscalYearId) && selection.fiscalYearId > 0) {
           config.headers["X-Fiscal-Year-Id"] = String(selection.fiscalYearId);
         }
+      }
+
+      // Branch scope: use the Redux branch slice as the single source of truth.
+      // The slice persists its selection to localStorage, so reading it through
+      // the store keeps the interceptor consistent with the app shell.
+      try {
+        const { store } = await import("@/store");
+        const { clearBranchSelection } = await import("@/store/slices/branch.slice");
+        const branchState = (store.getState() as { branch?: {
+          activeBranchId: number | null;
+          availableBranches: { id: number }[];
+          loaded: boolean;
+        } }).branch;
+        const branchId = branchState?.activeBranchId ?? null;
+        if (
+          typeof branchId === "number" &&
+          Number.isInteger(branchId) &&
+          branchId > 0 &&
+          config.headers
+        ) {
+          const available = branchState?.availableBranches ?? [];
+          const isStale =
+            branchState?.loaded === true &&
+            available.length > 0 &&
+            !available.some((branch) => branch.id === branchId);
+          if (isStale) {
+            store.dispatch(clearBranchSelection());
+          } else {
+            config.headers["X-Branch-Id"] = String(branchId);
+          }
+        }
+      } catch {
+        // Never block a request because branch state could not be read.
       }
 
       return config;

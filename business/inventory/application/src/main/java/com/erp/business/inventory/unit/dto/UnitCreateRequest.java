@@ -8,6 +8,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
+
 /**
  * Payload for creating a unit.
  *
@@ -35,13 +37,20 @@ public record UnitCreateRequest(
         String code,
 
         @NotNull(message = "Unit dimension is required")
-        UnitDimension dimension,
+        com.erp.business.inventory.domain.UnitDimension dimension,
 
         @Size(max = 16, message = "Unit symbol must not exceed 16 characters")
         String symbol,
 
         @Min(value = 0, message = "Decimal scale cannot be negative")
         @Max(value = 6, message = "Decimal scale must not exceed 6 digits")
-        Integer decimalScale
+        Integer decimalScale,
+
+        // Base unit conversion (optional)
+        Long baseUnitId,
+
+        BigDecimal conversionFactor,
+
+        Boolean isBaseUnit
 ) {
 }

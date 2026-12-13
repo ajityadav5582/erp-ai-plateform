@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import {
   useGetUsersQuery,
-  useGetUserQuery,
   useActivateUserMutation,
   useDeactivateUserMutation,
   type UserListResponse,
@@ -107,10 +106,6 @@ export default function UsersPage() {
   });
 
   // Fetch full user for edit modal
-  const { data: userToEdit } = useGetUserQuery(selectedUserIdForEdit ?? 0, {
-    skip: !selectedUserIdForEdit,
-  });
-
   const [activateUser] = useActivateUserMutation();
   const [deactivateUser] = useDeactivateUserMutation();
 
@@ -447,7 +442,7 @@ export default function UsersPage() {
       <CreateUserDialog open={isCreateOpen} onOpenChange={setIsCreateOpen} />
 
       <EditUserDialog
-        user={userToEdit ?? null}
+        userId={selectedUserIdForEdit}
         open={!!selectedUserIdForEdit}
         onOpenChange={(open) => {
           if (!open) setSelectedUserIdForEdit(null);

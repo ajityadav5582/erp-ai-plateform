@@ -6,6 +6,9 @@ import { z } from "zod";
 import { Loader2, Building2, MapPin, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { useCreateBranchMutation } from "@/services/branch.service";
+import { useAppDispatch } from "@/store/hooks";
+import { fetchMyBranches } from "@/store/slices/branch.slice";
+import { useSelectedCompany } from "@/config/company-context";
 import {
   useGetProvincesQuery,
   useGetDistrictsByProvinceQuery,
@@ -72,6 +75,8 @@ interface CreateBranchDialogProps {
 
 export function CreateBranchDialog({ open, onOpenChange }: CreateBranchDialogProps) {
   const [createBranch, { isLoading }] = useCreateBranchMutation();
+  const dispatch = useAppDispatch();
+  const selectedCompany = useSelectedCompany();
 
   const form = useForm<CreateBranchFormValues>({
     resolver: zodResolver(createBranchSchema),
@@ -114,6 +119,7 @@ export function CreateBranchDialog({ open, onOpenChange }: CreateBranchDialogPro
       };
 
       const result = await createBranch(payload).unwrap();
+      void dispatch(fetchMyBranches(selectedCompany?.id));
       toast.success(`Branch "${result.branchName}" created successfully!`, {
         description: `Code: ${result.branchCode}`,
       });

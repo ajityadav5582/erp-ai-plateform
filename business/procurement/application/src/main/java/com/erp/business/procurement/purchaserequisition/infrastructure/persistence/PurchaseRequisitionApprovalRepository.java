@@ -61,6 +61,21 @@ public interface PurchaseRequisitionApprovalRepository
             @Param("approverId") Long approverId,
             @Param("roleNames") List<String> roleNames);
 
+    @Query("SELECT a FROM PurchaseRequisitionApproval a " +
+           "JOIN FETCH a.requisition " +
+           "WHERE a.tenantId = :tenantId " +
+           "AND a.companyId = :companyId " +
+           "AND a.action = com.erp.business.procurement.purchaserequisition.domain.ApprovalAction.PENDING " +
+           "AND (a.approverId = :approverId OR a.approverRole IN :roleNames) " +
+           "AND (a.requisition.branchId IS NULL OR a.requisition.branchId = :branchId) " +
+           "ORDER BY a.requisition.submittedAt ASC, a.sequenceNo ASC")
+    List<PurchaseRequisitionApproval> findActionableStepsForBranchOrNull(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("approverId") Long approverId,
+            @Param("roleNames") List<String> roleNames,
+            @Param("branchId") Long branchId);
+
     /**
      * The single step an approver may act on: lowest sequence still pending.
      */

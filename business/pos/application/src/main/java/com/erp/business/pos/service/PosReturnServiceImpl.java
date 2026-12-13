@@ -7,16 +7,23 @@ import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
 import com.erp.business.pos.domain.PosTransaction;
 import com.erp.business.pos.domain.PosTransactionLine;
 import com.erp.business.pos.domain.PosTransactionStatus;
+import com.erp.business.pos.domain.PosVatType;
 import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
 import com.erpai.integration.ird.outbox.service.IrdOutboxService;
 import com.erpai.integration.ird.port.FiscalCreditNoteCommand;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,6 +37,20 @@ public class PosReturnServiceImpl implements PosReturnService {
     private final com.erp.business.pos.service.sequence.FiscalSequenceService fiscalSequenceService;
     private final StockMovementService stockMovementService;
     private final ItemService itemService;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.erp.business.pos.transaction.PosStockDeductionService posStockDeductionService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
+    public void setPosStockDeductionService(com.erp.business.pos.transaction.PosStockDeductionService posStockDeductionService) {
+        this.posStockDeductionService = posStockDeductionService;
+    }
 
     public PosReturnServiceImpl(PosTransactionRepository transactionRepository,
                                IrdOutboxService irdOutboxService,
@@ -58,47 +79,228 @@ public class PosReturnServiceImpl implements PosReturnService {
         PosTransaction original = transactionRepository.findById(originalTransactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Original transaction not found: " + originalTransactionId));
 
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && original.getBranchId() != null
+                && !selectedBranch.equals(original.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Transaction " + originalTransactionId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && original.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(original.getBranchId());
+        }
+
         if (original.getStatus() == PosTransactionStatus.VOIDED || original.getStatus() == PosTransactionStatus.CREDIT_NOTE) {
             throw new IllegalStateException("Transaction " + original.getTransactionNumber()
                     + " cannot be returned because it is in status: " + original.getStatus());
         }
 
-        List<PosTransactionLine> creditLines = new ArrayList<>();
-        int lineNo = 1;
-        for (PosTransactionLine originalLine : original.getLines()) {
-            PosTransactionLine creditLine = PosTransactionLine.builder()
-                    .lineNumber(lineNo++)
-                    .itemId(originalLine.getItemId())
-                    .itemCode(originalLine.getItemCode())
-                    .itemName(originalLine.getItemName())
-                    .barcode(originalLine.getBarcode())
-                    .uomCode(originalLine.getUomCode())
-                    .quantity(originalLine.getQuantity().negate())
-                    .unitPrice(originalLine.getUnitPrice())
-                    .build();
-            creditLines.add(creditLine);
-        }
-
         String creditNoteNumber = fiscalSequenceService.nextNumber(
                 original.getTenantId(), original.getCompanyId(), null, "CREDIT_NOTE", "CN-83/84-");
 
+        LocalDate returnDate = LocalDate.now();
+        String returnDateNp = NepaliDateConverter.format(returnDate);
+        String reason = (dto.reason() != null && !dto.reason().isBlank())
+                ? dto.reason().trim()
+                : "Customer Counter Return";
+
+        boolean isPartialReturn = false;
+        BigDecimal creditSubtotal = original.getSubtotalAmount() != null ? original.getSubtotalAmount().abs() : BigDecimal.ZERO;
+        BigDecimal creditDiscount = original.getDiscountAmount() != null ? original.getDiscountAmount().abs() : BigDecimal.ZERO;
+        BigDecimal creditTaxable = original.getTaxableAmount() != null ? original.getTaxableAmount().abs() : BigDecimal.ZERO;
+        BigDecimal creditExempt = original.getExemptAmount() != null ? original.getExemptAmount().abs() : BigDecimal.ZERO;
+        BigDecimal creditZeroRated = original.getZeroRatedAmount() != null ? original.getZeroRatedAmount().abs() : BigDecimal.ZERO;
+        BigDecimal creditVat = original.getVatAmount() != null ? original.getVatAmount().abs() : BigDecimal.ZERO;
+        BigDecimal creditTotal = original.getTotalAmount() != null ? original.getTotalAmount().abs() : BigDecimal.ZERO;
+
+        List<PosTransactionLine> pendingCreditLines = new ArrayList<>();
+        int lineNo = 1;
+        if (dto.lines() != null && !dto.lines().isEmpty()) {
+            java.util.Map<Long, BigDecimal> requestedByItem = new java.util.LinkedHashMap<>();
+            for (ReturnRequestDto.ReturnLineRequest reqLine : dto.lines()) {
+                if (reqLine.itemId() != null && reqLine.quantity() != null && reqLine.quantity().signum() > 0) {
+                    requestedByItem.merge(reqLine.itemId(), reqLine.quantity(), BigDecimal::add);
+                }
+            }
+            BigDecimal partialSub = BigDecimal.ZERO;
+            BigDecimal partialTaxable = BigDecimal.ZERO;
+            BigDecimal partialExempt = BigDecimal.ZERO;
+            BigDecimal partialZeroRated = BigDecimal.ZERO;
+            BigDecimal partialVat = BigDecimal.ZERO;
+            BigDecimal partialTotal = BigDecimal.ZERO;
+
+            for (PosTransactionLine originalLine : original.getLines()) {
+                BigDecimal origQty = originalLine.getQuantity() != null
+                        ? originalLine.getQuantity().abs()
+                        : BigDecimal.ONE;
+                BigDecimal reqQty = requestedByItem.get(originalLine.getItemId());
+                if (reqQty == null || reqQty.signum() <= 0) {
+                    isPartialReturn = true;
+                    continue;
+                }
+                BigDecimal returnQty = reqQty.min(origQty);
+                if (returnQty.compareTo(origQty) < 0) {
+                    isPartialReturn = true;
+                }
+                BigDecimal unitPrice = originalLine.getUnitPrice() != null
+                        ? originalLine.getUnitPrice().abs()
+                        : BigDecimal.ZERO;
+                BigDecimal discPct = originalLine.getDiscountPercentage() != null
+                        ? originalLine.getDiscountPercentage()
+                        : BigDecimal.ZERO;
+                BigDecimal ratio = origQty.signum() > 0
+                        ? returnQty.divide(origQty, 8, java.math.RoundingMode.HALF_UP)
+                        : BigDecimal.ONE;
+                BigDecimal lineAmt = originalLine.getLineAmount() != null
+                        ? originalLine.getLineAmount().abs().multiply(ratio).setScale(4, java.math.RoundingMode.HALF_UP)
+                        : returnQty.multiply(unitPrice).setScale(4, java.math.RoundingMode.HALF_UP);
+                partialSub = partialSub.add(lineAmt);
+                PosVatType vatType = originalLine.getVatType() != null ? originalLine.getVatType() : PosVatType.TAXABLE;
+                BigDecimal vatRate = originalLine.getVatRate() != null ? originalLine.getVatRate() : BigDecimal.ZERO;
+                if (vatType == PosVatType.TAXABLE) {
+                    partialTaxable = partialTaxable.add(lineAmt);
+                    BigDecimal lineVat = lineAmt.multiply(vatRate)
+                            .divide(new BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP);
+                    partialVat = partialVat.add(lineVat);
+                    partialTotal = partialTotal.add(lineAmt).add(lineVat);
+                } else if (vatType == PosVatType.EXEMPT) {
+                    partialExempt = partialExempt.add(lineAmt);
+                    partialTotal = partialTotal.add(lineAmt);
+                } else {
+                    partialZeroRated = partialZeroRated.add(lineAmt);
+                    partialTotal = partialTotal.add(lineAmt);
+                }
+
+                PosTransactionLine creditLine = PosTransactionLine.builder()
+                        .posTransactionId(0L)
+                        .lineNumber(lineNo++)
+                        .itemId(originalLine.getItemId())
+                        .itemCode(originalLine.getItemCode())
+                        .itemName(originalLine.getItemName())
+                        .barcode(originalLine.getBarcode())
+                        .uomCode(originalLine.getUomCode())
+                        .quantity(returnQty)
+                        .unitPrice(unitPrice)
+                        .discountPercentage(discPct)
+                        .lineAmount(lineAmt)
+                        .vatType(vatType)
+                        .vatRate(vatRate)
+                        .description(originalLine.getDescription())
+                        .build();
+                creditLine.assignScope(original.getTenantId(), original.getCompanyId());
+                pendingCreditLines.add(creditLine);
+            }
+            if (isPartialReturn) {
+                creditSubtotal = partialSub;
+                creditDiscount = BigDecimal.ZERO;
+                creditTaxable = partialTaxable;
+                creditExempt = partialExempt;
+                creditZeroRated = partialZeroRated;
+                creditVat = partialVat;
+                creditTotal = partialTotal;
+            }
+        } else {
+            for (PosTransactionLine originalLine : original.getLines()) {
+                BigDecimal absQty = originalLine.getQuantity() != null
+                        ? originalLine.getQuantity().abs()
+                        : BigDecimal.ONE;
+                BigDecimal unitPrice = originalLine.getUnitPrice() != null
+                        ? originalLine.getUnitPrice().abs()
+                        : BigDecimal.ZERO;
+                BigDecimal discPct = originalLine.getDiscountPercentage() != null
+                        ? originalLine.getDiscountPercentage()
+                        : BigDecimal.ZERO;
+                BigDecimal lineAmt = originalLine.getLineAmount() != null
+                        ? originalLine.getLineAmount().abs()
+                        : absQty.multiply(unitPrice);
+                PosTransactionLine creditLine = PosTransactionLine.builder()
+                        .posTransactionId(0L)
+                        .lineNumber(lineNo++)
+                        .itemId(originalLine.getItemId())
+                        .itemCode(originalLine.getItemCode())
+                        .itemName(originalLine.getItemName())
+                        .barcode(originalLine.getBarcode())
+                        .uomCode(originalLine.getUomCode())
+                        .quantity(absQty)
+                        .unitPrice(unitPrice)
+                        .discountPercentage(discPct)
+                        .lineAmount(lineAmt)
+                        .vatType(originalLine.getVatType() != null ? originalLine.getVatType() : PosVatType.TAXABLE)
+                        .vatRate(originalLine.getVatRate() != null ? originalLine.getVatRate() : BigDecimal.ZERO)
+                        .description(originalLine.getDescription())
+                        .build();
+                creditLine.assignScope(original.getTenantId(), original.getCompanyId());
+                pendingCreditLines.add(creditLine);
+            }
+        }
+
         PosTransaction creditNote = PosTransaction.builder()
                 .transactionNumber(creditNoteNumber)
-                .customerName(original.getCustomerName())
+                .sessionId(original.getSessionId() != null ? original.getSessionId() : 0L)
+                .registerId(original.getRegisterId() != null ? original.getRegisterId() : 0L)
+                .fiscalYearId(original.getFiscalYearId())
+                .branchId(original.getBranchId())
+                .transactionDate(returnDate)
+                .transactionDateNp(returnDateNp)
+                .customerId(original.getCustomerId())
+                .customerCode(original.getCustomerCode())
+                .customerName(original.getCustomerName() != null ? original.getCustomerName() : "Walk-in Customer")
                 .customerPanNumber(original.getCustomerPanNumber())
-                .currency(original.getCurrency())
+                .cashierId(original.getCashierId() != null ? original.getCashierId() : "system")
+                .cashierName(original.getCashierName() != null ? original.getCashierName() : "System")
+                .warehouseId(original.getWarehouseId() != null ? original.getWarehouseId() : 0L)
+                .warehouseCode(original.getWarehouseCode() != null ? original.getWarehouseCode() : "DEFAULT")
+                .warehouseName(original.getWarehouseName() != null ? original.getWarehouseName() : "Default Warehouse")
+                .currency(original.getCurrency() != null ? original.getCurrency() : "NPR")
                 .status(PosTransactionStatus.CREDIT_NOTE)
-                .totalAmount(original.getTotalAmount().abs())
-                .taxableAmount(original.getTaxableAmount().abs())
-                .vatAmount(original.getVatAmount().abs())
-                .lines(creditLines)
+                .subtotalAmount(creditSubtotal)
+                .discountAmount(creditDiscount)
+                .taxableAmount(creditTaxable)
+                .exemptAmount(creditExempt)
+                .zeroRatedAmount(creditZeroRated)
+                .vatAmount(creditVat)
+                .totalAmount(creditTotal)
+                .paymentMethod(original.getPaymentMethod())
+                .completedAt(Instant.now())
+                .voidReason(reason)
+                .isTaxInvoice(original.isTaxInvoice())
                 .build();
 
         creditNote.assignScope(original.getTenantId(), original.getCompanyId());
         creditNote = transactionRepository.save(creditNote);
 
-        // Restock returned items to warehouse inventory (only inventory-tracked, purchasable goods)
-        if (stockMovementService != null && original.getWarehouseId() != null) {
+        if (!pendingCreditLines.isEmpty()) {
+            Long creditNoteId = creditNote.getId();
+            List<PosTransactionLine> savedLines = new ArrayList<>();
+            for (PosTransactionLine pending : pendingCreditLines) {
+                PosTransactionLine attached = PosTransactionLine.builder()
+                        .posTransactionId(creditNoteId)
+                        .lineNumber(pending.getLineNumber())
+                        .itemId(pending.getItemId())
+                        .itemCode(pending.getItemCode())
+                        .itemName(pending.getItemName())
+                        .barcode(pending.getBarcode())
+                        .uomCode(pending.getUomCode())
+                        .quantity(pending.getQuantity())
+                        .unitPrice(pending.getUnitPrice())
+                        .discountPercentage(pending.getDiscountPercentage())
+                        .lineAmount(pending.getLineAmount())
+                        .vatType(pending.getVatType())
+                        .vatRate(pending.getVatRate())
+                        .description(pending.getDescription())
+                        .build();
+                attached.assignScope(original.getTenantId(), original.getCompanyId());
+                savedLines.add(attached);
+            }
+            creditNote.getLines().addAll(savedLines);
+            if (creditNote.getId() != null) {
+                creditNote = transactionRepository.save(creditNote);
+            }
+        }
+
+        // Restock returned items to warehouse inventory (standard tracked goods + recipe ingredient reversal)
+        if (posStockDeductionService != null && original.getWarehouseId() != null) {
+            posStockDeductionService.reverseForReturn(creditNote, original, creditNote.getLines());
+        } else if (stockMovementService != null && original.getWarehouseId() != null) {
             List<StockMovementLineRequest> stockLines = new ArrayList<>();
             for (PosTransactionLine originalLine : original.getLines()) {
                 if (originalLine.getItemId() != null && originalLine.getQuantity() != null
@@ -128,14 +330,17 @@ public class PosReturnServiceImpl implements PosReturnService {
                         Instant.now(),
                         original.getCashierId() != null ? original.getCashierId() : "system",
                         "POS Bill Return restock: " + (dto.reason() != null ? dto.reason() : "Customer Return"),
-                        stockLines
+                        stockLines,
+                        original.getBranchId()
                 );
                 stockMovementService.postReceipt(stockReq);
             }
         }
 
-        original.voidTransaction(null, dto.reason() != null ? dto.reason() : "Customer Counter Return");
-        transactionRepository.save(original);
+        if (!isPartialReturn) {
+            original.voidTransaction(null, dto.reason() != null ? dto.reason() : "Customer Counter Return");
+            transactionRepository.save(original);
+        }
 
         FiscalCreditNoteCommand command = new FiscalCreditNoteCommand(
                 original.getTenantId(),

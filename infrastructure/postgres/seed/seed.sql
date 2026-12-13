@@ -344,7 +344,7 @@ SELECT
     CASE WHEN c.fiscal_year_type = 'NEPALI_BS' THEN mf.start_date_bs ELSE mf.start_date_ad::text END,
     CASE WHEN c.fiscal_year_type = 'NEPALI_BS' THEN mf.end_date_bs ELSE mf.end_date_ad::text END,
     c.fiscal_year_type,
-    true,
+    CASE WHEN mf.code = '2082-83' THEN true ELSE false END,
     NOW()
 FROM companies c
 CROSS JOIN master_fiscal_years mf

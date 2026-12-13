@@ -1,6 +1,8 @@
 package com.erp.business.inventory.domain;
 
-import com.erp.business.inventory.shared.domain.TenantScopedEntity;
+import com.erp.platform.data.entity.TenantScopedEntity;
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -82,9 +84,14 @@ import lombok.ToString;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class Warehouse extends TenantScopedEntity<Long> {
+public class Warehouse extends TenantScopedEntity<Long> implements BranchScoped {
 
     private static final long serialVersionUID = 1L;
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_OPTIONAL;
+    }
 
     /**
      * The reserved code of an auto-provisioned default warehouse.
@@ -209,6 +216,12 @@ public class Warehouse extends TenantScopedEntity<Long> {
     public static Warehouse create(Long tenantId, Long companyId, String code, String name,
                                    WarehouseType type, Long branchId, String address,
                                    String phone) {
+        return create(tenantId, companyId, code, name, type, branchId, address, phone, null);
+    }
+
+    public static Warehouse create(Long tenantId, Long companyId, String code, String name,
+                                   WarehouseType type, Long branchId, String address,
+                                   String phone, Boolean allowNegativeStock) {
         validateTenantId(tenantId);
         validateCompanyId(companyId);
         validateCode(code);
@@ -227,6 +240,7 @@ public class Warehouse extends TenantScopedEntity<Long> {
                 .isActive(true)
                 .isDefault(false)
                 .defaultMarker(null)
+                .allowNegativeStock(allowNegativeStock != null ? allowNegativeStock : false)
                 .build();
 
         warehouse.assignScope(tenantId, companyId);

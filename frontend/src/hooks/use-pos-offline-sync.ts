@@ -9,6 +9,7 @@ import {
   markOfflineTransactionFailed,
 } from "@/lib/pos-offline-queue";
 import { useCheckoutMutation } from "@/services/pos-transaction.service";
+import { useAppSelector } from "@/store/hooks";
 
 export interface UsePosOfflineSyncOptions {
   companyId?: number;
@@ -23,6 +24,7 @@ export function usePosOfflineSync(options: UsePosOfflineSyncOptions = {}) {
   const [pendingCount, setPendingCount] = React.useState<number>(0);
   const [isSyncing, setIsSyncing] = React.useState<boolean>(false);
   const [checkout] = useCheckoutMutation();
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
 
   const refreshPendingCount = React.useCallback(async () => {
     try {
@@ -51,6 +53,16 @@ export function usePosOfflineSync(options: UsePosOfflineSyncOptions = {}) {
       let syncedSuccessCount = 0;
       for (const item of pending) {
         if (!item.id) continue;
+        // Never post an offline sale to a different branch than the one it was
+        // completed in: the header branch is the active branch, so a mismatch
+        // would mis-attribute revenue/inventory. Require the operator to switch.
+        if (item.branchId != null && activeBranchId != null && item.branchId !== activeBranchId) {
+          await markOfflineTransactionFailed(
+            item.id,
+            `Offline sale belongs to branch ${item.branchId}. Switch to that branch to sync.`
+          );
+          continue;
+        }
         try {
           const res = await checkout({
             request: item.payload,
@@ -74,7 +86,7 @@ export function usePosOfflineSync(options: UsePosOfflineSyncOptions = {}) {
     } finally {
       setIsSyncing(false);
     }
-  }, [isSyncing, companyId, checkout, refreshPendingCount]);
+  }, [isSyncing, companyId, checkout, refreshPendingCount, activeBranchId]);
 
   React.useEffect(() => {
     if (typeof window === "undefined") return;

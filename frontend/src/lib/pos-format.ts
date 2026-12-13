@@ -19,6 +19,29 @@ export function formatPosCurrency(value: number | null | undefined): string {
   })}`;
 }
 
+/** Renders a money amount with an explicit currency code (NPR uses Rs prefix). */
+export function formatPosMoney(
+  value: number | null | undefined,
+  currency = "NPR"
+): string {
+  if (value === null || value === undefined) return "—";
+  const amount = Number(value);
+  if (Number.isNaN(amount)) return "—";
+  const formatted = amount.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const code = currency.trim().toUpperCase();
+  return code === "NPR" ? `Rs ${formatted}` : `${code} ${formatted}`;
+}
+
+export function formatPosPercent(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  const amount = Number(value);
+  if (Number.isNaN(amount)) return "—";
+  return `${amount.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+}
+
 /** Renders a signed cash variance, e.g. `+Rs 20.00` / `−Rs 20.00` / `Rs 0.00`. */
 export function formatPosVariance(value: number | null | undefined): string {
   if (value === null || value === undefined) return "—";

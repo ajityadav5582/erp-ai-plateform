@@ -13,6 +13,7 @@ import com.erp.business.finance.infrastructure.persistence.JournalVoucherReposit
 import com.erp.business.finance.service.ChartOfAccountsService;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.shared.event.CompanyCreatedEvent;
@@ -54,6 +55,13 @@ import java.util.List;
 @Slf4j
 @RequiredArgsConstructor
 public class FinanceEventListener {
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
 
     private final CompanyFinanceConfigRepository configRepository;
     private final JournalVoucherRepository voucherRepository;
@@ -99,6 +107,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (configRepository.findByTenantIdAndCompanyId(event.tenantId(), event.companyId()).isPresent()) {
                 log.debug("Company finance config already initialized for company {}. Skipping duplicate init.", event.companyId());
                 return;
@@ -108,6 +117,39 @@ public class FinanceEventListener {
             coaService.seedCoa(event.tenantId(), event.companyId(), null, "system");
         } catch (Exception ex) {
             log.error("Failed to auto-initialize Chart of Accounts for company {}", event.companyId(), ex);
+        }
+    }
+
+    private void validateEventBranch(Object event) {
+        if (branchScopeGuard == null || event == null) {
+            return;
+        }
+        Long tenantId = readLong(event, "tenantId");
+        Long companyId = readLong(event, "companyId");
+        if (tenantId == null || companyId == null) {
+            return;
+        }
+        Long branchId = readLong(event, "branchId");
+        if (branchId != null) {
+            branchScopeGuard.verifyBranchOwnership(tenantId, companyId, branchId);
+        }
+        Long sourceBranchId = readLong(event, "sourceBranchId");
+        if (sourceBranchId != null) {
+            branchScopeGuard.verifyBranchOwnership(tenantId, companyId, sourceBranchId);
+        }
+        Long destinationBranchId = readLong(event, "destinationBranchId");
+        if (destinationBranchId != null) {
+            branchScopeGuard.verifyBranchOwnership(tenantId, companyId, destinationBranchId);
+        }
+    }
+
+    private Long readLong(Object target, String methodName) {
+        try {
+            java.lang.reflect.Method method = target.getClass().getMethod(methodName);
+            Object value = method.invoke(target);
+            return value instanceof Long ? (Long) value : null;
+        } catch (ReflectiveOperationException ignored) {
+            return null;
         }
     }
 
@@ -162,6 +204,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "SALES", event.invoiceNumber())) {
                 log.info("Journal voucher already exists for sales invoice {}. Skipping duplicate.", event.invoiceNumber());
                 return;
@@ -184,14 +227,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.invoiceDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.invoiceDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.invoiceDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "SV-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.invoiceDate(),
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "Auto-posted Tax Invoice: " + event.invoiceNumber() + " (" + event.customerName() + ")",
                     "SALES", event.invoiceNumber()
             );
@@ -237,6 +281,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "SALES", event.receiptNumber())) {
                 log.info("Journal voucher already exists for customer receipt {}. Skipping duplicate.", event.receiptNumber());
                 return;
@@ -258,14 +303,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.receiptDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.receiptDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.receiptDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "RV-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.RECEIPT, event.receiptDate(),
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "Customer Receipt: " + event.receiptNumber() + " (" + event.customerName() + ")",
                     "SALES", event.receiptNumber()
             );
@@ -298,6 +344,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "PROCUREMENT", event.paymentNumber())) {
                 log.info("Journal voucher already exists for supplier payment {}. Skipping duplicate.", event.paymentNumber());
                 return;
@@ -306,7 +353,7 @@ public class FinanceEventListener {
             if (!Boolean.TRUE.equals(config.getAutoPostSupplierPayments())) {
                 return;
             }
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.paymentDate())) {
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.paymentDate())) {
                 log.warn("Cannot auto-post supplier payment {}: Fiscal year is locked", event.paymentNumber());
                 return;
             }
@@ -330,14 +377,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.paymentDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.paymentDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.paymentDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "PV-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.PAYMENT, event.paymentDate(),
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "Supplier Payment: " + event.paymentNumber() + " (" + event.supplierName() + ")",
                     "PROCUREMENT", event.paymentNumber()
             );
@@ -370,6 +418,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "POS", event.invoiceNumber())) {
                 log.info("Journal voucher already exists for POS sale {}. Skipping duplicate.", event.invoiceNumber());
                 return;
@@ -392,14 +441,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), txDate);
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, txDate);
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, txDate);
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "POS-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.RECEIPT, txDate,
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "POS Retail Sale: " + event.invoiceNumber() + " (" + event.paymentMethod() + ")",
                     "POS", event.invoiceNumber()
             );
@@ -485,6 +535,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "PROCUREMENT", event.invoiceNumber())) {
                 log.info("Journal voucher already exists for purchase invoice {}. Skipping duplicate.", event.invoiceNumber());
                 return;
@@ -493,7 +544,7 @@ public class FinanceEventListener {
             if (!Boolean.TRUE.equals(config.getAutoPostPurchaseInvoices())) {
                 return;
             }
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.invoiceDate())) {
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.invoiceDate())) {
                 log.warn("Cannot auto-post purchase invoice {}: Fiscal year is locked", event.invoiceNumber());
                 return;
             }
@@ -507,14 +558,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.invoiceDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.invoiceDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.invoiceDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "PIV-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.invoiceDate(),
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "Auto-posted Purchase Bill: " + event.invoiceNumber() + " (" + event.supplierName() + ")",
                     "PROCUREMENT", event.invoiceNumber()
             );
@@ -604,6 +656,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "INVENTORY", event.adjustmentNumber())) {
                 log.info("Journal voucher already exists for stock adjustment {}. Skipping duplicate.", event.adjustmentNumber());
                 return;
@@ -628,14 +681,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.adjustmentDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.adjustmentDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.adjustmentDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "STK-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.adjustmentDate(),
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "Stock Adjustment: " + event.adjustmentNumber() + " (" + event.adjustmentType() + " - " + (event.reason() != null ? event.reason() : "Audit") + ")",
                     "INVENTORY", event.adjustmentNumber()
             );
@@ -680,6 +734,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "SALES", event.creditNoteNumber())) {
                 log.info("Journal voucher already exists for credit note {}. Skipping duplicate.", event.creditNoteNumber());
                 return;
@@ -702,14 +757,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.returnDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.returnDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.returnDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "CN-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.returnDate(),
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "Credit Note: " + event.creditNoteNumber() + " against Invoice " + event.invoiceNumber() + " (" + event.customerName() + ")",
                     "SALES", event.creditNoteNumber()
             );
@@ -758,6 +814,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "PROCUREMENT", event.debitNoteNumber())) {
                 log.info("Journal voucher already exists for debit note {}. Skipping duplicate.", event.debitNoteNumber());
                 return;
@@ -766,7 +823,7 @@ public class FinanceEventListener {
             if (!Boolean.TRUE.equals(config.getAutoPostPurchaseInvoices())) {
                 return;
             }
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.returnDate())) {
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.returnDate())) {
                 log.warn("Cannot auto-post debit note {}: Fiscal year is locked", event.debitNoteNumber());
                 return;
             }
@@ -780,14 +837,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.returnDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.returnDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.returnDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "DN-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.returnDate(),
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "Debit Note: " + event.debitNoteNumber() + " against Invoice " + event.invoiceNumber() + " (" + event.supplierName() + ")",
                     "PROCUREMENT", event.debitNoteNumber()
             );
@@ -844,6 +902,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "DELIVERY", event.deliveryNumber())) {
                 log.info("Journal voucher already exists for sales delivery {}. Skipping duplicate.", event.deliveryNumber());
                 return;
@@ -869,14 +928,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.deliveryDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.deliveryDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.deliveryDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "COG-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.deliveryDate(),
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "Cost of Goods Sold (COGS) for Delivery: " + event.deliveryNumber() + " (" + event.customerName() + ")",
                     "SALES_DELIVERY", event.deliveryNumber()
             );
@@ -909,6 +969,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "POS_SESSION", event.zReportNumber())) {
                 log.info("Journal voucher already exists for POS session {}. Skipping duplicate.", event.zReportNumber());
                 return;
@@ -934,7 +995,8 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), sessionDate);
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, sessionDate);
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, sessionDate);
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "VAR-" + periodKey + "-");
 
@@ -944,7 +1006,7 @@ public class FinanceEventListener {
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, sessionDate,
-                    null, event.branchId(),
+                    fiscalYearId, event.branchId(),
                     "POS Session Cash " + (isShortage ? "Shortage" : "Overage") + " Variance: " + event.zReportNumber(),
                     "POS_SESSION", event.zReportNumber()
             );
@@ -989,6 +1051,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
             if (!Boolean.TRUE.equals(config.getAutoPostPurchaseInvoices())) {
                 return;
@@ -1026,14 +1089,15 @@ public class FinanceEventListener {
                 return;
             }
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.allocationDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.allocationDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.allocationDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "LC-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.allocationDate(),
-                    null, null,
+                    fiscalYearId, null,
                     "Landed Cost Allocation (NAS 2) for GRN: " + event.receiptNumber() + " [" + event.allocationMethod() + "]",
                     "LANDED_COST", event.receiptNumber()
             );
@@ -1088,6 +1152,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "INVENTORY_TRANSFER", event.transferNumber() + "-DISPATCH")) {
                 log.info("Journal voucher already exists for stock transfer dispatch {}. Skipping duplicate.", event.transferNumber());
                 return;
@@ -1122,14 +1187,15 @@ public class FinanceEventListener {
                         return accountRepository.save(acc);
                     });
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.transferDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.transferDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.transferDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "TRF-DISP-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.transferDate(),
-                    null, event.sourceBranchId(),
+                    fiscalYearId, event.sourceBranchId(),
                     "Inter-Branch Stock Transfer Dispatch: " + event.transferNumber() + " (Wh #" + event.sourceWarehouseId() + " -> Wh #" + event.destinationWarehouseId() + ")",
                     "INVENTORY", event.transferNumber()
             );
@@ -1164,6 +1230,7 @@ public class FinanceEventListener {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
                 return;
             }
+            validateEventBranch(event);
             if (isAlreadyProcessed(event.tenantId(), event.companyId(), "INVENTORY_TRANSFER", event.transferNumber() + "-RECEIVE")) {
                 log.info("Journal voucher already exists for stock transfer receipt {}. Skipping duplicate.", event.transferNumber());
                 return;
@@ -1198,14 +1265,15 @@ public class FinanceEventListener {
                         return accountRepository.save(acc);
                     });
 
-            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), event.receiptDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.receiptDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.receiptDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "TRF-REC-" + periodKey + "-");
 
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.receiptDate(),
-                    null, event.destinationBranchId(),
+                    fiscalYearId, event.destinationBranchId(),
                     "Inter-Branch Stock Transfer Receipt: " + event.transferNumber() + " (Wh #" + event.sourceWarehouseId() + " -> Wh #" + event.destinationWarehouseId() + ")",
                     "INVENTORY", event.transferNumber()
             );
@@ -1233,11 +1301,53 @@ public class FinanceEventListener {
         }
     }
 
+    private Long resolveFiscalYearId(Long tenantId, Long companyId, Long explicitFiscalYearId, LocalDate date) {
+        if (explicitFiscalYearId != null) {
+            return explicitFiscalYearId;
+        }
+        if (fiscalYearRepository == null) {
+            return null;
+        }
+        try {
+            List<CompanyFiscalYear> fiscalYears =
+                    fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
+            if (fiscalYears == null || fiscalYears.isEmpty()) {
+                return null;
+            }
+            if (date != null) {
+                for (CompanyFiscalYear fy : fiscalYears) {
+                    if (fy.isDateWithinFiscalPeriod(date)) {
+                        return fy.getId();
+                    }
+                }
+            }
+            return fiscalYears.stream()
+                    .filter(CompanyFiscalYear::isActive)
+                    .map(CompanyFiscalYear::getId)
+                    .findFirst()
+                    .orElse(null);
+        } catch (Exception ex) {
+            log.debug("Could not resolve fiscalYearId from repository: {}", ex.getMessage());
+            return null;
+        }
+    }
+
     private String resolveFiscalPeriodKey(Long tenantId, Long companyId, LocalDate date) {
+        return resolveFiscalPeriodKey(tenantId, companyId, null, date);
+    }
+
+    private String resolveFiscalPeriodKey(Long tenantId, Long companyId, Long explicitFiscalYearId, LocalDate date) {
         if (date == null) date = LocalDate.now();
         if (fiscalYearRepository != null) {
             try {
                 List<CompanyFiscalYear> fiscalYears = fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
+                if (explicitFiscalYearId != null) {
+                    for (CompanyFiscalYear fy : fiscalYears) {
+                        if (explicitFiscalYearId.equals(fy.getId())) {
+                            return fy.getCode().replaceAll("[^a-zA-Z0-9-]", "");
+                        }
+                    }
+                }
                 for (CompanyFiscalYear fy : fiscalYears) {
                     if (fy.isDateWithinFiscalPeriod(date)) {
                         return fy.getCode().replaceAll("[^a-zA-Z0-9-]", "");
@@ -1257,12 +1367,25 @@ public class FinanceEventListener {
     }
 
     private boolean isFiscalYearLocked(Long tenantId, Long companyId, LocalDate date) {
-        if (fiscalYearRepository == null || date == null) return false;
+        return isFiscalYearLocked(tenantId, companyId, null, date);
+    }
+
+    private boolean isFiscalYearLocked(Long tenantId, Long companyId, Long explicitFiscalYearId, LocalDate date) {
+        if (fiscalYearRepository == null) return false;
         try {
             List<CompanyFiscalYear> fiscalYears = fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
-            for (CompanyFiscalYear fy : fiscalYears) {
-                if (fy.isDateWithinFiscalPeriod(date) && fy.isLocked()) {
-                    return true;
+            if (explicitFiscalYearId != null) {
+                for (CompanyFiscalYear fy : fiscalYears) {
+                    if (explicitFiscalYearId.equals(fy.getId()) && fy.isLocked()) {
+                        return true;
+                    }
+                }
+            }
+            if (date != null) {
+                for (CompanyFiscalYear fy : fiscalYears) {
+                    if (fy.isDateWithinFiscalPeriod(date) && fy.isLocked()) {
+                        return true;
+                    }
                 }
             }
         } catch (Exception ex) {

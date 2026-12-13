@@ -1,5 +1,6 @@
 package com.erp.platform.identity.domain;
 
+import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

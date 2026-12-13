@@ -1,16 +1,16 @@
 package com.erpai.integration.ird.outbox.scheduler;
 
 import com.erpai.integration.ird.domain.CompanyIrdConfig;
+import com.erpai.integration.ird.outbox.entity.IrdInvoiceType;
 import com.erpai.integration.ird.outbox.entity.IrdSyncOutboxEntity;
 import com.erpai.integration.ird.outbox.repository.IrdSyncOutboxRepository;
+import com.erpai.integration.ird.outbox.service.IrdFiscalStatusCoordinator;
 import com.erpai.integration.ird.port.FiscalBillCommand;
 import com.erpai.integration.ird.port.FiscalCreditNoteCommand;
+import com.erpai.integration.ird.port.IrdSyncResult;
 import com.erpai.integration.ird.port.out.CompanyIrdConfigRepositoryPort;
 import com.erpai.integration.ird.port.out.IrdFiscalSyncPort;
-import com.erpai.integration.ird.port.IrdSyncResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -26,22 +26,22 @@ import java.util.Optional;
 @EnableScheduling
 public class IrdOutboxRetryScheduler {
 
-    @PersistenceContext
-    private EntityManager entityManager;
-
     private final IrdSyncOutboxRepository outboxRepository;
     private final IrdFiscalSyncPort irdFiscalSyncPort;
     private final CompanyIrdConfigRepositoryPort companyIrdConfigRepositoryPort;
     private final ObjectMapper objectMapper;
+    private final IrdFiscalStatusCoordinator fiscalStatusCoordinator;
 
     public IrdOutboxRetryScheduler(IrdSyncOutboxRepository outboxRepository,
-                                  IrdFiscalSyncPort irdFiscalSyncPort,
-                                  CompanyIrdConfigRepositoryPort companyIrdConfigRepositoryPort,
-                                  ObjectMapper objectMapper) {
+                                   IrdFiscalSyncPort irdFiscalSyncPort,
+                                   CompanyIrdConfigRepositoryPort companyIrdConfigRepositoryPort,
+                                   ObjectMapper objectMapper,
+                                   IrdFiscalStatusCoordinator fiscalStatusCoordinator) {
         this.outboxRepository = outboxRepository;
         this.irdFiscalSyncPort = irdFiscalSyncPort;
         this.companyIrdConfigRepositoryPort = companyIrdConfigRepositoryPort;
         this.objectMapper = objectMapper;
+        this.fiscalStatusCoordinator = fiscalStatusCoordinator;
     }
 
     @Scheduled(fixedDelayString = "${erpai.ird.outbox.poll-interval-ms:60000}")
@@ -60,7 +60,7 @@ public class IrdOutboxRetryScheduler {
                 }
 
                 CompanyIrdConfig companyConfig = configOpt.orElse(null);
-                boolean isCreditNote = record.getInvoiceType() == com.erpai.integration.ird.outbox.entity.IrdInvoiceType.CREDIT_NOTE;
+                boolean isCreditNote = record.getInvoiceType() == IrdInvoiceType.CREDIT_NOTE;
 
                 IrdSyncResult result;
                 if (isCreditNote) {
@@ -79,41 +79,31 @@ public class IrdOutboxRetryScheduler {
                         && result.getErrorMessage().toLowerCase().contains("already registered"));
                 if ((result != null && result.isSuccess() && responseCode == 200) || alreadyRegistered) {
                     int code = alreadyRegistered ? (responseCode == 0 ? 101 : responseCode) : responseCode;
-                    outboxRepository.markSynced(record.getId(), code, Instant.now());
-                    if (record.getInvoiceType() != com.erpai.integration.ird.outbox.entity.IrdInvoiceType.CREDIT_NOTE) {
-                        entityManager.createNativeQuery(
-                                        "UPDATE pos_transactions SET cbms_synced = true, cbms_sync_time = ?1 WHERE id = ?2")
-                                .setParameter(1, Instant.now())
-                                .setParameter(2, record.getSourceTransactionId())
-                                .executeUpdate();
-                    }
+                    Instant now = Instant.now();
+                    outboxRepository.markSynced(record.getId(), code, now);
+                    fiscalStatusCoordinator.onSyncSucceeded(
+                            record.getSourceModule(), record.getInvoiceType(), record.getSourceTransactionId(), now);
                 } else {
                     String errorMessage = (result != null) ? result.getErrorMessage() : "IRD sync failed";
-                    int newRetryCount = record.getRetryCount() + 1;
-
-                    if (newRetryCount >= record.getMaxRetries()) {
-                        outboxRepository.markDeadLetter(record.getId(), responseCode, errorMessage);
-                        log.error("[IRD-ALERT] Invoice {} reached max retries. Manual auditor review required.",
-                                record.getInvoiceNumber());
-                    } else {
-                        int delaySeconds = Math.min(3600, (int) Math.pow(2, newRetryCount) * 60);
-                        Instant nextRetryAt = Instant.now().plusSeconds(delaySeconds);
-                        outboxRepository.markFailed(record.getId(), responseCode, errorMessage, newRetryCount, nextRetryAt);
-                    }
+                    recordFailure(record, responseCode, errorMessage);
                 }
             } catch (Exception ex) {
                 log.error("Failed to process outbox record {}", record.getId(), ex);
-                int newRetryCount = record.getRetryCount() + 1;
-                if (newRetryCount >= record.getMaxRetries()) {
-                    outboxRepository.markDeadLetter(record.getId(), 0, ex.getMessage());
-                    log.error("[IRD-ALERT] Invoice {} reached max retries. Manual auditor review required.",
-                            record.getInvoiceNumber());
-                } else {
-                    int delaySeconds = Math.min(3600, (int) Math.pow(2, newRetryCount) * 60);
-                    Instant nextRetryAt = Instant.now().plusSeconds(delaySeconds);
-                    outboxRepository.markFailed(record.getId(), 0, ex.getMessage(), newRetryCount, nextRetryAt);
-                }
+                recordFailure(record, 0, ex.getMessage());
             }
+        }
+    }
+
+    private void recordFailure(IrdSyncOutboxEntity record, int responseCode, String errorMessage) {
+        int newRetryCount = record.getRetryCount() + 1;
+        if (newRetryCount >= record.getMaxRetries()) {
+            outboxRepository.markDeadLetter(record.getId(), responseCode, errorMessage);
+            log.error("[IRD-ALERT] Invoice {} reached max retries. Manual auditor review required.",
+                    record.getInvoiceNumber());
+        } else {
+            int delaySeconds = Math.min(3600, (int) Math.pow(2, newRetryCount) * 60);
+            Instant nextRetryAt = Instant.now().plusSeconds(delaySeconds);
+            outboxRepository.markFailed(record.getId(), responseCode, errorMessage, newRetryCount, nextRetryAt);
         }
     }
 }

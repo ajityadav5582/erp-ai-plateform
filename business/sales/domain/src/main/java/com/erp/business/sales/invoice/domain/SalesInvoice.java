@@ -1,5 +1,7 @@
 package com.erp.business.sales.invoice.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.CascadeType;
@@ -82,7 +84,13 @@ import java.util.Objects;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class SalesInvoice extends TenantScopedEntity<Long> {
+public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 
@@ -463,15 +471,24 @@ public class SalesInvoice extends TenantScopedEntity<Long> {
     }
 
     public void markCbmsSynced(String response) {
+        markCbmsSynced(Instant.now(), response);
+    }
+
+    public void markCbmsSynced(Instant syncTime, String response) {
         this.cbmsSynced = true;
-        this.cbmsSyncTime = Instant.now();
-        this.cbmsResponse = response != null && response.length() > 500 ? response.substring(0, 500) : response;
+        this.cbmsSyncTime = syncTime != null ? syncTime : Instant.now();
+        this.cbmsRetryCount = 0;
+        if (response != null) {
+            this.cbmsResponse = response.length() > 500 ? response.substring(0, 500) : response;
+        }
     }
 
     public void recordCbmsSyncFailure(String error) {
         this.cbmsSynced = false;
         this.cbmsRetryCount = (this.cbmsRetryCount != null ? this.cbmsRetryCount : 0) + 1;
-        this.cbmsResponse = error != null && error.length() > 500 ? error.substring(0, 500) : error;
+        if (error != null) {
+            this.cbmsResponse = error.length() > 500 ? error.substring(0, 500) : error;
+        }
     }
 
     private void requireDraft(String action) {

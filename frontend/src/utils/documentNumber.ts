@@ -23,11 +23,11 @@ export function parseDocumentNumber(value: string | null | undefined): ParsedDoc
   if (!value) return null;
   const v = value.trim();
   let m = v.match(IRD_PATTERN);
-  if (m) {
+  if (m && m[1] !== undefined && m[2] !== undefined) {
     return { prefix: m[1], number: parseInt(m[2], 10), branchCode: m[3], fiscalYear: m[4], raw: v };
   }
   m = v.match(SIMPLE_PATTERN);
-  if (m) {
+  if (m && m[1] !== undefined && m[2] !== undefined) {
     return { prefix: m[1], number: parseInt(m[2], 10), raw: v };
   }
   return { prefix: '', number: NaN, raw: v };

@@ -18,6 +18,10 @@ import com.erp.business.sales.salesreturn.exception.SalesReturnNotFoundException
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.business.sales.salesreturn.mapper.SalesReturnMapper;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesReturnPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
@@ -66,6 +70,13 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     private final SalesReturnMapper returnMapper;
     private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
     private final com.erpai.integration.ird.outbox.service.IrdOutboxService irdOutboxService;
     private final SalesInvoiceRepository invoiceRepository;
     private final CustomerReceiptRepository customerReceiptRepository;
@@ -173,7 +184,16 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         }
 
         Long branchId = invoice.branchId();
-        Long fiscalYearId = invoice.fiscalYearId() != null ? invoice.fiscalYearId() : context.findFiscalYearId();
+        if (branchScopeGuard != null && branchId != null) {
+            branchScopeGuard.assertBranchAccess(branchId);
+        }
+        Long activeFiscalYearId = context.findFiscalYearId();
+        Long fiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
+                ? activeFiscalYearId
+                : invoice.fiscalYearId();
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, request.returnDate());
+        }
         String branchCode = resolveBranchCode(tenantId, companyId, branchId);
         String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
         String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
@@ -188,7 +208,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 invoice.salesOrderId(), invoice.soNumber(),
                 invoice.customerId(), invoice.customerCode(), invoice.customerName(),
                 invoice.customerPanNumber(), request.warehouseId(), request.returnDate(),
-                invoice.fiscalYearId(), invoice.branchId(), request.reason());
+                fiscalYearId, invoice.branchId(), request.reason());
         salesReturn.assignScope(tenantId, companyId);
 
         int lineNumber = 1;
@@ -203,7 +223,8 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesReturnPermissions.SALES_RETURN_VIEW)
     public SalesReturnResponse getReturnById(Long tenantId, Long companyId, Long id) {
-        return returnMapper.toResponse(loadReturn(tenantId, companyId, id));
+        SalesReturn salesReturn = loadReturn(tenantId, companyId, id);
+        return returnMapper.toResponse(salesReturn);
     }
 
     @Override
@@ -214,13 +235,35 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 .findByTenantIdAndCompanyIdAndCreditNoteNumber(tenantId, companyId, creditNoteNumber)
                 .orElseThrow(() -> new SalesReturnNotFoundException(
                         "Sales return not found with number: " + creditNoteNumber));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && salesReturn.getBranchId() != null
+                && !selectedBranch.equals(salesReturn.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Sales return " + salesReturn.getId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && salesReturn.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(salesReturn.getBranchId());
+        }
+
         return returnMapper.toResponse(salesReturn);
+    }
+
+    private Long resolveReadBranch() {
+        return branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(SalesReturnPermissions.SALES_RETURN_VIEW)
     public Page<SalesReturnResponse> listReturns(Long tenantId, Long companyId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return returnRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                    .map(returnMapper::toResponse);
+        }
         return returnRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
                 .map(returnMapper::toResponse);
     }
@@ -230,6 +273,11 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     @RequiresPermission(SalesReturnPermissions.SALES_RETURN_VIEW)
     public Page<SalesReturnResponse> listReturnsByStatus(Long tenantId, Long companyId,
                                                          ReturnStatus status, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return returnRepository.findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(tenantId, companyId, status, selectedBranch, pageable)
+                    .map(returnMapper::toResponse);
+        }
         return returnRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
                 .map(returnMapper::toResponse);
     }
@@ -239,6 +287,11 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     @RequiresPermission(SalesReturnPermissions.SALES_RETURN_VIEW)
     public Page<SalesReturnResponse> listReturnsByInvoice(Long tenantId, Long companyId,
                                                           Long invoiceId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return returnRepository.findByTenantIdAndCompanyIdAndInvoiceIdAndBranchOrNull(tenantId, companyId, invoiceId, selectedBranch, pageable)
+                    .map(returnMapper::toResponse);
+        }
         return returnRepository.findByTenantIdAndCompanyIdAndInvoiceId(tenantId, companyId, invoiceId, pageable)
                 .map(returnMapper::toResponse);
     }
@@ -247,6 +300,11 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesReturnPermissions.SALES_RETURN_VIEW)
     public Page<SalesReturnResponse> searchReturns(Long tenantId, Long companyId, String term, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return returnRepository.searchByNumberAndBranchOrNull(tenantId, companyId, term, selectedBranch, pageable)
+                    .map(returnMapper::toResponse);
+        }
         return returnRepository.searchByNumber(tenantId, companyId, term, pageable)
                 .map(returnMapper::toResponse);
     }
@@ -278,6 +336,8 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                         .customerId(salesReturn.getCustomerId())
                         .customerCode(salesReturn.getCustomerCode())
                         .customerName(salesReturn.getCustomerName())
+                        .branchId(salesReturn.getBranchId())
+                        .fiscalYearId(salesReturn.getFiscalYearId())
                         .amount(excess)
                         .unallocatedAmount(excess)
                         .paymentMethod(PaymentMethod.OTHER)
@@ -361,9 +421,21 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     }
 
     private SalesReturn loadReturn(Long tenantId, Long companyId, Long id) {
-        return returnRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        SalesReturn salesReturn = returnRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new SalesReturnNotFoundException(
                         "Sales return not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && salesReturn.getBranchId() != null
+                && !selectedBranch.equals(salesReturn.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Sales return " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && salesReturn.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(salesReturn.getBranchId());
+        }
+
+        return salesReturn;
     }
 
     private SalesReturnLine buildLine(int lineNumber, ReturnLineRequest request) {
@@ -406,7 +478,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 .toList();
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, salesReturn.getId(), salesReturn.getCreditNoteNumber(),
-                Instant.now(), currentUser(), null, stockLines);
+                Instant.now(), currentUser(), null, stockLines, salesReturn.getBranchId());
     }
 
     private String currentUser() {

@@ -71,6 +71,8 @@ export function FastMatchPoDialog({
   const [warehouseId, setWarehouseId] = useState<string>("");
   const [deliveryChallanNo, setDeliveryChallanNo] = useState("");
   const [notes, setNotes] = useState("");
+  const [applyVat, setApplyVat] = useState(true);
+  const [vatTouched, setVatTouched] = useState(false);
 
   const selectedPo = useMemo(
     () => outstandingPos.find((po) => String(po.id) === selectedPoId),
@@ -79,9 +81,13 @@ export function FastMatchPoDialog({
 
   const handleSelectPo = (idStr: string) => {
     setSelectedPoId(idStr);
+    setVatTouched(false);
     const po = outstandingPos.find((p) => String(p.id) === idStr);
     if (po?.warehouseId) {
       setWarehouseId(String(po.warehouseId));
+    }
+    if (po) {
+      setApplyVat(Number(po.taxAmount ?? 0) > 0);
     }
   };
 
@@ -99,6 +105,12 @@ export function FastMatchPoDialog({
     }
 
     try {
+      const resolvedApplyVat = vatTouched
+        ? applyVat
+        : applyVat
+        ? undefined
+        : false;
+
       const invoice = await fastMatchPo({
         purchaseOrderId: Number(selectedPoId),
         invoiceNumber: invoiceNumber.trim(),
@@ -107,6 +119,7 @@ export function FastMatchPoDialog({
         warehouseId: warehouseId ? Number(warehouseId) : undefined,
         deliveryChallanNo: deliveryChallanNo.trim() || undefined,
         notes: notes.trim() || undefined,
+        applyVat: resolvedApplyVat,
       }).unwrap();
 
       toast.success(`PO Fast-Match Complete: Invoice ${invoice.invoiceNumber} recorded`, {
@@ -123,6 +136,8 @@ export function FastMatchPoDialog({
       setInvoiceNumber("");
       setDeliveryChallanNo("");
       setNotes("");
+      setApplyVat(true);
+      setVatTouched(false);
     } catch (err) {
       toast.error(getApiErrorMessage(err) || "Failed to fast-match purchase order");
     }
@@ -296,6 +311,29 @@ export function FastMatchPoDialog({
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-border/80 bg-muted/30 px-3 py-2.5">
+                <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={applyVat}
+                    onChange={(e) => {
+                      setVatTouched(true);
+                      setApplyVat(e.target.checked);
+                    }}
+                    disabled={isSubmitting}
+                    className="size-4 rounded border-gray-300 text-primary focus:ring-primary"
+                  />
+                  <span>Supplier charged Nepal VAT (13% Tax Invoice)</span>
+                </label>
+                {!applyVat && (
+                  <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                    Non-VAT / PAN Bill (0% tax)
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">

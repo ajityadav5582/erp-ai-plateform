@@ -160,6 +160,18 @@ public class UserBranch extends OptimisticLock<Long> {
     // ==============
 
     /**
+     * Updates the company scope of this assignment.
+     *
+     * <p>Used when a legacy assignment has no company scope and is adopted by the
+     * currently selected company.
+     *
+     * @param companyId the company ID
+     */
+    public void updateCompany(Long companyId) {
+        this.companyId = companyId;
+    }
+
+    /**
      * Sets this branch as the primary branch for the user.
      */
     public void setAsPrimary() {

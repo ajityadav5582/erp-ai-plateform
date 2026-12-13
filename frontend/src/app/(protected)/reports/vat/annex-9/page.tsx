@@ -12,6 +12,12 @@ import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetAnnex9CreditNotesQuery } from "@/services/annex-9.service";
+import { useAppSelector } from "@/store/hooks";
+import {
+  BranchRequiredBanner,
+  BranchScopeBadge,
+  ReportErrorBanner,
+} from "@/components/common/branch-scope-status";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +57,7 @@ const NEPALI_MONTHS = [
 export default function SalesReturnAnnex9Page() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
   const companyId = selectedCompany?.id ?? 1;
   const fiscalYearId = fiscalSelection?.fiscalYearId;
 
@@ -64,9 +71,9 @@ export default function SalesReturnAnnex9Page() {
     };
   }, [companyId, fiscalYearId, selectedMonth]);
 
-  const { data, isLoading } = useGetAnnex9CreditNotesQuery(
+  const { data, isLoading, isError, error, refetch } = useGetAnnex9CreditNotesQuery(
     queryParams,
-    { skip: !companyId }
+    { skip: !companyId || !activeBranchId }
   );
 
   const handlePrint = () => {
@@ -137,10 +144,17 @@ export default function SalesReturnAnnex9Page() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <RotateCcw className="h-6 w-6 text-primary" />
-            Sales Return Register (Annex 9) / बिक्री फिर्ता खाता
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+              <RotateCcw className="h-6 w-6 text-primary" />
+              Sales Return Register (Annex 9) / बिक्री फिर्ता खाता
+            </h1>
+            <BranchScopeBadge
+              activeBranchId={activeBranchId}
+              activeBranchName={activeBranchName}
+              fallbackLabel="Select Branch"
+            />
+          </div>
           <p className="text-xs text-muted-foreground mt-1">
             Statutory Credit Note Register under Government of Nepal VAT Act 2052, Rule 23(1) (अनुसूची - ९)
           </p>
@@ -165,7 +179,7 @@ export default function SalesReturnAnnex9Page() {
             </SelectContent>
           </Select>
 
-          <Button variant="outline" size="sm" onClick={handleExportCsv} className="h-9 gap-1.5 text-xs">
+          <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={!activeBranchId || !data} className="h-9 gap-1.5 text-xs">
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Export CSV
           </Button>
@@ -176,6 +190,17 @@ export default function SalesReturnAnnex9Page() {
           </Button>
         </div>
       </div>
+
+      {!activeBranchId && (
+        <BranchRequiredBanner description="Select an active branch from the header switcher before viewing or exporting Annex 9 Sales Return Register." />
+      )}
+      {isError && activeBranchId && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load Annex 9 Sales Return Register for the selected branch."
+          onRetry={refetch}
+        />
+      )}
 
       {/* Official IRD Statutory Header (Shown in Print & Screen) */}
       <div className="rounded-lg border bg-card p-4 text-center space-y-1 shadow-sm">

@@ -24,11 +24,9 @@ public record CreatePosRegisterRequest(
         @NotNull(message = "Warehouse is required")
         Long warehouseId,
 
-        @NotBlank(message = "Warehouse code is required")
         @Size(max = 64, message = "Warehouse code must not exceed 64 characters")
         String warehouseCode,
 
-        @NotBlank(message = "Warehouse name is required")
         @Size(max = 255, message = "Warehouse name must not exceed 255 characters")
         String warehouseName,
 

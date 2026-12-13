@@ -17,6 +17,10 @@ import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
 import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository;
 import com.erp.business.inventory.stock.StockMovementService;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.shared.numbering.DocumentNumberService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +54,13 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
     private final DocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
     private final ApplicationEventPublisher eventPublisher;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
 
     public StockAdjustmentServiceImpl(
             StockAdjustmentRepository adjustmentRepository,
@@ -88,8 +99,19 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
         Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.warehouseId())
                 .orElseThrow(() -> new IllegalArgumentException("Warehouse not found with ID: " + request.warehouseId()));
 
-        String periodKey = context.findFiscalYearId() != null
-                ? "FY" + context.findFiscalYearId() : "CY" + request.adjustmentDate().getYear();
+        // An adjustment is a branch-scoped write: the caller must be authorized
+        // for the warehouse's owning branch.
+        if (branchScopeGuard != null) {
+            branchScopeGuard.assertBranchAccess(warehouse.getBranchId());
+        }
+
+        Long fiscalYearId = context != null ? context.findFiscalYearId() : null;
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, request.adjustmentDate());
+        }
+
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.adjustmentDate().getYear();
         String adjustmentNumber = documentNumberService.nextNumber(
                 tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
@@ -143,13 +165,15 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
     @Override
     @Transactional(readOnly = true)
     public Page<StockAdjustmentResponse> listAdjustments(Long tenantId, Long companyId, Pageable pageable) {
-        return adjustmentRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
+        List<Long> warehouseIds = resolveWarehouseIds(tenantId, companyId);
+        return adjustmentRepository.findByTenantIdAndCompanyIdAndWarehouseIdIn(tenantId, companyId, warehouseIds, pageable)
                 .map(this::toResponseSummary);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<StockAdjustmentResponse> listAdjustmentsByWarehouse(Long tenantId, Long companyId, Long warehouseId, Pageable pageable) {
+        assertWarehouseInBranch(tenantId, companyId, warehouseId);
         return adjustmentRepository.findByTenantIdAndCompanyIdAndWarehouseId(tenantId, companyId, warehouseId, pageable)
                 .map(this::toResponseSummary);
     }
@@ -157,14 +181,16 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
     @Override
     @Transactional(readOnly = true)
     public Page<StockAdjustmentResponse> listAdjustmentsByStatus(Long tenantId, Long companyId, StockAdjustmentStatus status, Pageable pageable) {
-        return adjustmentRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
+        List<Long> warehouseIds = resolveWarehouseIds(tenantId, companyId);
+        return adjustmentRepository.findByTenantIdAndCompanyIdAndStatusAndWarehouseIdIn(tenantId, companyId, status, warehouseIds, pageable)
                 .map(this::toResponseSummary);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<StockAdjustmentResponse> searchAdjustments(Long tenantId, Long companyId, String term, Pageable pageable) {
-        return adjustmentRepository.searchByNumber(tenantId, companyId, term, pageable)
+        List<Long> warehouseIds = resolveWarehouseIds(tenantId, companyId);
+        return adjustmentRepository.searchByNumberAndWarehouseIdIn(tenantId, companyId, term, warehouseIds, pageable)
                 .map(this::toResponseSummary);
     }
 
@@ -340,6 +366,41 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
             ));
         } catch (Exception ex) {
             log.error("Failed to publish StockAdjustmentPostedEvent for adjustment {}", adj.getAdjustmentNumber(), ex);
+        }
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when none is selected.
+     */
+    private Long requireReadBranch() {
+        Long branchId = BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
+    }
+
+    /**
+     * Resolves the set of warehouse ids visible to the selected branch (the branch's
+     * own warehouses plus company-wide warehouses with no branch).
+     */
+    private List<Long> resolveWarehouseIds(Long tenantId, Long companyId) {
+        Long branchId = requireReadBranch();
+        return warehouseRepository
+                .findWarehouseIdsByTenantIdAndCompanyIdAndBranchIdOrBranchIdIsNull(tenantId, companyId, branchId);
+    }
+
+    /**
+     * Ensures the given warehouse is visible to the selected branch.
+     */
+    private void assertWarehouseInBranch(Long tenantId, Long companyId, Long warehouseId) {
+        Long branchId = requireReadBranch();
+        com.erp.business.inventory.domain.Warehouse warehouse =
+                warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
+                        .orElseThrow(() -> new UnauthorizedBranchAccessException(
+                                "Warehouse " + warehouseId + " does not belong to company " + companyId));
+        if (branchScopeGuard != null) {
+            branchScopeGuard.assertWarehouseBranchAccess(warehouse.getBranchId(), branchId);
         }
     }
 }

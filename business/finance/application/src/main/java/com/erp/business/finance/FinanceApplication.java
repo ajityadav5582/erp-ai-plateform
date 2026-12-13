@@ -25,7 +25,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
         "com.erp.business.finance",
         "com.erp.platform.shared",
         "com.erp.platform.business",
-        "com.erp.platform.identity.infrastructure.security"
+        "com.erp.platform.identity.infrastructure.security",
+        "com.erp.platform.identity.application"
 })
 @EntityScan(basePackages = {
         "com.erp.business.finance.domain",

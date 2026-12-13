@@ -1,6 +1,6 @@
 package com.erp.business.inventory.domain;
 
-import com.erp.business.inventory.shared.domain.TenantScopedEntity;
+import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -114,6 +114,30 @@ public class Unit extends TenantScopedEntity<Long> {
     private Boolean isActive = true;
 
     /**
+     * Optional reference to a base unit in the same dimension for standard conversions.
+     * When set along with {@code conversionFactor}, a global UomConversion record is
+     * automatically created/updated so POS BOM explosion, Batch Prep, and Wastage
+     * stock movements can resolve the conversion without item-specific overrides.
+     */
+    @Column(name = "base_unit_id")
+    private Long baseUnitId;
+
+    /**
+     * Conversion factor from this unit to the base unit.
+     * E.g., if this unit is G and base unit is KG, factor = 1000 (1 KG = 1000 G).
+     */
+    @Column(name = "conversion_factor", precision = 19, scale = 8)
+    private java.math.BigDecimal conversionFactor;
+
+    /**
+     * Indicates this unit is a base/reference unit for its dimension (e.g., KG for MASS).
+     * Used for UI sorting and to prevent circular base unit references.
+     */
+    @Column(name = "is_base_unit", nullable = false)
+    @Builder.Default
+    private Boolean isBaseUnit = false;
+
+    /**
      * Creates a new active unit and assigns its tenant/company scope.
      *
      * <p>Scope is assigned here rather than by the caller so that no code path can
@@ -124,7 +148,8 @@ public class Unit extends TenantScopedEntity<Long> {
      * @throws IllegalStateException    if either scope id is missing
      */
     public static Unit create(Long tenantId, Long companyId, String name, String code,
-                              UnitDimension dimension, String symbol, Integer decimalScale) {
+                              UnitDimension dimension, String symbol, Integer decimalScale,
+                              Long baseUnitId, java.math.BigDecimal conversionFactor, Boolean isBaseUnit) {
         validateTenantId(tenantId);
         validateCompanyId(companyId);
         validateName(name);
@@ -141,6 +166,9 @@ public class Unit extends TenantScopedEntity<Long> {
                 .dimension(dimension)
                 .symbol(trimToNull(symbol))
                 .decimalScale(scale)
+                .baseUnitId(baseUnitId)
+                .conversionFactor(conversionFactor)
+                .isBaseUnit(isBaseUnit != null ? isBaseUnit : false)
                 .isActive(true)
                 .build();
 
@@ -159,7 +187,8 @@ public class Unit extends TenantScopedEntity<Long> {
      *
      * @throws IllegalArgumentException if a supplied field fails domain validation
      */
-    public void update(String name, String code, UnitDimension dimension, String symbol, Integer decimalScale) {
+    public void update(String name, String code, UnitDimension dimension, String symbol, Integer decimalScale,
+                       Long baseUnitId, java.math.BigDecimal conversionFactor, Boolean isBaseUnit) {
         if (name != null) {
             validateName(name);
             this.name = name.trim();
@@ -178,6 +207,15 @@ public class Unit extends TenantScopedEntity<Long> {
         this.symbol = trimToNull(symbol);
         if (decimalScale != null) {
             this.decimalScale = decimalScale;
+        }
+        if (baseUnitId != null) {
+            this.baseUnitId = baseUnitId;
+        }
+        if (conversionFactor != null) {
+            this.conversionFactor = conversionFactor;
+        }
+        if (isBaseUnit != null) {
+            this.isBaseUnit = isBaseUnit;
         }
     }
 

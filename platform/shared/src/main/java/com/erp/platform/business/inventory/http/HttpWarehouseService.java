@@ -148,7 +148,8 @@ public class HttpWarehouseService implements WarehouseService {
                     request.getWarehouseType() != null ? request.getWarehouseType() : "GENERAL",
                     request.getBranchId(),
                     request.getAddress(),
-                    null
+                    null,
+                    request.getAllowNegativeStock()
             );
             WarehouseResponseDto response = restClient.post()
                     .uri(path)
@@ -206,7 +207,9 @@ public class HttpWarehouseService implements WarehouseService {
             @JsonProperty("type")
             String warehouseType,
             Boolean isActive,
-            Boolean isDefault
+            Boolean isDefault,
+            Long branchId,
+            Boolean allowNegativeStock
     ) implements WarehouseService.WarehouseResponse {
 
         @Override
@@ -248,6 +251,16 @@ public class HttpWarehouseService implements WarehouseService {
         public Boolean getIsDefault() {
             return isDefault;
         }
+
+        @Override
+        public Long getBranchId() {
+            return branchId;
+        }
+
+        @Override
+        public Boolean getAllowNegativeStock() {
+            return allowNegativeStock;
+        }
     }
 
     /**
@@ -274,7 +287,8 @@ public class HttpWarehouseService implements WarehouseService {
             String type,
             Long branchId,
             String address,
-            String phone
+            String phone,
+            Boolean allowNegativeStock
     ) {
     }
 }

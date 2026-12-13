@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, RefreshCw, Building2, Calendar, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { BranchScopeBadge } from "@/components/common/branch-scope-status";
 
 export interface ReportPageHeaderProps {
   title: string;
@@ -17,6 +18,9 @@ export interface ReportPageHeaderProps {
   backLabel?: string;
   companyName?: string | null;
   companyType?: string | null;
+  activeBranchId?: number | null;
+  activeBranchName?: string | null;
+  branchFallbackLabel?: string;
   fiscalYearActive?: boolean;
   onRefresh?: () => void;
   isRefreshing?: boolean;
@@ -34,6 +38,9 @@ export function ReportPageHeader({
   backLabel = "Back to Reports",
   companyName,
   companyType,
+  activeBranchId,
+  activeBranchName,
+  branchFallbackLabel,
   fiscalYearActive = false,
   onRefresh,
   isRefreshing = false,
@@ -42,7 +49,7 @@ export function ReportPageHeader({
   return (
     <header className="space-y-4 border-b border-border/80 pb-5 sm:pb-6 print:hidden">
       {/* Breadcrumb / Back Link */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href={backHref}
           className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground transition-colors group py-1"
@@ -51,21 +58,31 @@ export function ReportPageHeader({
           <span>{backLabel}</span>
         </Link>
 
-        {/* Company & Fiscal Year Pill */}
-        {companyName && (
-          <div className="flex items-center gap-1.5 text-xs sm:text-sm text-muted-foreground bg-muted/50 border border-border/60 rounded-full px-3 py-1 max-w-[240px] sm:max-w-none truncate">
-            <Building2 className="size-3.5 shrink-0 text-primary" />
-            <span className="font-semibold text-foreground truncate">{companyName}</span>
-            {companyType && (
-              <span className="hidden sm:inline text-muted-foreground/80">({companyType})</span>
-            )}
-            {fiscalYearActive && (
-              <span className="hidden md:inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium ml-1">
-                <Calendar className="size-3.5" /> FY Active
-              </span>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {activeBranchId !== undefined && (
+            <BranchScopeBadge
+              activeBranchId={activeBranchId}
+              activeBranchName={activeBranchName}
+              fallbackLabel={branchFallbackLabel}
+            />
+          )}
+
+          {/* Company & Fiscal Year Pill */}
+          {companyName && (
+            <div className="flex items-center gap-1.5 text-xs sm:text-sm text-muted-foreground bg-muted/50 border border-border/60 rounded-full px-3 py-1 max-w-[240px] sm:max-w-none truncate">
+              <Building2 className="size-3.5 shrink-0 text-primary" />
+              <span className="font-semibold text-foreground truncate">{companyName}</span>
+              {companyType && (
+                <span className="hidden sm:inline text-muted-foreground/80">({companyType})</span>
+              )}
+              {fiscalYearActive && (
+                <span className="hidden md:inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium ml-1">
+                  <Calendar className="size-3.5" /> FY Active
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Main Title & Action Row */}

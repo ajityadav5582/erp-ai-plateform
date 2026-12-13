@@ -10,9 +10,12 @@ import {
   Undo2,
 } from "lucide-react";
 import { useGetAccountsQuery } from "@/services/finance.service";
+import { getApiErrorMessage } from "@/services/error-handler";
 import {
-  bankReconciliationService,
-  type BankReconciliationStatement,
+  useGetBankReconciliationStatementQuery,
+  useReconcileLineMutation,
+  useUnreconcileLineMutation,
+  useBatchReconcileMutation,
   type BankReconciliationLine,
 } from "@/services/bank-reconciliation.service";
 import { NepaliDatePicker } from "@/components/ui/nepali-date-picker";
@@ -52,9 +55,6 @@ export default function BankReconciliationPage() {
   const [selectedAccountId, setSelectedAccountId] = React.useState<number | undefined>(undefined);
   const [asOfDate, setAsOfDate] = React.useState<string>(() => todayISO());
   const [statusFilter, setStatusFilter] = React.useState<"ALL" | "UNCLEARED" | "RECONCILED">("ALL");
-  const [statement, setStatement] = React.useState<BankReconciliationStatement | null>(null);
-  const [loading, setLoading] = React.useState(false);
-  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   // Selection for batch actions
   const [selectedLineIds, setSelectedLineIds] = React.useState<number[]>([]);
@@ -64,10 +64,35 @@ export default function BankReconciliationPage() {
   const [targetLine, setTargetLine] = React.useState<BankReconciliationLine | null>(null);
   const [clearedDate, setClearedDate] = React.useState<string>(() => todayISO());
   const [bankReference, setBankReference] = React.useState<string>("");
-  const [actionLoading, setActionLoading] = React.useState(false);
 
   // Get active accounts
   const { data: accounts, isLoading: accountsLoading } = useGetAccountsQuery({ activeOnly: true });
+
+  const reconciledParam =
+    statusFilter === "ALL" ? undefined : statusFilter === "RECONCILED";
+
+  const {
+    data: statement = null,
+    isFetching: loading,
+    error: statementError,
+    refetch: refetchStatement,
+  } = useGetBankReconciliationStatementQuery(
+    {
+      accountId: selectedAccountId ?? 0,
+      asOfDate,
+      reconciled: reconciledParam,
+    },
+    { skip: !selectedAccountId }
+  );
+
+  const [reconcileLine, { isLoading: isReconcilingSingle }] = useReconcileLineMutation();
+  const [batchReconcile, { isLoading: isReconcilingBatch }] = useBatchReconcileMutation();
+  const [unreconcileLine, { isLoading: isUnreconciling }] = useUnreconcileLineMutation();
+
+  const actionLoading = isReconcilingSingle || isReconcilingBatch || isUnreconciling;
+  const errorMsg = statementError
+    ? getApiErrorMessage(statementError, "Failed to load Bank Reconciliation statement")
+    : null;
 
   // Bank & Cash accounts list
   const bankAccounts = React.useMemo(() => {
@@ -85,38 +110,15 @@ export default function BankReconciliationPage() {
     }
   }, [bankAccounts, selectedAccountId]);
 
-  // Load statement
-  const loadStatement = React.useCallback(async () => {
-    if (!selectedAccountId) return;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const reconciledParam =
-        statusFilter === "ALL" ? undefined : statusFilter === "RECONCILED";
-      const data = await bankReconciliationService.getStatement(
-        selectedAccountId,
-        asOfDate,
-        reconciledParam
-      );
-      setStatement(data);
-      setSelectedLineIds([]);
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : typeof err === "object" && err !== null && "response" in err
-          ? (err as { response?: { data?: { message?: string } } }).response?.data?.message ||
-            "Failed to load Bank Reconciliation statement"
-          : "Failed to load Bank Reconciliation statement";
-      setErrorMsg(message);
-    } finally {
-      setLoading(false);
-    }
+  React.useEffect(() => {
+    setSelectedLineIds([]);
   }, [selectedAccountId, asOfDate, statusFilter]);
 
-  React.useEffect(() => {
-    loadStatement();
-  }, [loadStatement]);
+  const loadStatement = React.useCallback(() => {
+    if (selectedAccountId) {
+      void refetchStatement();
+    }
+  }, [selectedAccountId, refetchStatement]);
 
   const formatNpr = (val?: number | null) => {
     const num = Number(val ?? 0);
@@ -143,43 +145,37 @@ export default function BankReconciliationPage() {
 
   const handleConfirmReconcile = async () => {
     if (!selectedAccountId) return;
-    setActionLoading(true);
     try {
       if (targetLine) {
-        await bankReconciliationService.reconcileLine({
+        await reconcileLine({
           lineId: targetLine.lineId,
           clearedDate,
           bankReference,
-        });
+        }).unwrap();
       } else {
-        await bankReconciliationService.batchReconcile({
+        await batchReconcile({
           accountId: selectedAccountId,
           lines: selectedLineIds.map((id) => ({
             lineId: id,
             clearedDate,
             bankReference,
           })),
-        });
+        }).unwrap();
       }
       setReconcileModalOpen(false);
-      await loadStatement();
+      setSelectedLineIds([]);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Reconciliation failed");
-    } finally {
-      setActionLoading(false);
+      alert(getApiErrorMessage(err, "Reconciliation failed"));
     }
   };
 
   const handleUnreconcile = async (lineId: number) => {
     if (!confirm("Are you sure you want to mark this transaction as uncleared?")) return;
-    setActionLoading(true);
     try {
-      await bankReconciliationService.unreconcileLine(lineId);
-      await loadStatement();
+      await unreconcileLine(lineId).unwrap();
+      setSelectedLineIds([]);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to unreconcile");
-    } finally {
-      setActionLoading(false);
+      alert(getApiErrorMessage(err, "Failed to unreconcile"));
     }
   };
 

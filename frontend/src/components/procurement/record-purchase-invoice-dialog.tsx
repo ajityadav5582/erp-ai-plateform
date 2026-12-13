@@ -9,6 +9,7 @@ import {
   type PurchaseInvoice,
 } from "@/services/purchase-invoice.service";
 import { useGetGoodsReceiptQuery } from "@/services/goods-receipt.service";
+import { useGetPurchaseOrderQuery } from "@/services/purchase-order.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { formatMoney } from "@/lib/procurement-format";
 
@@ -35,6 +36,7 @@ import { SupplierBalanceBadge } from "@/components/procurement/supplier-balance-
  */
 interface EditableLine {
   goodsReceiptLineId: number;
+  purchaseOrderLineId: number | null;
   itemName: string;
   itemCode: string;
   uomCode: string;
@@ -78,6 +80,7 @@ export function RecordPurchaseInvoiceDialog({
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<EditableLine[]>([]);
   const [applyVat, setApplyVat] = useState(true);
+  const [vatTouched, setVatTouched] = useState(false);
   const [isTdsApplicable, setIsTdsApplicable] = useState(false);
   const [tdsRate, setTdsRate] = useState("1.5");
 
@@ -85,6 +88,19 @@ export function RecordPurchaseInvoiceDialog({
     data: receipt,
     isLoading: isLoadingReceipt,
   } = useGetGoodsReceiptQuery(goodsReceiptId, { skip: !open });
+
+  const { data: purchaseOrder } = useGetPurchaseOrderQuery(
+    receipt?.purchaseOrderId ?? 0,
+    { skip: !open || !receipt?.purchaseOrderId }
+  );
+
+  const poLineTaxRateById = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const poLine of purchaseOrder?.lines ?? []) {
+      map.set(poLine.id, Number(poLine.taxRate ?? 0));
+    }
+    return map;
+  }, [purchaseOrder]);
 
   const [create, { isLoading }] = useCreatePurchaseInvoiceMutation();
 
@@ -97,11 +113,13 @@ export function RecordPurchaseInvoiceDialog({
       setDueDate("");
       setNotes("");
       setApplyVat(true);
+      setVatTouched(false);
       setIsTdsApplicable(false);
       setTdsRate("1.5");
       setLines(
         receipt.lines.map((line) => ({
           goodsReceiptLineId: line.id,
+          purchaseOrderLineId: line.purchaseOrderLineId ?? null,
           itemName: line.itemName,
           itemCode: line.itemCode,
           uomCode: line.uomCode,
@@ -113,6 +131,14 @@ export function RecordPurchaseInvoiceDialog({
       );
     }
   }, [open, receipt]);
+
+  useEffect(() => {
+    if (!open || !purchaseOrder || vatTouched) return;
+    const hasTaxablePoLine = purchaseOrder.lines.some(
+      (poLine) => Number(poLine.taxRate ?? 0) > 0
+    );
+    setApplyVat(hasTaxablePoLine);
+  }, [open, purchaseOrder, vatTouched]);
 
   const updateLine = (
     goodsReceiptLineId: number,
@@ -154,18 +180,31 @@ export function RecordPurchaseInvoiceDialog({
 
   const totals = useMemo(() => {
     let subtotal = 0;
+    let tax = 0;
     for (const line of lines) {
       const q = Number(line.quantity) || 0;
       const p = Number(line.unitPrice) || 0;
-      subtotal += q * p;
+      const lineSub = q * p;
+      subtotal += lineSub;
+      if (applyVat) {
+        const poRate =
+          line.purchaseOrderLineId != null
+            ? poLineTaxRateById.get(line.purchaseOrderLineId)
+            : undefined;
+        const effectiveRate =
+          poRate !== undefined ? (poRate > 0 ? poRate : 13) : 13;
+        const applyLineVat = poRate === undefined || poRate > 0 || vatTouched;
+        if (applyLineVat) {
+          tax += lineSub * (effectiveRate / 100);
+        }
+      }
     }
-    const tax = applyVat ? subtotal * 0.13 : 0;
     const gross = subtotal + tax;
     const rate = Number(tdsRate) || 0;
     const tds = isTdsApplicable ? subtotal * (rate / 100) : 0;
     const netPayable = gross - tds;
     return { subtotal, tax, gross, tds, netPayable };
-  }, [lines, applyVat, isTdsApplicable, tdsRate]);
+  }, [lines, applyVat, vatTouched, poLineTaxRateById, isTdsApplicable, tdsRate]);
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -173,7 +212,24 @@ export function RecordPurchaseInvoiceDialog({
     const payload: CreateInvoiceLineRequest[] = lines.map((line) => {
       const quantity = Number(line.quantity);
       const unitPrice = Number(line.unitPrice);
-      const entry: CreateInvoiceLineRequest = { goodsReceiptLineId: line.goodsReceiptLineId };
+      const poRate =
+        line.purchaseOrderLineId != null
+          ? poLineTaxRateById.get(line.purchaseOrderLineId)
+          : undefined;
+      const lineZeroTax = !applyVat || (poRate === 0 && !vatTouched);
+      const entry: CreateInvoiceLineRequest = {
+        goodsReceiptLineId: line.goodsReceiptLineId,
+        taxCategory: lineZeroTax
+          ? "NON_TAXABLE"
+          : vatTouched
+          ? "TAXABLE"
+          : undefined,
+        ...(lineZeroTax
+          ? { taxRate: 0 }
+          : poRate !== undefined && poRate > 0
+          ? { taxRate: poRate }
+          : {}),
+      };
 
       if (Number.isFinite(quantity) && line.quantity.trim() !== "") {
         entry.quantity = quantity;
@@ -359,7 +415,10 @@ export function RecordPurchaseInvoiceDialog({
                     type="checkbox"
                     id="vat-applicable"
                     checked={applyVat}
-                    onChange={(e) => setApplyVat(e.target.checked)}
+                    onChange={(e) => {
+                      setVatTouched(true);
+                      setApplyVat(e.target.checked);
+                    }}
                     className="size-4 rounded border-gray-300 text-primary focus:ring-primary"
                   />
                   <Label htmlFor="vat-applicable" className="text-sm font-semibold cursor-pointer">

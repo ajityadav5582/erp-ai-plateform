@@ -11,6 +11,8 @@ public interface FixedAssetService {
     List<FixedAssetResponse> listAssets(Long tenantId, Long companyId, DepreciationPool pool);
     FixedAssetResponse disposeAsset(Long tenantId, Long companyId, Long id, DisposeFixedAssetRequest request);
     List<DepreciationScheduleResponse> calculateDepreciationSchedule(Long tenantId, Long companyId, String fiscalYearCode);
+
+    List<DepreciationScheduleResponse> calculateDepreciationSchedule(Long tenantId, Long companyId, String fiscalYearCode, Long branchId);
     DepreciationRunResponse postDepreciationVoucher(Long tenantId, Long companyId, String fiscalYearCode, Long branchId);
 }
 

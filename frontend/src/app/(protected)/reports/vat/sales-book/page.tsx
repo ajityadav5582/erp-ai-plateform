@@ -17,6 +17,8 @@ import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetSalesBookQuery } from "@/services/report.service";
+import { useAppSelector } from "@/store/hooks";
+import { ReportErrorBanner } from "@/components/common/branch-scope-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -43,6 +45,7 @@ function SalesBookContent() {
   const searchParams = useSearchParams();
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
   const companyId = selectedCompany?.id ?? 1;
 
   // Determine if the active company is officially VAT registered
@@ -72,7 +75,7 @@ function SalesBookContent() {
   }, [queryMode]);
 
   // Fetch sales book data
-  const { data: rows = [], isLoading, isFetching, isError, refetch } = useGetSalesBookQuery(
+  const { data: rows = [], isLoading, isFetching, isError, error, refetch } = useGetSalesBookQuery(
     { companyId },
     { skip: !companyId }
   );
@@ -278,6 +281,9 @@ function SalesBookContent() {
         icon={taxMode === "general" ? FileText : Receipt}
         companyName={selectedCompany?.name}
         companyType={selectedCompany?.businessType}
+        activeBranchId={activeBranchId}
+        activeBranchName={activeBranchName}
+        branchFallbackLabel="All Branches (Owner Only)"
         fiscalYearActive={!!fiscalSelection?.fiscalYearId}
         onRefresh={refetch}
         isRefreshing={isFetching}
@@ -290,6 +296,14 @@ function SalesBookContent() {
           />
         }
       />
+
+      {isError && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load Sales Book. Non-owner users must select an active branch first."
+          onRetry={refetch}
+        />
+      )}
 
       {/* Mode Switcher & Company Tax Registration Indicator */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">

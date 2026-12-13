@@ -15,9 +15,13 @@ import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.CompanyFinanceConfigRepository;
 import com.erp.business.finance.shared.security.FinancePermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.identity.domain.BusinessType;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +48,13 @@ public class ChartOfAccountsServiceImpl implements ChartOfAccountsService {
     @Autowired(required = false)
     private CompanyRepository companyRepository;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     public void setCompanyRepository(CompanyRepository companyRepository) {
         this.companyRepository = companyRepository;
     }
@@ -59,6 +70,13 @@ public class ChartOfAccountsServiceImpl implements ChartOfAccountsService {
             allGroups = groupRepository.findByTenantIdAndCompanyIdOrderByDisplayOrderAscCodeAsc(tenantId, companyId);
         }
         List<Account> allAccounts = accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId);
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null) {
+            allAccounts = allAccounts.stream()
+                    .filter(a -> a.getBranchId() == null || selectedBranch.equals(a.getBranchId()))
+                    .toList();
+        }
 
         Map<Long, List<Account>> accountsByGroup = allAccounts.stream()
                 .filter(a -> a.getAccountGroup() != null)
@@ -132,6 +150,14 @@ public class ChartOfAccountsServiceImpl implements ChartOfAccountsService {
             seedCoa(tenantId, companyId, null, "system");
             accounts = accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId);
         }
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null) {
+            accounts = accounts.stream()
+                    .filter(a -> a.getBranchId() == null || selectedBranch.equals(a.getBranchId()))
+                    .toList();
+        }
+
         return accounts.stream()
                 .map(this::toAccountResponse)
                 .toList();
@@ -143,6 +169,17 @@ public class ChartOfAccountsServiceImpl implements ChartOfAccountsService {
     public AccountResponse getAccountById(Long tenantId, Long companyId, Long id) {
         Account account = accountRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Account " + id + " not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && account.getBranchId() != null
+                && !selectedBranch.equals(account.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Account " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && account.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(account.getBranchId());
+        }
+
         return toAccountResponse(account);
     }
 
@@ -160,6 +197,17 @@ public class ChartOfAccountsServiceImpl implements ChartOfAccountsService {
         }
         AccountGroup group = groupRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, groupId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account group " + groupId + " not found"));
+
+        if (request.branchId() != null) {
+            if (branchScopeGuard != null) {
+                branchScopeGuard.assertBranchAccess(request.branchId());
+            }
+            Long selectedBranch = BranchReadScope.resolveReadBranchId();
+            if (selectedBranch != null && !selectedBranch.equals(request.branchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Branch " + request.branchId() + " does not match selected branch " + selectedBranch);
+            }
+        }
 
         Account account = Account.create(
                 tenantId, companyId, request.branchId(), group,
@@ -179,6 +227,16 @@ public class ChartOfAccountsServiceImpl implements ChartOfAccountsService {
     public AccountResponse updateAccount(Long tenantId, Long companyId, Long id, UpdateAccountRequest request, String actor) {
         Account account = accountRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Account " + id + " not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && account.getBranchId() != null
+                && !selectedBranch.equals(account.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Account " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && account.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(account.getBranchId());
+        }
 
         if (Boolean.TRUE.equals(account.getIsSystemAccount()) && Boolean.FALSE.equals(request.isActive())) {
             throw new ValidationException("Cannot deactivate system account " + account.getCode() + " - " + account.getName());

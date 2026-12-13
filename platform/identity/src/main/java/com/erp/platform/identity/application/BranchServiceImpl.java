@@ -6,16 +6,24 @@ import com.erp.platform.identity.application.dto.CreateBranchRequest;
 import com.erp.platform.identity.application.dto.UpdateBranchRequest;
 import com.erp.platform.identity.application.mapper.BranchMapper;
 import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.domain.BranchStatus;
+import com.erp.platform.identity.domain.UserBranch;
 import com.erp.platform.identity.domain.exception.BranchNotFoundException;
 import com.erp.platform.identity.domain.exception.CannotDeleteBranchException;
 import com.erp.platform.identity.domain.exception.DuplicateBranchCodeException;
 import com.erp.platform.identity.domain.exception.DuplicateBranchNameException;
 import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
+import com.erp.platform.identity.infrastructure.persistence.UserBranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.DepartmentRepository;
+import com.erp.platform.security.authentication.AuthenticatedUser;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Implementation of BranchService.
@@ -32,13 +40,29 @@ public class BranchServiceImpl implements BranchService {
     private final BranchRepository branchRepository;
     private final DepartmentRepository departmentRepository;
     private final BranchMapper branchMapper;
+    private final UserBranchRepository userBranchRepository;
+    private BranchAccessEvaluator branchAccessEvaluator;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchAccessEvaluator(BranchAccessEvaluator branchAccessEvaluator) {
+        this.branchAccessEvaluator = branchAccessEvaluator;
+    }
 
     public BranchServiceImpl(BranchRepository branchRepository,
                              DepartmentRepository departmentRepository,
                              BranchMapper branchMapper) {
+        this(branchRepository, departmentRepository, branchMapper, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public BranchServiceImpl(BranchRepository branchRepository,
+                             DepartmentRepository departmentRepository,
+                             BranchMapper branchMapper,
+                             UserBranchRepository userBranchRepository) {
         this.branchRepository = branchRepository;
         this.departmentRepository = departmentRepository;
         this.branchMapper = branchMapper;
+        this.userBranchRepository = userBranchRepository;
     }
 
     @Override
@@ -63,6 +87,7 @@ public class BranchServiceImpl implements BranchService {
 
         Branch branch = branchMapper.toEntity(request, tenantId, companyId);
         Branch savedBranch = branchRepository.save(branch);
+        assignCreatorIfAuthenticated(tenantId, companyId, savedBranch.getId());
         return branchMapper.toResponse(savedBranch);
     }
 
@@ -89,6 +114,72 @@ public class BranchServiceImpl implements BranchService {
     public Page<BranchListResponse> listBranches(Long tenantId, Long companyId, Pageable pageable) {
         return branchRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
             .map(branchMapper::toListResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.List<BranchListResponse> listMyBranches(Long tenantId, Long companyId, Long userId) {
+        if (userBranchRepository == null) {
+            return java.util.List.of();
+        }
+        java.util.Map<Long, Boolean> primaryByBranch = userBranchRepository.findByTenantIdAndUserId(tenantId, userId).stream()
+                .filter(assignment -> companyId.equals(assignment.getCompanyId()))
+                .collect(java.util.stream.Collectors.toMap(
+                        UserBranch::getBranchId,
+                        UserBranch::isPrimary,
+                        (existing, replacement) -> existing || replacement));
+
+        if (branchAccessEvaluator != null && branchAccessEvaluator.hasAllBranchAccess()) {
+            return branchRepository.findByTenantIdAndCompanyId(tenantId, companyId).stream()
+                    .filter(b -> b.getStatus() == BranchStatus.ACTIVE)
+                    .map(branch -> branchMapper.toListResponse(
+                            branch, Boolean.TRUE.equals(primaryByBranch.get(branch.getId()))))
+                    .toList();
+        }
+
+        if (primaryByBranch.isEmpty()) {
+            return java.util.List.of();
+        }
+        return primaryByBranch.keySet().stream()
+                .map(id -> branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id))
+                .filter(java.util.Optional::isPresent)
+                .map(branch -> branchMapper.toListResponse(branch.get(),
+                        Boolean.TRUE.equals(primaryByBranch.get(branch.get().getId()))))
+                .toList();
+    }
+
+    private void assignCreatorIfAuthenticated(Long tenantId, Long companyId, Long branchId) {
+        if (userBranchRepository == null || branchId == null) {
+            return;
+        }
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof AuthenticatedUser principal)) {
+            return;
+        }
+        Long userId;
+        try {
+            userId = Long.parseLong(principal.getUserId());
+        } catch (NumberFormatException ex) {
+            return;
+        }
+        boolean exists = userBranchRepository.existsByTenantIdAndCompanyIdAndUserIdAndBranchId(
+                tenantId, companyId, userId, branchId);
+        if (exists) {
+            return;
+        }
+        boolean hasAnyInCompany = userBranchRepository.findByTenantIdAndUserId(tenantId, userId).stream()
+                .anyMatch(ub -> companyId.equals(ub.getCompanyId()));
+        UserBranch assignment = UserBranch.assign(
+                UUID.randomUUID(),
+                userId,
+                branchId,
+                tenantId,
+                companyId,
+                "system",
+                Instant.now(),
+                !hasAnyInCompany
+        );
+        userBranchRepository.save(assignment);
     }
 
     @Override

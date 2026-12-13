@@ -1,21 +1,22 @@
 package com.erp.business.sales.integration;
 
-import com.erp.business.pos.domain.PosSalesIntegrationJob;
-import com.erp.business.pos.domain.PosTransaction;
+import com.erp.business.pos.interfaces.integration.PosPendingSaleIntegrationJob;
+import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort;
 import com.erp.business.sales.invoice.SalesInvoiceService;
 import com.erp.business.sales.invoice.domain.VatType;
 import com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest;
 import com.erp.business.sales.invoice.dto.InvoiceLineRequest;
 import com.erp.platform.common.context.RequestContext;
+import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.TenantContext;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -25,15 +26,24 @@ import java.util.List;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class PosSalesJobProcessor {
 
-    private final SalesPosSalesIntegrationJobRepository jobRepository;
-    private final SalesPosTransactionRepository transactionRepository;
+    private final PosSalesIntegrationPort posIntegrationPort;
     private final SalesInvoiceService salesInvoiceService;
 
     private static final int MAX_ATTEMPTS = 5;
     private static final long LEASE_SECONDS = 60;
+
+    @Autowired
+    public PosSalesJobProcessor(ObjectProvider<PosSalesIntegrationPort> posIntegrationPortProvider,
+                                SalesInvoiceService salesInvoiceService) {
+        this(posIntegrationPortProvider.getIfAvailable(), salesInvoiceService);
+    }
+
+    PosSalesJobProcessor(PosSalesIntegrationPort posIntegrationPort, SalesInvoiceService salesInvoiceService) {
+        this.posIntegrationPort = posIntegrationPort;
+        this.salesInvoiceService = salesInvoiceService;
+    }
 
     /**
      * Finds pending jobs and leases them in a dedicated short transaction,
@@ -41,22 +51,10 @@ public class PosSalesJobProcessor {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<Long> fetchAndLeasePendingJobs() {
-        List<PosSalesIntegrationJob> jobs = jobRepository.findPendingForUpdate("PENDING", Instant.now());
-        List<Long> leasedIds = new ArrayList<>();
-        Instant leaseExpiry = Instant.now().plusSeconds(LEASE_SECONDS);
-
-        for (PosSalesIntegrationJob job : jobs) {
-            if (job.getAttemptCount() >= MAX_ATTEMPTS) {
-                job.markFailed("Max retry attempts exceeded");
-                jobRepository.save(job);
-                log.error("POS sales integration job {} permanently failed", job.getId());
-                continue;
-            }
-            job.markInProgress(leaseExpiry);
-            jobRepository.save(job);
-            leasedIds.add(job.getId());
+        if (posIntegrationPort == null) {
+            return List.of();
         }
-        return leasedIds;
+        return posIntegrationPort.fetchAndLeasePendingJobs(MAX_ATTEMPTS, Instant.now().plusSeconds(LEASE_SECONDS));
     }
 
     /**
@@ -64,56 +62,56 @@ public class PosSalesJobProcessor {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void processSingleJob(Long jobId) {
-        PosSalesIntegrationJob job = jobRepository.findById(jobId)
+        if (posIntegrationPort == null) {
+            return;
+        }
+        PosPendingSaleIntegrationJob job = posIntegrationPort.loadJobForProcessing(jobId)
                 .orElseThrow(() -> new IllegalStateException("Integration job not found: " + jobId));
 
         try {
-            PosTransaction tx = transactionRepository
-                    .findByTenantIdAndCompanyIdAndId(job.getTenantId(), job.getCompanyId(), job.getPosTransactionId())
-                    .orElseThrow(() -> new IllegalStateException("POS transaction not found: " + job.getPosTransactionId()));
-
-            TenantContext.setTenantId(String.valueOf(job.getTenantId()));
-            RequestContext.setTenantId(String.valueOf(job.getTenantId()));
-            RequestContext.setCompanyId(String.valueOf(job.getCompanyId()));
-            if (tx.getFiscalYearId() != null) {
-                RequestContext.setFiscalYearId(String.valueOf(tx.getFiscalYearId()));
+            TenantContext.setTenantId(String.valueOf(job.tenantId()));
+            RequestContext.setTenantId(String.valueOf(job.tenantId()));
+            RequestContext.setCompanyId(String.valueOf(job.companyId()));
+            if (job.fiscalYearId() != null) {
+                RequestContext.setFiscalYearId(String.valueOf(job.fiscalYearId()));
             }
-            if (tx.getCashierId() != null) {
-                RequestContext.setUserId(tx.getCashierId());
+            if (job.cashierId() != null) {
+                RequestContext.setUserId(job.cashierId());
+            }
+            if (job.branchId() != null) {
+                BranchContext.setBranchId(job.branchId());
             }
 
-            List<InvoiceLineRequest> lines = tx.getLines().stream()
+            List<InvoiceLineRequest> lines = job.lines().stream()
                     .map(l -> new InvoiceLineRequest(
-                            l.getItemId(),
-                            l.getUomCode(),
-                            l.getQuantity(),
-                            l.getUnitPrice(),
-                            l.getDiscountPercentage(),
-                            VatType.valueOf(l.getVatType().name()),
-                            l.getVatRate(),
-                            l.getDescription()))
+                            l.itemId(),
+                            l.uomCode(),
+                            l.quantity(),
+                            l.unitPrice(),
+                            l.discountPercentage(),
+                            VatType.valueOf(l.vatType()),
+                            l.vatRate(),
+                            l.description()))
                     .toList();
 
             CreatePosInvoiceRequest request = new CreatePosInvoiceRequest(
-                    tx.getId(),
-                    tx.getCustomerId(),
-                    tx.getCustomerCode(),
-                    tx.getCustomerName(),
-                    tx.getCustomerPanNumber(),
-                    tx.getTransactionDate(),
-                    tx.getNotes(),
+                    job.posTransactionId(),
+                    job.customerId(),
+                    job.customerCode(),
+                    job.customerName(),
+                    job.customerPanNumber(),
+                    job.transactionDate(),
+                    job.notes(),
                     lines,
-                    tx.getDiscountAmount(),
-                    tx.getServiceChargeAmount(),
-                    tx.getDeliveryCharge(),
-                    tx.getBranchId());
+                    job.discountAmount(),
+                    job.serviceChargeAmount(),
+                    job.deliveryCharge(),
+                    job.branchId());
 
-            salesInvoiceService.createPosInvoice(job.getTenantId(), job.getCompanyId(), request);
-
-            job.markCompleted();
-            job.setLeaseExpiresAt(null);
-            jobRepository.save(job);
+            salesInvoiceService.createPosInvoice(job.tenantId(), job.companyId(), request);
+            posIntegrationPort.markJobCompleted(jobId);
         } finally {
+            BranchContext.clear();
             TenantContext.clear();
             RequestContext.clear();
         }
@@ -124,19 +122,14 @@ public class PosSalesJobProcessor {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(Long jobId, Exception ex) {
+        if (posIntegrationPort == null) {
+            return;
+        }
         try {
-            jobRepository.findById(jobId).ifPresent(job -> {
-                long backoff = Math.min(3600, 60L * (1L << Math.min(job.getAttemptCount(), 6)));
-                Instant nextRetry = Instant.now().plusSeconds(backoff);
-                job.markPending(ex.getMessage(), nextRetry);
-                job.setLeaseExpiresAt(null);
-                jobRepository.save(job);
-                log.warn("POS sales integration job {} failed (attempt {}): {}",
-                        job.getId(), job.getAttemptCount(), ex.getMessage());
-            });
+            Instant nextRetry = Instant.now().plusSeconds(60);
+            posIntegrationPort.markJobFailedForRetry(jobId, ex.getMessage(), nextRetry);
         } catch (Exception persistenceEx) {
             log.error("Failed to record failure for job {}: {}", jobId, persistenceEx.getMessage(), persistenceEx);
         }
     }
 }
-

@@ -13,6 +13,8 @@ import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetSalesRegisterQuery } from "@/services/sales-register.service";
+import { useAppSelector } from "@/store/hooks";
+import { ReportErrorBanner } from "@/components/common/branch-scope-status";
 import { formatMoney } from "@/lib/sales-format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,13 +49,14 @@ function firstOfYear() {
 export default function SalesRegisterPage() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
 
   const [from, setFrom] = React.useState(firstOfMonth());
   const [to, setTo] = React.useState(today());
   const [activePreset, setActivePreset] = React.useState<"today" | "month" | "year">("month");
   const [query, setQuery] = React.useState({ from: firstOfMonth(), to: today() });
 
-  const { data, isLoading, isFetching, refetch } = useGetSalesRegisterQuery(
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetSalesRegisterQuery(
     query,
     { skip: !query.from || !query.to }
   );
@@ -140,6 +143,9 @@ export default function SalesRegisterPage() {
         icon={BarChart3}
         companyName={selectedCompany?.name}
         companyType={selectedCompany?.businessType}
+        activeBranchId={activeBranchId}
+        activeBranchName={activeBranchName}
+        branchFallbackLabel="All Branches (Owner Only)"
         fiscalYearActive={!!fiscalSelection?.fiscalYearId}
         onRefresh={refetch}
         isRefreshing={isFetching}
@@ -152,6 +158,14 @@ export default function SalesRegisterPage() {
           />
         }
       />
+
+      {isError && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load Sales Register. Non-owner users must select an active branch first."
+          onRetry={refetch}
+        />
+      )}
 
       {/* Filter and Date Presets Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 sm:p-5 shadow-xs print:hidden">

@@ -1,8 +1,10 @@
 package com.erp.business.pos.session;
 
+import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.business.pos.domain.PosRegister;
 import com.erp.business.pos.domain.PosSession;
 import com.erp.business.pos.domain.PosSessionStatus;
+import com.erp.business.pos.register.exception.PosRegisterOperationException;
 import com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepository;
 import com.erp.business.pos.session.dto.CloseSessionRequest;
 import com.erp.business.pos.session.dto.OpenSessionRequest;
@@ -152,5 +154,24 @@ class PosSessionServiceImplTest {
         // Then register is closed, but no GL variance event is needed
         assertNull(register.getCurrentSessionId());
         verify(eventPublisher, never()).publishEvent(any(PosSessionClosedEvent.class));
+    }
+
+    @Test
+    @DisplayName("openSession rejects register linked to inactive warehouse")
+    void openSession_rejectsInactiveWarehouse() {
+        PosRegister register = PosRegister.create("REG-01", "Counter 1", 200L, "WH-01", "Main Warehouse", branchId, "Main Branch", null);
+        register.assignScope(tenantId, companyId);
+        WarehouseService warehouseService = mock(WarehouseService.class);
+        WarehouseService.WarehouseResponse wh = mock(WarehouseService.WarehouseResponse.class);
+        when(wh.getCode()).thenReturn("WH-01");
+        when(wh.getIsActive()).thenReturn(false);
+        when(warehouseService.findById(200L)).thenReturn(Optional.of(wh));
+        when(registerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, registerId))
+                .thenReturn(Optional.of(register));
+
+        sessionService.setWarehouseService(warehouseService);
+
+        assertThrows(PosRegisterOperationException.class, () ->
+                sessionService.openSession(tenantId, companyId, new OpenSessionRequest(registerId, new BigDecimal("500.00"), null)));
     }
 }

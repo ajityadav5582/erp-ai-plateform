@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.Optional;
 
 public interface StockTransferRepository extends JpaRepository<StockTransfer, Long> {
@@ -32,5 +33,20 @@ public interface StockTransferRepository extends JpaRepository<StockTransfer, Lo
                                         @Param("status") StockTransferStatus status,
                                         @Param("term") String term,
                                         Pageable pageable);
+
+    @Query("SELECT t FROM StockTransfer t WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
+            + "AND (:sourceWarehouseId IS NULL OR t.sourceWarehouseId = :sourceWarehouseId) "
+            + "AND (:destinationWarehouseId IS NULL OR t.destinationWarehouseId = :destinationWarehouseId) "
+            + "AND (:status IS NULL OR t.status = :status) "
+            + "AND (:term IS NULL OR LOWER(t.transferNumber) LIKE LOWER(CONCAT('%', :term, '%'))) "
+            + "AND (t.sourceWarehouseId IN :warehouseIds OR t.destinationWarehouseId IN :warehouseIds)")
+    Page<StockTransfer> findWithFiltersAndWarehouseIdIn(@Param("tenantId") Long tenantId,
+                                                        @Param("companyId") Long companyId,
+                                                        @Param("sourceWarehouseId") Long sourceWarehouseId,
+                                                        @Param("destinationWarehouseId") Long destinationWarehouseId,
+                                                        @Param("status") StockTransferStatus status,
+                                                        @Param("term") String term,
+                                                        @Param("warehouseIds") Collection<Long> warehouseIds,
+                                                        Pageable pageable);
 }
 

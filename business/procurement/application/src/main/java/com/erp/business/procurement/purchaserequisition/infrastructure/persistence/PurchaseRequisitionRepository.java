@@ -48,6 +48,23 @@ public interface PurchaseRequisitionRepository extends JpaRepository<PurchaseReq
     Page<PurchaseRequisition> findByTenantIdAndCompanyId(
             Long tenantId, Long companyId, Pageable pageable);
 
+    /**
+     * Tenant/company scoped list where a selected branch may also see
+     * company-level (branchId = null) requisitions. Used for branch-selected
+     * browsing so company-wide documents stay visible.
+     */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM PurchaseRequisition r " +
+            "WHERE r.tenantId = :tenantId AND r.companyId = :companyId " +
+            "AND (:status IS NULL OR r.status = :status) " +
+            "AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<PurchaseRequisition> findByTenantIdAndCompanyIdAndBranchOrNullAndStatus(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            @org.springframework.data.repository.query.Param("status") com.erp.business.procurement.purchaserequisition.domain.PurchaseRequisitionStatus status,
+            org.springframework.data.domain.Pageable pageable);
+
     Page<PurchaseRequisition> findByTenantIdAndCompanyIdAndBranchId(
             Long tenantId, Long companyId, Long branchId, Pageable pageable);
 
@@ -67,6 +84,17 @@ public interface PurchaseRequisitionRepository extends JpaRepository<PurchaseReq
      */
     Page<PurchaseRequisition> findByTenantIdAndCompanyIdAndRequestedByOrderByCreatedAtDesc(
             Long tenantId, Long companyId, Long requestedBy, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM PurchaseRequisition r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.requestedBy = :requestedBy AND (r.branchId IS NULL OR r.branchId = :branchId) "
+            + "ORDER BY r.createdAt DESC")
+    org.springframework.data.domain.Page<PurchaseRequisition> findByRequestedByAndBranchOrNullOrderByCreatedAtDesc(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("requestedBy") Long requestedBy,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * Loads several requisitions at once, preserving nothing about their order.

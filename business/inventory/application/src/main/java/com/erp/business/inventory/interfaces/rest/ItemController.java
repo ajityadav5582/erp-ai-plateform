@@ -126,6 +126,15 @@ public class ItemController {
      * <p>Procurement module calls this endpoint to populate its item-picker so that
      * users are never offered a FINISHED_GOODS or SERVICE item to purchase.
      */
+    @GetMapping("/components")
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
+    public ResponseEntity<Page<ItemListResponse>> listComponentItems(Pageable pageable) {
+        Long tenantId = context.getTenantId();
+        Long companyId = context.getCompanyId();
+        Page<ItemListResponse> page = itemService.listActiveItems(tenantId, companyId, pageable);
+        return ResponseEntity.ok(page);
+    }
+
     @GetMapping("/purchasable")
     @RequiresPermission(value = {InventoryPermissions.PRODUCT_VIEW, "PURCHASE_ORDER_VIEW", "PR_VIEW"}, logical = RequiresPermission.LogicalOperator.OR)
     public ResponseEntity<Page<ItemListResponse>> listPurchasableItems(Pageable pageable) {

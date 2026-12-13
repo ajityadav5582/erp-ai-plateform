@@ -1,4 +1,4 @@
-import { axiosInstance } from "./http-client";
+import { api } from "./api";
 
 export interface BankReconciliationLine {
   lineId: number;
@@ -45,43 +45,67 @@ export interface BatchReconcileRequest {
   lines: ReconcileLineRequest[];
 }
 
-export const bankReconciliationService = {
-  getStatement: async (
-    accountId: number,
-    asOfDate?: string,
-    reconciled?: boolean
-  ): Promise<BankReconciliationStatement> => {
-    const params = new URLSearchParams();
-    params.set("accountId", String(accountId));
-    if (asOfDate) params.set("asOfDate", asOfDate);
-    if (reconciled !== undefined) params.set("reconciled", String(reconciled));
+export interface GetBankReconciliationStatementParams {
+  accountId: number;
+  asOfDate?: string;
+  reconciled?: boolean;
+}
 
-    const response = await axiosInstance.get<BankReconciliationStatement>(
-      `/finance/reconciliation/statement?${params.toString()}`
-    );
-    return response.data;
-  },
+export const bankReconciliationApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getBankReconciliationStatement: build.query<
+      BankReconciliationStatement,
+      GetBankReconciliationStatementParams
+    >({
+      query: ({ accountId, asOfDate, reconciled }) => {
+        const params: Record<string, string> = {
+          accountId: String(accountId),
+        };
+        if (asOfDate) params.asOfDate = asOfDate;
+        if (reconciled !== undefined) params.reconciled = String(reconciled);
+        return {
+          url: "/finance/reconciliation/statement",
+          method: "GET",
+          params,
+        };
+      },
+      providesTags: (_res, _err, arg) => [
+        { type: "BankReconciliation", id: arg.accountId },
+        "BankReconciliation",
+      ],
+    }),
 
-  reconcileLine: async (request: ReconcileLineRequest): Promise<BankReconciliationLine> => {
-    const response = await axiosInstance.post<BankReconciliationLine>(
-      "/finance/reconciliation/lines/reconcile",
-      request
-    );
-    return response.data;
-  },
+    reconcileLine: build.mutation<BankReconciliationLine, ReconcileLineRequest>({
+      query: (request) => ({
+        url: "/finance/reconciliation/lines/reconcile",
+        method: "POST",
+        data: request,
+      }),
+      invalidatesTags: ["BankReconciliation"],
+    }),
 
-  unreconcileLine: async (lineId: number): Promise<BankReconciliationLine> => {
-    const response = await axiosInstance.post<BankReconciliationLine>(
-      `/finance/reconciliation/lines/${lineId}/unreconcile`
-    );
-    return response.data;
-  },
+    unreconcileLine: build.mutation<BankReconciliationLine, number>({
+      query: (lineId) => ({
+        url: `/finance/reconciliation/lines/${lineId}/unreconcile`,
+        method: "POST",
+      }),
+      invalidatesTags: ["BankReconciliation"],
+    }),
 
-  batchReconcile: async (request: BatchReconcileRequest): Promise<BankReconciliationLine[]> => {
-    const response = await axiosInstance.post<BankReconciliationLine[]>(
-      "/finance/reconciliation/batch-reconcile",
-      request
-    );
-    return response.data;
-  },
-};
+    batchReconcile: build.mutation<BankReconciliationLine[], BatchReconcileRequest>({
+      query: (request) => ({
+        url: "/finance/reconciliation/batch-reconcile",
+        method: "POST",
+        data: request,
+      }),
+      invalidatesTags: ["BankReconciliation"],
+    }),
+  }),
+});
+
+export const {
+  useGetBankReconciliationStatementQuery,
+  useReconcileLineMutation,
+  useUnreconcileLineMutation,
+  useBatchReconcileMutation,
+} = bankReconciliationApi;

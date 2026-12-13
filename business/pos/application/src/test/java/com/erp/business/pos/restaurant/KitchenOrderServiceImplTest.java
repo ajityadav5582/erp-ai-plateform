@@ -156,6 +156,11 @@ class KitchenOrderServiceImplTest {
         KitchenOrderLine barLine = KitchenOrderLine.builder().kitchenOrderId(101L).itemName("Beer").station("BAR").build();
         KitchenOrderLine kitchenLine = KitchenOrderLine.builder().kitchenOrderId(101L).itemName("Chowmein").station("KITCHEN").build();
 
+        KitchenOrder order = KitchenOrder.builder().status(KitchenOrder.Status.PENDING).build();
+        order.setId(101L);
+        order.assignScope(tenantId, companyId);
+        when(repository.findById(101L)).thenReturn(Optional.of(order));
+
         when(lineRepository.findByTenantIdAndCompanyIdAndKitchenOrderIdAndStation(tenantId, companyId, 101L, "BAR"))
                 .thenReturn(List.of(barLine));
         when(lineRepository.findByTenantIdAndCompanyIdAndKitchenOrderId(tenantId, companyId, 101L))

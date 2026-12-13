@@ -17,6 +17,12 @@ import {
   useGetAgedReceivablesQuery,
   type CustomerAgingRow,
 } from "@/services/aging-reports.service";
+import { useAppSelector } from "@/store/hooks";
+import {
+  BranchRequiredBanner,
+  BranchScopeBadge,
+  ReportErrorBanner,
+} from "@/components/common/branch-scope-status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -33,14 +39,15 @@ import { formatMoney } from "@/lib/format";
 
 export default function AgedReceivablesPage() {
   const selectedCompany = useSelectedCompany();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
   const companyId = selectedCompany?.id ?? 1;
 
   const [asOfDate, setAsOfDate] = React.useState<string>(() => new Date().toISOString().split("T")[0] ?? "");
   const [expandedCustomers, setExpandedCustomers] = React.useState<Set<string>>(new Set());
 
-  const { data, isLoading, isFetching, refetch } = useGetAgedReceivablesQuery(
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetAgedReceivablesQuery(
     { companyId, asOfDate: asOfDate || undefined },
-    { skip: !companyId }
+    { skip: !companyId || !activeBranchId }
   );
 
   const toggleCustomer = (key: string) => {
@@ -113,19 +120,26 @@ export default function AgedReceivablesPage() {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            उधारो असुली उमेर विश्लेषण (Aged Receivables)
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight">
+              उधारो असुली उमेर विश्लेषण (Aged Receivables)
+            </h1>
+            <BranchScopeBadge
+              activeBranchId={activeBranchId}
+              activeBranchName={activeBranchName}
+              fallbackLabel="Select Branch"
+            />
+          </div>
           <p className="text-sm text-muted-foreground">
             Customer aging report categorized into Current, 1-30, 31-60, 61-90, and 90+ days overdue buckets.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching || !activeBranchId}>
             <RefreshCw className={`mr-1.5 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
             रिफ्रेश
           </Button>
-          <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={!data?.customers?.length}>
+          <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={!activeBranchId || !data?.customers?.length}>
             <FileSpreadsheet className="mr-1.5 h-4 w-4" />
             CSV निर्यात
           </Button>
@@ -135,6 +149,17 @@ export default function AgedReceivablesPage() {
           </Button>
         </div>
       </div>
+
+      {!activeBranchId && (
+        <BranchRequiredBanner description="Select an active branch from the header switcher before viewing or exporting Aged Receivables." />
+      )}
+      {isError && activeBranchId && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load Aged Receivables for the selected branch."
+          onRetry={refetch}
+        />
+      )}
 
       {/* Filter Card */}
       <Card className="print:hidden">

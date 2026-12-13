@@ -1,6 +1,7 @@
 package com.erp.business.sales.quotation;
 
 import com.erp.business.inventory.interfaces.item.ItemService;
+import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.business.sales.customer.domain.Customer;
 import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
 import com.erp.business.sales.quotation.domain.SalesQuotation;
@@ -16,6 +17,10 @@ import com.erp.business.sales.salesorder.dto.CreateSalesOrderRequest;
 import com.erp.business.sales.salesorder.dto.SalesOrderLineRequest;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesOrderPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
@@ -44,6 +49,20 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
     private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
 
+    private WarehouseService warehouseService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWarehouseService(WarehouseService warehouseService) {
+        this.warehouseService = warehouseService;
+    }
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @Override
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_CREATE)
     public SalesQuotationResponse createQuotation(Long tenantId, Long companyId, CreateSalesQuotationRequest request) {
@@ -70,7 +89,33 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
             }
         }
 
-        String periodKey = resolvePeriodKey(request.quotationDate());
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(request.branchId())
+                : request.branchId();
+
+        if (request.warehouseId() != null && warehouseService != null) {
+            com.erp.business.inventory.interfaces.warehouse.WarehouseService.WarehouseResponse warehouse =
+                    warehouseService.findById(request.warehouseId()).orElse(null);
+            if (warehouse == null) {
+                throw new IllegalArgumentException("Warehouse not found with ID: " + request.warehouseId());
+            }
+            if (branchId != null && warehouse.getBranchId() != null
+                    && !branchId.equals(warehouse.getBranchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Warehouse " + request.warehouseId() + " does not belong to branch " + branchId);
+            }
+            if (branchScopeGuard != null && warehouse.getBranchId() != null) {
+                branchScopeGuard.assertBranchAccess(warehouse.getBranchId());
+            }
+        }
+
+        Long fiscalYearId = context.findFiscalYearId();
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, request.quotationDate());
+        }
+
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.quotationDate().getYear();
         String quotationNumber = documentNumberService.nextNumber(
                 tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
@@ -83,8 +128,8 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
                 customer.getName(),
                 customer.getPanNumber(),
                 customer.getCurrency(),
-                context.findFiscalYearId(),
-                request.branchId(),
+                fiscalYearId,
+                branchId,
                 request.warehouseId(),
                 request.reference(),
                 request.termsAndConditions(),
@@ -108,13 +153,35 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
         SalesQuotation quotation = quotationRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new IllegalArgumentException("Quotation not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && quotation.getBranchId() != null
+                && !selectedBranch.equals(quotation.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Quotation " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && quotation.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(quotation.getBranchId());
+        }
+
         return quotationMapper.toResponse(quotation);
+    }
+
+    private Long resolveReadBranch() {
+        return branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_VIEW)
     public Page<SalesQuotationResponse> listQuotations(Long tenantId, Long companyId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return quotationRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                    .map(quotationMapper::toResponse);
+        }
         return quotationRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
                 .map(quotationMapper::toResponse);
     }
@@ -124,6 +191,11 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_VIEW)
     public Page<SalesQuotationResponse> listQuotationsByStatus(Long tenantId, Long companyId,
                                                               SalesQuotationStatus status, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return quotationRepository.findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(tenantId, companyId, status, selectedBranch, pageable)
+                    .map(quotationMapper::toResponse);
+        }
         return quotationRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
                 .map(quotationMapper::toResponse);
     }
@@ -132,6 +204,11 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_VIEW)
     public Page<SalesQuotationResponse> searchQuotations(Long tenantId, Long companyId, String term, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return quotationRepository.searchByBranchOrNull(tenantId, companyId, term, selectedBranch, pageable)
+                    .map(quotationMapper::toResponse);
+        }
         return quotationRepository.search(tenantId, companyId, term, pageable)
                 .map(quotationMapper::toResponse);
     }
@@ -142,6 +219,16 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
         SalesQuotation quotation = quotationRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new IllegalArgumentException("Quotation not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && quotation.getBranchId() != null
+                && !selectedBranch.equals(quotation.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Quotation " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && quotation.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(quotation.getBranchId());
+        }
         quotation.markSent();
         return quotationMapper.toResponse(quotationRepository.save(quotation));
     }
@@ -152,6 +239,16 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
         SalesQuotation quotation = quotationRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new IllegalArgumentException("Quotation not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && quotation.getBranchId() != null
+                && !selectedBranch.equals(quotation.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Quotation " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && quotation.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(quotation.getBranchId());
+        }
         quotation.markAccepted();
         return quotationMapper.toResponse(quotationRepository.save(quotation));
     }
@@ -162,6 +259,16 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
         SalesQuotation quotation = quotationRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new IllegalArgumentException("Quotation not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && quotation.getBranchId() != null
+                && !selectedBranch.equals(quotation.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Quotation " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && quotation.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(quotation.getBranchId());
+        }
         quotation.markRejected(reason);
         return quotationMapper.toResponse(quotationRepository.save(quotation));
     }
@@ -172,6 +279,16 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
         SalesQuotation quotation = quotationRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new IllegalArgumentException("Quotation not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && quotation.getBranchId() != null
+                && !selectedBranch.equals(quotation.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Quotation " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && quotation.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(quotation.getBranchId());
+        }
 
         if (quotation.getStatus() == SalesQuotationStatus.CONVERTED) {
             throw new IllegalStateException("Quotation " + quotation.getQuotationNumber()

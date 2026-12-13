@@ -44,6 +44,8 @@ import {
 } from "@/components/ui/table";
 import { YearEndClosingDialog } from "@/components/finance/year-end-closing-dialog";
 import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
+import { useAppDispatch } from "@/store/hooks";
+import { api } from "@/services/api";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
   type Company,
@@ -68,6 +70,7 @@ export function CompanyFiscalYearsPanel({
   company: propCompany,
   onActivated,
 }: CompanyFiscalYearsPanelProps) {
+  const dispatch = useAppDispatch();
   const { data: companies = [] } = useGetCompaniesQuery();
   const company = useMemo(
     () => propCompany ?? companies.find((c) => c.id === companyId),
@@ -139,6 +142,7 @@ export function CompanyFiscalYearsPanel({
             businessType: company.businessType ?? null,
           })
         );
+        window.dispatchEvent(new Event("storage"));
       }
     }
   }, [activeYear, company, companyId]);
@@ -215,6 +219,8 @@ export function CompanyFiscalYearsPanel({
           businessType: company?.businessType ?? null,
         })
       );
+      dispatch(api.util.resetApiState());
+      window.dispatchEvent(new Event("storage"));
 
       toast.success(`Fiscal year "${activated.name}" is now the active accounting period.`);
       if (onActivated) {

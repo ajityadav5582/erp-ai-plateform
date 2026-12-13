@@ -35,6 +35,29 @@ public record StockReceiptRequest(
         String postedBy,
         String notes,
         @NotEmpty(message = "At least one movement line is required")
-        @Valid List<StockMovementLineRequest> lines
+        @Valid List<StockMovementLineRequest> lines,
+
+        /**
+         * Trusted source branch for background/retry processing. When present, the
+         * target warehouse must belong to this branch or be company-level.
+         */
+        Long sourceBranchId,
+
+        /**
+         * Active fiscal year ID for the stock movement ledger entry. Optional for
+         * backward compatibility with existing callers.
+         */
+        Long fiscalYearId
 ) {
+    public StockReceiptRequest(
+            String referenceType,
+            Long referenceId,
+            String referenceNumber,
+            Instant movementDate,
+            String postedBy,
+            String notes,
+            List<StockMovementLineRequest> lines,
+            Long sourceBranchId) {
+        this(referenceType, referenceId, referenceNumber, movementDate, postedBy, notes, lines, sourceBranchId, null);
+    }
 }

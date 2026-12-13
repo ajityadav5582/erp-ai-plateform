@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Building2, ChevronDown } from "lucide-react";
+import { Building2, ChevronDown, Lock } from "lucide-react";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { Breadcrumb } from "@/components/layout/breadcrumb";
 import { NotificationArea } from "@/components/layout/notification-area";
@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BranchSwitcher } from "@/components/common/branch-switcher";
 import { siteConfig } from "@/config/site";
 import {
   CompanyProvider,
@@ -35,7 +36,9 @@ import {
 } from "@/config/company-context";
 import { useGetCompaniesQuery, useGetCompanyFiscalYearsQuery } from "@/services/company.service";
 import { api } from "@/services/api";
+import { clearBranchSelection, fetchMyBranches, resetBranchState, restoreBranchSelection } from "@/store/slices/branch.slice";
 import { useAppDispatch } from "@/store/hooks";
+import { store } from "@/store";
 import type { BusinessType } from "@/services/company.service";
 import { useGetProcurementMenuQuery, getProcurementIcon } from "@/services/procurement-menu.service";
 import { useGetSalesMenuQuery, getSalesIcon } from "@/services/sales-menu.service";
@@ -295,6 +298,42 @@ const navigation: NavItem[] = [
           </svg>
         ),
       },
+      {
+        title: "Kitchen Wastage",
+        href: "/stock/wastage",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <path d="M16 21a5 5 0 0 1 1-9.9V7a5 5 0 0 0-10 0v4.1A5 5 0 0 1 8 21" />
+          </svg>
+        ),
+      },
+      {
+        title: "Batch Prep",
+        href: "/stock/batch-prep",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z" />
+            <path d="M2 17l10 5 10-5" />
+            <path d="M2 12l10 5 10-5" />
+          </svg>
+        ),
+      },
+      {
+        title: "TvA Variance Report",
+        href: "/stock/tva-variance",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10" />
+            <line x1="12" y1="20" x2="12" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="14" />
+          </svg>
+        ),
+      },
     ],
   },
   {
@@ -367,7 +406,14 @@ const navigation: NavItem[] = [
         <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
       </svg>
     ),
-    children: [], // Will be populated dynamically from backend
+    children: [
+      {
+        title: "Analytics Dashboard",
+        href: "/pos",
+        requiredPermission: "POS_SCAN",
+        icon: getPosIcon("dashboard"),
+      },
+    ], // Expanded dynamically from /api/v1/pos/menu
   },
   {
     title: "POS",
@@ -383,7 +429,14 @@ const navigation: NavItem[] = [
         <path d="M7 16h6" />
       </svg>
     ),
-    children: [], // Will be populated dynamically from backend
+    children: [
+      {
+        title: "Analytics Dashboard",
+        href: "/pos",
+        requiredPermission: "POS_SCAN",
+        icon: getPosIcon("dashboard"),
+      },
+    ], // Expanded dynamically from /api/v1/pos/menu
   },
   {
     title: "Manufacturing",
@@ -775,7 +828,10 @@ const CollapsibleNavItem = React.memo(function CollapsibleNavItem({
       {isOpen && item.children && (
         <SidebarMenuSub>
           {item.children.map((child) => {
-            const isSubActive = pathname === child.href || pathname.startsWith(child.href + "/");
+            const isSubActive =
+              child.href === "/pos" || child.href === "/reports"
+                ? pathname === child.href
+                : pathname === child.href || pathname.startsWith(child.href + "/");
             return (
               <SidebarMenuSubItem key={child.href}>
                 <SidebarMenuSubButton asChild isActive={isSubActive}>
@@ -1079,12 +1135,34 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   }, [isPosPage]);
   const [fiscalSelectionReady, setFiscalSelectionReady] = React.useState(false);
   const [activeFiscalSelection, setActiveFiscalSelection] = React.useState<ActiveFiscalSelection | null>(null);
-  const shouldResolveFiscalSelection = fiscalSelectionReady && activeFiscalSelection !== null && !isAuthPage && !isCompanySetupPage;
-  const { data: contextCompanies = [] } = useGetCompaniesQuery(undefined, { skip: !shouldResolveFiscalSelection });
+  const [storageSyncTick, setStorageSyncTick] = React.useState(0);
+  
+  // Allow companies query when ready, even without active selection (for company selection page)
+  // Allow fiscal years query only when we have an active selection
+  const shouldResolveCompanies = fiscalSelectionReady && !isAuthPage && !isCompanySetupPage;
+  const shouldResolveFiscalYears = fiscalSelectionReady && activeFiscalSelection !== null && !isAuthPage && !isCompanySetupPage;
+  
+  const { data: contextCompanies = [] } = useGetCompaniesQuery(undefined, {
+    skip: !shouldResolveCompanies,
+    refetchOnMountOrArgChange: true,
+  });
   const { data: contextFiscalYears = [] } = useGetCompanyFiscalYearsQuery(
     activeFiscalSelection?.companyId ?? 0,
-    { skip: !shouldResolveFiscalSelection }
+    {
+      skip: !shouldResolveFiscalYears,
+      refetchOnMountOrArgChange: true,
+    }
   );
+
+  React.useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === ACTIVE_FISCAL_SELECTION_STORAGE_KEY) {
+        setStorageSyncTick((tick) => tick + 1);
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
 
   React.useEffect(() => {
     if (isAuthPage) return;
@@ -1135,16 +1213,19 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
       return isSame ? previous : selection;
     });
     setFiscalSelectionReady(true);
-    if (!selection && !isCompanySetupPage) {
-      router.replace("/companies");
-    }
-  }, [isAuthPage, isCompanySetupPage, pathname, router]);
+    // Do not auto-redirect to /companies here — let ProtectedRoute and page components handle redirects
+  }, [isAuthPage, isCompanySetupPage, pathname, router, storageSyncTick]);
 
   React.useEffect(() => {
     if (!activeFiscalSelection) return;
     const company = contextCompanies.find((item) => item.id === activeFiscalSelection.companyId);
-    const fiscalYear = contextFiscalYears.find((item) => item.id === activeFiscalSelection.fiscalYearId);
-    if (!company || !fiscalYear) return;
+    if (!company || contextFiscalYears.length === 0) return;
+
+    const activeCompanyYear = contextFiscalYears.find((item) => item.active);
+    const fiscalYear = activeCompanyYear
+      ?? contextFiscalYears.find((item) => item.id === activeFiscalSelection.fiscalYearId)
+      ?? contextFiscalYears[0];
+    if (!fiscalYear) return;
 
     const targetModules = company.enabledModules ?? activeFiscalSelection.enabledModules ?? [];
     const currentModules = activeFiscalSelection.enabledModules ?? [];
@@ -1153,6 +1234,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
       currentModules.every((m, idx) => m === targetModules[idx]);
 
     if (
+      fiscalYear.id === activeFiscalSelection.fiscalYearId &&
       company.companyName === activeFiscalSelection.companyName &&
       fiscalYear.name === activeFiscalSelection.fiscalYearName &&
       (activeFiscalSelection.businessType ?? null) === (company.businessType ?? null) &&
@@ -1163,6 +1245,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
 
     const resolvedSelection = {
       ...activeFiscalSelection,
+      fiscalYearId: fiscalYear.id,
       companyName: company.companyName,
       fiscalYearName: fiscalYear.name,
       businessType: company.businessType ?? activeFiscalSelection.businessType,
@@ -1180,10 +1263,55 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   React.useEffect(() => {
     const companyId = activeFiscalSelection?.companyId ?? null;
     if (companyId !== null && prevCompanyIdRef.current !== null && prevCompanyIdRef.current !== companyId) {
+      dispatch(resetBranchState());
       dispatch(api.util.resetApiState());
     }
     prevCompanyIdRef.current = companyId;
   }, [activeFiscalSelection?.companyId, dispatch]);
+
+  // Switching fiscal years must not keep the previous fiscal year's cached
+  // branch-scoped data. Reset in-memory state and cache; branch list is refetched below.
+  const prevFiscalYearIdRef = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    const fiscalYearId = activeFiscalSelection?.fiscalYearId ?? null;
+    if (fiscalYearId !== null && prevFiscalYearIdRef.current !== null && prevFiscalYearIdRef.current !== fiscalYearId) {
+      dispatch(resetBranchState());
+      dispatch(api.util.resetApiState());
+    }
+    prevFiscalYearIdRef.current = fiscalYearId;
+  }, [activeFiscalSelection?.fiscalYearId, dispatch]);
+
+  React.useEffect(() => {
+    if (!shouldResolveFiscalYears || !activeFiscalSelection?.companyId) return;
+    const companyId = activeFiscalSelection.companyId;
+    dispatch(restoreBranchSelection(companyId));
+    void dispatch(fetchMyBranches(companyId));
+  }, [shouldResolveFiscalYears, activeFiscalSelection?.companyId, activeFiscalSelection?.fiscalYearId, dispatch]);
+
+  const availableBranches = useAppSelector((state) => state.branch.availableBranches);
+  const branchLoaded = useAppSelector((state) => state.branch.loaded);
+  const branchError = useAppSelector((state) => state.branch.error);
+
+  React.useEffect(() => {
+    if (!shouldResolveFiscalYears || !branchLoaded) return;
+
+    // A failed branch lookup must never reuse a stale persisted selection.
+    if (branchError) {
+      dispatch(clearBranchSelection());
+      return;
+    }
+
+    // No assigned branches means no valid branch can be selected.
+    if (availableBranches.length === 0) {
+      dispatch(clearBranchSelection());
+      return;
+    }
+
+    const activeBranchId = (store.getState() as { branch: { activeBranchId: number | null } }).branch.activeBranchId;
+    if (activeBranchId !== null && !availableBranches.some((branch) => branch.id === activeBranchId)) {
+      dispatch(clearBranchSelection());
+    }
+  }, [shouldResolveFiscalYears, branchLoaded, branchError, availableBranches, dispatch]);
 
   if (noShell || isAuthPage) {
     return <>{children}</>;
@@ -1207,19 +1335,51 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     );
   }
 
-  if (!fiscalSelectionReady || !activeFiscalSelection) {
-    return <div className="min-h-screen bg-background" />;
+  // Only show loading while fiscal selection is not ready OR branches are loading
+  // Once ready, render the page. If no active selection and not on companies page, redirect.
+  if (!fiscalSelectionReady || !branchLoaded) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4 p-8">
+          <div className="animate-spin rounded-full h-10 w-10 border-3 border-primary border-t-transparent" />
+          <p className="text-sm text-muted-foreground">Loading company context…</p>
+        </div>
+      </div>
+    );
   }
+
+  // If no active fiscal selection and not on companies page, redirect to companies page
+  if (!activeFiscalSelection && pathname !== "/companies") {
+    return <><script dangerouslySetInnerHTML={{__html: 'window.location.href = "/companies";'}} /></>;
+  }
+
+  // At this point, activeFiscalSelection is guaranteed to be non-null for the main app shell
+  const activeSelection = activeFiscalSelection!;
+
+  const resolvedFiscalYearRecord = contextFiscalYears.find(
+    (item) => item.id === activeSelection.fiscalYearId
+  );
+  const companyContextValue = {
+    id: activeSelection.companyId,
+    name: activeSelection.companyName,
+    businessType: activeSelection.businessType,
+    vatRegistered:
+      contextCompanies.find((c) => c.id === activeSelection.companyId)?.vatRegistered ??
+      activeSelection.vatRegistered ??
+      null,
+  };
+  const fiscalYearContextValue = {
+    id: activeSelection.fiscalYearId,
+    name: activeSelection.fiscalYearName,
+    locked: resolvedFiscalYearRecord?.locked ?? false,
+    active: resolvedFiscalYearRecord?.active ?? true,
+  };
 
   if (isPosKiosk && isPosPage) {
     return (
       <CompanyProvider
-        company={{
-          id: activeFiscalSelection.companyId,
-          name: activeFiscalSelection.companyName,
-          businessType: activeFiscalSelection.businessType,
-          vatRegistered: contextCompanies.find((c) => c.id === activeFiscalSelection.companyId)?.vatRegistered ?? activeFiscalSelection.vatRegistered ?? null,
-        }}
+        company={companyContextValue}
+        fiscalYear={fiscalYearContextValue}
       >
         <div key={pathname} className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950">
           {children}
@@ -1230,7 +1390,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
 
   return (
     <SidebarProvider defaultOpen={!isPosPage}>
-      <AppSidebar selection={activeFiscalSelection!} />
+      <AppSidebar selection={activeSelection} />
       <main
         data-slot="sidebar-inset"
         className={cn(
@@ -1239,15 +1399,30 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
           className
         )}
       >
-        <SiteHeaderWithControls breadcrumbs={breadcrumbs} selection={activeFiscalSelection} />
+        <SiteHeaderWithControls
+          breadcrumbs={breadcrumbs}
+          selection={activeSelection}
+          fiscalYearLocked={fiscalYearContextValue.locked}
+        />
         {!isPosPage && (
           <div className="flex flex-col gap-3 border-b border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <div className="min-w-0">
-              <p className="truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">{activeFiscalSelection.companyName}</p>
-              <p className="mt-1 text-sm text-muted-foreground">Current fiscal year: <span className="font-medium text-primary">{activeFiscalSelection.fiscalYearName}</span></p>
+              <p className="truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">{activeSelection.companyName}</p>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <span>
+                  Current fiscal year:{" "}
+                  <span className="font-medium text-primary">{activeSelection.fiscalYearName}</span>
+                </span>
+                {fiscalYearContextValue.locked && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/60 dark:text-amber-200">
+                    <Lock className="size-3" />
+                    Locked (read-only)
+                  </span>
+                )}
+              </p>
             </div>
             <Link
-              href={`/companies/${activeFiscalSelection.companyId}/fiscal-years`}
+              href={`/companies/${activeSelection.companyId}/fiscal-years`}
               className="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground sm:h-9 sm:w-auto"
             >
               Switch fiscal year
@@ -1262,13 +1437,9 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
           )}
           {!isPosPage && <Separator />}
           <div className="flex flex-1 flex-col">
-             <CompanyProvider
-               company={{
-                 id: activeFiscalSelection.companyId,
-                 name: activeFiscalSelection.companyName,
-                 businessType: activeFiscalSelection.businessType,
-                 vatRegistered: contextCompanies.find((c) => c.id === activeFiscalSelection.companyId)?.vatRegistered ?? activeFiscalSelection.vatRegistered ?? null,
-               }}
+            <CompanyProvider
+              company={companyContextValue}
+              fiscalYear={fiscalYearContextValue}
             >
               {/*
                 Keyed on the path so this wrapper is remounted together with the
@@ -1303,9 +1474,11 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
 function SiteHeaderWithControls({
   breadcrumbs,
   selection,
+  fiscalYearLocked = false,
 }: {
   breadcrumbs?: { label: string; href?: string }[];
   selection: ActiveFiscalSelection;
+  fiscalYearLocked?: boolean;
 }) {
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-[#29445f] bg-[#102a43] px-3 text-white shadow-sm sm:h-16 sm:px-6 lg:px-8">
@@ -1315,6 +1488,12 @@ function SiteHeaderWithControls({
           <span className="max-w-48 truncate font-medium">{selection.companyName}</span>
           <span className="text-slate-400">/</span>
           <span className="max-w-40 truncate">{selection.fiscalYearName}</span>
+          {fiscalYearLocked && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-medium text-amber-200">
+              <Lock className="size-3" />
+              Locked
+            </span>
+          )}
           <span className="text-slate-400">/</span>
           <span className="max-w-40 truncate text-white">{breadcrumbs?.[breadcrumbs.length - 1]?.label || "Dashboard"}</span>
         </div>
@@ -1329,6 +1508,7 @@ function SiteHeaderWithControls({
           <Building2 className="size-4" />
           <span className="hidden text-sm font-medium sm:inline">Switch company</span>
         </Link>
+        <BranchSwitcher />
         <NotificationArea />
         <ThemeToggle />
         <UserMenu />

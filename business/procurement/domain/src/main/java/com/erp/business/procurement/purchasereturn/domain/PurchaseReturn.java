@@ -1,5 +1,7 @@
 package com.erp.business.procurement.purchasereturn.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.business.procurement.goodsreceipt.domain.StockPostStatus;
 import com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoice;
 import com.erp.platform.data.entity.TenantScopedEntity;
@@ -58,7 +60,13 @@ import java.util.List;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class PurchaseReturn extends TenantScopedEntity<Long> {
+public class PurchaseReturn extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
     private static final int MONEY_SCALE = 4;
@@ -233,6 +241,18 @@ public class PurchaseReturn extends TenantScopedEntity<Long> {
                 .status(PurchaseReturnStatus.DRAFT)
                 .stockPostStatus(StockPostStatus.PENDING)
                 .build();
+    }
+
+    public void assignBranch(Long branchId) {
+        if (this.branchId == null && branchId != null) {
+            this.branchId = branchId;
+        }
+    }
+
+    public void assignFiscalYear(Long fiscalYearId) {
+        if (fiscalYearId != null) {
+            this.fiscalYearId = fiscalYearId;
+        }
     }
 
     public void addLine(PurchaseReturnLine line) {

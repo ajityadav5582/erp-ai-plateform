@@ -78,10 +78,17 @@ import { usePosCapabilities } from "@/config/pos-capabilities";
 import { useSelectedCompany } from "@/config/company-context";
 import { useAppSelector } from "@/store/hooks";
 import { axiosInstance } from "@/services/http-client";
-import { useGetMyOpenPosSessionsQuery, useOpenPosSessionMutation } from "@/services/pos-session.service";
+import {
+  useGetMyOpenPosSessionsQuery,
+  useOpenPosSessionMutation,
+} from "@/services/pos-session.service";
 import { SessionCloseModal } from "@/components/pos/session-close-modal";
 import { useGetPosRegistersQuery } from "@/services/pos-register.service";
-import { useCheckoutMutation, type PosPaymentMethod, type CheckoutRequest } from "@/services/pos-transaction.service";
+import {
+  useCheckoutMutation,
+  type PosPaymentMethod,
+  type CheckoutRequest,
+} from "@/services/pos-transaction.service";
 import { useGetActiveCustomersQuery } from "@/services/customer.service";
 import { useGetSellableItemsQuery } from "@/services/item.service";
 import { useGetCompanyQuery } from "@/services/company.service";
@@ -149,28 +156,41 @@ type CompletedReceiptState = {
 
 const statusColor = (status: PosTable["status"]) => {
   switch (status) {
-    case "FREE": return "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-    case "OCCUPIED": return "bg-amber-500/20 text-amber-300 border-amber-500/40";
-    case "ORDERED": return "bg-violet-500/20 text-violet-300 border-violet-500/40";
-    case "RESERVED": return "bg-blue-500/20 text-blue-300 border-blue-500/40";
-    case "BILLING": return "bg-red-500/20 text-red-300 border-red-500/40";
-    case "CLEANING": return "bg-slate-500/20 text-slate-300 border-slate-500/40";
-    default: return "bg-slate-500/20 text-slate-300 border-slate-500/40";
+    case "FREE":
+      return "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
+    case "OCCUPIED":
+      return "bg-amber-500/20 text-amber-300 border-amber-500/40";
+    case "ORDERED":
+      return "bg-violet-500/20 text-violet-300 border-violet-500/40";
+    case "RESERVED":
+      return "bg-blue-500/20 text-blue-300 border-blue-500/40";
+    case "BILLING":
+      return "bg-red-500/20 text-red-300 border-red-500/40";
+    case "CLEANING":
+      return "bg-slate-500/20 text-slate-300 border-slate-500/40";
+    default:
+      return "bg-slate-500/20 text-slate-300 border-slate-500/40";
   }
 };
 
 const statusLabel = (status: PosTable["status"]) => {
   switch (status) {
-    case "FREE": return "Available";
-    case "OCCUPIED": return "Occupied";
-    case "ORDERED": return "Ordered";
-    case "RESERVED": return "Reserved";
-    case "BILLING": return "Billing";
-    case "CLEANING": return "Cleaning";
-    default: return status;
+    case "FREE":
+      return "Available";
+    case "OCCUPIED":
+      return "Occupied";
+    case "ORDERED":
+      return "Ordered";
+    case "RESERVED":
+      return "Reserved";
+    case "BILLING":
+      return "Billing";
+    case "CLEANING":
+      return "Cleaning";
+    default:
+      return status;
   }
 };
-
 
 function resolveDefaultCourse(categoryName?: string | null, itemName?: string | null): number {
   const cat = (categoryName || "").toLowerCase();
@@ -228,8 +248,12 @@ function resolveDefaultCourse(categoryName?: string | null, itemName?: string | 
 export default function RestaurantPosTerminalPage() {
   const capabilities = usePosCapabilities();
   const selectedCompany = useSelectedCompany();
-  const { data: companyDetails } = useGetCompanyQuery(selectedCompany?.id ?? 0, { skip: !selectedCompany?.id });
-  const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered ?? companyDetails?.vatRegistered);
+  const { data: companyDetails } = useGetCompanyQuery(selectedCompany?.id ?? 0, {
+    skip: !selectedCompany?.id,
+  });
+  const isCompanyVatRegistered = Boolean(
+    selectedCompany?.vatRegistered ?? companyDetails?.vatRegistered,
+  );
   const tenantId = useAppSelector((s) => s.auth.tenantId);
   const [settings, setSettings] = React.useState<Record<string, boolean>>({
     dineIn: true,
@@ -254,7 +278,9 @@ export default function RestaurantPosTerminalPage() {
   // KDS & Station Routing State
   const [kdsOrders, setKdsOrders] = React.useState<KitchenOrder[]>([]);
   const [kdsLines, setKdsLines] = React.useState<Record<number, KitchenOrderLine[]>>({});
-  const [kdsFilter, setKdsFilter] = React.useState<"ALL" | "PENDING" | "PREPARING" | "READY">("ALL");
+  const [kdsFilter, setKdsFilter] = React.useState<"ALL" | "PENDING" | "PREPARING" | "READY">(
+    "ALL",
+  );
   const [kdsStationFilter, setKdsStationFilter] = React.useState<string>("ALL");
   const [kdsSoundEnabled, setKdsSoundEnabled] = React.useState<boolean>(true);
   const knownKdsOrderIdsRef = React.useRef<Set<number>>(new Set());
@@ -263,7 +289,9 @@ export default function RestaurantPosTerminalPage() {
   const playKitchenChime = React.useCallback(() => {
     if (typeof window === "undefined") return;
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -309,7 +337,9 @@ export default function RestaurantPosTerminalPage() {
       const next = !prev;
       if (typeof window !== "undefined") {
         localStorage.setItem("pos_restaurant_fullscreen", String(next));
-        window.dispatchEvent(new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: next } }));
+        window.dispatchEvent(
+          new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: next } }),
+        );
         if (next) {
           if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
             document.documentElement.requestFullscreen().catch(() => {});
@@ -332,7 +362,9 @@ export default function RestaurantPosTerminalPage() {
         setIsFullscreen(false);
         if (typeof window !== "undefined") {
           localStorage.setItem("pos_restaurant_fullscreen", "false");
-          window.dispatchEvent(new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: false } }));
+          window.dispatchEvent(
+            new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: false } }),
+          );
         }
       }
     };
@@ -346,7 +378,9 @@ export default function RestaurantPosTerminalPage() {
       setIsFullscreen(false);
       if (typeof window !== "undefined") {
         localStorage.setItem("pos_restaurant_fullscreen", "false");
-        window.dispatchEvent(new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: false } }));
+        window.dispatchEvent(
+          new CustomEvent("pos:fullscreen-change", { detail: { isFullscreen: false } }),
+        );
         if (document.fullscreenElement && document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
         }
@@ -416,7 +450,7 @@ export default function RestaurantPosTerminalPage() {
       }
       return `mode_${mode}`;
     },
-    []
+    [],
   );
 
   const handleClearCurrentCart = React.useCallback(() => {
@@ -433,7 +467,7 @@ export default function RestaurantPosTerminalPage() {
         try {
           localStorage.setItem(
             `pos_restaurant_table_carts_${selectedCompany.id}`,
-            JSON.stringify(updated)
+            JSON.stringify(updated),
           );
         } catch {}
       }
@@ -477,7 +511,7 @@ export default function RestaurantPosTerminalPage() {
         try {
           localStorage.setItem(
             `pos_restaurant_table_carts_${selectedCompany.id}`,
-            JSON.stringify(latestCarts)
+            JSON.stringify(latestCarts),
           );
         } catch {}
       }
@@ -506,7 +540,7 @@ export default function RestaurantPosTerminalPage() {
         setDeliveryPartner(targetDraft.deliveryPartner);
       }
     },
-    [getCartKey, orderMode, selectedCompany?.id, selectedTable]
+    [getCartKey, orderMode, selectedCompany?.id, selectedTable],
   );
   const [isPaymentOpen, setIsPaymentOpen] = React.useState(false);
   const [idempotencyKey, setIdempotencyKey] = React.useState<string | null>(null);
@@ -550,7 +584,11 @@ export default function RestaurantPosTerminalPage() {
   // Table Management Dialogs State
   const [isTableModalOpen, setIsTableModalOpen] = React.useState(false);
   const [editingTableId, setEditingTableId] = React.useState<number | null>(null);
-  const [tableForm, setTableForm] = React.useState({ tableNumber: "", capacity: 4, section: "Main Floor" });
+  const [tableForm, setTableForm] = React.useState({
+    tableNumber: "",
+    capacity: 4,
+    section: "Main Floor",
+  });
   const [savingTable, setSavingTable] = React.useState(false);
 
   // Table Transfer & Merge State
@@ -578,7 +616,9 @@ export default function RestaurantPosTerminalPage() {
   const { data: customerList } = useGetActiveCustomersQuery();
 
   // Hospitality Settlement & Bill State
-  const [discountType, setDiscountType] = React.useState<"NONE" | "5%" | "10%" | "15%" | "CUSTOM">("NONE");
+  const [discountType, setDiscountType] = React.useState<"NONE" | "5%" | "10%" | "15%" | "CUSTOM">(
+    "NONE",
+  );
   const [customDiscountValue, setCustomDiscountValue] = React.useState<string>("");
   const [discountReason, setDiscountReason] = React.useState<string>("");
   const [applyServiceCharge, setApplyServiceCharge] = React.useState<boolean>(true);
@@ -594,7 +634,8 @@ export default function RestaurantPosTerminalPage() {
   React.useEffect(() => {
     setApplyVat(isCompanyVatRegistered);
   }, [isCompanyVatRegistered]);
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = React.useState<PosPaymentMethod>("CASH");
+  const [selectedPaymentMethod, setSelectedPaymentMethod] =
+    React.useState<PosPaymentMethod>("CASH");
 
   const availablePaymentMethods = React.useMemo(() => {
     const rawList = [
@@ -607,23 +648,18 @@ export default function RestaurantPosTerminalPage() {
     if (!posConfig?.enabledPaymentMethods) {
       return rawList;
     }
-    const enabled = posConfig.enabledPaymentMethods
-      .split(",")
-      .map((s) => s.trim().toUpperCase());
+    const enabled = posConfig.enabledPaymentMethods.split(",").map((s) => s.trim().toUpperCase());
     const filtered = rawList.filter(
       (m) =>
         enabled.includes(m.id) ||
-        (enabled.includes("OTHER") && (m.id === "ROOM_CHARGE" || m.id === "SPLIT"))
+        (enabled.includes("OTHER") && (m.id === "ROOM_CHARGE" || m.id === "SPLIT")),
     );
     return filtered.length > 0 ? filtered : rawList;
   }, [posConfig?.enabledPaymentMethods]);
 
   React.useEffect(() => {
     const firstMethod = availablePaymentMethods[0];
-    if (
-      firstMethod &&
-      !availablePaymentMethods.some((m) => m.id === selectedPaymentMethod)
-    ) {
+    if (firstMethod && !availablePaymentMethods.some((m) => m.id === selectedPaymentMethod)) {
       setSelectedPaymentMethod(firstMethod.id);
     }
   }, [availablePaymentMethods, selectedPaymentMethod]);
@@ -640,7 +676,7 @@ export default function RestaurantPosTerminalPage() {
   const [completedTx, setCompletedTx] = React.useState<CompletedReceiptState | null>(null);
   const [isReceiptDialogOpen, setIsReceiptDialogOpen] = React.useState<boolean>(false);
 
-  const { data: quickItems } = useGetPosQuickItemGridQuery(0);
+  const { data: quickItems } = useGetPosQuickItemGridQuery(session?.registerId ?? 0);
   const { data: catalogData } = useGetSellableItemsQuery({ size: 200 });
   const [selectedCategory, setSelectedCategory] = React.useState<string>("ALL");
   const [scanItem] = useLazyScanPosItemQuery();
@@ -693,7 +729,7 @@ export default function RestaurantPosTerminalPage() {
                   vatRate:
                     isCompanyVatRegistered &&
                     (l.taxabilityType || catItem?.taxabilityType || "TAXABLE") === "TAXABLE"
-                      ? catItem?.vatRate ?? 13
+                      ? (catItem?.vatRate ?? 13)
                       : 0,
                 };
               })
@@ -731,7 +767,7 @@ export default function RestaurantPosTerminalPage() {
         setLoadingBill(false);
       }
     },
-    [catalogData?.content, isCompanyVatRegistered]
+    [catalogData?.content, isCompanyVatRegistered],
   );
 
   const handleSelectTable = React.useCallback(
@@ -768,7 +804,7 @@ export default function RestaurantPosTerminalPage() {
         try {
           localStorage.setItem(
             `pos_restaurant_table_carts_${selectedCompany.id}`,
-            JSON.stringify(latestCarts)
+            JSON.stringify(latestCarts),
           );
         } catch {}
       }
@@ -791,7 +827,7 @@ export default function RestaurantPosTerminalPage() {
         setMobileSection("menu");
       }
     },
-    [getCartKey, loadKitchenOrders, loadCurrentBill, selectedCompany?.id]
+    [getCartKey, loadKitchenOrders, loadCurrentBill, selectedCompany?.id],
   );
 
   const loadKds = React.useCallback(async () => {
@@ -802,14 +838,14 @@ export default function RestaurantPosTerminalPage() {
       // Detect newly arrived KOT tickets to chime alert the kitchen
       if (isKdsInitializedRef.current) {
         const newOrders = orders.filter(
-          (o) => o.status === "PENDING" && !knownKdsOrderIdsRef.current.has(o.id)
+          (o) => o.status === "PENDING" && !knownKdsOrderIdsRef.current.has(o.id),
         );
         if (newOrders.length > 0) {
           if (kdsSoundEnabled) {
             playKitchenChime();
           }
           const sample = newOrders[0];
-          const ticketLabel = sample ? (sample.kotNumber || `KOT #${sample.id}`) : "Order";
+          const ticketLabel = sample ? sample.kotNumber || `KOT #${sample.id}` : "Order";
           toast.info(`🔔 New Kitchen Order! ${ticketLabel} received (${newOrders.length} new)`);
         }
       } else {
@@ -827,7 +863,7 @@ export default function RestaurantPosTerminalPage() {
           } catch {
             linesMap[o.id] = [];
           }
-        })
+        }),
       );
       setKdsLines(linesMap);
     } catch {
@@ -1000,7 +1036,7 @@ export default function RestaurantPosTerminalPage() {
       try {
         localStorage.setItem(
           `pos_restaurant_table_carts_${selectedCompany.id}`,
-          JSON.stringify(updated)
+          JSON.stringify(updated),
         );
       } catch {}
       return updated;
@@ -1027,7 +1063,9 @@ export default function RestaurantPosTerminalPage() {
     return ["all", ...Array.from(sections)];
   }, [tables]);
 
-  const filteredTables = tables.filter((t) => floor === "all" || (t.section || "Main Floor") === floor);
+  const filteredTables = tables.filter(
+    (t) => floor === "all" || (t.section || "Main Floor") === floor,
+  );
 
   const displayItems = React.useMemo(() => {
     const list: Array<{
@@ -1077,9 +1115,7 @@ export default function RestaurantPosTerminalPage() {
     (catalogData?.content ?? [])
       .filter(
         (it) =>
-          it.isSellable !== false &&
-          it.itemType !== "RAW_MATERIAL" &&
-          it.itemType !== "CONSUMABLE"
+          it.isSellable !== false && it.itemType !== "RAW_MATERIAL" && it.itemType !== "CONSUMABLE",
       )
       .forEach((it) => {
         if (!seenIds.has(it.id)) {
@@ -1144,14 +1180,20 @@ export default function RestaurantPosTerminalPage() {
     let price = item.defaultPrice;
     let taxType = item.taxabilityType || "TAXABLE";
     let vRate = item.vatRate;
-    if (price == null) {
+    // A missing or zero price is not sellable as-is: resolve the current
+    // catalogue price through the scan path. If that fails, reject the line
+    // instead of inserting a Rs. 0.00 row the cashier cannot bill.
+    if (price == null || price <= 0) {
       try {
         const scanned = await scanItem(item.itemCode).unwrap();
         price = scanned.unitPrice;
         taxType = scanned.vatType;
         vRate = scanned.vatRate;
       } catch {
-        price = 0;
+        toast.error(
+          `Could not resolve a price for '${item.itemName}'. Set a selling price in the catalogue.`,
+        );
+        return;
       }
     }
     const isTaxable = isCompanyVatRegistered && taxType === "TAXABLE";
@@ -1165,21 +1207,24 @@ export default function RestaurantPosTerminalPage() {
 
     // Auto-occupy if table was currently marked FREE
     if (selectedTable && selectedTable.status === "FREE") {
-      posRestaurantService.occupy(selectedTable.id).then((res) => {
-        const updated: PosTable = {
-          ...selectedTable,
-          status: "OCCUPIED" as const,
-          currentSessionId: res.data?.id ?? selectedTable.currentSessionId,
-        };
-        setSelectedTable(updated);
-        selectedTableRef.current = updated;
-        loadTables();
-      }).catch(() => {});
+      posRestaurantService
+        .occupy(selectedTable.id)
+        .then((res) => {
+          const updated: PosTable = {
+            ...selectedTable,
+            status: "OCCUPIED" as const,
+            currentSessionId: res.data?.id ?? selectedTable.currentSessionId,
+          };
+          setSelectedTable(updated);
+          selectedTableRef.current = updated;
+          loadTables();
+        })
+        .catch(() => {});
     }
 
     setOrderLines((prev) => {
       const existing = prev.find(
-        (l) => l.itemId === item.itemId && !l.isExistingKot && !l.modifiers
+        (l) => l.itemId === item.itemId && !l.isExistingKot && !l.modifiers,
       );
       if (existing) {
         return prev.map((l) => (l === existing ? { ...l, qty: l.qty + 1 } : l));
@@ -1205,7 +1250,7 @@ export default function RestaurantPosTerminalPage() {
     setOrderLines((prev) =>
       prev
         .map((l, idx) => (idx === index ? { ...l, qty: Math.max(0, l.qty + delta) } : l))
-        .filter((l) => l.qty > 0)
+        .filter((l) => l.qty > 0),
     );
   };
 
@@ -1214,7 +1259,10 @@ export default function RestaurantPosTerminalPage() {
   };
 
   // Subtotal incorporates modifierPrice add-ons
-  const rawSubtotal = orderLines.reduce((s, l) => s + (l.price + (l.modifierPrice || 0)) * l.qty, 0);
+  const rawSubtotal = orderLines.reduce(
+    (s, l) => s + (l.price + (l.modifierPrice || 0)) * l.qty,
+    0,
+  );
 
   // Partition into taxable vs non-taxable base based on company VAT status and item taxability
   let taxableSubtotal = 0;
@@ -1233,7 +1281,7 @@ export default function RestaurantPosTerminalPage() {
   // Live Hospitality Calculation
   let computedDiscount = 0;
   if (discountType === "5%") computedDiscount = rawSubtotal * 0.05;
-  else if (discountType === "10%") computedDiscount = rawSubtotal * 0.10;
+  else if (discountType === "10%") computedDiscount = rawSubtotal * 0.1;
   else if (discountType === "15%") computedDiscount = rawSubtotal * 0.15;
   else if (discountType === "CUSTOM") computedDiscount = Number(customDiscountValue) || 0;
   computedDiscount = Math.min(computedDiscount, rawSubtotal);
@@ -1241,7 +1289,10 @@ export default function RestaurantPosTerminalPage() {
   const taxableRatio = rawSubtotal > 0 ? taxableSubtotal / rawSubtotal : 0;
   const discountOnTaxable = computedDiscount * taxableRatio;
   const netTaxableAfterDiscount = Math.max(0, taxableSubtotal - discountOnTaxable);
-  const netNonTaxableAfterDiscount = Math.max(0, nonTaxableSubtotal - (computedDiscount - discountOnTaxable));
+  const netNonTaxableAfterDiscount = Math.max(
+    0,
+    nonTaxableSubtotal - (computedDiscount - discountOnTaxable),
+  );
   const netAfterDiscount = netTaxableAfterDiscount + netNonTaxableAfterDiscount;
 
   const configuredScPercent =
@@ -1254,25 +1305,30 @@ export default function RestaurantPosTerminalPage() {
   let vatAmount = 0;
   let taxableBase = 0;
   if (isCompanyVatRegistered && applyVat && taxableSubtotal > 0) {
-    const serviceChargeOnTaxable = netAfterDiscount > 0
-      ? serviceChargeAmount * (netTaxableAfterDiscount / netAfterDiscount)
-      : 0;
+    const serviceChargeOnTaxable =
+      netAfterDiscount > 0 ? serviceChargeAmount * (netTaxableAfterDiscount / netAfterDiscount) : 0;
     taxableBase = netTaxableAfterDiscount + serviceChargeOnTaxable;
     vatAmount = Math.round(taxableBase * 0.13 * 100) / 100;
   }
 
   const effectiveDeliveryCharge = orderMode === "delivery" ? Number(deliveryCharge) || 0 : 0;
   const unroundedPayableTotal =
-    Math.round((netAfterDiscount + serviceChargeAmount + vatAmount + effectiveDeliveryCharge) * 100) / 100;
+    Math.round(
+      (netAfterDiscount + serviceChargeAmount + vatAmount + effectiveDeliveryCharge) * 100,
+    ) / 100;
   const applyCashRounding = (posConfig?.cashRounding ?? true) && selectedPaymentMethod === "CASH";
-  const finalPayableTotal = applyCashRounding ? Math.round(unroundedPayableTotal) : unroundedPayableTotal;
-  const cashRoundingDifference = Math.round((finalPayableTotal - unroundedPayableTotal) * 100) / 100;
+  const finalPayableTotal = applyCashRounding
+    ? Math.round(unroundedPayableTotal)
+    : unroundedPayableTotal;
+  const cashRoundingDifference =
+    Math.round((finalPayableTotal - unroundedPayableTotal) * 100) / 100;
 
   // Tender & change calculations
   const tenderedVal = Number(amountTenderedInput);
   const hasTendered = amountTenderedInput.trim() !== "" && !isNaN(tenderedVal);
   const cashChange = hasTendered ? Math.max(0, tenderedVal - finalPayableTotal) : 0;
-  const isCashShort = selectedPaymentMethod === "CASH" && hasTendered && tenderedVal < finalPayableTotal;
+  const isCashShort =
+    selectedPaymentMethod === "CASH" && hasTendered && tenderedVal < finalPayableTotal;
 
   const pendingLines = orderLines.filter((l) => !l.isExistingKot);
 
@@ -1281,14 +1337,23 @@ export default function RestaurantPosTerminalPage() {
     const line = orderLines[index];
     if (!line || line.isExistingKot) return;
     setCustomizingLineIndex(index);
-    const existingTags = line.modifiers ? line.modifiers.split(",").map((s) => s.trim()).filter(Boolean) : [];
+    const existingTags = line.modifiers
+      ? line.modifiers
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
     setSelectedModifierTags(existingTags);
     setCustomInstruction("");
     setIsModifierDialogOpen(true);
   };
 
-  const toggleModifierOption = (option: { name: string; priceDelta: number }, multiple: boolean) => {
-    const formatted = option.priceDelta > 0 ? `${option.name} (+Rs. ${option.priceDelta})` : option.name;
+  const toggleModifierOption = (
+    option: { name: string; priceDelta: number },
+    multiple: boolean,
+  ) => {
+    const formatted =
+      option.priceDelta > 0 ? `${option.name} (+Rs. ${option.priceDelta})` : option.name;
     setSelectedModifierTags((prev) => {
       if (prev.includes(formatted)) {
         return prev.filter((t) => t !== formatted);
@@ -1330,8 +1395,8 @@ export default function RestaurantPosTerminalPage() {
               modifiers: allTags.length > 0 ? allTags.join(", ") : undefined,
               modifierPrice: totalModifierPrice,
             }
-          : l
-      )
+          : l,
+      ),
     );
     setIsModifierDialogOpen(false);
     setCustomizingLineIndex(null);
@@ -1384,7 +1449,7 @@ export default function RestaurantPosTerminalPage() {
           try {
             localStorage.setItem(
               `pos_restaurant_table_carts_${selectedCompany.id}`,
-              JSON.stringify(updated)
+              JSON.stringify(updated),
             );
           } catch {}
         }
@@ -1478,7 +1543,9 @@ export default function RestaurantPosTerminalPage() {
       setIsTableModalOpen(false);
       await loadTables();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to save table";
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        "Failed to save table";
       toast.error(msg);
     } finally {
       setSavingTable(false);
@@ -1499,7 +1566,7 @@ export default function RestaurantPosTerminalPage() {
           try {
             localStorage.setItem(
               `pos_restaurant_table_carts_${selectedCompany.id}`,
-              JSON.stringify(updated)
+              JSON.stringify(updated),
             );
           } catch {}
         }
@@ -1513,7 +1580,9 @@ export default function RestaurantPosTerminalPage() {
       }
       await loadTables();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to delete table";
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        "Failed to delete table";
       toast.error(msg);
     }
   };
@@ -1541,7 +1610,7 @@ export default function RestaurantPosTerminalPage() {
           try {
             localStorage.setItem(
               `pos_restaurant_table_carts_${selectedCompany.id}`,
-              JSON.stringify(updated)
+              JSON.stringify(updated),
             );
           } catch {}
         }
@@ -1558,7 +1627,9 @@ export default function RestaurantPosTerminalPage() {
         setCurrentBill(null);
       }
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to transfer table";
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        "Failed to transfer table";
       toast.error(msg);
     } finally {
       setTransferring(false);
@@ -1585,7 +1656,9 @@ export default function RestaurantPosTerminalPage() {
           updated[intoKey] = {
             orderLines: [...intoLines, ...fromLines],
             waiter: updated[intoKey]?.waiter || updated[fromKey]?.waiter,
-            orderNotes: [updated[intoKey]?.orderNotes, updated[fromKey]?.orderNotes].filter(Boolean).join("; "),
+            orderNotes: [updated[intoKey]?.orderNotes, updated[fromKey]?.orderNotes]
+              .filter(Boolean)
+              .join("; "),
           };
           delete updated[fromKey];
         }
@@ -1594,7 +1667,7 @@ export default function RestaurantPosTerminalPage() {
           try {
             localStorage.setItem(
               `pos_restaurant_table_carts_${selectedCompany.id}`,
-              JSON.stringify(updated)
+              JSON.stringify(updated),
             );
           } catch {}
         }
@@ -1611,7 +1684,9 @@ export default function RestaurantPosTerminalPage() {
         setCurrentBill(null);
       }
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to merge table";
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        "Failed to merge table";
       toast.error(msg);
     } finally {
       setMerging(false);
@@ -1674,12 +1749,13 @@ export default function RestaurantPosTerminalPage() {
       const payload: CheckoutRequest = {
         sessionId: session.id,
         tableId: selectedTable ? selectedTable.id : undefined,
-        customerId: settlementCustomerId !== "walk-in" && selectedCust ? selectedCust.id : undefined,
+        customerId:
+          settlementCustomerId !== "walk-in" && selectedCust ? selectedCust.id : undefined,
         customerName: selectedCust
           ? selectedCust.name
           : selectedPaymentMethod === "ROOM_CHARGE" && guestName.trim()
-          ? `Room ${roomNumber.trim()} - ${guestName.trim()}`
-          : "Walk-in Customer",
+            ? `Room ${roomNumber.trim()} - ${guestName.trim()}`
+            : "Walk-in Customer",
         customerPanNumber: customerPan.trim() || undefined,
         lines: orderLines.map((l) => ({
           itemId: l.itemId,
@@ -1687,7 +1763,8 @@ export default function RestaurantPosTerminalPage() {
           discountPercentage: 0,
         })),
         paymentMethod: selectedPaymentMethod,
-        amountTendered: selectedPaymentMethod === "CASH" && hasTendered ? tenderedVal : finalPayableTotal,
+        amountTendered:
+          selectedPaymentMethod === "CASH" && hasTendered ? tenderedVal : finalPayableTotal,
         paymentReference:
           settlementRef.trim() ||
           (selectedPaymentMethod === "ROOM_CHARGE"
@@ -1695,17 +1772,21 @@ export default function RestaurantPosTerminalPage() {
             : undefined),
         notes: orderNotes.trim() || undefined,
         discountAmount: computedDiscount > 0 ? computedDiscount : undefined,
-        discountReason: computedDiscount > 0 ? (discountReason.trim() || `${discountType} discount`) : undefined,
+        discountReason:
+          computedDiscount > 0 ? discountReason.trim() || `${discountType} discount` : undefined,
         serviceChargeAmount: serviceChargeAmount > 0 ? serviceChargeAmount : undefined,
         roomNumber: selectedPaymentMethod === "ROOM_CHARGE" ? roomNumber.trim() : undefined,
         guestName: selectedPaymentMethod === "ROOM_CHARGE" ? guestName.trim() : undefined,
         splitPaymentDetails: splitDetails,
-        splitCashAmount: selectedPaymentMethod === "SPLIT" && splitCashNum > 0 ? splitCashNum : undefined,
-        splitDigitalAmount: selectedPaymentMethod === "SPLIT" && splitDigitalNum > 0 ? splitDigitalNum : undefined,
-        orderType: orderMode === "takeaway" ? "TAKEAWAY" : orderMode === "delivery" ? "DELIVERY" : "DINE_IN",
+        splitCashAmount:
+          selectedPaymentMethod === "SPLIT" && splitCashNum > 0 ? splitCashNum : undefined,
+        splitDigitalAmount:
+          selectedPaymentMethod === "SPLIT" && splitDigitalNum > 0 ? splitDigitalNum : undefined,
+        orderType:
+          orderMode === "takeaway" ? "TAKEAWAY" : orderMode === "delivery" ? "DELIVERY" : "DINE_IN",
         tokenNumber: tokenNumber.trim() || undefined,
         deliveryPartner: orderMode === "delivery" ? deliveryPartner : undefined,
-        deliveryAddress: orderMode === "delivery" ? (deliveryAddress.trim() || undefined) : undefined,
+        deliveryAddress: orderMode === "delivery" ? deliveryAddress.trim() || undefined : undefined,
         customerPhone: customerPhone.trim() || undefined,
         deliveryCharge: effectiveDeliveryCharge > 0 ? effectiveDeliveryCharge : undefined,
       };
@@ -1718,7 +1799,7 @@ export default function RestaurantPosTerminalPage() {
       toast.success(
         selectedTable
           ? `Bill settled! Table ${selectedTable.tableNumber} is settled and marked for cleaning.`
-          : "Bill settled successfully"
+          : "Bill settled successfully",
       );
 
       setCompletedTx({
@@ -1727,25 +1808,30 @@ export default function RestaurantPosTerminalPage() {
         section: selectedTable?.section,
         waiter: waiter || currentBill?.waiter,
         discountAmount: computedDiscount,
-        discountReason: discountReason.trim() || (computedDiscount > 0 ? `${discountType} discount` : undefined),
+        discountReason:
+          discountReason.trim() || (computedDiscount > 0 ? `${discountType} discount` : undefined),
         serviceChargeAmount: serviceChargeAmount,
         vatAmount: vatAmount,
         totalAmount: finalPayableTotal,
         paymentMethod: selectedPaymentMethod,
-        amountTendered: selectedPaymentMethod === "CASH" && hasTendered ? tenderedVal : finalPayableTotal,
+        amountTendered:
+          selectedPaymentMethod === "CASH" && hasTendered ? tenderedVal : finalPayableTotal,
         changeAmount: cashChange,
         paymentReference: payload.paymentReference,
         roomNumber: roomNumber.trim(),
         guestName: guestName.trim(),
         splitPaymentDetails: splitDetails,
-        splitCashAmount: selectedPaymentMethod === "SPLIT" && splitCashNum > 0 ? splitCashNum : undefined,
-        splitDigitalAmount: selectedPaymentMethod === "SPLIT" && splitDigitalNum > 0 ? splitDigitalNum : undefined,
+        splitCashAmount:
+          selectedPaymentMethod === "SPLIT" && splitCashNum > 0 ? splitCashNum : undefined,
+        splitDigitalAmount:
+          selectedPaymentMethod === "SPLIT" && splitDigitalNum > 0 ? splitDigitalNum : undefined,
         customerName: payload.customerName,
         customerPanNumber: payload.customerPanNumber,
-        orderType: orderMode === "takeaway" ? "TAKEAWAY" : orderMode === "delivery" ? "DELIVERY" : "DINE_IN",
+        orderType:
+          orderMode === "takeaway" ? "TAKEAWAY" : orderMode === "delivery" ? "DELIVERY" : "DINE_IN",
         tokenNumber: tokenNumber.trim() || undefined,
         deliveryPartner: orderMode === "delivery" ? deliveryPartner : undefined,
-        deliveryAddress: orderMode === "delivery" ? (deliveryAddress.trim() || undefined) : undefined,
+        deliveryAddress: orderMode === "delivery" ? deliveryAddress.trim() || undefined : undefined,
         customerPhone: customerPhone.trim() || undefined,
         deliveryCharge: effectiveDeliveryCharge,
         orderedLinesSnapshot: [...orderLines],
@@ -1763,7 +1849,7 @@ export default function RestaurantPosTerminalPage() {
           try {
             localStorage.setItem(
               `pos_restaurant_table_carts_${selectedCompany.id}`,
-              JSON.stringify(updated)
+              JSON.stringify(updated),
             );
           } catch {}
         }
@@ -1781,7 +1867,10 @@ export default function RestaurantPosTerminalPage() {
       setDeliveryCharge(0);
       await loadTables();
     } catch (error) {
-      const errObj = error as { data?: { message?: string; code?: string; fieldErrors?: Record<string, string> }; message?: string };
+      const errObj = error as {
+        data?: { message?: string; code?: string; fieldErrors?: Record<string, string> };
+        message?: string;
+      };
       const msg =
         errObj?.data?.message ||
         errObj?.message ||
@@ -1812,19 +1901,19 @@ export default function RestaurantPosTerminalPage() {
   return (
     <div
       className={cn(
-        "dark flex flex-col bg-slate-950 text-slate-100 selection:bg-blue-600 selection:text-white transition-all duration-150",
+        "dark flex flex-col bg-slate-950 text-slate-100 transition-all duration-150 selection:bg-blue-600 selection:text-white",
         isFullscreen
           ? "fixed inset-0 z-50 h-screen w-screen overflow-hidden"
-          : "h-[calc(100dvh-3.5rem)] overflow-hidden"
+          : "h-[calc(100dvh-3.5rem)] overflow-hidden",
       )}
     >
       {/* Top Navbar */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between border-b border-slate-800 bg-slate-900 px-3 sm:px-4 py-2 gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none min-w-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 sm:flex-nowrap sm:px-4">
+        <div className="flex min-w-0 scrollbar-none items-center gap-1.5 overflow-x-auto sm:gap-2">
           <Link
             href="/pos/registers"
             onClick={handleBackOffice}
-            className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition-colors border border-slate-700 shrink-0"
+            className="flex shrink-0 items-center gap-1.5 rounded-md border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
             title="Return to ERP Back-Office"
           >
             <ArrowLeft className="h-3.5 w-3.5 text-slate-300" />
@@ -1836,8 +1925,10 @@ export default function RestaurantPosTerminalPage() {
                 setActiveTab("floor");
                 setMobileSection("tables");
               }}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors shrink-0 ${
-                activeTab === "floor" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
+              className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 sm:text-sm ${
+                activeTab === "floor"
+                  ? "bg-blue-600 text-white"
+                  : "text-slate-400 hover:bg-slate-800"
               }`}
             >
               <LayoutGrid className="h-4 w-4" />
@@ -1849,7 +1940,7 @@ export default function RestaurantPosTerminalPage() {
               setActiveTab("menu");
               setMobileSection("menu");
             }}
-            className={`flex items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors shrink-0 ${
+            className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 sm:text-sm ${
               activeTab === "menu" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
             }`}
           >
@@ -1859,7 +1950,7 @@ export default function RestaurantPosTerminalPage() {
           {settings.kds && (
             <button
               onClick={() => setActiveTab("kds")}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors shrink-0 ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 sm:text-sm ${
                 activeTab === "kds" ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-800"
               }`}
             >
@@ -1868,26 +1959,26 @@ export default function RestaurantPosTerminalPage() {
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {/* Fullscreen Kiosk Mode Button */}
           <Button
             size="sm"
             variant="outline"
             onClick={toggleFullscreen}
-            className="h-8 px-2.5 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium gap-1.5 shadow-xs"
+            className="h-8 gap-1.5 border border-slate-700 bg-slate-800 px-2.5 text-xs font-medium text-slate-200 shadow-xs hover:bg-slate-700 hover:text-white"
             title="Toggle Fullscreen Kiosk Mode (F11 or Alt+F)"
           >
             {isFullscreen ? (
               <>
                 <Minimize2 className="h-3.5 w-3.5 text-blue-400" />
                 <span className="hidden sm:inline">Exit Fullscreen</span>
-                <span className="text-[10px] text-slate-400 font-mono hidden md:inline">(F11)</span>
+                <span className="hidden font-mono text-[10px] text-slate-400 md:inline">(F11)</span>
               </>
             ) : (
               <>
                 <Maximize2 className="h-3.5 w-3.5 text-amber-400" />
                 <span className="hidden sm:inline">Full Screen</span>
-                <span className="text-[10px] text-slate-400 font-mono hidden md:inline">(F11)</span>
+                <span className="hidden font-mono text-[10px] text-slate-400 md:inline">(F11)</span>
               </>
             )}
           </Button>
@@ -1897,28 +1988,30 @@ export default function RestaurantPosTerminalPage() {
             <button
               type="button"
               onClick={() => setIsCloseSessionOpen(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-950/40 border-emerald-500/40 text-emerald-400 hover:bg-emerald-900/50 hover:border-emerald-400 transition-colors cursor-pointer"
+              className="flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-950/40 px-2.5 py-1 text-xs font-medium text-emerald-400 transition-colors hover:border-emerald-400 hover:bg-emerald-900/50"
               title={`Register #${session.registerId} - Shift #${session.id}. Click to close shift and count cash drawer.`}
             >
               <span className="flex h-2 w-2 rounded-full bg-emerald-400" />
               <span>Shift #{session.id}</span>
-              <span className="text-[10px] text-emerald-300/80 border-l border-emerald-500/30 pl-1.5 ml-0.5">End Shift</span>
+              <span className="ml-0.5 border-l border-emerald-500/30 pl-1.5 text-[10px] text-emerald-300/80">
+                End Shift
+              </span>
             </button>
           ) : (
             <Button
               size="sm"
               variant="outline"
               onClick={() => setIsSessionModalOpen(true)}
-              className="h-7 text-xs border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 font-medium"
+              className="h-7 border-amber-500/60 bg-amber-500/10 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
             >
               <DoorOpen className="mr-1 h-3.5 w-3.5 text-amber-400" />
               Open Shift
             </Button>
           )}
 
-          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-slate-900 border-slate-700">
+          <div className="hidden items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium md:flex">
             {isOnline ? (
-              <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="flex h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
             ) : (
               <span className="flex h-2 w-2 rounded-full bg-amber-400" />
             )}
@@ -1931,7 +2024,7 @@ export default function RestaurantPosTerminalPage() {
               size="sm"
               variant="outline"
               onClick={handleBootstrapTables}
-              className="h-8 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              className="h-8 border border-slate-700 bg-slate-800 text-xs font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
             >
               <Sparkles className="mr-1.5 h-3.5 w-3.5 text-amber-400" />
               <span className="hidden sm:inline">Bootstrap Tables</span>
@@ -1941,7 +2034,7 @@ export default function RestaurantPosTerminalPage() {
             size="sm"
             variant="default"
             onClick={handleOpenAddTable}
-            className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-xs"
+            className="h-8 bg-blue-600 text-xs font-medium text-white shadow-xs hover:bg-blue-700"
           >
             <Plus className="mr-1 h-3.5 w-3.5" />
             <span className="hidden sm:inline">Add Table</span>
@@ -1951,30 +2044,32 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Mobile Segmented Navigation Tab Bar */}
       {(activeTab === "floor" || activeTab === "menu") && (
-        <div className="flex lg:hidden items-center border-b border-slate-800 bg-slate-900/95 px-3 py-1.5 gap-1.5 shrink-0 z-10">
+        <div className="z-10 flex shrink-0 items-center gap-1.5 border-b border-slate-800 bg-slate-900/95 px-3 py-1.5 lg:hidden">
           {settings.tableManagement && activeTab === "floor" && (
             <button
               type="button"
               onClick={() => setMobileSection("tables")}
               className={cn(
-                "flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition-all",
+                "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all",
                 mobileSection === "tables"
                   ? "bg-blue-600 text-white shadow-xs"
-                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
+                  : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200",
               )}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              <span className="truncate">Tables {selectedTable ? `(${selectedTable.tableNumber})` : ""}</span>
+              <span className="truncate">
+                Tables {selectedTable ? `(${selectedTable.tableNumber})` : ""}
+              </span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setMobileSection("menu")}
             className={cn(
-              "flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition-all",
+              "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all",
               mobileSection === "menu"
                 ? "bg-blue-600 text-white shadow-xs"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
+                : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200",
             )}
           >
             <Store className="h-3.5 w-3.5" />
@@ -1984,16 +2079,16 @@ export default function RestaurantPosTerminalPage() {
             type="button"
             onClick={() => setMobileSection("cart")}
             className={cn(
-              "flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition-all relative",
+              "relative flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all",
               mobileSection === "cart"
                 ? "bg-blue-600 text-white shadow-xs"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
+                : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200",
             )}
           >
             <ShoppingCart className="h-3.5 w-3.5" />
             <span>Cart</span>
             {orderLines.length > 0 && (
-              <span className="ml-1 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">
+              <span className="ml-1 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
                 {orderLines.reduce((acc, l) => acc + l.qty, 0)}
               </span>
             )}
@@ -2002,24 +2097,24 @@ export default function RestaurantPosTerminalPage() {
       )}
 
       {(activeTab === "floor" || activeTab === "menu") && (
-        <div className="flex flex-1 flex-col lg:flex-row overflow-hidden min-h-0">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
           {/* Left: Floor & Tables */}
           {settings.tableManagement && activeTab === "floor" && (
             <>
               {/* Collapsed Table Strip (Desktop/Laptop) */}
               {isTablesCollapsed && (
-                <div className="hidden lg:flex flex-col items-center justify-between border-r border-slate-800 bg-slate-900 py-3 px-1.5 w-12 shrink-0">
+                <div className="hidden w-12 shrink-0 flex-col items-center justify-between border-r border-slate-800 bg-slate-900 px-1.5 py-3 lg:flex">
                   <div className="flex flex-col items-center gap-3">
                     <Button
                       size="icon"
                       variant="ghost"
                       onClick={() => setIsTablesCollapsed(false)}
-                      className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800"
+                      className="h-8 w-8 text-slate-400 hover:bg-slate-800 hover:text-white"
                       title="Expand Floor Tables (Alt+T)"
                     >
                       <ChevronRight className="h-4 w-4 text-blue-400" />
                     </Button>
-                    <div className="rotate-90 origin-center whitespace-nowrap text-[11px] font-semibold text-slate-400 tracking-wider uppercase mt-6">
+                    <div className="mt-6 origin-center rotate-90 text-[11px] font-semibold tracking-wider whitespace-nowrap text-slate-400 uppercase">
                       Tables
                     </div>
                   </div>
@@ -2029,7 +2124,9 @@ export default function RestaurantPosTerminalPage() {
                       className="cursor-pointer rounded border border-blue-500/40 bg-blue-950/40 p-1 text-center"
                       title={`Active Table: ${selectedTable.tableNumber}`}
                     >
-                      <span className="text-[10px] font-bold text-blue-400 font-mono">{selectedTable.tableNumber}</span>
+                      <span className="font-mono text-[10px] font-bold text-blue-400">
+                        {selectedTable.tableNumber}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -2038,28 +2135,28 @@ export default function RestaurantPosTerminalPage() {
               {/* Full / Expanded Tables Sidebar */}
               <aside
                 className={cn(
-                  "w-full shrink-0 overflow-y-auto border-b border-slate-800 bg-slate-900 p-3 lg:p-4 lg:w-60 xl:w-72 lg:border-b-0 lg:border-r",
+                  "w-full shrink-0 overflow-y-auto border-b border-slate-800 bg-slate-900 p-3 lg:w-60 lg:border-r lg:border-b-0 lg:p-4 xl:w-72",
                   isTablesCollapsed && "lg:hidden",
-                  mobileSection !== "tables" && "hidden lg:block"
+                  mobileSection !== "tables" && "hidden lg:block",
                 )}
               >
                 <div className="mb-3 flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wide text-slate-400 truncate">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <h2 className="truncate text-xs font-semibold tracking-wide text-slate-400 uppercase sm:text-sm">
                       Floor
                     </h2>
                     <Button
                       size="icon"
                       variant="ghost"
                       onClick={() => setIsTablesCollapsed(true)}
-                      className="hidden lg:flex h-6 w-6 text-slate-400 hover:text-white hover:bg-slate-800"
+                      className="hidden h-6 w-6 text-slate-400 hover:bg-slate-800 hover:text-white lg:flex"
                       title="Collapse Tables Panel (Alt+T)"
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                     </Button>
                   </div>
                   <Select value={floor} onValueChange={setFloor}>
-                    <SelectTrigger className="h-7 sm:h-8 w-28 sm:w-32 bg-slate-800 border-slate-700 text-slate-100 text-xs">
+                    <SelectTrigger className="h-7 w-28 border-slate-700 bg-slate-800 text-xs text-slate-100 sm:h-8 sm:w-32">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -2079,11 +2176,12 @@ export default function RestaurantPosTerminalPage() {
                     {filteredTables.map((t) => {
                       const cartKey = `table_${t.id}`;
                       const cartInfo = tableCarts[cartKey];
-                      const activeItemCount = cartInfo?.orderLines?.reduce((sum, l) => sum + l.qty, 0) || 0;
+                      const activeItemCount =
+                        cartInfo?.orderLines?.reduce((sum, l) => sum + l.qty, 0) || 0;
                       const activeTotal =
                         cartInfo?.orderLines?.reduce(
                           (sum, l) => sum + (l.price + (l.modifierPrice || 0)) * l.qty,
-                          0
+                          0,
                         ) || 0;
                       const hasActiveDraft = activeItemCount > 0;
 
@@ -2091,15 +2189,17 @@ export default function RestaurantPosTerminalPage() {
                         <button
                           key={t.id}
                           onClick={() => handleSelectTable(t)}
-                          className={`rounded-lg border p-2 sm:p-2.5 text-left transition-all relative ${statusColor(t.status)} ${
-                            selectedTable?.id === t.id ? "ring-2 ring-blue-400 ring-offset-1 ring-offset-slate-950 shadow-md" : ""
+                          className={`relative rounded-lg border p-2 text-left transition-all sm:p-2.5 ${statusColor(t.status)} ${
+                            selectedTable?.id === t.id
+                              ? "shadow-md ring-2 ring-blue-400 ring-offset-1 ring-offset-slate-950"
+                              : ""
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-xs sm:text-sm">{t.tableNumber}</span>
+                            <span className="text-xs font-bold sm:text-sm">{t.tableNumber}</span>
                             <div className="flex items-center gap-1">
                               {hasActiveDraft && (
-                                <span className="flex items-center gap-0.5 rounded-full bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-500/40">
+                                <span className="flex items-center gap-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
                                   <ShoppingCart className="h-2.5 w-2.5" />
                                   {activeItemCount}
                                 </span>
@@ -2108,13 +2208,19 @@ export default function RestaurantPosTerminalPage() {
                             </div>
                           </div>
                           <div className="mt-1 flex items-center justify-between text-xs font-medium">
-                            <span className="text-[11px] truncate max-w-[65px]">{statusLabel(t.status)}</span>
+                            <span className="max-w-[65px] truncate text-[11px]">
+                              {statusLabel(t.status)}
+                            </span>
                             {hasActiveDraft ? (
-                              <span className="text-[10px] font-mono text-emerald-300 font-semibold truncate">
+                              <span className="truncate font-mono text-[10px] font-semibold text-emerald-300">
                                 Rs. {activeTotal.toFixed(0)}
                               </span>
                             ) : (
-                              t.section && <span className="text-[10px] opacity-60 truncate max-w-[55px]">{t.section}</span>
+                              t.section && (
+                                <span className="max-w-[55px] truncate text-[10px] opacity-60">
+                                  {t.section}
+                                </span>
+                              )
                             )}
                           </div>
                         </button>
@@ -2127,7 +2233,7 @@ export default function RestaurantPosTerminalPage() {
                           size="sm"
                           variant="outline"
                           onClick={handleBootstrapTables}
-                          className="mt-3 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+                          className="mt-3 border border-slate-700 bg-slate-800 text-xs font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
                         >
                           <Sparkles className="mr-1.5 h-3.5 w-3.5 text-amber-400" />
                           Seed Default Tables
@@ -2139,9 +2245,11 @@ export default function RestaurantPosTerminalPage() {
 
                 {/* Selected Table Actions Card */}
                 {selectedTable && (
-                  <div className="mt-4 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 sm:p-3 text-xs shadow-md">
+                  <div className="mt-4 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs shadow-md sm:p-3">
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-sm text-slate-100">{selectedTable.tableNumber}</span>
+                      <span className="text-sm font-bold text-slate-100">
+                        {selectedTable.tableNumber}
+                      </span>
                       <div className="flex items-center gap-1">
                         <Button
                           size="icon"
@@ -2164,24 +2272,45 @@ export default function RestaurantPosTerminalPage() {
                       </div>
                     </div>
                     <div className="mt-1 grid grid-cols-2 gap-1 text-[11px] text-slate-400">
-                      <p>Status: <span className="font-semibold text-slate-200">{statusLabel(selectedTable.status)}</span></p>
-                      <p>Capacity: <span className="font-semibold text-slate-200">{selectedTable.capacity} Seats</span></p>
-                      <p className="col-span-2">Section: <span className="font-semibold text-slate-200">{selectedTable.section || "Main Floor"}</span></p>
+                      <p>
+                        Status:{" "}
+                        <span className="font-semibold text-slate-200">
+                          {statusLabel(selectedTable.status)}
+                        </span>
+                      </p>
+                      <p>
+                        Capacity:{" "}
+                        <span className="font-semibold text-slate-200">
+                          {selectedTable.capacity} Seats
+                        </span>
+                      </p>
+                      <p className="col-span-2">
+                        Section:{" "}
+                        <span className="font-semibold text-slate-200">
+                          {selectedTable.section || "Main Floor"}
+                        </span>
+                      </p>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap gap-1 pt-2 border-t border-slate-700">
+                    <div className="mt-3 flex flex-wrap gap-1 border-t border-slate-700 pt-2">
                       {selectedTable.status === "FREE" && (
-                        <Button size="sm" className="h-7 px-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium" onClick={handleOccupy}>
+                        <Button
+                          size="sm"
+                          className="h-7 bg-emerald-600 px-2 text-xs font-medium text-white hover:bg-emerald-700"
+                          onClick={handleOccupy}
+                        >
                           Occupy
                         </Button>
                       )}
-                      {(selectedTable.status === "OCCUPIED" || selectedTable.status === "ORDERED" || selectedTable.status === "BILLING") && (
+                      {(selectedTable.status === "OCCUPIED" ||
+                        selectedTable.status === "ORDERED" ||
+                        selectedTable.status === "BILLING") && (
                         <>
                           {selectedTable.status === "OCCUPIED" && (
                             <Button
                               size="sm"
                               variant="outline"
-                              className="h-7 px-2 text-xs border border-violet-500/60 bg-violet-950/40 text-violet-200 hover:bg-violet-900/60 hover:text-white font-medium"
+                              className="h-7 border border-violet-500/60 bg-violet-950/40 px-2 text-xs font-medium text-violet-200 hover:bg-violet-900/60 hover:text-white"
                               onClick={handleMarkOrdered}
                             >
                               Mark Ordered
@@ -2190,7 +2319,7 @@ export default function RestaurantPosTerminalPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-7 px-2 text-xs border border-blue-500/60 bg-blue-950/40 text-blue-200 hover:bg-blue-900/60 hover:text-white font-medium"
+                            className="h-7 border border-blue-500/60 bg-blue-950/40 px-2 text-xs font-medium text-blue-200 hover:bg-blue-900/60 hover:text-white"
                             onClick={() => setIsTransferOpen(true)}
                           >
                             <ArrowRightLeft className="mr-1 h-3 w-3" />
@@ -2199,7 +2328,7 @@ export default function RestaurantPosTerminalPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-7 px-2 text-xs border border-purple-500/60 bg-purple-950/40 text-purple-200 hover:bg-purple-900/60 hover:text-white font-medium"
+                            className="h-7 border border-purple-500/60 bg-purple-950/40 px-2 text-xs font-medium text-purple-200 hover:bg-purple-900/60 hover:text-white"
                             onClick={() => setIsMergeOpen(true)}
                           >
                             <Merge className="mr-1 h-3 w-3" />
@@ -2208,7 +2337,7 @@ export default function RestaurantPosTerminalPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-7 px-2 text-xs border border-amber-500/60 bg-amber-950/40 text-amber-200 hover:bg-amber-900/60 hover:text-white font-medium"
+                            className="h-7 border border-amber-500/60 bg-amber-950/40 px-2 text-xs font-medium text-amber-200 hover:bg-amber-900/60 hover:text-white"
                             onClick={handleMarkCleaning}
                           >
                             Cleaning
@@ -2216,7 +2345,7 @@ export default function RestaurantPosTerminalPage() {
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-xs border border-red-500/40 bg-red-950/20 text-red-300 hover:bg-red-900/40 hover:text-red-100 font-medium"
+                            className="h-7 border border-red-500/40 bg-red-950/20 px-2 text-xs font-medium text-red-300 hover:bg-red-900/40 hover:text-red-100"
                             onClick={handleFree}
                           >
                             Free
@@ -2224,7 +2353,11 @@ export default function RestaurantPosTerminalPage() {
                         </>
                       )}
                       {selectedTable.status === "CLEANING" && (
-                        <Button size="sm" className="h-7 px-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium" onClick={handleFree}>
+                        <Button
+                          size="sm"
+                          className="h-7 bg-emerald-600 px-2 text-xs font-medium text-white hover:bg-emerald-700"
+                          onClick={handleFree}
+                        >
                           Mark Available
                         </Button>
                       )}
@@ -2236,30 +2369,35 @@ export default function RestaurantPosTerminalPage() {
           )}
 
           {/* Center: Menu Catalogue */}
-          <main className={cn("flex-1 overflow-y-auto p-3 sm:p-4 min-w-0", mobileSection !== "menu" && "hidden lg:block")}>
+          <main
+            className={cn(
+              "min-w-0 flex-1 overflow-y-auto p-3 sm:p-4",
+              mobileSection !== "menu" && "hidden lg:block",
+            )}
+          >
             <div className="mb-3 flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search food, beverages & bar items…"
-                  className="pl-9 bg-slate-800 border-slate-700 text-slate-100 h-8 sm:h-9 text-xs sm:text-sm"
+                  className="h-8 border-slate-700 bg-slate-800 pl-9 text-xs text-slate-100 sm:h-9 sm:text-sm"
                 />
               </div>
             </div>
 
             {/* Category Filter Pills */}
             {categories.length > 1 && (
-              <div className="mb-3 sm:mb-4 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+              <div className="mb-3 flex scrollbar-none items-center gap-1.5 overflow-x-auto pb-1 sm:mb-4">
                 {categories.map((cat) => (
                   <button
                     key={cat}
                     onClick={() => setSelectedCategory(cat)}
-                    className={`shrink-0 rounded-full px-2.5 sm:px-3 py-1 text-xs font-medium transition-colors ${
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition-colors sm:px-3 ${
                       selectedCategory === cat
-                        ? "bg-blue-600 text-white shadow-sm font-semibold"
-                        : "bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200 border border-slate-700"
+                        ? "bg-blue-600 font-semibold text-white shadow-sm"
+                        : "border border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
                     }`}
                   >
                     {cat}
@@ -2273,7 +2411,7 @@ export default function RestaurantPosTerminalPage() {
                 "grid gap-2 sm:gap-2.5",
                 isTablesCollapsed || activeTab === "menu"
                   ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
-                  : "grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+                  : "grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4",
               )}
             >
               {filteredItems.map((q) => (
@@ -2290,33 +2428,51 @@ export default function RestaurantPosTerminalPage() {
                       defaultCourse: q.defaultCourse,
                     })
                   }
-                  className="group rounded-lg border border-slate-700 bg-slate-800/80 p-2.5 sm:p-3 text-left transition-all hover:border-blue-500 hover:bg-slate-800 flex flex-col justify-between min-h-[96px] shadow-xs active:scale-[0.98]"
+                  className="group flex min-h-[96px] flex-col justify-between rounded-lg border border-slate-700 bg-slate-800/80 p-2.5 text-left shadow-xs transition-all hover:border-blue-500 hover:bg-slate-800 active:scale-[0.98] sm:p-3"
                 >
                   <div className="w-full">
                     <div className="flex items-start justify-between gap-1">
-                      <span className="font-semibold text-xs sm:text-sm group-hover:text-blue-300 line-clamp-2 leading-snug" title={q.itemName}>
+                      <span
+                        className="line-clamp-2 text-xs leading-snug font-semibold group-hover:text-blue-300 sm:text-sm"
+                        title={q.itemName}
+                      >
                         {q.itemName}
                       </span>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex shrink-0 items-center gap-1">
                         {q.isQuickItem && (
-                          <span className="shrink-0 text-[10px] text-amber-400 font-semibold" title="Quick Pick">★</span>
+                          <span
+                            className="shrink-0 text-[10px] font-semibold text-amber-400"
+                            title="Quick Pick"
+                          >
+                            ★
+                          </span>
                         )}
                       </div>
                     </div>
                     <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
-                      {q.uomCode && <span className="font-mono text-[10px] uppercase opacity-75">{q.uomCode}</span>}
+                      {q.uomCode && (
+                        <span className="font-mono text-[10px] uppercase opacity-75">
+                          {q.uomCode}
+                        </span>
+                      )}
                       {q.category && q.category !== "Quick Picks" && (
-                        <span className="truncate max-w-[100px] text-[10px] text-slate-400 opacity-75">• {q.category}</span>
+                        <span className="max-w-[100px] truncate text-[10px] text-slate-400 opacity-75">
+                          • {q.category}
+                        </span>
                       )}
                     </div>
                   </div>
-                  <div className="mt-2 text-xs sm:text-sm font-bold text-emerald-400 font-mono">
-                    {q.defaultPrice != null && q.defaultPrice > 0 ? `Rs. ${q.defaultPrice.toFixed(2)}` : "Rs. (catalog)"}
+                  <div className="mt-2 font-mono text-xs font-bold text-emerald-400 sm:text-sm">
+                    {q.defaultPrice != null && q.defaultPrice > 0
+                      ? `Rs. ${q.defaultPrice.toFixed(2)}`
+                      : "Rs. (catalog)"}
                   </div>
                 </button>
               ))}
               {filteredItems.length === 0 && (
-                <p className="col-span-full py-8 text-center text-sm text-slate-400">No items match your search.</p>
+                <p className="col-span-full py-8 text-center text-sm text-slate-400">
+                  No items match your search.
+                </p>
               )}
             </div>
 
@@ -2331,9 +2487,14 @@ export default function RestaurantPosTerminalPage() {
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {kitchenOrders.map((ko) => (
-                    <div key={ko.id} className="rounded-md border border-slate-700 bg-slate-800/60 p-2.5 text-xs">
+                    <div
+                      key={ko.id}
+                      className="rounded-md border border-slate-700 bg-slate-800/60 p-2.5 text-xs"
+                    >
                       <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-200">{ko.kotNumber || `KOT #${ko.id}`}</span>
+                        <span className="font-semibold text-slate-200">
+                          {ko.kotNumber || `KOT #${ko.id}`}
+                        </span>
                         <div className="flex items-center gap-1.5">
                           <Button
                             size="icon"
@@ -2348,10 +2509,10 @@ export default function RestaurantPosTerminalPage() {
                             variant="outline"
                             className={
                               ko.status === "SERVED"
-                                ? "text-emerald-400 border-emerald-500/30"
+                                ? "border-emerald-500/30 text-emerald-400"
                                 : ko.status === "READY"
-                                ? "text-blue-400 border-blue-500/30"
-                                : "text-amber-400 border-amber-500/30"
+                                  ? "border-blue-500/30 text-blue-400"
+                                  : "border-amber-500/30 text-amber-400"
                             }
                           >
                             {ko.status}
@@ -2371,50 +2532,55 @@ export default function RestaurantPosTerminalPage() {
           {/* Right: Current Order / Live Table Bill */}
           <aside
             className={cn(
-              "w-full shrink-0 border-t border-slate-800 bg-slate-900 lg:w-[380px] xl:w-[420px] 2xl:w-[460px] lg:border-t-0 lg:border-l flex flex-col h-full min-h-0 overflow-hidden",
-              mobileSection !== "cart" && "hidden lg:flex"
+              "flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-t border-slate-800 bg-slate-900 lg:w-[380px] lg:border-t-0 lg:border-l xl:w-[420px] 2xl:w-[460px]",
+              mobileSection !== "cart" && "hidden lg:flex",
             )}
           >
             {/* Cart Header */}
-            <div className="shrink-0 p-3 sm:p-3.5 pb-2.5 border-b border-slate-800 bg-slate-900/95 flex items-center justify-between">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/95 p-3 pb-2.5 sm:p-3.5">
+              <div className="flex min-w-0 items-center gap-2">
                 {/* Mobile Back Button to Menu */}
                 <button
                   type="button"
                   onClick={() => setMobileSection("menu")}
-                  className="lg:hidden flex items-center justify-center h-7 w-7 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 mr-0.5 shrink-0"
+                  className="mr-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
                   title="Back to Menu Catalogue"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 shrink-0">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-blue-500/20 bg-blue-500/10 text-blue-400">
                     <ShoppingCart className="h-3.5 w-3.5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-200 truncate">
+                    <h2 className="truncate text-xs font-bold tracking-wider text-slate-200 uppercase sm:text-sm">
                       {selectedTable
                         ? `Table ${selectedTable.tableNumber}`
                         : orderMode === "takeaway"
-                        ? "Takeaway Order"
-                        : orderMode === "delivery"
-                        ? "Delivery Order"
-                        : "Order Cart"}
+                          ? "Takeaway Order"
+                          : orderMode === "delivery"
+                            ? "Delivery Order"
+                            : "Order Cart"}
                     </h2>
                     {selectedTable && (
-                      <span className={cn("text-[10px] font-medium block truncate", selectedTable.status === "FREE" ? "text-slate-400" : "text-amber-400")}>
+                      <span
+                        className={cn(
+                          "block truncate text-[10px] font-medium",
+                          selectedTable.status === "FREE" ? "text-slate-400" : "text-amber-400",
+                        )}
+                      >
                         {statusLabel(selectedTable.status)} · {selectedTable.capacity} Seats
                       </span>
                     )}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex shrink-0 items-center gap-1">
                 {orderLines.length > 0 && (
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 px-2 text-xs text-slate-400 hover:text-red-400 hover:bg-red-950/20"
+                    className="h-7 px-2 text-xs text-slate-400 hover:bg-red-950/20 hover:text-red-400"
                     onClick={handleClearCurrentCart}
                     title="Clear Cart"
                   >
@@ -2425,7 +2591,7 @@ export default function RestaurantPosTerminalPage() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-7 w-7 text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                    className="h-7 w-7 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
                     onClick={() => loadCurrentBill(selectedTable.id)}
                     title="Refresh Table Bill"
                   >
@@ -2436,15 +2602,17 @@ export default function RestaurantPosTerminalPage() {
             </div>
 
             {/* Upper Config / Mode Strip */}
-            <div className="shrink-0 max-h-[30vh] overflow-y-auto px-3 sm:px-4 py-2.5 space-y-2 border-b border-slate-800/80 bg-slate-900/60">
+            <div className="max-h-[30vh] shrink-0 space-y-2 overflow-y-auto border-b border-slate-800/80 bg-slate-900/60 px-3 py-2.5 sm:px-4">
               {/* Order Mode Selector */}
-              <div className="flex gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
+              <div className="flex gap-1.5 rounded-lg border border-slate-800 bg-slate-950 p-1">
                 {settings.dineIn !== false && (
                   <button
                     type="button"
                     onClick={() => handleSwitchOrderMode("dine-in")}
-                    className={`flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
-                      orderMode === "dine-in" ? "bg-blue-600 text-white shadow-xs" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
+                    className={`flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
+                      orderMode === "dine-in"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200"
                     }`}
                   >
                     <UtensilsCrossed className="h-3.5 w-3.5" />
@@ -2455,8 +2623,10 @@ export default function RestaurantPosTerminalPage() {
                   <button
                     type="button"
                     onClick={() => handleSwitchOrderMode("takeaway")}
-                    className={`flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
-                      orderMode === "takeaway" ? "bg-blue-600 text-white shadow-xs" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
+                    className={`flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
+                      orderMode === "takeaway"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200"
                     }`}
                   >
                     <ShoppingBag className="h-3.5 w-3.5" />
@@ -2467,8 +2637,10 @@ export default function RestaurantPosTerminalPage() {
                   <button
                     type="button"
                     onClick={() => handleSwitchOrderMode("delivery")}
-                    className={`flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
-                      orderMode === "delivery" ? "bg-blue-600 text-white shadow-xs" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
+                    className={`flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-all ${
+                      orderMode === "delivery"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200"
                     }`}
                   >
                     <Bike className="h-3.5 w-3.5" />
@@ -2480,12 +2652,15 @@ export default function RestaurantPosTerminalPage() {
               {/* Takeaway Quick Counter Card */}
               {orderMode === "takeaway" && (
                 <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs">
-                  <div className="flex items-center justify-between text-slate-200 font-semibold">
+                  <div className="flex items-center justify-between font-semibold text-slate-200">
                     <span className="flex items-center gap-1.5">
                       <ShoppingBag className="h-3.5 w-3.5 text-blue-400" />
                       Takeaway Counter Pickup
                     </span>
-                    <Badge variant="outline" className="border-blue-500/40 bg-blue-500/10 text-blue-300 text-[10px]">
+                    <Badge
+                      variant="outline"
+                      className="border-blue-500/40 bg-blue-500/10 text-[10px] text-blue-300"
+                    >
                       Quick Token
                     </Badge>
                   </div>
@@ -2496,7 +2671,7 @@ export default function RestaurantPosTerminalPage() {
                         value={tokenNumber}
                         onChange={(e) => setTokenNumber(e.target.value)}
                         placeholder="e.g. TK-012"
-                        className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                        className="h-7 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                       />
                     </div>
                     <div className="space-y-1">
@@ -2505,7 +2680,7 @@ export default function RestaurantPosTerminalPage() {
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         placeholder="98xxxxxxxx"
-                        className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                        className="h-7 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                       />
                     </div>
                   </div>
@@ -2515,32 +2690,37 @@ export default function RestaurantPosTerminalPage() {
               {/* Delivery Platform & Rider Card */}
               {orderMode === "delivery" && (
                 <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs">
-                  <div className="flex items-center justify-between text-slate-200 font-semibold">
+                  <div className="flex items-center justify-between font-semibold text-slate-200">
                     <span className="flex items-center gap-1.5">
                       <Bike className="h-3.5 w-3.5 text-emerald-400" />
                       Delivery Order Details
                     </span>
-                    <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-[10px]">
+                    <Badge
+                      variant="outline"
+                      className="border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-300"
+                    >
                       Platform Dispatch
                     </Badge>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-[10px] text-slate-400">Platform / Rider</Label>
                     <div className="flex flex-wrap gap-1">
-                      {["Pathao Food", "Foodmandu", "Bhojdeals", "In-House Rider", "Other"].map((partner) => (
-                        <button
-                          key={partner}
-                          type="button"
-                          onClick={() => setDeliveryPartner(partner)}
-                          className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                            deliveryPartner === partner
-                              ? "bg-emerald-600 text-white"
-                              : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-700"
-                          }`}
-                        >
-                          {partner}
-                        </button>
-                      ))}
+                      {["Pathao Food", "Foodmandu", "Bhojdeals", "In-House Rider", "Other"].map(
+                        (partner) => (
+                          <button
+                            key={partner}
+                            type="button"
+                            onClick={() => setDeliveryPartner(partner)}
+                            className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                              deliveryPartner === partner
+                                ? "bg-emerald-600 text-white"
+                                : "border border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200"
+                            }`}
+                          >
+                            {partner}
+                          </button>
+                        ),
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -2550,7 +2730,7 @@ export default function RestaurantPosTerminalPage() {
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         placeholder="98xxxxxxxx"
-                        className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                        className="h-7 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                       />
                     </div>
                     <div className="space-y-1">
@@ -2561,7 +2741,7 @@ export default function RestaurantPosTerminalPage() {
                         value={deliveryCharge || ""}
                         onChange={(e) => setDeliveryCharge(Number(e.target.value) || 0)}
                         placeholder="0"
-                        className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs font-mono"
+                        className="h-7 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                       />
                     </div>
                   </div>
@@ -2571,7 +2751,7 @@ export default function RestaurantPosTerminalPage() {
                       value={deliveryAddress}
                       onChange={(e) => setDeliveryAddress(e.target.value)}
                       placeholder="e.g. Jhamsikhel, near St. Mary's School"
-                      className="h-7 bg-slate-900 border-slate-700 text-slate-100 text-xs"
+                      className="h-7 border-slate-700 bg-slate-900 text-xs text-slate-100"
                     />
                   </div>
                 </div>
@@ -2596,7 +2776,9 @@ export default function RestaurantPosTerminalPage() {
               {orderMode === "dine-in" && selectedTable && (
                 <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-200">Table {selectedTable.tableNumber}</span>
+                    <span className="font-semibold text-slate-200">
+                      Table {selectedTable.tableNumber}
+                    </span>
                     <Badge variant="outline" className={statusColor(selectedTable.status)}>
                       {statusLabel(selectedTable.status)}
                     </Badge>
@@ -2608,7 +2790,7 @@ export default function RestaurantPosTerminalPage() {
                       min={1}
                       value={guestCount}
                       onChange={(e) => setGuestCount(Number(e.target.value) || 1)}
-                      className="h-7 w-16 bg-slate-900 border-slate-700 text-slate-100 font-mono"
+                      className="h-7 w-16 border-slate-700 bg-slate-900 font-mono text-slate-100"
                     />
                     <span className="text-slate-400">guests</span>
                   </div>
@@ -2619,7 +2801,7 @@ export default function RestaurantPosTerminalPage() {
                         value={waiter}
                         onChange={(e) => setWaiter(e.target.value)}
                         placeholder="Waiter Name"
-                        className="h-7 bg-slate-900 border-slate-700 text-slate-100"
+                        className="h-7 border-slate-700 bg-slate-900 text-slate-100"
                       />
                     </div>
                   )}
@@ -2629,7 +2811,7 @@ export default function RestaurantPosTerminalPage() {
                         value={orderNotes}
                         onChange={(e) => setOrderNotes(e.target.value)}
                         placeholder="Order / Kitchen notes"
-                        className="h-7 bg-slate-900 border-slate-700 text-slate-100"
+                        className="h-7 border-slate-700 bg-slate-900 text-slate-100"
                       />
                     </div>
                   )}
@@ -2638,31 +2820,31 @@ export default function RestaurantPosTerminalPage() {
             </div>
 
             {/* Cart Order Lines - Single-Line POS Ticket Rows */}
-            <div className="flex-1 overflow-y-auto min-h-0 px-3 sm:px-4 py-2.5 space-y-1.5">
+            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-2.5 sm:px-4">
               {orderLines.map((line, idx) => (
                 <div
                   key={`${line.itemId}-${idx}`}
-                  className="group rounded-md border border-slate-800/80 bg-slate-800/50 hover:bg-slate-800 hover:border-slate-700 p-1.5 sm:p-2 text-xs transition-colors shadow-2xs"
+                  className="group rounded-md border border-slate-800/80 bg-slate-800/50 p-1.5 text-xs shadow-2xs transition-colors hover:border-slate-700 hover:bg-slate-800 sm:p-2"
                 >
                   {/* Main Row: Stepper | Item Name + Status | Price | Action Icons */}
                   <div className="flex items-center gap-2">
                     {/* Stepper */}
-                    <div className="flex items-center rounded border border-slate-700 bg-slate-900/90 shrink-0">
+                    <div className="flex shrink-0 items-center rounded border border-slate-700 bg-slate-900/90">
                       <button
                         type="button"
                         onClick={() => updateQty(idx, -1)}
-                        className="h-6 w-6 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 active:scale-95 rounded-l transition-colors"
+                        className="flex h-6 w-6 items-center justify-center rounded-l text-slate-300 transition-colors hover:bg-slate-800 hover:text-white active:scale-95"
                         title="Decrease quantity"
                       >
                         <Minus className="h-3 w-3" />
                       </button>
-                      <span className="w-6 text-center font-bold font-mono text-xs text-slate-100">
+                      <span className="w-6 text-center font-mono text-xs font-bold text-slate-100">
                         {line.qty}
                       </span>
                       <button
                         type="button"
                         onClick={() => updateQty(idx, 1)}
-                        className="h-6 w-6 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 active:scale-95 rounded-r transition-colors"
+                        className="flex h-6 w-6 items-center justify-center rounded-r text-slate-300 transition-colors hover:bg-slate-800 hover:text-white active:scale-95"
                         title="Increase quantity"
                       >
                         <Plus className="h-3 w-3" />
@@ -2670,22 +2852,28 @@ export default function RestaurantPosTerminalPage() {
                     </div>
 
                     {/* Item Name & Details */}
-                    <div className="flex-1 min-w-0 pr-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-semibold text-xs sm:text-sm text-slate-100 truncate" title={line.name}>
+                    <div className="min-w-0 flex-1 pr-1">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="truncate text-xs font-semibold text-slate-100 sm:text-sm"
+                          title={line.name}
+                        >
                           {line.name}
                         </span>
                         {line.isExistingKot ? (
-                          <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-amber-500/50 text-amber-300 bg-amber-950/30 font-medium shrink-0">
+                          <Badge
+                            variant="outline"
+                            className="h-3.5 shrink-0 border-amber-500/50 bg-amber-950/30 px-1 py-0 text-[9px] font-medium text-amber-300"
+                          >
                             Sent
                           </Badge>
                         ) : (
-                          <span className="text-[9px] font-bold text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-1 py-0 rounded shrink-0">
+                          <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-950/40 px-1 py-0 text-[9px] font-bold text-emerald-400">
                             New
                           </span>
                         )}
                         {line.station && (
-                          <span className="text-[9px] text-slate-400 font-mono opacity-75 shrink-0 hidden sm:inline">
+                          <span className="hidden shrink-0 font-mono text-[9px] text-slate-400 opacity-75 sm:inline">
                             [{line.station}]
                           </span>
                         )}
@@ -2693,19 +2881,23 @@ export default function RestaurantPosTerminalPage() {
                     </div>
 
                     {/* Line Price */}
-                    <div className="text-right shrink-0">
-                      <span className="text-xs sm:text-sm font-bold font-mono text-slate-100">
-                        Rs. {((line.price + (line.modifierPrice || 0)) * line.qty).toFixed(2)}
+                    <div className="shrink-0 text-right">
+                      <span className="font-mono text-xs font-bold text-slate-100 sm:text-sm">
+                        Rs.{" "}
+                        {(
+                          ((Number(line.price) || 0) + (line.modifierPrice || 0)) *
+                          line.qty
+                        ).toFixed(2)}
                       </span>
                     </div>
 
                     {/* Action Buttons */}
-                    <div className="flex items-center gap-0.5 shrink-0">
+                    <div className="flex shrink-0 items-center gap-0.5">
                       {!line.isExistingKot && (
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="h-6 w-6 text-slate-400 hover:text-blue-300 hover:bg-slate-700/60"
+                          className="h-6 w-6 text-slate-400 hover:bg-slate-700/60 hover:text-blue-300"
                           onClick={() => handleOpenModifierDialog(idx)}
                           title="Modifiers & Add-ons"
                         >
@@ -2716,7 +2908,7 @@ export default function RestaurantPosTerminalPage() {
                         size="icon"
                         variant="ghost"
                         onClick={() => removeLine(idx)}
-                        className="h-6 w-6 text-slate-400 hover:text-red-400 hover:bg-red-950/30"
+                        className="h-6 w-6 text-slate-400 hover:bg-red-950/30 hover:text-red-400"
                         title="Remove Item"
                       >
                         <Trash2 className="h-3 w-3" />
@@ -2726,9 +2918,9 @@ export default function RestaurantPosTerminalPage() {
 
                   {/* Subline for Modifiers (only shown if modifiers exist) */}
                   {line.modifiers && (
-                    <div className="mt-1 pt-1 border-t border-slate-750/50 flex items-center justify-between text-[11px] text-slate-400 pl-8">
+                    <div className="border-slate-750/50 mt-1 flex items-center justify-between border-t pt-1 pl-8 text-[11px] text-slate-400">
                       <div className="flex items-center gap-1.5 truncate">
-                        <span className="text-amber-300/90 font-medium truncate">
+                        <span className="truncate font-medium text-amber-300/90">
                           ↳ {line.modifiers}
                           {line.modifierPrice ? ` (+Rs. ${line.modifierPrice})` : ""}
                         </span>
@@ -2739,11 +2931,11 @@ export default function RestaurantPosTerminalPage() {
               ))}
               {orderLines.length === 0 && (
                 <div className="flex flex-col items-center justify-center py-12 text-center text-slate-400">
-                  <div className="h-12 w-12 rounded-full bg-slate-800/80 border border-slate-700/60 flex items-center justify-center mb-2.5 text-slate-400">
+                  <div className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-full border border-slate-700/60 bg-slate-800/80 text-slate-400">
                     <ShoppingCart className="h-6 w-6 opacity-60" />
                   </div>
                   <p className="text-sm font-semibold text-slate-200">No items on this bill</p>
-                  <p className="text-xs text-slate-400 mt-1 max-w-[220px]">
+                  <p className="mt-1 max-w-[220px] text-xs text-slate-400">
                     Tap any dish, beverage or quick pick from the menu to start order.
                   </p>
                 </div>
@@ -2751,7 +2943,7 @@ export default function RestaurantPosTerminalPage() {
             </div>
 
             {/* Hospitality Summary & Actions Footer (PINNED TO BOTTOM) */}
-            <div className="shrink-0 border-t border-slate-800 bg-slate-900/95 p-3 sm:p-4 space-y-2.5 shadow-lg">
+            <div className="shrink-0 space-y-2.5 border-t border-slate-800 bg-slate-900/95 p-3 shadow-lg sm:p-4">
               <div className="space-y-1 text-xs">
                 <div className="flex justify-between text-slate-400">
                   <span>Food & Drink Subtotal</span>
@@ -2770,7 +2962,9 @@ export default function RestaurantPosTerminalPage() {
                   </div>
                 ) : (
                   <div className="flex justify-between text-slate-500">
-                    <span>Tax {!isCompanyVatRegistered ? "(Non-VAT / PAN)" : "(Zero-Rated / Exempt)"}</span>
+                    <span>
+                      Tax {!isCompanyVatRegistered ? "(Non-VAT / PAN)" : "(Zero-Rated / Exempt)"}
+                    </span>
                     <span className="font-mono">Rs. 0.00</span>
                   </div>
                 )}
@@ -2780,9 +2974,11 @@ export default function RestaurantPosTerminalPage() {
                     <span className="font-mono">Rs. {effectiveDeliveryCharge.toFixed(2)}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-bold text-slate-100 text-sm pt-2 border-t border-slate-800 items-baseline">
-                  <span className="text-xs uppercase tracking-wide text-slate-300">Total Payable</span>
-                  <span className="text-emerald-400 font-mono text-base sm:text-lg font-bold">
+                <div className="flex items-baseline justify-between border-t border-slate-800 pt-2 text-sm font-bold text-slate-100">
+                  <span className="text-xs tracking-wide text-slate-300 uppercase">
+                    Total Payable
+                  </span>
+                  <span className="font-mono text-base font-bold text-emerald-400 sm:text-lg">
                     Rs. {finalPayableTotal.toFixed(2)}
                   </span>
                 </div>
@@ -2791,19 +2987,19 @@ export default function RestaurantPosTerminalPage() {
               {/* Action Buttons */}
               <div className="space-y-2 pt-1">
                 {!session && (
-                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200 space-y-1.5">
+                  <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
                     <div className="flex items-center justify-between font-semibold">
                       <span className="flex items-center gap-1.5">
                         <DoorOpen className="h-4 w-4 text-amber-400" />
                         Register Session Closed
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                    <p className="text-[11px] leading-relaxed text-slate-300">
                       POS transactions require an active shift session to balance the cash drawer.
                     </p>
                     <Button
                       size="sm"
-                      className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white font-medium"
+                      className="h-7 w-full bg-amber-600 text-xs font-medium text-white hover:bg-amber-700"
                       onClick={() => setIsSessionModalOpen(true)}
                     >
                       Open Session to Enable Checkout
@@ -2812,17 +3008,17 @@ export default function RestaurantPosTerminalPage() {
                 )}
 
                 <Button
-                  className="w-full h-10 sm:h-11 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-sm shadow-md transition-all rounded-lg flex items-center justify-center gap-2"
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 text-sm font-bold text-white shadow-md transition-all hover:bg-emerald-500 active:bg-emerald-700 sm:h-11"
                   disabled={orderLines.length === 0 || !session || checkingOut}
                   onClick={handleOpenSettlement}
                   title={
                     !session
                       ? "Open a register shift session first"
                       : orderLines.length === 0
-                      ? "Add items or select an active table to checkout"
-                      : isCompanyVatRegistered
-                      ? "Settle Bill & Print Tax Invoice"
-                      : "Settle Bill & Print Cash Bill"
+                        ? "Add items or select an active table to checkout"
+                        : isCompanyVatRegistered
+                          ? "Settle Bill & Print Tax Invoice"
+                          : "Settle Bill & Print Cash Bill"
                   }
                 >
                   <Receipt className="h-4 w-4" />
@@ -2831,7 +3027,7 @@ export default function RestaurantPosTerminalPage() {
 
                 {settings.kot && (
                   <Button
-                    className="w-full h-9 sm:h-10 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold text-xs sm:text-sm rounded-lg shadow-xs flex items-center justify-center gap-2"
+                    className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-blue-600 text-xs font-semibold text-white shadow-xs hover:bg-blue-500 active:bg-blue-700 sm:h-10 sm:text-sm"
                     disabled={
                       pendingLines.length === 0 ||
                       sendingKot ||
@@ -2853,12 +3049,17 @@ export default function RestaurantPosTerminalPage() {
                       }));
                       try {
                         if (orderMode === "takeaway" || orderMode === "delivery") {
-                          const res = await posRestaurantService.fireGeneralKitchenOrder(waiter || null, lines, {
-                            orderType: orderMode.toUpperCase(),
-                            tokenNumber: tokenNumber.trim() || undefined,
-                            deliveryPartner: orderMode === "delivery" ? deliveryPartner : undefined,
-                            customerPhone: customerPhone.trim() || undefined,
-                          });
+                          const res = await posRestaurantService.fireGeneralKitchenOrder(
+                            waiter || null,
+                            lines,
+                            {
+                              orderType: orderMode.toUpperCase(),
+                              tokenNumber: tokenNumber.trim() || undefined,
+                              deliveryPartner:
+                                orderMode === "delivery" ? deliveryPartner : undefined,
+                              customerPhone: customerPhone.trim() || undefined,
+                            },
+                          );
                           if (res.data?.tokenNumber) {
                             setTokenNumber(res.data.tokenNumber);
                           }
@@ -2867,7 +3068,11 @@ export default function RestaurantPosTerminalPage() {
                             handleViewTicket(res.data.id);
                           }
                         } else if (selectedTable) {
-                          const res = await posRestaurantService.fireKitchenOrder(selectedTable.id, waiter || null, lines);
+                          const res = await posRestaurantService.fireKitchenOrder(
+                            selectedTable.id,
+                            waiter || null,
+                            lines,
+                          );
                           await posRestaurantService.markOrdered(selectedTable.id);
                           await loadKitchenOrders(selectedTable.id);
                           await loadCurrentBill(selectedTable.id);
@@ -2880,7 +3085,8 @@ export default function RestaurantPosTerminalPage() {
                         await loadTables();
                       } catch (err: unknown) {
                         const msg =
-                          (err as { data?: { message?: string }; message?: string })?.data?.message ||
+                          (err as { data?: { message?: string }; message?: string })?.data
+                            ?.message ||
                           (err as { message?: string })?.message ||
                           "Failed to send order to kitchen";
                         toast.error(msg);
@@ -2893,14 +3099,14 @@ export default function RestaurantPosTerminalPage() {
                     {sendingKot
                       ? "Firing KOT…"
                       : pendingLines.length > 0
-                      ? `Send to Kitchen (${pendingLines.length} new)`
-                      : "Send to Kitchen"}
+                        ? `Send to Kitchen (${pendingLines.length} new)`
+                        : "Send to Kitchen"}
                   </Button>
                 )}
 
                 <Button
                   variant="outline"
-                  className="w-full h-7 sm:h-8 text-xs border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-red-400 font-medium rounded-lg"
+                  className="h-7 w-full rounded-lg border border-slate-700 bg-slate-800/80 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-red-400 sm:h-8"
                   disabled={orderLines.length === 0}
                   onClick={handleClearCurrentCart}
                 >
@@ -2914,34 +3120,37 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Mobile Floating Cart Summary Bar */}
       {(activeTab === "floor" || activeTab === "menu") && mobileSection !== "cart" && (
-        <div className="lg:hidden p-3 bg-slate-900/95 backdrop-blur border-t border-slate-800 flex items-center justify-between z-20 shrink-0">
+        <div className="z-20 flex shrink-0 items-center justify-between border-t border-slate-800 bg-slate-900/95 p-3 backdrop-blur lg:hidden">
           <div className="min-w-0 pr-2">
-            <p className="text-[11px] text-slate-400 font-medium truncate">
+            <p className="truncate text-[11px] font-medium text-slate-400">
               {selectedTable
                 ? `Table ${selectedTable.tableNumber} (${statusLabel(selectedTable.status)})`
                 : orderMode === "takeaway"
-                ? "Takeaway Counter"
-                : "Delivery Order"}
-              {orderLines.length > 0 ? ` · ${orderLines.reduce((acc, l) => acc + l.qty, 0)} item(s)` : ""}
+                  ? "Takeaway Counter"
+                  : "Delivery Order"}
+              {orderLines.length > 0
+                ? ` · ${orderLines.reduce((acc, l) => acc + l.qty, 0)} item(s)`
+                : ""}
             </p>
-            <p className="text-sm font-bold text-emerald-400 font-mono">
+            <p className="font-mono text-sm font-bold text-emerald-400">
               Rs. {finalPayableTotal.toFixed(2)}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               size="sm"
               variant="outline"
               onClick={() => setMobileSection("cart")}
-              className="h-8 text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              className="h-8 border border-slate-700 bg-slate-800 text-xs font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
             >
-              View Cart {orderLines.length > 0 ? `(${orderLines.reduce((acc, l) => acc + l.qty, 0)})` : ""}
+              View Cart{" "}
+              {orderLines.length > 0 ? `(${orderLines.reduce((acc, l) => acc + l.qty, 0)})` : ""}
             </Button>
             <Button
               size="sm"
               disabled={orderLines.length === 0 || !session || checkingOut}
               onClick={handleOpenSettlement}
-              className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs"
+              className="h-8 bg-emerald-600 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
             >
               <Receipt className="mr-1 h-3.5 w-3.5" />
               Checkout
@@ -2952,10 +3161,10 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Kitchen Display System (KDS) Tab */}
       {activeTab === "kds" && (
-        <div className="flex flex-1 flex-col p-4 overflow-y-auto">
+        <div className="flex flex-1 flex-col overflow-y-auto p-4">
           {/* Station Selector Bar */}
           <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider mr-2">
+            <span className="mr-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
               Kitchen Station:
             </span>
             {[
@@ -3004,14 +3213,20 @@ export default function RestaurantPosTerminalPage() {
                   const nextState = !kdsSoundEnabled;
                   setKdsSoundEnabled(nextState);
                   if (nextState) playKitchenChime();
-                  toast.info(nextState ? "Kitchen audio chime enabled" : "Kitchen audio chime muted");
+                  toast.info(
+                    nextState ? "Kitchen audio chime enabled" : "Kitchen audio chime muted",
+                  );
                 }}
-                className={`text-xs border ${
+                className={`border text-xs ${
                   kdsSoundEnabled
                     ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/40"
                     : "border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700"
                 }`}
-                title={kdsSoundEnabled ? "Chime enabled. Click to mute." : "Chime muted. Click to enable."}
+                title={
+                  kdsSoundEnabled
+                    ? "Chime enabled. Click to mute."
+                    : "Chime muted. Click to enable."
+                }
               >
                 {kdsSoundEnabled ? (
                   <>
@@ -3026,8 +3241,8 @@ export default function RestaurantPosTerminalPage() {
                 )}
               </Button>
 
-              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border bg-slate-900 border-slate-750 text-slate-300">
-                <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="border-slate-750 hidden items-center gap-1.5 rounded-full border bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-300 sm:flex">
+                <span className="flex h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
                 <span>Live (5s)</span>
               </div>
 
@@ -3035,7 +3250,7 @@ export default function RestaurantPosTerminalPage() {
                 variant="outline"
                 size="sm"
                 onClick={loadKds}
-                className="text-xs border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+                className="border border-slate-700 bg-slate-800 text-xs font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
               >
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
                 Refresh
@@ -3050,12 +3265,14 @@ export default function RestaurantPosTerminalPage() {
                 const table = tables.find((t) => t.id === o.tableId);
                 const lines = kdsLines[o.id] ?? [];
                 return (
-                  <Card key={o.id} className="bg-slate-900 border-slate-700 shadow-md">
+                  <Card key={o.id} className="border-slate-700 bg-slate-900 shadow-md">
                     <CardHeader className="pb-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <CardTitle className="text-sm font-bold">{o.kotNumber || `KOT #${o.id}`}</CardTitle>
-                          <Badge variant="outline" className="text-[10px] bg-slate-800">
+                          <CardTitle className="text-sm font-bold">
+                            {o.kotNumber || `KOT #${o.id}`}
+                          </CardTitle>
+                          <Badge variant="outline" className="bg-slate-800 text-[10px]">
                             Course {o.course}
                           </Badge>
                         </div>
@@ -3073,10 +3290,10 @@ export default function RestaurantPosTerminalPage() {
                             variant="outline"
                             className={
                               o.status === "PENDING"
-                                ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                                ? "border-amber-500/40 bg-amber-500/20 text-amber-300"
                                 : o.status === "PREPARING"
-                                ? "bg-blue-500/20 text-blue-300 border-blue-500/40"
-                                : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                                  ? "border-blue-500/40 bg-blue-500/20 text-blue-300"
+                                  : "border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
                             }
                           >
                             {o.status === "PENDING" ? "New" : o.status}
@@ -3084,8 +3301,8 @@ export default function RestaurantPosTerminalPage() {
                         </div>
                       </div>
                       <p className="text-xs text-slate-400">
-                        {o.tableId ? `Table ${table?.tableNumber ?? o.tableId}` : "Takeaway"} · Waiter: {o.waiter || "—"} ·{" "}
-                        {new Date(o.firedAt).toLocaleTimeString()}
+                        {o.tableId ? `Table ${table?.tableNumber ?? o.tableId}` : "Takeaway"} ·
+                        Waiter: {o.waiter || "—"} · {new Date(o.firedAt).toLocaleTimeString()}
                       </p>
                     </CardHeader>
                     <CardContent className="space-y-2 text-xs">
@@ -3094,27 +3311,27 @@ export default function RestaurantPosTerminalPage() {
                           <div className="flex items-center justify-between">
                             <span className="font-medium text-slate-200">
                               {l.itemName}
-                              <span className="ml-1.5 text-[10px] font-mono text-slate-400">
+                              <span className="ml-1.5 font-mono text-[10px] text-slate-400">
                                 [{l.station || "KITCHEN"}]
                               </span>
                             </span>
                             <span className="font-bold text-slate-100">x{l.quantity}</span>
                           </div>
                           {l.modifiers && (
-                            <p className="text-[11px] text-amber-300 font-medium mt-0.5">
+                            <p className="mt-0.5 text-[11px] font-medium text-amber-300">
                               Modifiers: {l.modifiers}
                             </p>
                           )}
                           {l.notes && (
-                            <p className="text-[11px] text-slate-400 italic">
-                              Note: {l.notes}
-                            </p>
+                            <p className="text-[11px] text-slate-400 italic">Note: {l.notes}</p>
                           )}
                         </div>
                       ))}
-                      {lines.length === 0 && <p className="text-slate-500">No items for this station</p>}
+                      {lines.length === 0 && (
+                        <p className="text-slate-500">No items for this station</p>
+                      )}
                       {o.notes && (
-                        <p className="text-amber-300 font-medium">Table Note: {o.notes}</p>
+                        <p className="font-medium text-amber-300">Table Note: {o.notes}</p>
                       )}
                       <div className="flex gap-2 pt-2">
                         {o.status === "PENDING" && (
@@ -3122,7 +3339,10 @@ export default function RestaurantPosTerminalPage() {
                             size="sm"
                             className="bg-blue-600 hover:bg-blue-700"
                             onClick={async () => {
-                              await posRestaurantService.updateKitchenOrderStatus(o.id, "PREPARING");
+                              await posRestaurantService.updateKitchenOrderStatus(
+                                o.id,
+                                "PREPARING",
+                              );
                               toast.success(`Preparing ${o.kotNumber || `KOT #${o.id}`}`);
                               loadKds();
                             }}
@@ -3147,7 +3367,7 @@ export default function RestaurantPosTerminalPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            className="border border-emerald-500/60 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/50 hover:text-white font-medium"
+                            className="border border-emerald-500/60 bg-emerald-950/30 font-medium text-emerald-300 hover:bg-emerald-900/50 hover:text-white"
                             onClick={async () => {
                               await posRestaurantService.updateKitchenOrderStatus(o.id, "SERVED");
                               toast.success(`${o.kotNumber || `KOT #${o.id}`} Served`);
@@ -3162,34 +3382,37 @@ export default function RestaurantPosTerminalPage() {
                   </Card>
                 );
               })}
-            {kdsOrders.filter((o) => kdsFilter === "ALL" || o.status === kdsFilter).length === 0 && (
-              <p className="col-span-full py-12 text-center text-sm text-slate-400">No active kitchen orders for this station.</p>
+            {kdsOrders.filter((o) => kdsFilter === "ALL" || o.status === kdsFilter).length ===
+              0 && (
+              <p className="col-span-full py-12 text-center text-sm text-slate-400">
+                No active kitchen orders for this station.
+              </p>
             )}
           </div>
         </div>
       )}
 
-
       {/* Hospitality Bill Settlement Dialog */}
       <Dialog open={isPaymentOpen} onOpenChange={setIsPaymentOpen}>
-        <DialogContent className="bg-slate-900 border-slate-700 text-slate-100 sm:max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90vh] overflow-y-auto border-slate-700 bg-slate-900 text-slate-100 sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg">
               <Receipt className="h-5 w-5 text-emerald-400" />
-              Settle Bill {selectedTable ? `- Table ${selectedTable.tableNumber}` : "(Takeaway / Quick Order)"}
+              Settle Bill{" "}
+              {selectedTable ? `- Table ${selectedTable.tableNumber}` : "(Takeaway / Quick Order)"}
             </DialogTitle>
             <DialogDescription className="text-slate-400">
               {!isCompanyVatRegistered
                 ? "Restaurant Cash Bill (नगद बिल - Non-VAT Business)"
                 : customerPan.trim().length === 9
-                ? "Official B2B Tax Invoice (कर बिजक)"
-                : "Abbreviated Restaurant Cash Bill (संक्षिप्त कर बिजक)"}
+                  ? "Official B2B Tax Invoice (कर बिजक)"
+                  : "Abbreviated Restaurant Cash Bill (संक्षिप्त कर बिजक)"}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-sm">
             {/* Customer & PAN Selection */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-800/60 p-3 rounded-lg border border-slate-750">
+            <div className="border-slate-750 grid grid-cols-1 gap-3 rounded-lg border bg-slate-800/60 p-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label className="text-xs text-slate-300">Customer</Label>
                 <Select
@@ -3200,10 +3423,10 @@ export default function RestaurantPosTerminalPage() {
                     setCustomerPan(cust?.panNumber ?? "");
                   }}
                 >
-                  <SelectTrigger className="bg-slate-900 border-slate-700 text-slate-100 h-9 text-xs">
+                  <SelectTrigger className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100">
                     <SelectValue placeholder="Walk-in Customer" />
                   </SelectTrigger>
-                  <SelectContent className="bg-slate-900 border-slate-700 text-slate-100">
+                  <SelectContent className="border-slate-700 bg-slate-900 text-slate-100">
                     <SelectItem value="walk-in">Walk-in Customer</SelectItem>
                     {(customerList ?? []).map((c) => (
                       <SelectItem key={c.id} value={String(c.id)}>
@@ -3224,22 +3447,22 @@ export default function RestaurantPosTerminalPage() {
                   onChange={(e) => setCustomerPan(e.target.value)}
                   placeholder="e.g. 601234567"
                   maxLength={9}
-                  className="bg-slate-900 border-slate-700 text-slate-100 h-9 text-xs"
+                  className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
                 />
               </div>
             </div>
 
             {/* Bill Calculation Breakdown Card */}
-            <div className="rounded-lg border border-slate-750 bg-slate-800/40 p-3 space-y-2 text-xs">
+            <div className="border-slate-750 space-y-2 rounded-lg border bg-slate-800/40 p-3 text-xs">
               <div className="flex justify-between text-slate-300">
                 <span>Food & Drink Subtotal</span>
                 <span className="font-mono">Rs. {rawSubtotal.toFixed(2)}</span>
               </div>
 
               {/* Discount Selector */}
-              <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="space-y-2 border-t border-slate-800 pt-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-300 font-semibold">Hospitality Discount:</span>
+                  <span className="font-semibold text-slate-300">Hospitality Discount:</span>
                   <div className="flex gap-1.5">
                     {(["NONE", "5%", "10%", "15%", "CUSTOM"] as const).map((t) => (
                       <button
@@ -3248,8 +3471,8 @@ export default function RestaurantPosTerminalPage() {
                         onClick={() => setDiscountType(t)}
                         className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
                           discountType === t
-                            ? "bg-blue-600 text-white font-bold"
-                            : "bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700"
+                            ? "bg-blue-600 font-bold text-white"
+                            : "border border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700"
                         }`}
                       >
                         {t === "NONE" ? "0%" : t}
@@ -3260,7 +3483,7 @@ export default function RestaurantPosTerminalPage() {
 
                 {discountType === "CUSTOM" && (
                   <div className="flex items-center gap-2">
-                    <Label className="text-[11px] text-slate-400 shrink-0">Discount Rs:</Label>
+                    <Label className="shrink-0 text-[11px] text-slate-400">Discount Rs:</Label>
                     <Input
                       type="number"
                       min={0}
@@ -3268,25 +3491,25 @@ export default function RestaurantPosTerminalPage() {
                       value={customDiscountValue}
                       onChange={(e) => setCustomDiscountValue(e.target.value)}
                       placeholder="Amount"
-                      className="bg-slate-900 border-slate-700 text-slate-100 h-7 text-xs w-28"
+                      className="h-7 w-28 border-slate-700 bg-slate-900 text-xs text-slate-100"
                     />
                   </div>
                 )}
 
                 {computedDiscount > 0 && (
                   <div className="flex items-center gap-2">
-                    <Label className="text-[11px] text-slate-400 shrink-0">Discount Reason:</Label>
+                    <Label className="shrink-0 text-[11px] text-slate-400">Discount Reason:</Label>
                     <Input
                       value={discountReason}
                       onChange={(e) => setDiscountReason(e.target.value)}
                       placeholder="e.g. Staff Courtesy, VIP Guest, Manager Discretion"
-                      className="bg-slate-900 border-slate-700 text-slate-100 h-7 text-xs flex-1"
+                      className="h-7 flex-1 border-slate-700 bg-slate-900 text-xs text-slate-100"
                     />
                   </div>
                 )}
 
                 {computedDiscount > 0 && (
-                  <div className="flex justify-between text-amber-400 font-medium pt-1">
+                  <div className="flex justify-between pt-1 font-medium text-amber-400">
                     <span>Discount Applied ({discountType})</span>
                     <span className="font-mono">- Rs. {computedDiscount.toFixed(2)}</span>
                   </div>
@@ -3294,7 +3517,7 @@ export default function RestaurantPosTerminalPage() {
               </div>
 
               {/* Service Charge & VAT Checkboxes */}
-              <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="space-y-2 border-t border-slate-800 pt-2">
                 {configuredScPercent > 0 && (
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
@@ -3303,7 +3526,7 @@ export default function RestaurantPosTerminalPage() {
                         checked={applyServiceCharge}
                         onCheckedChange={(c) => setApplyServiceCharge(!!c)}
                       />
-                      <Label htmlFor="sc-toggle" className="text-xs text-slate-300 cursor-pointer">
+                      <Label htmlFor="sc-toggle" className="cursor-pointer text-xs text-slate-300">
                         Nepal Hospitality Service Charge ({configuredScPercent}%)
                       </Label>
                     </div>
@@ -3321,46 +3544,63 @@ export default function RestaurantPosTerminalPage() {
                       disabled={!isCompanyVatRegistered || taxableSubtotal === 0}
                       onCheckedChange={(c) => setApplyVat(!!c)}
                     />
-                    <Label htmlFor="vat-toggle" className={cn("text-xs text-slate-300 cursor-pointer", (!isCompanyVatRegistered || taxableSubtotal === 0) && "opacity-60 cursor-not-allowed")}>
+                    <Label
+                      htmlFor="vat-toggle"
+                      className={cn(
+                        "cursor-pointer text-xs text-slate-300",
+                        (!isCompanyVatRegistered || taxableSubtotal === 0) &&
+                          "cursor-not-allowed opacity-60",
+                      )}
+                    >
                       Nepal Value Added Tax (13% VAT)
-                      {!isCompanyVatRegistered && <span className="ml-1 text-[10px] text-amber-400 font-normal">(Non-VAT Business)</span>}
-                      {isCompanyVatRegistered && taxableSubtotal === 0 && <span className="ml-1 text-[10px] text-sky-400 font-normal">(Zero-Rated / Exempt Items)</span>}
+                      {!isCompanyVatRegistered && (
+                        <span className="ml-1 text-[10px] font-normal text-amber-400">
+                          (Non-VAT Business)
+                        </span>
+                      )}
+                      {isCompanyVatRegistered && taxableSubtotal === 0 && (
+                        <span className="ml-1 text-[10px] font-normal text-sky-400">
+                          (Zero-Rated / Exempt Items)
+                        </span>
+                      )}
                     </Label>
                   </div>
-                  <span className="font-mono text-slate-300">
-                    + Rs. {vatAmount.toFixed(2)}
-                  </span>
+                  <span className="font-mono text-slate-300">+ Rs. {vatAmount.toFixed(2)}</span>
                 </div>
               </div>
 
               {orderMode === "delivery" && effectiveDeliveryCharge > 0 && (
-                <div className="flex justify-between text-xs text-slate-300 pt-1 border-t border-slate-800">
+                <div className="flex justify-between border-t border-slate-800 pt-1 text-xs text-slate-300">
                   <span>Delivery Charge ({deliveryPartner})</span>
-                  <span className="font-mono text-slate-300">+ Rs. {effectiveDeliveryCharge.toFixed(2)}</span>
+                  <span className="font-mono text-slate-300">
+                    + Rs. {effectiveDeliveryCharge.toFixed(2)}
+                  </span>
                 </div>
               )}
 
               {/* Grand Total */}
               {applyCashRounding && cashRoundingDifference !== 0 && (
-                <div className="flex justify-between text-xs text-slate-400 pt-1 border-t border-slate-800">
+                <div className="flex justify-between border-t border-slate-800 pt-1 text-xs text-slate-400">
                   <span>Cash Rounding (Paisa adjustment)</span>
                   <span className="font-mono">
                     {cashRoundingDifference > 0 ? "+" : ""}Rs. {cashRoundingDifference.toFixed(2)}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between text-sm font-bold text-slate-100 pt-2 border-t border-slate-700">
-                <span className="text-emerald-400 text-base">Grand Total Due</span>
-                <span className="text-emerald-400 text-lg font-mono">Rs. {finalPayableTotal.toFixed(2)}</span>
+              <div className="flex justify-between border-t border-slate-700 pt-2 text-sm font-bold text-slate-100">
+                <span className="text-base text-emerald-400">Grand Total Due</span>
+                <span className="font-mono text-lg text-emerald-400">
+                  Rs. {finalPayableTotal.toFixed(2)}
+                </span>
               </div>
             </div>
 
             {/* Payment Mode Selector Tabs */}
             <div className="space-y-2">
-              <Label className="text-xs text-slate-300 font-semibold uppercase tracking-wider">
+              <Label className="text-xs font-semibold tracking-wider text-slate-300 uppercase">
                 Select Payment Mode
               </Label>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                 {availablePaymentMethods.map((m) => {
                   const Icon = m.icon;
                   const isSelected = selectedPaymentMethod === m.id;
@@ -3369,13 +3609,13 @@ export default function RestaurantPosTerminalPage() {
                       key={m.id}
                       type="button"
                       onClick={() => setSelectedPaymentMethod(m.id)}
-                      className={`flex flex-col items-center justify-center p-2.5 rounded-lg border transition-all text-center ${
+                      className={`flex flex-col items-center justify-center rounded-lg border p-2.5 text-center transition-all ${
                         isSelected
-                          ? "bg-blue-600 text-white border-blue-400 shadow-md ring-1 ring-blue-400"
-                          : "bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700"
+                          ? "border-blue-400 bg-blue-600 text-white shadow-md ring-1 ring-blue-400"
+                          : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
                       }`}
                     >
-                      <Icon className="h-5 w-5 mb-1" />
+                      <Icon className="mb-1 h-5 w-5" />
                       <span className="text-[11px] font-semibold">{m.label}</span>
                     </button>
                   );
@@ -3385,23 +3625,18 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Cash Tender & Change Mode */}
             {selectedPaymentMethod === "CASH" && (
-              <div className="rounded-lg bg-slate-800/60 border border-slate-750 p-3 space-y-2.5">
+              <div className="border-slate-750 space-y-2.5 rounded-lg border bg-slate-800/60 p-3">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="tender-input" className="text-xs text-slate-300 font-medium">
+                  <Label htmlFor="tender-input" className="text-xs font-medium text-slate-300">
                     Cash Tendered from Customer (Rs.)
                   </Label>
                   <div className="flex gap-1.5">
-                    {[
-                      Math.ceil(finalPayableTotal),
-                      500,
-                      1000,
-                      2000,
-                    ].map((amt) => (
+                    {[Math.ceil(finalPayableTotal), 500, 1000, 2000].map((amt) => (
                       <button
                         key={amt}
                         type="button"
                         onClick={() => setAmountTenderedInput(String(amt))}
-                        className="rounded px-2 py-0.5 text-[10px] bg-slate-700 text-slate-200 hover:bg-slate-600 font-mono"
+                        className="rounded bg-slate-700 px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-slate-600"
                       >
                         {amt === Math.ceil(finalPayableTotal) ? "Exact" : `Rs. ${amt}`}
                       </button>
@@ -3417,16 +3652,25 @@ export default function RestaurantPosTerminalPage() {
                   value={amountTenderedInput}
                   onChange={(e) => setAmountTenderedInput(e.target.value)}
                   placeholder={`Exact: Rs. ${finalPayableTotal.toFixed(2)}`}
-                  className="bg-slate-900 border-slate-700 text-slate-100 text-lg font-mono h-11"
+                  className="h-11 border-slate-700 bg-slate-900 font-mono text-lg text-slate-100"
                 />
 
                 {hasTendered && (
-                  <div className={`p-2 rounded text-xs font-semibold flex justify-between ${
-                    isCashShort ? "bg-red-500/20 text-red-300 border border-red-500/30" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                  }`}>
-                    <span>{isCashShort ? "⚠ Short Cash Tendered:" : "Change to Return to Guest:"}</span>
+                  <div
+                    className={`flex justify-between rounded p-2 text-xs font-semibold ${
+                      isCashShort
+                        ? "border border-red-500/30 bg-red-500/20 text-red-300"
+                        : "border border-emerald-500/30 bg-emerald-500/20 text-emerald-300"
+                    }`}
+                  >
+                    <span>
+                      {isCashShort ? "⚠ Short Cash Tendered:" : "Change to Return to Guest:"}
+                    </span>
                     <span className="font-mono text-sm">
-                      Rs. {isCashShort ? (finalPayableTotal - tenderedVal).toFixed(2) : cashChange.toFixed(2)}
+                      Rs.{" "}
+                      {isCashShort
+                        ? (finalPayableTotal - tenderedVal).toFixed(2)
+                        : cashChange.toFixed(2)}
                     </span>
                   </div>
                 )}
@@ -3435,11 +3679,12 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Digital Wallet / QR Mode */}
             {selectedPaymentMethod === "DIGITAL_WALLET" && (
-              <div className="rounded-lg bg-slate-800/60 border border-slate-750 p-3 space-y-2 text-xs">
-                <div className="p-3 bg-slate-900 rounded-md border border-slate-700 text-center">
+              <div className="border-slate-750 space-y-2 rounded-lg border bg-slate-800/60 p-3 text-xs">
+                <div className="rounded-md border border-slate-700 bg-slate-900 p-3 text-center">
                   <p className="font-semibold text-emerald-400">Fonepay / Dynamic QR Ready</p>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Scan to Pay Exactly <span className="font-bold text-white">Rs. {finalPayableTotal.toFixed(2)}</span>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    Scan to Pay Exactly{" "}
+                    <span className="font-bold text-white">Rs. {finalPayableTotal.toFixed(2)}</span>
                   </p>
                 </div>
                 <div className="space-y-1">
@@ -3451,7 +3696,7 @@ export default function RestaurantPosTerminalPage() {
                     value={settlementRef}
                     onChange={(e) => setSettlementRef(e.target.value)}
                     placeholder="e.g. Fonepay Txn / Trace #12948"
-                    className="bg-slate-900 border-slate-700 text-slate-100 h-9 text-xs"
+                    className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
                   />
                 </div>
               </div>
@@ -3459,7 +3704,7 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Card Swipe Mode */}
             {selectedPaymentMethod === "CARD" && (
-              <div className="rounded-lg bg-slate-800/60 border border-slate-750 p-3 space-y-2 text-xs">
+              <div className="border-slate-750 space-y-2 rounded-lg border bg-slate-800/60 p-3 text-xs">
                 <div className="space-y-1">
                   <Label htmlFor="card-ref" className="text-xs text-slate-300">
                     POS Machine Auth / Slip Reference
@@ -3469,7 +3714,7 @@ export default function RestaurantPosTerminalPage() {
                     value={settlementRef}
                     onChange={(e) => setSettlementRef(e.target.value)}
                     placeholder="e.g. Visa/Mastercard Auth #847291"
-                    className="bg-slate-900 border-slate-700 text-slate-100 h-9 text-xs"
+                    className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
                   />
                 </div>
               </div>
@@ -3477,8 +3722,8 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Hotel Room Charge Mode */}
             {selectedPaymentMethod === "ROOM_CHARGE" && (
-              <div className="rounded-lg bg-slate-800/60 border border-amber-500/30 p-3 space-y-3 text-xs">
-                <div className="flex items-center gap-2 text-amber-300 font-semibold">
+              <div className="space-y-3 rounded-lg border border-amber-500/30 bg-slate-800/60 p-3 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-amber-300">
                   <Building2 className="h-4 w-4" />
                   <span>Hotel Guest Room Charge</span>
                 </div>
@@ -3487,24 +3732,28 @@ export default function RestaurantPosTerminalPage() {
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <Label htmlFor="room-no" className="text-xs text-slate-300">Room Number *</Label>
+                    <Label htmlFor="room-no" className="text-xs text-slate-300">
+                      Room Number *
+                    </Label>
                     <Input
                       id="room-no"
                       value={roomNumber}
                       onChange={(e) => setRoomNumber(e.target.value)}
                       placeholder="e.g. 204, Suite-1"
                       required
-                      className="bg-slate-900 border-slate-700 text-slate-100 h-9 text-xs font-semibold"
+                      className="h-9 border-slate-700 bg-slate-900 text-xs font-semibold text-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="guest-name" className="text-xs text-slate-300">Guest Name</Label>
+                    <Label htmlFor="guest-name" className="text-xs text-slate-300">
+                      Guest Name
+                    </Label>
                     <Input
                       id="guest-name"
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                       placeholder="e.g. Ramesh Thapa"
-                      className="bg-slate-900 border-slate-700 text-slate-100 h-9 text-xs"
+                      className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
                     />
                   </div>
                 </div>
@@ -3513,14 +3762,16 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Split Payment Mode */}
             {selectedPaymentMethod === "SPLIT" && (
-              <div className="rounded-lg bg-slate-800/60 border border-slate-750 p-3 space-y-3 text-xs">
-                <div className="flex items-center gap-2 text-blue-300 font-semibold">
+              <div className="border-slate-750 space-y-3 rounded-lg border bg-slate-800/60 p-3 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-blue-300">
                   <Split className="h-4 w-4" />
                   <span>Split Tender Payment</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <Label htmlFor="split-cash" className="text-xs text-slate-300">Cash Amount (Rs.)</Label>
+                    <Label htmlFor="split-cash" className="text-xs text-slate-300">
+                      Cash Amount (Rs.)
+                    </Label>
                     <Input
                       id="split-cash"
                       type="number"
@@ -3534,11 +3785,13 @@ export default function RestaurantPosTerminalPage() {
                         setSplitDigital(Math.max(0, finalPayableTotal - num).toFixed(2));
                       }}
                       placeholder="e.g. 500"
-                      className="bg-slate-900 border-slate-700 text-slate-100 h-9 text-xs font-mono"
+                      className="h-9 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="split-digital" className="text-xs text-slate-300">Digital / Card (Rs.)</Label>
+                    <Label htmlFor="split-digital" className="text-xs text-slate-300">
+                      Digital / Card (Rs.)
+                    </Label>
                     <Input
                       id="split-digital"
                       type="number"
@@ -3547,7 +3800,7 @@ export default function RestaurantPosTerminalPage() {
                       value={splitDigital}
                       onChange={(e) => setSplitDigital(e.target.value)}
                       placeholder="e.g. 500"
-                      className="bg-slate-900 border-slate-700 text-slate-100 h-9 text-xs font-mono"
+                      className="h-9 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                     />
                   </div>
                 </div>
@@ -3560,17 +3813,25 @@ export default function RestaurantPosTerminalPage() {
               type="button"
               variant="outline"
               onClick={() => setIsPaymentOpen(false)}
-              className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
             >
               Cancel
             </Button>
             <Button
               type="button"
-              disabled={checkingOut || isCashShort || (selectedPaymentMethod === "ROOM_CHARGE" && !roomNumber.trim())}
+              disabled={
+                checkingOut ||
+                isCashShort ||
+                (selectedPaymentMethod === "ROOM_CHARGE" && !roomNumber.trim())
+              }
               onClick={handleExecuteCheckout}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              className="bg-emerald-600 font-semibold text-white hover:bg-emerald-700"
             >
-              {checkingOut ? "Settling Bill…" : isCompanyVatRegistered ? "Settle & Print Tax Invoice" : "Settle & Print Cash Bill"}
+              {checkingOut
+                ? "Settling Bill…"
+                : isCompanyVatRegistered
+                  ? "Settle & Print Tax Invoice"
+                  : "Settle & Print Cash Bill"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3578,7 +3839,7 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Customer 80mm Printable Tax Invoice Receipt Dialog */}
       <Dialog open={isReceiptDialogOpen} onOpenChange={setIsReceiptDialogOpen}>
-        <DialogContent className="bg-slate-900 border-slate-700 text-slate-100 sm:max-w-md">
+        <DialogContent className="border-slate-700 bg-slate-900 text-slate-100 sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CheckCircle2 className="h-5 w-5 text-emerald-400" />
@@ -3590,59 +3851,95 @@ export default function RestaurantPosTerminalPage() {
           </DialogHeader>
 
           {completedTx && (
-            <div className="rounded-lg bg-white p-4 font-mono text-slate-950 text-xs shadow-inner">
-              <div className="text-center border-b border-dashed border-slate-400 pb-2 mb-2">
-                <h3 className="font-bold text-sm tracking-wider uppercase">
+            <div className="rounded-lg bg-white p-4 font-mono text-xs text-slate-950 shadow-inner">
+              <div className="mb-2 border-b border-dashed border-slate-400 pb-2 text-center">
+                <h3 className="text-sm font-bold tracking-wider uppercase">
                   {selectedCompany?.name || "RESTAURANT & CAFE"}
                 </h3>
-                <p className="text-[10px] text-slate-600">
-                  Kathmandu, Nepal
-                </p>
-                <p className="text-[10px] text-slate-600 font-bold">
+                <p className="text-[10px] text-slate-600">Kathmandu, Nepal</p>
+                <p className="text-[10px] font-bold text-slate-600">
                   Hospitality POS · Nepal IRD Compliant
                 </p>
-                <p className="text-[11px] font-bold text-slate-800 mt-1">
-                  {completedTx.isTaxInvoice ? "*** TAX INVOICE (कर बिजक) ***" : "*** CASH BILL (नगद बिल) ***"}
+                <p className="mt-1 text-[11px] font-bold text-slate-800">
+                  {completedTx.isTaxInvoice
+                    ? "*** TAX INVOICE (कर बिजक) ***"
+                    : "*** CASH BILL (नगद बिल) ***"}
                 </p>
                 {completedTx.printCount && completedTx.printCount > 1 && (
-                  <p className="text-[10px] font-bold text-red-600 print:text-black uppercase tracking-wider mt-0.5">
+                  <p className="mt-0.5 text-[10px] font-bold tracking-wider text-red-600 uppercase print:text-black">
                     *** प्रतिलिपि / COPY (Copy #{completedTx.printCount - 1}) ***
                   </p>
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-1 text-[10px] border-b border-dashed border-slate-400 pb-2 mb-2">
-                <p>Invoice #: <span className="font-bold">{completedTx.transactionNumber}</span></p>
-                <p>Date: <span>{new Date().toLocaleDateString()}</span></p>
-                <p>Order Type: <span className="font-bold">{completedTx.orderType || (completedTx.tableNumber ? "DINE_IN" : "TAKEAWAY")}</span></p>
-                <p>Time: <span>{new Date().toLocaleTimeString()}</span></p>
-                <p>Table: <span className="font-bold">{completedTx.tableNumber || "—"}</span></p>
-                <p>Waiter: <span>{completedTx.waiter || "—"}</span></p>
-                <p>BS Date: <span>{completedTx.transactionDateNp || "—"}</span></p>
+              <div className="mb-2 grid grid-cols-2 gap-1 border-b border-dashed border-slate-400 pb-2 text-[10px]">
+                <p>
+                  Invoice #: <span className="font-bold">{completedTx.transactionNumber}</span>
+                </p>
+                <p>
+                  Date: <span>{new Date().toLocaleDateString()}</span>
+                </p>
+                <p>
+                  Order Type:{" "}
+                  <span className="font-bold">
+                    {completedTx.orderType || (completedTx.tableNumber ? "DINE_IN" : "TAKEAWAY")}
+                  </span>
+                </p>
+                <p>
+                  Time: <span>{new Date().toLocaleTimeString()}</span>
+                </p>
+                <p>
+                  Table: <span className="font-bold">{completedTx.tableNumber || "—"}</span>
+                </p>
+                <p>
+                  Waiter: <span>{completedTx.waiter || "—"}</span>
+                </p>
+                <p>
+                  BS Date: <span>{completedTx.transactionDateNp || "—"}</span>
+                </p>
                 {completedTx.tokenNumber && (
-                  <p className="col-span-2 text-center text-xs font-black bg-slate-100 p-1 my-0.5 rounded border border-slate-300">
+                  <p className="col-span-2 my-0.5 rounded border border-slate-300 bg-slate-100 p-1 text-center text-xs font-black">
                     TOKEN #: {completedTx.tokenNumber}
                   </p>
                 )}
                 {completedTx.orderType === "DELIVERY" && (
-                  <div className="col-span-2 space-y-0.5 bg-slate-50 p-1 my-0.5 rounded border border-slate-200">
-                    <p>Platform / Rider: <span className="font-bold">{completedTx.deliveryPartner || "In-House Rider"}</span></p>
-                    {completedTx.customerPhone && <p>Customer Phone: <span className="font-bold">{completedTx.customerPhone}</span></p>}
-                    {completedTx.deliveryAddress && <p>Drop Address: <span className="font-bold">{completedTx.deliveryAddress}</span></p>}
+                  <div className="col-span-2 my-0.5 space-y-0.5 rounded border border-slate-200 bg-slate-50 p-1">
+                    <p>
+                      Platform / Rider:{" "}
+                      <span className="font-bold">
+                        {completedTx.deliveryPartner || "In-House Rider"}
+                      </span>
+                    </p>
+                    {completedTx.customerPhone && (
+                      <p>
+                        Customer Phone:{" "}
+                        <span className="font-bold">{completedTx.customerPhone}</span>
+                      </p>
+                    )}
+                    {completedTx.deliveryAddress && (
+                      <p>
+                        Drop Address:{" "}
+                        <span className="font-bold">{completedTx.deliveryAddress}</span>
+                      </p>
+                    )}
                   </div>
                 )}
                 {completedTx.customerName && completedTx.customerName !== "Walk-in Customer" && (
-                  <p className="col-span-2">Customer: <span className="font-bold">{completedTx.customerName}</span></p>
+                  <p className="col-span-2">
+                    Customer: <span className="font-bold">{completedTx.customerName}</span>
+                  </p>
                 )}
                 {completedTx.customerPanNumber && (
-                  <p className="col-span-2">Buyer PAN: <span className="font-bold">{completedTx.customerPanNumber}</span></p>
+                  <p className="col-span-2">
+                    Buyer PAN: <span className="font-bold">{completedTx.customerPanNumber}</span>
+                  </p>
                 )}
               </div>
 
               {/* Line Items */}
-              <div className="space-y-1 border-b border-dashed border-slate-400 pb-2 mb-2">
-                <div className="flex justify-between font-bold text-[10px] pb-1 border-b border-slate-300">
-                  <span>QTY  ITEM</span>
+              <div className="mb-2 space-y-1 border-b border-dashed border-slate-400 pb-2">
+                <div className="flex justify-between border-b border-slate-300 pb-1 text-[10px] font-bold">
+                  <span>QTY ITEM</span>
                   <span>AMOUNT</span>
                 </div>
                 {(completedTx.orderedLinesSnapshot ?? []).map((l: OrderLine, i: number) => {
@@ -3651,11 +3948,13 @@ export default function RestaurantPosTerminalPage() {
                   return (
                     <div key={i}>
                       <div className="flex justify-between font-semibold">
-                        <span>{l.qty}x  {l.name}</span>
+                        <span>
+                          {l.qty}x {l.name}
+                        </span>
                         <span>Rs. {lineTotal.toFixed(2)}</span>
                       </div>
                       {l.modifiers && (
-                        <p className="pl-4 text-[9px] text-slate-600 font-sans italic">
+                        <p className="pl-4 font-sans text-[9px] text-slate-600 italic">
                           ↳ {l.modifiers}
                         </p>
                       )}
@@ -3665,7 +3964,7 @@ export default function RestaurantPosTerminalPage() {
               </div>
 
               {/* Totals Breakdown */}
-              <div className="space-y-1 text-[11px] border-b border-dashed border-slate-400 pb-2 mb-2">
+              <div className="mb-2 space-y-1 border-b border-dashed border-slate-400 pb-2 text-[11px]">
                 <div className="flex justify-between">
                   <span>Subtotal:</span>
                   <span>Rs. {(completedTx.subtotalAmount ?? rawSubtotal).toFixed(2)}</span>
@@ -3688,8 +3987,10 @@ export default function RestaurantPosTerminalPage() {
                     <span>+ Rs. {Number(completedTx.vatAmount).toFixed(2)}</span>
                   </div>
                 ) : (
-                  <div className="flex justify-between text-slate-500 text-[10px]">
-                    <span>Tax ({isCompanyVatRegistered ? "Zero-Rated / Exempt 0%" : "Non-VAT 0%"}):</span>
+                  <div className="flex justify-between text-[10px] text-slate-500">
+                    <span>
+                      Tax ({isCompanyVatRegistered ? "Zero-Rated / Exempt 0%" : "Non-VAT 0%"}):
+                    </span>
                     <span>Rs. 0.00</span>
                   </div>
                 )}
@@ -3699,36 +4000,33 @@ export default function RestaurantPosTerminalPage() {
                     <span>+ Rs. {Number(completedTx.deliveryCharge).toFixed(2)}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-bold text-xs pt-1 border-t border-slate-300">
+                <div className="flex justify-between border-t border-slate-300 pt-1 text-xs font-bold">
                   <span>GRAND TOTAL:</span>
                   <span>Rs. {Number(completedTx.totalAmount ?? finalPayableTotal).toFixed(2)}</span>
                 </div>
               </div>
 
               {/* Payment Details */}
-              <div className="text-[10px] border-b border-dashed border-slate-400 pb-2 mb-2">
-                <p className="font-semibold uppercase">
-                  Payment Mode: {completedTx.paymentMethod}
-                </p>
+              <div className="mb-2 border-b border-dashed border-slate-400 pb-2 text-[10px]">
+                <p className="font-semibold uppercase">Payment Mode: {completedTx.paymentMethod}</p>
                 {completedTx.paymentMethod === "CASH" && (
                   <p>
-                    Tendered: Rs. {Number(completedTx.amountTendered).toFixed(2)} | Change: Rs. {Number(completedTx.changeAmount).toFixed(2)}
+                    Tendered: Rs. {Number(completedTx.amountTendered).toFixed(2)} | Change: Rs.{" "}
+                    {Number(completedTx.changeAmount).toFixed(2)}
                   </p>
                 )}
                 {completedTx.paymentMethod === "ROOM_CHARGE" && (
-                  <p className="text-amber-800 font-bold">
+                  <p className="font-bold text-amber-800">
                     Charged to Room #{completedTx.roomNumber} ({completedTx.guestName || "Guest"})
                   </p>
                 )}
                 {completedTx.paymentMethod === "DIGITAL_WALLET" && completedTx.paymentReference && (
                   <p>Ref: {completedTx.paymentReference}</p>
                 )}
-                {completedTx.paymentMethod === "SPLIT" && (
-                  <p>{completedTx.splitPaymentDetails}</p>
-                )}
+                {completedTx.paymentMethod === "SPLIT" && <p>{completedTx.splitPaymentDetails}</p>}
               </div>
 
-              <div className="text-center text-[10px] text-slate-500 pt-1">
+              <div className="pt-1 text-center text-[10px] text-slate-500">
                 *** THANK YOU! PLEASE VISIT AGAIN ***
               </div>
             </div>
@@ -3742,7 +4040,7 @@ export default function RestaurantPosTerminalPage() {
                 setIsReceiptDialogOpen(false);
                 setCompletedTx(null);
               }}
-              className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
             >
               Done / Return
             </Button>
@@ -3760,11 +4058,12 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Food Modifiers & Add-ons Dialog */}
       <Dialog open={isModifierDialogOpen} onOpenChange={setIsModifierDialogOpen}>
-        <DialogContent className="bg-slate-900 border-slate-700 text-slate-100 sm:max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-h-[85vh] overflow-y-auto border-slate-700 bg-slate-900 text-slate-100 sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <SlidersHorizontal className="h-5 w-5 text-blue-400" />
-              Customize: {customizingLineIndex != null ? orderLines[customizingLineIndex]?.name : ""}
+              Customize:{" "}
+              {customizingLineIndex != null ? orderLines[customizingLineIndex]?.name : ""}
             </DialogTitle>
             <DialogDescription className="text-slate-400">
               Select spice levels, cooking preparations, and billable add-ons.
@@ -3773,12 +4072,13 @@ export default function RestaurantPosTerminalPage() {
           <div className="space-y-4 py-2">
             {modifierPresets.map((group) => (
               <div key={group.groupName} className="space-y-1.5">
-                <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                <span className="text-xs font-semibold tracking-wider text-slate-300 uppercase">
                   {group.groupName} {group.multiple ? "(Multiple)" : "(Choose One)"}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {group.options.map((opt) => {
-                    const formatted = opt.priceDelta > 0 ? `${opt.name} (+Rs. ${opt.priceDelta})` : opt.name;
+                    const formatted =
+                      opt.priceDelta > 0 ? `${opt.name} (+Rs. ${opt.priceDelta})` : opt.name;
                     const isSelected = selectedModifierTags.includes(formatted);
                     return (
                       <button
@@ -3788,12 +4088,12 @@ export default function RestaurantPosTerminalPage() {
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-all ${
                           isSelected
                             ? "bg-blue-600 text-white shadow-sm ring-1 ring-blue-400"
-                            : "bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700"
+                            : "border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
                         }`}
                       >
                         {opt.name}
                         {opt.priceDelta > 0 && (
-                          <span className="ml-1 text-[10px] text-emerald-300 font-bold">
+                          <span className="ml-1 text-[10px] font-bold text-emerald-300">
                             +Rs. {opt.priceDelta}
                           </span>
                         )}
@@ -3804,13 +4104,13 @@ export default function RestaurantPosTerminalPage() {
               </div>
             ))}
 
-            <div className="space-y-1.5 pt-2 border-t border-slate-800">
+            <div className="space-y-1.5 border-t border-slate-800 pt-2">
               <Label className="text-xs text-slate-300">Custom Kitchen Note / Instruction</Label>
               <Input
                 value={customInstruction}
                 onChange={(e) => setCustomInstruction(e.target.value)}
                 placeholder="e.g. Pack extra chutney, crispier crust, no salt..."
-                className="bg-slate-800 border-slate-700 text-slate-100 h-8 text-xs"
+                className="h-8 border-slate-700 bg-slate-800 text-xs text-slate-100"
               />
             </div>
           </div>
@@ -3819,11 +4119,15 @@ export default function RestaurantPosTerminalPage() {
               type="button"
               variant="outline"
               onClick={() => setIsModifierDialogOpen(false)}
-              className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
             >
               Cancel
             </Button>
-            <Button type="button" onClick={handleApplyModifiers} className="bg-blue-600 hover:bg-blue-700">
+            <Button
+              type="button"
+              onClick={handleApplyModifiers}
+              className="bg-blue-600 hover:bg-blue-700"
+            >
               Apply Modifiers
             </Button>
           </DialogFooter>
@@ -3832,7 +4136,7 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Printable Thermal KOT Ticket Dialog */}
       <Dialog open={isTicketDialogOpen} onOpenChange={setIsTicketDialogOpen}>
-        <DialogContent className="bg-slate-900 border-slate-700 text-slate-100 sm:max-w-md">
+        <DialogContent className="border-slate-700 bg-slate-900 text-slate-100 sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Printer className="h-5 w-5 text-amber-400" />
@@ -3846,9 +4150,9 @@ export default function RestaurantPosTerminalPage() {
           {loadingTicket || !currentTicket ? (
             <p className="py-8 text-center text-xs text-slate-400">Loading KOT ticket…</p>
           ) : (
-            <div className="rounded-lg bg-white p-4 font-mono text-slate-950 text-xs shadow-inner">
-              <div className="text-center border-b border-dashed border-slate-400 pb-2 mb-2">
-                <h3 className="font-bold text-sm tracking-wider uppercase">
+            <div className="rounded-lg bg-white p-4 font-mono text-xs text-slate-950 shadow-inner">
+              <div className="mb-2 border-b border-dashed border-slate-400 pb-2 text-center">
+                <h3 className="text-sm font-bold tracking-wider uppercase">
                   {selectedCompany?.name || "RESTAURANT KITCHEN"}
                 </h3>
                 <p className="text-[11px] font-semibold text-slate-700">
@@ -3859,44 +4163,60 @@ export default function RestaurantPosTerminalPage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 text-[11px] border-b border-dashed border-slate-400 pb-2 mb-2">
-                <p>KOT #: <span className="font-bold">{currentTicket.kotNumber}</span></p>
-                <p>Table: <span className="font-bold">{currentTicket.tableNumber || currentTicket.orderType || "Takeaway"}</span></p>
-                <p>Waiter: <span>{currentTicket.waiter || "—"}</span></p>
-                <p>Time: <span>{new Date(currentTicket.firedAt).toLocaleTimeString()}</span></p>
+              <div className="mb-2 grid grid-cols-2 gap-1 border-b border-dashed border-slate-400 pb-2 text-[11px]">
+                <p>
+                  KOT #: <span className="font-bold">{currentTicket.kotNumber}</span>
+                </p>
+                <p>
+                  Table:{" "}
+                  <span className="font-bold">
+                    {currentTicket.tableNumber || currentTicket.orderType || "Takeaway"}
+                  </span>
+                </p>
+                <p>
+                  Waiter: <span>{currentTicket.waiter || "—"}</span>
+                </p>
+                <p>
+                  Time: <span>{new Date(currentTicket.firedAt).toLocaleTimeString()}</span>
+                </p>
                 {currentTicket.tokenNumber && (
-                  <p className="col-span-2 text-center text-xs font-black bg-slate-100 p-1 my-0.5 rounded border border-slate-300">
+                  <p className="col-span-2 my-0.5 rounded border border-slate-300 bg-slate-100 p-1 text-center text-xs font-black">
                     TOKEN #: {currentTicket.tokenNumber}
                   </p>
                 )}
                 {currentTicket.deliveryPartner && (
                   <p className="col-span-2">
-                    Delivery: <span className="font-bold">{currentTicket.deliveryPartner}</span> {currentTicket.customerPhone ? `(${currentTicket.customerPhone})` : ""}
+                    Delivery: <span className="font-bold">{currentTicket.deliveryPartner}</span>{" "}
+                    {currentTicket.customerPhone ? `(${currentTicket.customerPhone})` : ""}
                   </p>
                 )}
                 {currentTicket.section && (
-                  <p className="col-span-2">Section: <span>{currentTicket.section}</span></p>
+                  <p className="col-span-2">
+                    Section: <span>{currentTicket.section}</span>
+                  </p>
                 )}
               </div>
 
-              <div className="space-y-1.5 border-b border-dashed border-slate-400 pb-2 mb-2">
-                <div className="flex justify-between font-bold text-[11px] pb-1 border-b border-slate-300">
-                  <span>QTY  ITEM</span>
+              <div className="mb-2 space-y-1.5 border-b border-dashed border-slate-400 pb-2">
+                <div className="flex justify-between border-b border-slate-300 pb-1 text-[11px] font-bold">
+                  <span>QTY ITEM</span>
                   <span>STATION</span>
                 </div>
                 {currentTicket.lines.map((l, i) => (
                   <div key={i}>
                     <div className="flex justify-between font-semibold">
-                      <span>{l.quantity}x  {l.itemName}</span>
-                      <span className="font-normal text-[10px]">[{l.station || "KITCHEN"}]</span>
+                      <span>
+                        {l.quantity}x {l.itemName}
+                      </span>
+                      <span className="text-[10px] font-normal">[{l.station || "KITCHEN"}]</span>
                     </div>
                     {l.modifiers && (
-                      <p className="pl-4 text-[10px] text-slate-600 font-sans italic">
+                      <p className="pl-4 font-sans text-[10px] text-slate-600 italic">
                         ↳ {l.modifiers}
                       </p>
                     )}
                     {l.notes && (
-                      <p className="pl-4 text-[10px] text-slate-600 font-sans italic">
+                      <p className="pl-4 font-sans text-[10px] text-slate-600 italic">
                         ↳ Note: {l.notes}
                       </p>
                     )}
@@ -3905,12 +4225,12 @@ export default function RestaurantPosTerminalPage() {
               </div>
 
               {currentTicket.notes && (
-                <div className="text-[10px] italic text-slate-700 border-b border-dashed border-slate-400 pb-1 mb-2">
+                <div className="mb-2 border-b border-dashed border-slate-400 pb-1 text-[10px] text-slate-700 italic">
                   Special Instructions: {currentTicket.notes}
                 </div>
               )}
 
-              <div className="text-center text-[10px] text-slate-500 pt-1">
+              <div className="pt-1 text-center text-[10px] text-slate-500">
                 -- Print Time: {new Date().toLocaleTimeString()} --
               </div>
             </div>
@@ -3921,7 +4241,7 @@ export default function RestaurantPosTerminalPage() {
               type="button"
               variant="outline"
               onClick={() => setIsTicketDialogOpen(false)}
-              className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
             >
               Close
             </Button>
@@ -3939,10 +4259,12 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Table Create / Edit Dialog */}
       <Dialog open={isTableModalOpen} onOpenChange={setIsTableModalOpen}>
-        <DialogContent className="bg-slate-900 border-slate-700 text-slate-100 sm:max-w-md">
+        <DialogContent className="border-slate-700 bg-slate-900 text-slate-100 sm:max-w-md">
           <form onSubmit={handleSaveTable}>
             <DialogHeader>
-              <DialogTitle>{editingTableId != null ? "Edit Table" : "Add Restaurant Table"}</DialogTitle>
+              <DialogTitle>
+                {editingTableId != null ? "Edit Table" : "Add Restaurant Table"}
+              </DialogTitle>
               <DialogDescription className="text-slate-400">
                 Configure table seating capacity, identifier and floor location.
               </DialogDescription>
@@ -3956,7 +4278,7 @@ export default function RestaurantPosTerminalPage() {
                   onChange={(e) => setTableForm({ ...tableForm, tableNumber: e.target.value })}
                   placeholder="e.g. T-1, Cabin-1, Balcony-1"
                   required
-                  className="bg-slate-800 border-slate-700 text-slate-100"
+                  className="border-slate-700 bg-slate-800 text-slate-100"
                 />
               </div>
               <div className="space-y-2">
@@ -3967,9 +4289,11 @@ export default function RestaurantPosTerminalPage() {
                   min={1}
                   max={50}
                   value={tableForm.capacity}
-                  onChange={(e) => setTableForm({ ...tableForm, capacity: Number(e.target.value) || 2 })}
+                  onChange={(e) =>
+                    setTableForm({ ...tableForm, capacity: Number(e.target.value) || 2 })
+                  }
                   required
-                  className="bg-slate-800 border-slate-700 text-slate-100"
+                  className="border-slate-700 bg-slate-800 text-slate-100"
                 />
               </div>
               <div className="space-y-2">
@@ -3979,7 +4303,7 @@ export default function RestaurantPosTerminalPage() {
                   value={tableForm.section}
                   onChange={(e) => setTableForm({ ...tableForm, section: e.target.value })}
                   placeholder="e.g. Main Floor, Garden & Balcony, Rooftop, VIP Cabin"
-                  className="bg-slate-800 border-slate-700 text-slate-100"
+                  className="border-slate-700 bg-slate-800 text-slate-100"
                 />
               </div>
             </div>
@@ -3988,11 +4312,15 @@ export default function RestaurantPosTerminalPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setIsTableModalOpen(false)}
-                className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+                className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={savingTable} className="bg-blue-600 hover:bg-blue-700">
+              <Button
+                type="submit"
+                disabled={savingTable}
+                className="bg-blue-600 hover:bg-blue-700"
+              >
                 {savingTable ? "Saving…" : "Save Table"}
               </Button>
             </DialogFooter>
@@ -4002,21 +4330,22 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Table Transfer Dialog */}
       <Dialog open={isTransferOpen} onOpenChange={setIsTransferOpen}>
-        <DialogContent className="bg-slate-900 border-slate-700 text-slate-100 sm:max-w-md">
+        <DialogContent className="border-slate-700 bg-slate-900 text-slate-100 sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ArrowRightLeft className="h-5 w-5 text-blue-400" />
               Transfer Table {selectedTable?.tableNumber}
             </DialogTitle>
             <DialogDescription className="text-slate-400">
-              Move all active kitchen orders and guests from Table {selectedTable?.tableNumber} to an available table.
+              Move all active kitchen orders and guests from Table {selectedTable?.tableNumber} to
+              an available table.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4 text-sm">
             <div className="space-y-2">
               <Label>Select Destination Available Table</Label>
               <Select value={targetTransferTableId} onValueChange={setTargetTransferTableId}>
-                <SelectTrigger className="bg-slate-800 border-slate-700 text-slate-100">
+                <SelectTrigger className="border-slate-700 bg-slate-800 text-slate-100">
                   <SelectValue placeholder="Choose a free table…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -4036,7 +4365,7 @@ export default function RestaurantPosTerminalPage() {
               type="button"
               variant="outline"
               onClick={() => setIsTransferOpen(false)}
-              className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
             >
               Cancel
             </Button>
@@ -4054,7 +4383,7 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Table Merge Dialog */}
       <Dialog open={isMergeOpen} onOpenChange={setIsMergeOpen}>
-        <DialogContent className="bg-slate-900 border-slate-700 text-slate-100 sm:max-w-md">
+        <DialogContent className="border-slate-700 bg-slate-900 text-slate-100 sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Merge className="h-5 w-5 text-purple-400" />
@@ -4068,7 +4397,7 @@ export default function RestaurantPosTerminalPage() {
             <div className="space-y-2">
               <Label>Select Target Table to Merge Into</Label>
               <Select value={targetMergeTableId} onValueChange={setTargetMergeTableId}>
-                <SelectTrigger className="bg-slate-800 border-slate-700 text-slate-100">
+                <SelectTrigger className="border-slate-700 bg-slate-800 text-slate-100">
                   <SelectValue placeholder="Choose target table…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -4088,7 +4417,7 @@ export default function RestaurantPosTerminalPage() {
               type="button"
               variant="outline"
               onClick={() => setIsMergeOpen(false)}
-              className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+              className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
             >
               Cancel
             </Button>
@@ -4106,7 +4435,7 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Open POS Register Session Dialog */}
       <Dialog open={isSessionModalOpen} onOpenChange={setIsSessionModalOpen}>
-        <DialogContent className="bg-slate-900 border-slate-700 text-slate-100 sm:max-w-md">
+        <DialogContent className="border-slate-700 bg-slate-900 text-slate-100 sm:max-w-md">
           <form onSubmit={handleOpenSessionSubmit}>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
@@ -4114,17 +4443,18 @@ export default function RestaurantPosTerminalPage() {
                 Open POS Register Shift
               </DialogTitle>
               <DialogDescription className="text-slate-400">
-                Select your billing register counter and declare opening cash float to enable checkout.
+                Select your billing register counter and declare opening cash float to enable
+                checkout.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4 text-sm">
               <div className="space-y-2">
                 <Label>Select Billing Register *</Label>
                 <Select value={sessionRegisterId} onValueChange={setSessionRegisterId}>
-                  <SelectTrigger className="bg-slate-800 border-slate-700 text-slate-100">
+                  <SelectTrigger className="border-slate-700 bg-slate-800 text-slate-100">
                     <SelectValue placeholder="Choose counter register…" />
                   </SelectTrigger>
-                  <SelectContent className="bg-slate-900 border-slate-700 text-slate-100">
+                  <SelectContent className="border-slate-700 bg-slate-900 text-slate-100">
                     {(registersData?.content ?? []).map((r) => (
                       <SelectItem key={r.id} value={String(r.id)}>
                         {r.registerName} ({r.registerCode})
@@ -4142,7 +4472,7 @@ export default function RestaurantPosTerminalPage() {
                   value={openingCashAmount}
                   onChange={(e) => setOpeningCashAmount(e.target.value)}
                   placeholder="0"
-                  className="bg-slate-800 border-slate-700 text-slate-100 font-mono"
+                  className="border-slate-700 bg-slate-800 font-mono text-slate-100"
                 />
               </div>
             </div>
@@ -4151,7 +4481,7 @@ export default function RestaurantPosTerminalPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setIsSessionModalOpen(false)}
-                className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white font-medium"
+                className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
               >
                 Cancel
               </Button>

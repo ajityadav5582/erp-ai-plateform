@@ -20,7 +20,9 @@ import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.CompanyFinanceConfigRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherLineRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import com.erp.platform.common.tenancy.BranchContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -74,6 +76,7 @@ class FinancialReportServiceTest {
     void setUp() {
         reportService.setConfigRepository(configRepository);
         reportService.setCompanyRepository(companyRepository);
+        BranchContext.setBranchId(1L);
 
         AccountGroup assetGroup = AccountGroup.create(tenantId, companyId, "1000", "Current Assets", "चालु सम्पत्ति", AccountRootType.ASSET, null, 1);
         AccountGroup fixedAssetGroup = AccountGroup.create(tenantId, companyId, "1200", "Fixed Assets", "स्थिर सम्पत्ति", AccountRootType.ASSET, null, 2);

@@ -95,6 +95,21 @@ export default function PosQuickItemsPage() {
   }, [serverItems, activeTabId]);
 
   const items = tabItems[activeTabId] ?? [];
+
+  const catalogById = React.useMemo(() => {
+    const m = new Map<number, { sellingPrice?: number | null }>();
+    for (const it of activeCatalog?.content ?? []) m.set(it.id, it);
+    return m;
+  }, [activeCatalog]);
+
+  const itemsWithPrice = React.useMemo(() => {
+    return items.map((it) => {
+      if (it.defaultPrice != null) return it;
+      const cat = catalogById.get(it.itemId);
+      const price = cat?.sellingPrice;
+      return price != null ? { ...it, defaultPrice: price } : it;
+    });
+  }, [items, catalogById]);
   const isLoading = selectedRegisterId === null ? allLoading : gridLoading;
 
   const registerLabel = React.useCallback(
@@ -192,7 +207,7 @@ export default function PosQuickItemsPage() {
       try {
         const saved = await createItem({
           itemId: catItem.id,
-          defaultPrice: null,
+           defaultPrice: catItem.sellingPrice ?? null,
           gridRow: slot.row,
           gridCol: slot.col,
           displayColor: null,
@@ -403,7 +418,7 @@ export default function PosQuickItemsPage() {
         </div>
       ) : (
         <QuickItemsCanvas
-          items={items}
+          items={itemsWithPrice}
           folders={foldersByTab[activeTabId] ?? []}
           pageOffset={pageOffset}
           onSlotClick={openCreateAt}
@@ -425,7 +440,7 @@ export default function PosQuickItemsPage() {
         <div className="rounded-lg border">
           <div className="border-b px-3 py-2 text-sm font-medium">Tiles on this view</div>
           <ul className="divide-y">
-            {items
+            {itemsWithPrice
               .filter((it) => Math.floor(it.gridRow / QUICK_GRID_ROWS) === page)
               .map((item) => (
                 <li key={item.id} className="flex items-center justify-between gap-2 px-3 py-2">

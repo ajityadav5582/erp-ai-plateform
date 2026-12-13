@@ -1,4 +1,4 @@
-import { getPosCapabilities } from "./pos-capabilities";
+import { getPosCapabilities, isHospitalityBusinessType } from "./pos-capabilities";
 import type { BusinessType } from "../services/company.service";
 
 const BUSINESS_TYPES: BusinessType[] = [
@@ -59,6 +59,10 @@ export function runPosCapabilityTests(): void {
 
   assert(getPosCapabilities("SERVICES").serviceSelection, "SERVICES should enable serviceSelection");
   assert(getPosCapabilities("SERVICES").orderTypes, "SERVICES should enable orderTypes");
+  assert(!isHospitalityBusinessType("SERVICES"), "SERVICES must not route to hospitality table/KOT mode");
+  assert(isHospitalityBusinessType("RESTAURANT"), "RESTAURANT must route to hospitality mode");
+  assert(isHospitalityBusinessType("CAFE"), "CAFE must route to hospitality mode");
+  assert(isHospitalityBusinessType("HOTEL"), "HOTEL must route to hospitality mode");
 
   // Unknown/null falls back to defaults
   assert(getPosCapabilities(null).barcodeScanning, "null should fall back to defaults");

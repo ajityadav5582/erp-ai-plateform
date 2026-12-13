@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -24,7 +25,8 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
     List<StockMovement> findByTenantIdAndCompanyIdAndReferenceTypeAndReferenceIdAndMovementType(
             Long tenantId, Long companyId, String referenceType, Long referenceId, StockMovementType movementType);
 
-    List<StockMovement> findByReferenceTypeAndReferenceId(String referenceType, Long referenceId);
+    List<StockMovement> findByTenantIdAndCompanyIdAndReferenceTypeAndReferenceId(
+            Long tenantId, Long companyId, String referenceType, Long referenceId);
 
     Page<StockMovement> findByTenantIdAndCompanyIdAndWarehouseId(
             Long tenantId, Long companyId, Long warehouseId, Pageable pageable);
@@ -36,6 +38,15 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
 
     Page<StockMovement> findByTenantIdAndCompanyIdAndWarehouseIdAndItemId(
             Long tenantId, Long companyId, Long warehouseId, Long itemId, Pageable pageable);
+
+    Page<StockMovement> findByTenantIdAndCompanyIdAndItemIdAndWarehouseIdIn(
+            Long tenantId, Long companyId, Long itemId, Collection<Long> warehouseIds, Pageable pageable);
+
+    List<StockMovement> findByTenantIdAndCompanyIdAndBranchIdAndFiscalYearId(
+            Long tenantId, Long companyId, Long branchId, Long fiscalYearId);
+
+    List<StockMovement> findByTenantIdAndCompanyIdAndReferenceTypeAndReferenceIdAndWarehouseIdIn(
+            Long tenantId, Long companyId, String referenceType, Long referenceId, Collection<Long> warehouseIds);
 
     @Query(nativeQuery = true,
             value = """

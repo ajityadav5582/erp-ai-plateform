@@ -9,6 +9,8 @@ import com.erp.business.inventory.interfaces.stock.StockMovementLineRequest;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
 import com.erp.business.inventory.stock.StockMovementService;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.shared.event.StockTransferDispatchedEvent;
 import com.erp.platform.shared.event.StockTransferReceivedEvent;
 import com.erp.platform.shared.numbering.DocumentNumberService;
@@ -47,6 +49,13 @@ public class StockTransferServiceImpl implements StockTransferService {
     private final BusinessContextAccessor context;
     private final ApplicationEventPublisher eventPublisher;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @Override
     public StockTransferResponse createTransfer(Long tenantId, Long companyId, CreateStockTransferRequest request) {
         if (request.sourceWarehouseId().equals(request.destinationWarehouseId())) {
@@ -58,9 +67,20 @@ public class StockTransferServiceImpl implements StockTransferService {
         Warehouse destWh = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.destinationWarehouseId())
                 .orElseThrow(() -> new IllegalArgumentException("Destination warehouse not found: " + request.destinationWarehouseId()));
 
+        // A transfer moves stock between two branches, so the caller must be
+        // authorized for both the source and the destination branch.
+        if (branchScopeGuard != null) {
+            branchScopeGuard.assertBranchAccess(sourceWh.getBranchId());
+            branchScopeGuard.assertBranchAccess(destWh.getBranchId());
+        }
+
         LocalDate date = request.transferDate() != null ? request.transferDate() : LocalDate.now();
-        String periodKey = context.findFiscalYearId() != null
-                ? "FY" + context.findFiscalYearId() : "CY" + date.getYear();
+        Long fiscalYearId = context != null ? context.findFiscalYearId() : null;
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, date);
+        }
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + date.getYear();
         String transferNumber = documentNumberService.nextNumber(
                 tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
@@ -136,7 +156,8 @@ public class StockTransferServiceImpl implements StockTransferService {
                 Instant.now(),
                 currentUser(),
                 "Stock Transfer Dispatch to Warehouse #" + saved.getDestinationWarehouseId(),
-                moveLines
+                moveLines,
+                null
         );
         stockMovementService.postIssueBatch(tenantId, companyId, issueReq);
 
@@ -204,7 +225,8 @@ public class StockTransferServiceImpl implements StockTransferService {
                 Instant.now(),
                 currentUser(),
                 "Stock Transfer Receipt from Warehouse #" + saved.getSourceWarehouseId(),
-                moveLines
+                moveLines,
+                null
         );
         stockMovementService.postReceiptBatch(tenantId, companyId, receiptReq);
 
@@ -259,7 +281,8 @@ public class StockTransferServiceImpl implements StockTransferService {
                     Instant.now(),
                     currentUser(),
                     "Reversal of Dispatched Transfer: " + reason,
-                    moveLines
+                    moveLines,
+                    null
             );
             stockMovementService.reverseIssueBatch(tenantId, companyId, reverseReq);
         }
@@ -280,7 +303,9 @@ public class StockTransferServiceImpl implements StockTransferService {
     public Page<StockTransferResponse> listTransfers(Long tenantId, Long companyId,
                                                      Long sourceWarehouseId, Long destinationWarehouseId,
                                                      StockTransferStatus status, String term, Pageable pageable) {
-        return transferRepository.findWithFilters(tenantId, companyId, sourceWarehouseId, destinationWarehouseId, status, term, pageable)
+        List<Long> warehouseIds = resolveWarehouseIds(tenantId, companyId);
+        return transferRepository.findWithFiltersAndWarehouseIdIn(
+                        tenantId, companyId, sourceWarehouseId, destinationWarehouseId, status, term, warehouseIds, pageable)
                 .map(t -> mapToResponse(t, tenantId, companyId));
     }
 
@@ -339,6 +364,27 @@ public class StockTransferServiceImpl implements StockTransferService {
 
     private String currentUser() {
         return context.getUserId() != null ? context.getUserId() : "system";
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when none is selected.
+     */
+    private Long requireReadBranch() {
+        Long branchId = com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
+    }
+
+    /**
+     * Resolves the set of warehouse ids visible to the selected branch (the branch's
+     * own warehouses plus company-wide warehouses with no branch).
+     */
+    private List<Long> resolveWarehouseIds(Long tenantId, Long companyId) {
+        Long branchId = requireReadBranch();
+        return warehouseRepository
+                .findWarehouseIdsByTenantIdAndCompanyIdAndBranchIdOrBranchIdIsNull(tenantId, companyId, branchId);
     }
 }
 

@@ -1,6 +1,10 @@
 package com.erp.business.pos.session;
 
 import com.erp.business.pos.domain.PosSession;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.business.pos.session.infrastructure.persistence.PosSessionRepository;
 import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
 import com.erp.platform.shared.event.PosSessionClosedEvent;
@@ -26,6 +30,13 @@ public class SessionCloseService {
         this.registerRepository = registerRepository;
     }
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @Autowired
     public SessionCloseService(PosSessionRepository sessionRepository,
                                PosTransactionRepository transactionRepository,
@@ -46,6 +57,21 @@ public class SessionCloseService {
 
         BigDecimal closingCash = BigDecimal.valueOf(1000L * req.note1000() + 500L * req.note500() + 100L * req.note100()
                 + 50L * req.note50() + 20L * req.note20() + 10L * req.note10() + 5L * req.note5() + req.coins());
+
+        if (registerRepository != null && session.getRegisterId() != null) {
+            com.erp.business.pos.domain.PosRegister register = registerRepository.findById(session.getRegisterId()).orElse(null);
+            if (register != null) {
+                Long selectedBranch = BranchReadScope.resolveReadBranchId();
+                if (selectedBranch != null && register.getBranchId() != null
+                        && !selectedBranch.equals(register.getBranchId())) {
+                    throw new UnauthorizedBranchAccessException(
+                            "Session " + sessionId + " does not belong to branch " + selectedBranch);
+                }
+                if (branchScopeGuard != null && register.getBranchId() != null) {
+                    branchScopeGuard.assertBranchAccess(register.getBranchId());
+                }
+            }
+        }
 
         Object[] agg = transactionRepository.aggregateBySession(sessionId);
         BigDecimal grossSales = toBd(agg[0]);

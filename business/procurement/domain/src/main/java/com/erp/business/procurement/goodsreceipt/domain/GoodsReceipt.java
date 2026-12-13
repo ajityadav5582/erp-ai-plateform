@@ -1,5 +1,7 @@
 package com.erp.business.procurement.goodsreceipt.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.business.procurement.purchaseorder.domain.PurchaseOrder;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.CascadeType;
@@ -70,7 +72,13 @@ import java.util.List;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class GoodsReceipt extends TenantScopedEntity<Long> {
+public class GoodsReceipt extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 
@@ -257,6 +265,12 @@ public class GoodsReceipt extends TenantScopedEntity<Long> {
         }
 
         return receipt;
+    }
+
+    public void assignFiscalYear(Long fiscalYearId) {
+        if (fiscalYearId != null) {
+            this.fiscalYearId = fiscalYearId;
+        }
     }
 
     /**

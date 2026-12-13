@@ -1,9 +1,12 @@
 package com.erp.business.reports.vat.annex10;
 
 import com.erp.business.reports.export.VatReportExportService;
+import com.erp.business.reports.shared.ReportBranchSupport;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.security.annotation.RequiresModule;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,26 +25,37 @@ public class VatReturnController {
     private final VatReportExportService exportService;
     private final BusinessContextAccessor context;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @GetMapping
     public ResponseEntity<VatReturnResponse> get(
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) Long fiscalYearId,
-            @RequestParam int nepaliMonth) {
+            @RequestParam int nepaliMonth,
+            @RequestParam(required = false) Long branchId) {
         Long tenantId = context.getTenantId();
-        Long cid = companyId != null ? companyId : context.getCompanyId();
-        Long fy = fiscalYearId != null ? fiscalYearId : context.getFiscalYearId();
-        return ResponseEntity.ok(service.compute(tenantId, cid, fy, nepaliMonth));
+        Long cid = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long fy = context.getFiscalYearId();
+        return ResponseEntity.ok(service.compute(tenantId, cid, fy, nepaliMonth, resolvedBranchId));
     }
 
     @GetMapping("/export/excel")
     public ResponseEntity<byte[]> exportExcel(
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) Long fiscalYearId,
-            @RequestParam int nepaliMonth) {
+            @RequestParam int nepaliMonth,
+            @RequestParam(required = false) Long branchId) {
         Long tenantId = context.getTenantId();
-        Long cid = companyId != null ? companyId : context.getCompanyId();
-        Long fy = fiscalYearId != null ? fiscalYearId : context.getFiscalYearId();
-        VatReturnResponse response = service.compute(tenantId, cid, fy, nepaliMonth);
+        Long cid = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long fy = context.getFiscalYearId();
+        VatReturnResponse response = service.compute(tenantId, cid, fy, nepaliMonth, resolvedBranchId);
         byte[] bytes = exportService.exportAnnex10Excel(response, "Company " + cid, "", "FY " + fy);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=annex-10-vat-return.xlsx")
@@ -49,15 +63,17 @@ public class VatReturnController {
                 .body(bytes);
     }
 
-    @GetMapping({"/export/pdf", "/export-pdf"})
+    @GetMapping("/export/pdf")
     public ResponseEntity<byte[]> exportPdf(
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) Long fiscalYearId,
-            @RequestParam int nepaliMonth) {
+            @RequestParam int nepaliMonth,
+            @RequestParam(required = false) Long branchId) {
         Long tenantId = context.getTenantId();
-        Long cid = companyId != null ? companyId : context.getCompanyId();
-        Long fy = fiscalYearId != null ? fiscalYearId : context.getFiscalYearId();
-        VatReturnResponse response = service.compute(tenantId, cid, fy, nepaliMonth);
+        Long cid = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long fy = context.getFiscalYearId();
+        VatReturnResponse response = service.compute(tenantId, cid, fy, nepaliMonth, resolvedBranchId);
         byte[] bytes = exportService.exportAnnex10Pdf(response, "Company " + cid, "", "FY " + fy);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=annex-10-vat-return.pdf")

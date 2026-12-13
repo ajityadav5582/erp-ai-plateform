@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetCreditNotesQuery } from "@/services/report.service";
+import { useAppSelector } from "@/store/hooks";
+import { ReportErrorBanner } from "@/components/common/branch-scope-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -33,6 +35,7 @@ import { ReportViewToggle, type ReportViewMode } from "@/components/reports/repo
 export default function CreditNotesPage() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
   const companyId = selectedCompany?.id ?? 1;
 
   const [searchTerm, setSearchTerm] = React.useState("");
@@ -46,7 +49,7 @@ export default function CreditNotesPage() {
     }
   }, []);
 
-  const { data: rows = [], isLoading, isFetching, isError, refetch } = useGetCreditNotesQuery(
+  const { data: rows = [], isLoading, isFetching, isError, error, refetch } = useGetCreditNotesQuery(
     { companyId },
     { skip: !companyId }
   );
@@ -165,6 +168,9 @@ export default function CreditNotesPage() {
         icon={RotateCcw}
         companyName={selectedCompany?.name}
         companyType={selectedCompany?.businessType}
+        activeBranchId={activeBranchId}
+        activeBranchName={activeBranchName}
+        branchFallbackLabel="All Branches (Owner Only)"
         fiscalYearActive={!!fiscalSelection?.fiscalYearId}
         onRefresh={refetch}
         isRefreshing={isFetching}
@@ -177,6 +183,14 @@ export default function CreditNotesPage() {
           />
         }
       />
+
+      {isError && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load Credit Notes. Non-owner users must select an active branch first."
+          onRetry={refetch}
+        />
+      )}
 
       {/* KPI Overview Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 print:grid-cols-4">

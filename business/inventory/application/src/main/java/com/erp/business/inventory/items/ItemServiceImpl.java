@@ -9,11 +9,13 @@ import com.erp.business.inventory.domain.ItemBarcode;
 import com.erp.business.inventory.domain.ItemType;
 import com.erp.business.inventory.domain.TaxabilityType;
 import com.erp.business.inventory.domain.Unit;
+import com.erp.business.inventory.interfaces.recipe.RecipePort;
 import com.erp.business.inventory.infrastructure.persistence.BrandRepository;
 import com.erp.business.inventory.infrastructure.persistence.CategoryRepository;
 import com.erp.business.inventory.infrastructure.persistence.ItemBarcodeRepository;
 import com.erp.business.inventory.infrastructure.persistence.ItemRepository;
 import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
+import com.erp.business.inventory.infrastructure.persistence.StockBalanceRepository;
 import com.erp.business.inventory.brands.exception.BrandNotFoundException;
 import com.erp.business.inventory.items.dto.CreateItemRequest;
 import com.erp.business.inventory.items.dto.ItemListResponse;
@@ -27,6 +29,7 @@ import com.erp.business.inventory.items.exception.InvalidSearchTermException;
 import com.erp.business.inventory.items.mapper.ItemMapper;
 import com.erp.business.inventory.unit.exception.UnitNotFoundException;
 import com.erp.business.inventory.stock.StockMovementService;
+import com.erp.business.inventory.infrastructure.persistence.StockBalanceRepository;
 import com.erp.business.inventory.infrastructure.persistence.StockMovementRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -49,6 +52,8 @@ public class ItemServiceImpl implements ItemService {
     private final ItemMapper itemMapper;
     private final StockMovementService stockMovementService;
     private final StockMovementRepository stockMovementRepository;
+    private final StockBalanceRepository stockBalanceRepository;
+    private final RecipePort recipeRepository;
 
     @Override
     @Transactional
@@ -366,6 +371,46 @@ public class ItemServiceImpl implements ItemService {
                     .orElseThrow(() -> new UnitNotFoundException(
                             "Secondary UOM not found: " + request.secondaryUomId()));
         }
+
+        // --- Item Type Transition Validation ---
+        ItemType newItemType = request.itemType() != null ? request.itemType() : item.getItemType();
+        Boolean newIsInventoryTracked = request.isInventoryTracked() != null ? request.isInventoryTracked() : item.getIsInventoryTracked();
+        Boolean newIsManufactured = request.isManufactured() != null ? request.isManufactured() : item.getIsManufactured();
+        Boolean newIsComponent = request.isComponent() != null ? request.isComponent() : item.getIsComponent();
+
+        // Check if switching to Service (non-stocked)
+        if (newItemType == ItemType.SERVICE) {
+            // Check for existing stock movements
+            if (stockMovementRepository.existsByTenantIdAndCompanyIdAndItemId(tenantId, companyId, itemId)) {
+                throw new IllegalStateException("Cannot switch item [" + item.getSku() + "] to Service because it has existing stock movements. Archive the item and create a new one instead.");
+            }
+            // Check for active recipes
+            if (recipeRepository != null && recipeRepository.existsByTenantIdAndCompanyIdAndFinishedItemId(tenantId, companyId, itemId)) {
+                throw new IllegalStateException("Cannot switch item [" + item.getSku() + "] to Service because it is used in active recipes. Archive the item and create a new one instead.");
+            }
+            // Check for stock balances
+            if (stockBalanceRepository.hasNonZeroStock(tenantId, companyId, itemId)) {
+                throw new IllegalStateException("Cannot switch item [" + item.getSku() + "] to Service because it has non-zero stock on hand. Adjust stock to zero first.");
+            }
+        }
+
+        // Check if disabling stock tracking (isInventoryTracked: true -> false)
+        if (Boolean.TRUE.equals(item.getIsInventoryTracked()) && Boolean.FALSE.equals(newIsInventoryTracked)) {
+            if (stockBalanceRepository.hasNonZeroStock(tenantId, companyId, itemId)) {
+                throw new IllegalStateException("Cannot disable stock tracking for item [" + item.getSku() + "] because it has non-zero stock on hand. Post a stock adjustment to zero out balances first.");
+            }
+        }
+
+        // Check if switching isManufactured: true -> false with active recipes
+        if (Boolean.TRUE.equals(item.getIsManufactured()) && Boolean.FALSE.equals(newIsManufactured)) {
+            if (recipeRepository != null && recipeRepository.existsByTenantIdAndCompanyIdAndFinishedItemId(tenantId, companyId, itemId)) {
+                throw new IllegalStateException("Cannot disable manufacturing for item [" + item.getSku() + "] because it has active recipes. Deactivate or delete the recipes first.");
+            }
+        }
+
+        // Product <-> Raw Material transitions are allowed freely
+        // but we need to update usage flags appropriately
+        // The applyChanges will handle this
 
         // Immutability Guard: Cannot alter inventory, batch, or expiry tracking flags if stock transactions already exist
         boolean hasTrackingChange = (request.isInventoryTracked() != null && !request.isInventoryTracked().equals(item.getIsInventoryTracked()))
