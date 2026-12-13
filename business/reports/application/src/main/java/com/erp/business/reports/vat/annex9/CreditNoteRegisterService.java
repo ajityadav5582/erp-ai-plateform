@@ -12,5 +12,10 @@ public interface CreditNoteRegisterService {
      * @return Annex9CreditNoteResponse
      */
     Annex9CreditNoteResponse generateReport(Long tenantId, Long companyId, Long fiscalYearId, Integer nepaliMonth);
+
+    /**
+     * Generates the Annex 9 register filtered to a single branch when {@code branchId} is non-null.
+     */
+    Annex9CreditNoteResponse generateReport(Long tenantId, Long companyId, Long fiscalYearId, Integer nepaliMonth, Long branchId);
 }
 

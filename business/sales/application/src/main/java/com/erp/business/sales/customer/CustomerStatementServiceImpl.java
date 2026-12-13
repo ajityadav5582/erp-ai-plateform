@@ -1,5 +1,7 @@
 package com.erp.business.sales.customer;
 
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.business.sales.customer.domain.Customer;
 import com.erp.business.sales.customer.dto.CustomerStatementLineResponse;
 import com.erp.business.sales.customer.dto.CustomerStatementResponse;
@@ -40,6 +42,13 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
     private final CustomerReceiptRepository receiptRepository;
     private final SalesReturnRepository returnRepository;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     private static final int MONEY_SCALE = 4;
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
@@ -58,9 +67,21 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
         Customer customer = customerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + customerId));
 
-        List<SalesInvoice> invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
-        List<CustomerReceipt> receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
-        List<SalesReturn> returns = returnRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+        Long selectedBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
+        List<SalesInvoice> invoices;
+        List<CustomerReceipt> receipts;
+        List<SalesReturn> returns;
+        if (selectedBranch != null) {
+            invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch);
+            receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch);
+            returns = returnRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch);
+        } else {
+            invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+            receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+            returns = returnRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+        }
 
         record RawEntry(LocalDate date, String type, Long id, String docNo, String refNo, String desc,
                         BigDecimal debit, BigDecimal credit) {}

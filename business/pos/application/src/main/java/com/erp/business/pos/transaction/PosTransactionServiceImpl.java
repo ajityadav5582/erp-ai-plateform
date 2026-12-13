@@ -1,6 +1,7 @@
 package com.erp.business.pos.transaction;
 
 import com.erp.business.inventory.interfaces.item.ItemService;
+import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.business.inventory.interfaces.stock.StockMovementLineRequest;
 import com.erp.business.inventory.interfaces.stock.StockMovementService;
 import com.erp.platform.data.tx.TransactionCallbacks;
@@ -13,7 +14,10 @@ import com.erp.business.pos.domain.PosSalesIntegrationJob;
 import com.erp.business.pos.domain.PosTransaction;
 import com.erp.business.pos.domain.PosTransactionLine;
 import com.erp.business.pos.domain.PosPaymentMethod;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.application.BranchService;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.business.pos.domain.PosTransactionStatus;
@@ -26,6 +30,8 @@ import com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepos
 import com.erp.business.pos.session.exception.PosSessionNotFoundException;
 import com.erp.business.pos.session.infrastructure.persistence.PosSessionRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.business.pos.shared.numbering.PosDocumentNumberService;
 import com.erp.business.pos.shared.security.PosTransactionPermissions;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
@@ -107,6 +113,19 @@ public class PosTransactionServiceImpl implements PosTransactionService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private BranchService branchService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WarehouseService warehouseService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PosStockDeductionService posStockDeductionService;
+
+    public void setPosStockDeductionService(PosStockDeductionService posStockDeductionService) {
+        this.posStockDeductionService = posStockDeductionService;
+    }
 
     public PosTransactionServiceImpl(PosTransactionRepository transactionRepository,
                                      PosCheckoutIdempotencyRepository idempotencyRepository,
@@ -202,12 +221,20 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         PosRegister register = loadRegister(tenantId, companyId, session.getRegisterId());
 
         LocalDate transactionDate = LocalDate.now();
+        Long activeFiscalYearId = context.findFiscalYearId();
+        Long resolvedFiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
+                ? activeFiscalYearId
+                : session.getFiscalYearId();
+        if (resolvedFiscalYearId != null && resolvedFiscalYearId > 0) {
+            context.assertFiscalYearWritable(resolvedFiscalYearId, transactionDate);
+        }
+
         PosTransaction transaction = PosTransaction.open(
                 session.getId(), register.getId(),
                 register.getWarehouseId(), register.getWarehouseCode(), register.getWarehouseName(),
                 context.getUserId(), context.getCurrentUserFullName(),
                 transactionDate, NepaliDateConverter.format(transactionDate),
-                session.getFiscalYearId(), register.getBranchId(),
+                resolvedFiscalYearId, register.getBranchId(),
                 request.customerId(), null, request.customerName(), request.customerPanNumber(),
                 null, request.notes());
         transaction.assignScope(tenantId, companyId);
@@ -274,14 +301,27 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         // contract. All three share this transaction, so a failure at any step
         // rolls the whole sale back, number allocation included.
         String transactionNumber = allocateNumber(tenantId, companyId, saved);
-        StockReceiptRequest stockRequest = buildStockRequest(saved, transactionNumber, itemCache);
-        if (!stockRequest.lines().isEmpty()) {
-            stockMovementService.postIssue(stockRequest);
-            // If completing the sale or saving the session fails and the checkout rolls
-            // back, the stock was already deducted in Inventory - reverse it so the
-            // ledger and the (absent) sale stay consistent. Idempotent by
-            // (POS_TRANSACTION, id, IN).
-            TransactionCallbacks.onRollback(() -> stockMovementService.reverseIssue(stockRequest));
+        saved = transactionRepository.save(saved);
+        transactionRepository.flush();
+
+        if (posStockDeductionService != null) {
+            validateWarehouseBranch(saved);
+            PosStockDeductionService.DeductionOutcome outcome =
+                    posStockDeductionService.deductForCheckout(saved, transactionNumber, saved.getLines(), itemCache);
+            if (outcome.standardRequest() != null || outcome.recipeRequest() != null) {
+                TransactionCallbacks.onRollback(() -> posStockDeductionService.reverseOnRollback(outcome));
+            }
+        } else {
+            StockReceiptRequest stockRequest = buildStockRequest(saved, transactionNumber, itemCache);
+            if (!stockRequest.lines().isEmpty()) {
+                validateWarehouseBranch(saved);
+                stockMovementService.postIssue(stockRequest);
+                // If completing the sale or saving the session fails and the checkout rolls
+                // back, the stock was already deducted in Inventory - reverse it so the
+                // ledger and the (absent) sale stay consistent. Idempotent by
+                // (POS_TRANSACTION, id, IN).
+                TransactionCallbacks.onRollback(() -> stockMovementService.reverseIssue(stockRequest));
+            }
         }
 
         saved.complete(transactionNumber, request.paymentMethod(), request.amountTendered(),
@@ -365,12 +405,20 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         PosRegister register = loadRegister(tenantId, companyId, session.getRegisterId());
 
         LocalDate transactionDate = LocalDate.now();
+        Long activeFiscalYearId = context.findFiscalYearId();
+        Long resolvedFiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
+                ? activeFiscalYearId
+                : session.getFiscalYearId();
+        if (resolvedFiscalYearId != null && resolvedFiscalYearId > 0) {
+            context.assertFiscalYearWritable(resolvedFiscalYearId, transactionDate);
+        }
+
         PosTransaction transaction = PosTransaction.open(
                 session.getId(), register.getId(),
                 register.getWarehouseId(), register.getWarehouseCode(), register.getWarehouseName(),
                 context.getUserId(), context.getCurrentUserFullName(),
                 transactionDate, NepaliDateConverter.format(transactionDate),
-                session.getFiscalYearId(), register.getBranchId(),
+                resolvedFiscalYearId, register.getBranchId(),
                 request.customerId(), null, request.customerName(), request.customerPanNumber(),
                 null, request.notes());
         transaction.assignScope(tenantId, companyId);
@@ -445,9 +493,15 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         // before the aggregate flips to VOIDED. An OPEN cart has neither.
         if (wasCompleted) {
             PosSession session = loadSession(tenantId, companyId, transaction.getSessionId());
-            StockReceiptRequest voidStockRequest = buildStockRequest(transaction, transaction.getTransactionNumber());
-            if (!voidStockRequest.lines().isEmpty()) {
-                stockMovementService.reverseIssue(voidStockRequest);
+            if (posStockDeductionService != null) {
+                validateWarehouseBranch(transaction);
+                posStockDeductionService.reverseForVoid(transaction);
+            } else {
+                StockReceiptRequest voidStockRequest = buildStockRequest(transaction, transaction.getTransactionNumber());
+                if (!voidStockRequest.lines().isEmpty()) {
+                    validateWarehouseBranch(transaction);
+                    stockMovementService.reverseIssue(voidStockRequest);
+                }
             }
             session.recordVoidedTransaction(
                     transaction.getPaymentMethod(), transaction.getTotalAmount(), transaction.getVatAmount(),
@@ -478,6 +532,17 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                 .findByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, transactionNumber)
                 .orElseThrow(() -> new PosTransactionNotFoundException(
                         "Transaction not found with number: " + transactionNumber));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && transaction.getBranchId() != null
+                && !selectedBranch.equals(transaction.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Transaction " + transaction.getId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && transaction.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(transaction.getBranchId());
+        }
+
         return transactionMapper.toResponse(transaction);
     }
 
@@ -502,7 +567,8 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     @Transactional(readOnly = true)
     @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_VIEW)
     public Page<PosTransactionResponse> listTransactions(Long tenantId, Long companyId, Pageable pageable) {
-        return transactionRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
+        Long selectedBranch = requireReadBranch();
+        return transactionRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch, pageable)
                 .map(transactionMapper::toResponse);
     }
 
@@ -512,7 +578,8 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     public Page<PosTransactionResponse> listTransactionsByStatus(Long tenantId, Long companyId,
                                                                  PosTransactionStatus status,
                                                                  Pageable pageable) {
-        return transactionRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
+        Long selectedBranch = requireReadBranch();
+        return transactionRepository.findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(tenantId, companyId, status, selectedBranch, pageable)
                 .map(transactionMapper::toResponse);
     }
 
@@ -521,7 +588,8 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_VIEW)
     public Page<PosTransactionResponse> listTransactionsBySession(Long tenantId, Long companyId,
                                                                   Long sessionId, Pageable pageable) {
-        return transactionRepository.findByTenantIdAndCompanyIdAndSessionId(tenantId, companyId, sessionId, pageable)
+        Long selectedBranch = requireReadBranch();
+        return transactionRepository.findByTenantIdAndCompanyIdAndSessionIdAndBranchOrNull(tenantId, companyId, sessionId, selectedBranch, pageable)
                 .map(transactionMapper::toResponse);
     }
 
@@ -530,7 +598,8 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_VIEW)
     public Page<PosTransactionResponse> listTransactionsByRegister(Long tenantId, Long companyId,
                                                                    Long registerId, Pageable pageable) {
-        return transactionRepository.findByTenantIdAndCompanyIdAndRegisterId(tenantId, companyId, registerId, pageable)
+        Long selectedBranch = requireReadBranch();
+        return transactionRepository.findByTenantIdAndCompanyIdAndRegisterIdAndBranchOrNull(tenantId, companyId, registerId, selectedBranch, pageable)
                 .map(transactionMapper::toResponse);
     }
 
@@ -539,7 +608,8 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_VIEW)
     public Page<PosTransactionResponse> searchTransactions(Long tenantId, Long companyId, String term,
                                                            Pageable pageable) {
-        return transactionRepository.search(tenantId, companyId, term, pageable)
+        Long selectedBranch = requireReadBranch();
+        return transactionRepository.searchByBranchOrNull(tenantId, companyId, term, selectedBranch, pageable)
                 .map(transactionMapper::toResponse);
     }
 
@@ -553,22 +623,66 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                                                            String term,
                                                            Pageable pageable) {
         String cleanTerm = (term != null && !term.isBlank()) ? term.trim() : null;
+        Long selectedBranch = requireReadBranch();
         if (cleanTerm == null) {
-            return transactionRepository.filterTransactionsNoTerm(tenantId, companyId, status, registerId, sessionId, pageable)
+            return transactionRepository.filterTransactionsNoTermAndBranchOrNull(tenantId, companyId, status, registerId, sessionId, selectedBranch, pageable)
                     .map(transactionMapper::toResponse);
         }
-        return transactionRepository.filterTransactionsWithPattern(tenantId, companyId, status, registerId, sessionId, "%" + cleanTerm.toLowerCase() + "%", pageable)
+        return transactionRepository.filterTransactionsWithPatternAndBranchOrNull(tenantId, companyId, status, registerId, sessionId, "%" + cleanTerm.toLowerCase() + "%", selectedBranch, pageable)
                 .map(transactionMapper::toResponse);
     }
 
     // -----------------------------------------------------------------------
     // Helpers
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when no branch
+     * is selected so an unscoped request can never list other branches' transactions.
+     */
+    private Long requireReadBranch() {
+        Long branchId = BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
+    }
     // -----------------------------------------------------------------------
 
+    private void validateWarehouseBranch(PosTransaction transaction) {
+        if (transaction == null || transaction.getWarehouseId() == null || warehouseService == null) {
+            return;
+        }
+        WarehouseService.WarehouseResponse warehouse = warehouseService.findById(transaction.getWarehouseId()).orElse(null);
+        if (warehouse == null) {
+            throw new IllegalArgumentException("Warehouse not found with ID: " + transaction.getWarehouseId());
+        }
+        Long transactionBranch = transaction.getBranchId();
+        if (transactionBranch != null && warehouse.getBranchId() != null
+                && !transactionBranch.equals(warehouse.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Warehouse " + transaction.getWarehouseId() + " does not belong to branch " + transactionBranch);
+        }
+        if (branchScopeGuard != null && warehouse.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(warehouse.getBranchId());
+        }
+    }
+
     private PosTransaction loadTransaction(Long tenantId, Long companyId, Long id) {
-        return transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        PosTransaction transaction = transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new PosTransactionNotFoundException(
                         "Transaction not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && transaction.getBranchId() != null
+                && !selectedBranch.equals(transaction.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Transaction " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && transaction.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(transaction.getBranchId());
+        }
+
+        return transaction;
     }
 
     private PosSession loadSession(Long tenantId, Long companyId, Long id) {
@@ -583,8 +697,20 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     }
 
     private PosRegister loadRegister(Long tenantId, Long companyId, Long id) {
-        return registerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        PosRegister register = registerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new PosRegisterNotFoundException("Register not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && register.getBranchId() != null
+                && !selectedBranch.equals(register.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Register " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && register.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(register.getBranchId());
+        }
+
+        return register;
     }
 
     /**
@@ -773,7 +899,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         String referenceNumber = transactionNumber != null ? transactionNumber : transaction.getTransactionNumber();
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, transaction.getId(), referenceNumber,
-                Instant.now(), context.getUserId(), null, stockLines);
+                Instant.now(), context.getUserId(), null, stockLines, transaction.getBranchId());
     }
 
     private boolean isInventoryIssueRequired(ItemService.ItemResponse item) {

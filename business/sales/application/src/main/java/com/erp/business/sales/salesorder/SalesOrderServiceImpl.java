@@ -20,6 +20,10 @@ import com.erp.business.sales.salesorder.exception.SalesOrderNotFoundException;
 import com.erp.business.sales.salesorder.infrastructure.persistence.SalesOrderRepository;
 import com.erp.business.sales.salesorder.mapper.SalesOrderMapper;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesOrderPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
@@ -54,6 +58,13 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     private final SalesOrderMapper orderMapper;
     private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
     private final StockMovementService stockMovementService;
     private final WarehouseService warehouseService;
     private final CustomerCreditService customerCreditService;
@@ -105,16 +116,26 @@ public class SalesOrderServiceImpl implements SalesOrderService {
         }
 
         boolean hasStockable = hasStockableItems(request.lines());
-        Long resolvedWarehouseId = resolveWarehouseId(request.branchId(), request.warehouseId(), hasStockable);
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(request.branchId())
+                : request.branchId();
 
-        String periodKey = resolvePeriodKey(request.orderDate());
+        Long resolvedWarehouseId = resolveWarehouseId(branchId, request.warehouseId(), hasStockable);
+
+        Long fiscalYearId = context.findFiscalYearId();
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, request.orderDate());
+        }
+
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.orderDate().getYear();
         String soNumber = documentNumberService.nextNumber(
                 tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
         SalesOrder order = SalesOrder.draft(
                 soNumber, request.orderDate(), customer.getId(), customer.getCode(),
                 customer.getName(), customer.getPanNumber(), customer.getCurrency(),
-                context.findFiscalYearId(), request.branchId(), resolvedWarehouseId,
+                fiscalYearId, branchId, resolvedWarehouseId,
                 null, null, request.paymentTermsDays(), request.reference(), request.notes());
         // The draft factory sets the business fields but not the tenant/company
         // scope; addLine propagates getTenantId()/getCompanyId() onto each line,
@@ -199,13 +220,27 @@ public class SalesOrderServiceImpl implements SalesOrderService {
         SalesOrder order = orderRepository.findByTenantIdAndCompanyIdAndSoNumber(tenantId, companyId, soNumber)
                 .orElseThrow(() -> new SalesOrderNotFoundException(
                         "Sales order not found with number: " + soNumber));
+        if (branchScopeGuard != null) {
+            branchScopeGuard.assertEntityBranchAccess(order.getBranchId());
+        }
         return orderMapper.toResponse(order);
+    }
+
+    private Long resolveReadBranch() {
+        return branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_VIEW)
     public Page<SalesOrderResponse> listOrders(Long tenantId, Long companyId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return orderRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                    .map(orderMapper::toResponse);
+        }
         return orderRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
                 .map(orderMapper::toResponse);
     }
@@ -215,6 +250,11 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_VIEW)
     public Page<SalesOrderResponse> listOrdersByStatus(Long tenantId, Long companyId,
                                                        SalesOrderStatus status, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return orderRepository.findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(tenantId, companyId, status, selectedBranch, pageable)
+                    .map(orderMapper::toResponse);
+        }
         return orderRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
                 .map(orderMapper::toResponse);
     }
@@ -224,6 +264,11 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_VIEW)
     public Page<SalesOrderResponse> listOrdersByCustomer(Long tenantId, Long companyId,
                                                          Long customerId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return orderRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch, pageable)
+                    .map(orderMapper::toResponse);
+        }
         return orderRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId, pageable)
                 .map(orderMapper::toResponse);
     }
@@ -232,6 +277,11 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_VIEW)
     public Page<SalesOrderResponse> searchOrders(Long tenantId, Long companyId, String term, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return orderRepository.searchByNumberAndBranchOrNull(tenantId, companyId, term, selectedBranch, pageable)
+                    .map(orderMapper::toResponse);
+        }
         return orderRepository.searchByNumber(tenantId, companyId, term, pageable)
                 .map(orderMapper::toResponse);
     }
@@ -240,10 +290,18 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_VIEW)
     public List<SalesOrderResponse> listOpenOrders(Long tenantId, Long companyId) {
-        return orderRepository.findByTenantIdAndCompanyIdAndStatusInOrderByIdDesc(
-                        tenantId, companyId,
-                        List.of(SalesOrderStatus.CONFIRMED, SalesOrderStatus.PARTIALLY_DELIVERED))
-                .stream().map(orderMapper::toResponse).toList();
+        Long selectedBranch = resolveReadBranch();
+        List<SalesOrder> orders;
+        if (selectedBranch != null) {
+            orders = orderRepository.findByTenantIdAndCompanyIdAndStatusInAndBranchOrNullOrderByIdDesc(
+                    tenantId, companyId,
+                    List.of(SalesOrderStatus.CONFIRMED, SalesOrderStatus.PARTIALLY_DELIVERED), selectedBranch);
+        } else {
+            orders = orderRepository.findByTenantIdAndCompanyIdAndStatusInOrderByIdDesc(
+                    tenantId, companyId,
+                    List.of(SalesOrderStatus.CONFIRMED, SalesOrderStatus.PARTIALLY_DELIVERED));
+        }
+        return orders.stream().map(orderMapper::toResponse).toList();
     }
 
     @Override
@@ -378,7 +436,7 @@ public class SalesOrderServiceImpl implements SalesOrderService {
                 .toList();
         return new StockReceiptRequest(
                 "SALES_ORDER", order.getId(), order.getSoNumber(),
-                null, context.getUserId(), notes, lines);
+                null, context.getUserId(), notes, lines, order.getBranchId());
     }
 
     /**
@@ -435,11 +493,30 @@ public class SalesOrderServiceImpl implements SalesOrderService {
         if (!Boolean.TRUE.equals(w.getIsActive())) {
             throw new IllegalStateException("Warehouse " + w.getCode() + " is inactive.");
         }
+        if (branchId != null && w.getBranchId() != null && !branchId.equals(w.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Warehouse " + warehouseId + " does not belong to branch " + branchId);
+        }
+        if (branchScopeGuard != null && w.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(w.getBranchId());
+        }
     }
 
     private SalesOrder loadOrder(Long tenantId, Long companyId, Long id) {
-        return orderRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        SalesOrder order = orderRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new SalesOrderNotFoundException("Sales order not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && order.getBranchId() != null
+                && !selectedBranch.equals(order.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Sales order " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && order.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(order.getBranchId());
+        }
+
+        return order;
     }
 
     /**

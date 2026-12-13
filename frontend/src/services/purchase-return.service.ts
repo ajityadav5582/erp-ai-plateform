@@ -199,6 +199,7 @@ export const purchaseReturnApi = api.injectEndpoints({
         "PurchaseReturn",
         "PurchaseInvoice",
         "Inventory",
+        "VatReturn",
       ],
     }),
 
@@ -216,6 +217,7 @@ export const purchaseReturnApi = api.injectEndpoints({
         "PurchaseReturn",
         "PurchaseInvoice",
         "Inventory",
+        "VatReturn",
       ],
     }),
 

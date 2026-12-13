@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   FolderTree,
   Plus,
@@ -25,6 +25,7 @@ import {
   type DepartmentStatus,
 } from "@/services/department.service";
 import { BranchSelect } from "@/components/common/branch-select";
+import { useAppSelector } from "@/store/hooks";
 import { DepartmentStatusBadge } from "@/components/departments/department-status-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -90,7 +91,14 @@ export default function DepartmentsPage() {
   const [pageSize, setPageSize] = useState(10);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<DepartmentStatus | undefined>(undefined);
-  const [branchFilter, setBranchFilter] = useState<number | undefined>(undefined);
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const [branchFilter, setBranchFilter] = useState<number | undefined>(
+    activeBranchId ?? undefined
+  );
+  useEffect(() => {
+    setBranchFilter(activeBranchId ?? undefined);
+    setPage(0);
+  }, [activeBranchId]);
 
   // Modals state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -205,7 +213,7 @@ export default function DepartmentsPage() {
                 setBranchFilter(val);
                 setPage(0);
               }}
-              placeholder="All Branches"
+              placeholder="Select branch"
             />
           </div>
         </div>

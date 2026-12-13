@@ -90,6 +90,18 @@ public interface BranchRepository extends JpaRepository<Branch, Long> {
     List<Branch> findByTenantIdAndCompanyId(Long tenantId, Long companyId);
 
     /**
+     * Finds the head-office branch of one company inside a tenant, if any.
+     *
+     * <p>Used as the default branch when a user is created without an explicit
+     * branch assignment, so every user is bound to at least one branch.
+     *
+     * @param tenantId the tenant ID
+     * @param companyId the company ID
+     * @return the head-office branch, or empty when the company has none
+     */
+    Optional<Branch> findByTenantIdAndCompanyIdAndIsHeadOfficeTrue(Long tenantId, Long companyId);
+
+    /**
      * Finds all branches belonging to one company, paginated.
      *
      * @param tenantId the tenant ID

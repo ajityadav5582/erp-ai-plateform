@@ -28,6 +28,7 @@ import {
   useActivateWarehouseMutation,
   useDeactivateWarehouseMutation,
   useSetDefaultWarehouseMutation,
+  useSetBranchDefaultWarehouseMutation,
   formatWarehouseType,
 } from "@/services/warehouse.service";
 import { getApiErrorMessage } from "@/services/error-handler";
@@ -56,6 +57,8 @@ export function WarehouseDetailsSheet({
     useDeactivateWarehouseMutation();
   const [setDefaultWarehouse, { isLoading: isSettingDefault }] =
     useSetDefaultWarehouseMutation();
+  const [setBranchDefaultWarehouse, { isLoading: isSettingBranchDefault }] =
+    useSetBranchDefaultWarehouseMutation();
 
   const handleActivate = async () => {
     if (!warehouse) return;
@@ -94,6 +97,18 @@ export function WarehouseDetailsSheet({
       );
     } catch (err) {
       toast.error("Failed to set default warehouse", {
+        description: getApiErrorMessage(err),
+      });
+    }
+  };
+
+  const handleSetBranchDefault = async () => {
+    if (!warehouse) return;
+    try {
+      await setBranchDefaultWarehouse(warehouse.id).unwrap();
+      toast.success(`"${warehouse.name}" set as the default warehouse for its branch.`);
+    } catch (err) {
+      toast.error("Failed to set branch default warehouse", {
         description: getApiErrorMessage(err),
       });
     }
@@ -204,6 +219,22 @@ export function WarehouseDetailsSheet({
                     <Star className="mr-1.5 size-4" />
                   )}
                   Set as default
+                </Button>
+              )}
+
+              {warehouse.branchId != null && warehouse.isActive && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleSetBranchDefault}
+                  disabled={isSettingBranchDefault}
+                >
+                  {isSettingBranchDefault ? (
+                    <Loader2 className="mr-1.5 size-4 animate-spin" />
+                  ) : (
+                    <Building2 className="mr-1.5 size-4" />
+                  )}
+                  Set branch default
                 </Button>
               )}
 

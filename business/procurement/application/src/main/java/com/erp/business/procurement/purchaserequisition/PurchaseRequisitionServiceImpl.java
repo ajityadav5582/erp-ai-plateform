@@ -22,6 +22,10 @@ import com.erp.business.procurement.purchaserequisition.infrastructure.persisten
 import com.erp.business.procurement.purchaserequisition.infrastructure.persistence.PurchaseRequisitionRepository;
 import com.erp.business.procurement.purchaseorder.infrastructure.persistence.PurchaseOrderRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.PurchaseRequisitionPermissions;
@@ -139,6 +143,13 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
 
     private final RequisitionReferenceValidator referenceValidator;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     /**
      * Tells submission whether this company requires approval at all.
      *
@@ -162,6 +173,10 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
 
         requireScope(tenantId, companyId, requestedBy);
 
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(request.branchId())
+                : request.branchId();
+
         // Before the document number is allocated, so a rejected request costs
         // nothing and leaves no gap in the sequence.
         referenceValidator.validate(request, tenantId, companyId);
@@ -179,7 +194,7 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
 
         PurchaseRequisition requisition = PurchaseRequisition.draft(
                 allocateNumber(tenantId, companyId, requestDate),
-                request.branchId(),
+                branchId,
                 requestedBy,
                 requestDate,
                 request.requiredByDate(),
@@ -374,7 +389,19 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     @Transactional(readOnly = true)
     @RequiresPermission(PurchaseRequisitionPermissions.VIEW)
     public RequisitionDetailResponse getById(Long tenantId, Long companyId, Long id) {
-        return responseMapper.toDetail(load(tenantId, companyId, id));
+        PurchaseRequisition requisition = load(tenantId, companyId, id);
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && requisition.getBranchId() != null
+                && !selectedBranch.equals(requisition.getBranchId())) {
+            throw new com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException(
+                    "Purchase requisition " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && requisition.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(requisition.getBranchId());
+        }
+
+        return responseMapper.toDetail(requisition);
     }
 
     @Override
@@ -383,18 +410,20 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     public Page<RequisitionListResponse> list(Long tenantId, Long companyId, Long branchId,
                                               PurchaseRequisitionStatus status, Pageable pageable) {
 
+        Long selectedBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(branchId, true)
+                : (branchId != null ? branchId : BranchReadScope.resolveReadBranchId());
+
         Page<PurchaseRequisition> page;
-        if (branchId != null && status != null) {
+        if (selectedBranch != null) {
             page = requisitionRepository
-                    .findByTenantIdAndCompanyIdAndBranchIdAndStatus(tenantId, companyId, branchId, status, pageable);
-        } else if (branchId != null) {
-            page = requisitionRepository
-                    .findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId, pageable);
+                    .findByTenantIdAndCompanyIdAndBranchOrNullAndStatus(tenantId, companyId, selectedBranch, status, pageable);
         } else if (status != null) {
             page = requisitionRepository
                     .findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable);
         } else {
-            page = requisitionRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable);
+            page = requisitionRepository
+                    .findByTenantIdAndCompanyId(tenantId, companyId, pageable);
         }
 
         return page.map(responseMapper::toList);
@@ -409,9 +438,16 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
         if (requestedBy == null) {
             throw new ValidationException("An authenticated user is required to list their requisitions");
         }
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch == null) {
+            return requisitionRepository
+                    .findByTenantIdAndCompanyIdAndRequestedByOrderByCreatedAtDesc(
+                            tenantId, companyId, requestedBy, pageable)
+                    .map(responseMapper::toList);
+        }
         return requisitionRepository
-                .findByTenantIdAndCompanyIdAndRequestedByOrderByCreatedAtDesc(
-                        tenantId, companyId, requestedBy, pageable)
+                .findByRequestedByAndBranchOrNullOrderByCreatedAtDesc(
+                        tenantId, companyId, requestedBy, selectedBranch, pageable)
                 .map(responseMapper::toList);
     }
 
@@ -431,9 +467,15 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
                 .map(String::trim)
                 .toList();
 
-        List<PurchaseRequisitionApproval> candidates = approvalRepository.findActionableStepsFor(
-                tenantId, companyId, approverId,
-                roleNames.isEmpty() ? List.of(NO_ROLE_MATCH) : roleNames);
+        Long selectedBranch = resolveReadBranch();
+        List<PurchaseRequisitionApproval> candidates = selectedBranch == null
+                ? approvalRepository.findActionableStepsFor(
+                        tenantId, companyId, approverId,
+                        roleNames.isEmpty() ? List.of(NO_ROLE_MATCH) : roleNames)
+                : approvalRepository.findActionableStepsForBranchOrNull(
+                        tenantId, companyId, approverId,
+                        roleNames.isEmpty() ? List.of(NO_ROLE_MATCH) : roleNames,
+                        selectedBranch);
 
         // The query returns every pending step naming this user, including steps
         // that are not yet current. A submission materialises the whole chain as
@@ -976,16 +1018,7 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
      * rather than passed over in silence.
      */
     private void assignFiscalYear(PurchaseRequisition requisition, String actor) {
-        Long fiscalYearId = context.findFiscalYearId();
-        if (fiscalYearId == null) {
-            if (requisition.getFiscalYearId() == null) {
-                log.warn("Requisition {} is being recorded with no fiscal year: the request carried no "
-                                + "X-Fiscal-Year-Id header. It will not appear in fiscal-year budget "
-                                + "reporting until it is assigned one.",
-                        requisition.getPrNumber() == null ? "(unsaved)" : requisition.getPrNumber());
-            }
-            return;
-        }
+        Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, requisition.getRequestDate());
         requisition.assignFiscalYear(fiscalYearId);
     }
 
@@ -1003,15 +1036,40 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     private PurchaseRequisition load(Long tenantId, Long companyId, Long id) {
         // Read-only paths (detail, actionability): fetch lines with the header so the
         // detail view is not one query for the header plus one per lazy collection.
-        return requisitionRepository.findWithLinesByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        PurchaseRequisition requisition = requisitionRepository
+                .findWithLinesByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Purchase requisition " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && requisition.getBranchId() != null
+                && !selectedBranch.equals(requisition.getBranchId())) {
+            throw new com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException(
+                    "Purchase requisition " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && requisition.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(requisition.getBranchId());
+        }
+
+        return requisition;
     }
 
     private PurchaseRequisition loadForUpdate(Long tenantId, Long companyId, Long id) {
-        return requisitionRepository.findByIdForUpdate(tenantId, companyId, id)
+        PurchaseRequisition requisition = requisitionRepository.findByIdForUpdate(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Purchase requisition " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && requisition.getBranchId() != null
+                && !selectedBranch.equals(requisition.getBranchId())) {
+            throw new com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException(
+                    "Purchase requisition " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && requisition.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(requisition.getBranchId());
+        }
+
+        return requisition;
     }
 
     private PurchaseRequisitionLine findLine(PurchaseRequisition requisition, Long lineId) {
@@ -1487,5 +1545,23 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
         }
     }
 
+    private Long resolveReadBranch() {
+        if (branchScopeGuard != null) {
+            return branchScopeGuard.resolveAuthorizedReadBranch(null, true);
+        }
+        return requireReadBranch();
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when none is
+     * selected so an unscoped request can never list other branches' requisitions.
+     */
+    private Long requireReadBranch() {
+        Long branchId = com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
+    }
 
 }

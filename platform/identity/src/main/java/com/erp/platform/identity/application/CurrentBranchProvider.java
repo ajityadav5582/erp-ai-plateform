@@ -1,10 +1,7 @@
 package com.erp.platform.identity.application;
 
-import com.erp.platform.common.context.RequestContext;
 import com.erp.platform.common.tenancy.BranchContext;
-import com.erp.platform.identity.domain.exception.BranchOperationException;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
-import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import org.springframework.stereotype.Component;
 
 /**

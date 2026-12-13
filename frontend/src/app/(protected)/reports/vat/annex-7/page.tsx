@@ -1,17 +1,28 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
+  AlertCircle,
+  AlertTriangle,
+  Building2,
   Calendar,
+  Download,
   FileSpreadsheet,
+  FileText,
   Loader2,
   Printer,
+  RefreshCw,
   RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetAnnex7DebitNotesQuery } from "@/services/annex-7.service";
+import { useAppSelector } from "@/store/hooks";
+import { axiosInstance } from "@/services/http-client";
+import { getApiErrorMessage } from "@/services/error-handler";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -50,26 +61,63 @@ const NEPALI_MONTHS = [
 export default function PurchaseReturnAnnex7Page() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
-  const companyId = selectedCompany?.id ?? 1;
-  const fiscalYearId = fiscalSelection?.fiscalYearId;
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
 
+  const companyId = fiscalSelection?.companyId ?? selectedCompany?.id ?? null;
+  const activeFiscalYearId = fiscalSelection?.fiscalYearId ?? null;
+
+  const [fiscalScope, setFiscalScope] = React.useState<"active" | "all">("active");
   const [selectedMonth, setSelectedMonth] = React.useState<number>(0);
+  const [exportingType, setExportingType] = React.useState<"excel" | "pdf" | null>(null);
+
+  const fiscalYearId = fiscalScope === "active" ? (activeFiscalYearId ?? 0) : 0;
 
   const queryParams = React.useMemo(() => {
     return {
-      companyId,
+      companyId: companyId ?? undefined,
       fiscalYearId: fiscalYearId ?? undefined,
       nepaliMonth: selectedMonth > 0 ? selectedMonth : undefined,
     };
   }, [companyId, fiscalYearId, selectedMonth]);
 
-  const { data, isLoading } = useGetAnnex7DebitNotesQuery(
-    queryParams,
-    { skip: !companyId }
-  );
+  const { data, isLoading, isFetching, isError, error, refetch } =
+    useGetAnnex7DebitNotesQuery(queryParams, {
+      skip: !companyId || !activeBranchId,
+    });
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadBinary = async (format: "excel" | "pdf") => {
+    if (!activeBranchId) {
+      toast.error("Please select an active branch before exporting Annex 7.");
+      return;
+    }
+    setExportingType(format);
+    try {
+      const response = await axiosInstance.get<Blob>(
+        `/reports/vat/annex-7/export/${format}`,
+        {
+          params: queryParams,
+          responseType: "blob",
+        }
+      );
+      const ext = format === "excel" ? "xlsx" : "pdf";
+      const url = window.URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `annex-7-debit-notes-month-${selectedMonth}.${ext}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      toast.success(`Exported Annex 7 ${format.toUpperCase()} successfully`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err));
+    } finally {
+      setExportingType(null);
+    }
   };
 
   const handleExportCsv = () => {
@@ -130,26 +178,52 @@ export default function PurchaseReturnAnnex7Page() {
   };
 
   return (
-    <div className="space-y-6 print:space-y-4 print:p-0">
+    <div className="space-y-6 p-4 sm:p-6 print:space-y-4 print:p-0">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <RotateCcw className="h-6 w-6 text-primary" />
-            Purchase Return Register (Annex 7) / खरिद फिर्ता खाता
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+              <RotateCcw className="h-6 w-6 text-primary" />
+              Purchase Return Register (Annex 7) / खरिद फिर्ता खाता
+            </h1>
+            <Badge variant={activeBranchId ? "secondary" : "destructive"} className="gap-1 text-xs">
+              <Building2 className="h-3.5 w-3.5" />
+              {activeBranchId ? activeBranchName || `Branch #${activeBranchId}` : "Select Branch"}
+            </Badge>
+          </div>
           <p className="text-xs text-muted-foreground mt-1">
             Statutory Debit Note Register under Government of Nepal VAT Act 2052, Rule 23(1)(g) (अनुसूची - ७)
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Fiscal Year Scope Selector */}
+          {activeFiscalYearId && (
+            <Select
+              value={fiscalScope}
+              onValueChange={(val) => setFiscalScope(val as "active" | "all")}
+            >
+              <SelectTrigger className="w-[180px] h-9 text-xs">
+                <SelectValue placeholder="Fiscal Year Scope" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="active" className="text-xs">
+                  {fiscalSelection?.fiscalYearName || "Active Fiscal Year"}
+                </SelectItem>
+                <SelectItem value="all" className="text-xs">
+                  All Fiscal Years
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
           {/* Month Selector */}
           <Select
             value={String(selectedMonth)}
             onValueChange={(val) => setSelectedMonth(Number(val))}
           >
-            <SelectTrigger className="w-[200px] h-9 text-xs">
+            <SelectTrigger className="w-[210px] h-9 text-xs">
               <Calendar className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
               <SelectValue placeholder="Select Month" />
             </SelectTrigger>
@@ -162,9 +236,46 @@ export default function PurchaseReturnAnnex7Page() {
             </SelectContent>
           </Select>
 
+          <Button variant="outline" size="sm" asChild className="h-9 gap-1.5 text-xs">
+            <Link href="/purchase-returns">
+              <RotateCcw className="h-3.5 w-3.5" />
+              Manage Returns
+            </Link>
+          </Button>
+
           <Button variant="outline" size="sm" onClick={handleExportCsv} className="h-9 gap-1.5 text-xs">
             <FileSpreadsheet className="h-3.5 w-3.5" />
-            Export CSV
+            CSV
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => handleDownloadBinary("excel")}
+            disabled={exportingType !== null || !activeBranchId}
+            className="h-9 gap-1.5 text-xs"
+          >
+            {exportingType === "excel" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            Excel
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => handleDownloadBinary("pdf")}
+            disabled={exportingType !== null || !activeBranchId}
+            className="h-9 gap-1.5 text-xs"
+          >
+            {exportingType === "pdf" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileText className="h-3.5 w-3.5" />
+            )}
+            PDF
           </Button>
 
           <Button variant="outline" size="sm" onClick={handlePrint} className="h-9 gap-1.5 text-xs">
@@ -173,6 +284,33 @@ export default function PurchaseReturnAnnex7Page() {
           </Button>
         </div>
       </div>
+
+      {/* Missing Branch Warning */}
+      {!activeBranchId && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200 print:hidden">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+          <div>
+            <p className="font-semibold">Select a specific branch to view Annex 7 Debit Note Register</p>
+            <p className="text-[11px] opacity-90 mt-0.5">
+              Statutory VAT registers are strictly branch-isolated. Choose a branch in the header bar to generate this report.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Error State Banner */}
+      {isError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3.5 text-xs print:hidden">
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>Failed to load Annex 7 Debit Note Register: {getApiErrorMessage(error)}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()} className="h-7 gap-1 text-xs">
+            <RefreshCw className="h-3 w-3" />
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Official IRD Statutory Header (Shown in Print & Screen) */}
       <div className="rounded-lg border bg-card p-4 text-center space-y-1 shadow-sm">
@@ -246,7 +384,12 @@ export default function PurchaseReturnAnnex7Page() {
 
       {/* Statutory Register Table */}
       <div className="rounded-lg border bg-card shadow-sm overflow-hidden">
-        {isLoading ? (
+        {!activeBranchId ? (
+          <div className="text-center py-14 text-xs text-muted-foreground space-y-1">
+            <p className="font-semibold text-foreground text-sm">Branch Selection Required</p>
+            <p>Choose a branch from the header bar above to view Annex 7 Debit Note entries.</p>
+          </div>
+        ) : isLoading || isFetching ? (
           <div className="flex flex-col items-center justify-center py-16 text-muted-foreground text-xs gap-2">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
             <span>Loading statutory Annex 7 Debit Note Register...</span>
@@ -278,7 +421,7 @@ export default function PurchaseReturnAnnex7Page() {
               </TableHeader>
               <TableBody>
                 {data.entries.map((row, idx) => (
-                  <TableRow key={row.id ?? idx} className="hover:bg-muted/30">
+                  <TableRow key={`${row.id ?? "row"}-${idx}`} className="hover:bg-muted/30">
                     <TableCell className="text-center font-mono text-muted-foreground">
                       {idx + 1}
                     </TableCell>
@@ -349,4 +492,3 @@ export default function PurchaseReturnAnnex7Page() {
     </div>
   );
 }
-

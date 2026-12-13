@@ -87,6 +87,7 @@ public class ErpMonolithApplication {
                             "X-Correlation-Id",
                             "X-Request-Id",
                             "X-Company-Id",
+                            "X-Branch-Id",
                             "X-Fiscal-Year-Id"
                     )
                     .allowCredentials(true)
@@ -112,6 +113,7 @@ public class ErpMonolithApplication {
                     "X-Correlation-Id",
                     "X-Request-Id",
                     "X-Company-Id",
+                    "X-Branch-Id",
                     "X-Fiscal-Year-Id"
             ));
             configuration.setAllowCredentials(true);

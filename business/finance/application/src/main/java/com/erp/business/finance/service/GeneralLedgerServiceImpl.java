@@ -11,6 +11,7 @@ import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherLineRepository;
 import com.erp.business.finance.shared.security.FinancePermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,13 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
     private final AccountRepository accountRepository;
     private final JournalVoucherLineRepository voucherLineRepository;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     private static final int MONEY_SCALE = 4;
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
@@ -48,6 +56,14 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
 
         Account account = accountRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account " + accountId + " not found"));
+
+        if (branchScopeGuard != null) {
+            branchId = branchScopeGuard.resolveAuthorizedReadBranch(branchId, true);
+        }
+        if (branchId != null && account.getBranchId() != null && !branchId.equals(account.getBranchId())) {
+            throw new com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException(
+                    "Account " + accountId + " does not belong to branch " + branchId);
+        }
 
         boolean isDebitNormal = account.getRootType().isDebitNormal();
 
@@ -134,6 +150,10 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
     public SubledgerStatementResponse getSubledgerStatement(
             Long tenantId, Long companyId, SubledgerType subledgerType, Long subledgerId,
             Long accountId, Long branchId, LocalDate fromDate, LocalDate toDate) {
+
+        if (branchScopeGuard != null) {
+            branchId = branchScopeGuard.resolveAuthorizedReadBranch(branchId, true);
+        }
 
         if (tenantId == null || companyId == null) {
             throw new ValidationException("Tenant and company scope are required");

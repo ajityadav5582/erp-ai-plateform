@@ -22,6 +22,7 @@ public record WarehouseResponse(
         String phone,
         Boolean isActive,
         Boolean isDefault,
+        Boolean allowNegativeStock,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         String createdBy,

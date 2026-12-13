@@ -107,6 +107,7 @@ export const api = createApi({
   tagTypes: [
     "Auth",
     "User",
+    "UserBranch",
     "Company",
     "CompanyFiscalYear",
     "Role",
@@ -163,6 +164,10 @@ export const api = createApi({
     "StockTransfer",
     "StockMovement",
     "StockBalance",
+    "BankReconciliation",
+    "PosRestaurant",
+    "IrdConfig",
+    "PosCompanyConfig",
   ],
   endpoints: () => ({}),
 });

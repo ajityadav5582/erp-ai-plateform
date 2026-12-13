@@ -46,6 +46,11 @@ public class PosMenuController {
         List<MenuItem> items = new ArrayList<>();
 
         items.add(new MenuItem(
+                "Analytics Dashboard", "/pos", "dashboard",
+                PosScanPermissions.POS_SCAN,
+                "POS sales trends, peak hours, business-type breakdowns, and alerts"));
+
+        items.add(new MenuItem(
                 "Terminal", "/pos/terminal", "scan",
                 PosScanPermissions.POS_SCAN,
                 "Ring up sales: scan items, take payment, print receipts"));

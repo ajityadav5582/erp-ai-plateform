@@ -26,6 +26,7 @@ public final class RequestContextForwarder {
         copy(request, headers, "Authorization");
         copy(request, headers, "X-Company-Id");
         copy(request, headers, "X-Fiscal-Year-Id");
+        copy(request, headers, "X-Branch-Id");
         return headers;
     }
 

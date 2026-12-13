@@ -26,13 +26,51 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long> 
 
     Page<SalesReturn> findByTenantIdAndCompanyId(Long tenantId, Long companyId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesReturn> findByTenantIdAndCompanyIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     Page<SalesReturn> findByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId,
                                                            ReturnStatus status, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.status = :status AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesReturn> findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("status") ReturnStatus status,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     Page<SalesReturn> findByTenantIdAndCompanyIdAndInvoiceId(Long tenantId, Long companyId,
                                                               Long invoiceId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.invoiceId = :invoiceId AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesReturn> findByTenantIdAndCompanyIdAndInvoiceIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("invoiceId") Long invoiceId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     List<SalesReturn> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId, Long customerId);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.customerId = :customerId AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    java.util.List<SalesReturn> findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("customerId") Long customerId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId);
 
     boolean existsByTenantIdAndCompanyIdAndCreditNoteNumber(Long tenantId, Long companyId, String creditNoteNumber);
 
@@ -42,6 +80,17 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long> 
                                      @Param("companyId") Long companyId,
                                      @Param("term") String term,
                                      Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND LOWER(r.creditNoteNumber) LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesReturn> searchByNumberAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("term") String term,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * Sums posted credit notes in a period for the sales register / VAT return.
@@ -55,6 +104,18 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long> 
                          @Param("status") ReturnStatus status,
                          @Param("from") java.time.LocalDate from,
                          @Param("to") java.time.LocalDate to);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT COALESCE(SUM(r.subtotalAmount), 0), COALESCE(SUM(r.vatAmount), 0), COUNT(r) "
+            + "FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.status = :status AND r.returnDate BETWEEN :from AND :to "
+            + "AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    Object[] sumRegisterByBranchOrNull(@Param("tenantId") Long tenantId,
+                                     @Param("companyId") Long companyId,
+                                     @Param("status") ReturnStatus status,
+                                     @Param("from") java.time.LocalDate from,
+                                     @Param("to") java.time.LocalDate to,
+                                     @Param("branchId") Long branchId);
 
     java.util.List<SalesReturn> findByTenantIdAndCompanyIdAndCbmsSyncedFalse(Long tenantId, Long companyId);
 

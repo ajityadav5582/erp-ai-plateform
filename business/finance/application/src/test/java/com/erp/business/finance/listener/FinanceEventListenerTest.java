@@ -643,5 +643,35 @@ class FinanceEventListenerTest {
                 .findFirst().orElseThrow();
         assertEquals(145L, creditLine.getAccount().getId(), "Credit must be In-Transit 1045");
     }
+
+    @Test
+    @DisplayName("onPurchaseInvoicePosted propagates explicit fiscalYearId from event into auto-posted JournalVoucher")
+    void onPurchaseInvoicePosted_propagatesExplicitFiscalYearId() {
+        Company nonVatCompany = mock(Company.class);
+        when(nonVatCompany.isVatRegistered()).thenReturn(false);
+        when(companyRepository.findByTenantIdAndId(tenantId, companyId)).thenReturn(Optional.of(nonVatCompany));
+
+        when(configRepository.findByTenantIdAndCompanyId(tenantId, companyId)).thenReturn(Optional.of(config));
+        when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
+                .thenReturn("PIV-2082-000009");
+
+        PurchaseInvoicePostedEvent event = new PurchaseInvoicePostedEvent(
+                tenantId, companyId, 10L, 6L, 57L, "PINV-00057",
+                LocalDate.of(2025, 8, 25), 301L, "SUP-301", "Meat & Grocery Supplier", "601112233",
+                new BigDecimal("10000.00"), new BigDecimal("10000.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, new BigDecimal("10000.00"), new BigDecimal("10000.00"),
+                "STANDARD", Instant.now(), "user-1", List.of()
+        );
+
+        listener.onPurchaseInvoicePosted(event);
+
+        ArgumentCaptor<JournalVoucher> captor = ArgumentCaptor.forClass(JournalVoucher.class);
+        verify(voucherRepository).save(captor.capture());
+
+        JournalVoucher saved = captor.getValue();
+        assertNotNull(saved);
+        assertEquals(6L, saved.getFiscalYearId());
+        assertEquals(10L, saved.getBranchId());
+    }
 }
 

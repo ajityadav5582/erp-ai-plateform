@@ -1,9 +1,12 @@
 package com.erp.business.reports.aging;
 
+import com.erp.business.reports.shared.ReportBranchSupport;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.security.annotation.RequiresModule;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,26 +30,37 @@ public class AgedReportController {
     private final AgedReportService agedReportService;
     private final BusinessContextAccessor context;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @GetMapping("/receivables")
     @RequiresPermission("REPORT_VIEW")
     public ResponseEntity<AgedReceivablesResponse> getAgedReceivables(
             @RequestParam(required = false) Long companyId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
+            @RequestParam(required = false) Long branchId
     ) {
-        Long effectiveCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Long effectiveCompanyId = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
         return ResponseEntity.ok(agedReportService.generateAgedReceivables(
-                context.getTenantId(), effectiveCompanyId, asOfDate));
+                context.getTenantId(), effectiveCompanyId, asOfDate, resolvedBranchId));
     }
 
     @GetMapping("/payables")
     @RequiresPermission("REPORT_VIEW")
     public ResponseEntity<AgedPayablesResponse> getAgedPayables(
             @RequestParam(required = false) Long companyId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
+            @RequestParam(required = false) Long branchId
     ) {
-        Long effectiveCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Long effectiveCompanyId = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
         return ResponseEntity.ok(agedReportService.generateAgedPayables(
-                context.getTenantId(), effectiveCompanyId, asOfDate));
+                context.getTenantId(), effectiveCompanyId, asOfDate, resolvedBranchId));
     }
 }
 

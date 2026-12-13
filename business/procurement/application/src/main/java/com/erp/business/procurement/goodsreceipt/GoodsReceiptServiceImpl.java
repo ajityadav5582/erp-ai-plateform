@@ -19,11 +19,17 @@ import com.erp.business.procurement.purchaseorder.domain.PurchaseOrderLineStatus
 import com.erp.business.procurement.purchaseorder.infrastructure.persistence.PurchaseOrderRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.business.inventory.InventoryRequestContext;
 import com.erp.platform.common.context.RequestContext;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.common.tenancy.TenantContext;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
@@ -88,6 +94,14 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     private final StockMovementService stockMovementService;
     private final GoodsReceiptLandedCostRepository landedCostRepository;
     private final ApplicationEventPublisher events;
+    private final BusinessContextAccessor context;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
 
     @Override
     @Transactional
@@ -104,6 +118,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Purchase order " + request.purchaseOrderId() + " was not found"));
 
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && order.getBranchId() != null
+                && !selectedBranch.equals(order.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase order " + request.purchaseOrderId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && order.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(order.getBranchId());
+        }
+
         List<Arrival> arriving = resolveArrivals(order, request);
 
         // Validate UOM codes on all arriving lines before creating the receipt
@@ -119,6 +143,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         // would post stock nobody can count.
         validateWarehouse(tenantId, companyId, warehouse.id());
 
+        Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, receiptDate);
+
         GoodsReceipt receipt = GoodsReceipt.post(
                 allocateNumber(tenantId, companyId, receiptDate),
                 receiptDate,
@@ -130,6 +156,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 request.notes(),
                 actor);
         receipt.assignScope(tenantId, companyId);
+        receipt.assignFiscalYear(activeFiscalYearId);
 
         // The receipt line is built from the order line's outstanding quantity, and that
         // exact figure is what the order is then asked to record, so the note and the
@@ -182,12 +209,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         if (event.companyId() != null) {
             RequestContext.setCompanyId(String.valueOf(event.companyId()));
         }
+        if (BranchContext.getBranchId() == null && event.batch() != null && event.batch().sourceBranchId() != null) {
+            BranchContext.setBranchId(event.batch().sourceBranchId());
+        }
         try {
             postStockAndUpdateStatus(event.tenantId(), event.companyId(), event.receiptId(), event.batch());
         } finally {
             InventoryRequestContext.clear();
             TenantContext.clear();
             RequestContext.clear();
+            BranchContext.clear();
         }
     }
 
@@ -204,6 +235,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             copyIfPresent(request, headers, "Authorization");
             copyIfPresent(request, headers, "X-Company-Id");
             copyIfPresent(request, headers, "X-Fiscal-Year-Id");
+            copyIfPresent(request, headers, "X-Branch-Id");
         }
         return headers;
     }
@@ -229,6 +261,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .findByIdForUpdate(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Goods receipt " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Goods receipt " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
 
         // Refused before anything is written: an invoice has already been raised
         // against these goods, so unwinding the receipt would orphan a payable
@@ -276,10 +318,22 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     @Transactional(readOnly = true)
     @RequiresPermission(ProcurementPermissions.GOODS_RECEIPT_VIEW)
     public GoodsReceiptResponse getById(Long tenantId, Long companyId, Long id) {
-        return toResponse(receiptRepository
+        GoodsReceipt receipt = receiptRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Goods receipt " + id + " was not found")));
+                        "Goods receipt " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Goods receipt " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
+
+        return toResponse(receipt);
     }
 
     @Override
@@ -287,6 +341,21 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     @RequiresPermission(ProcurementPermissions.GOODS_RECEIPT_VIEW)
     public Page<GoodsReceiptResponse> findByOrder(Long tenantId, Long companyId, Long orderId,
                                                  Pageable pageable) {
+        PurchaseOrder order = orderRepository
+                .findByTenantIdAndCompanyIdAndId(tenantId, companyId, orderId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Purchase order " + orderId + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && order.getBranchId() != null
+                && !selectedBranch.equals(order.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase order " + orderId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && order.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(order.getBranchId());
+        }
+
         return receiptRepository.findByOrder(tenantId, companyId, orderId, pageable)
                 .map(this::toResponse);
     }
@@ -295,7 +364,13 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
     @Transactional(readOnly = true)
     @RequiresPermission(ProcurementPermissions.GOODS_RECEIPT_VIEW)
     public Page<GoodsReceiptResponse> findAll(Long tenantId, Long companyId, Pageable pageable) {
-        return receiptRepository.findInScope(tenantId, companyId, pageable).map(this::toResponse);
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch == null) {
+            return receiptRepository.findInScope(tenantId, companyId, pageable)
+                    .map(this::toResponse);
+        }
+        return receiptRepository.findInScopeByBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                .map(this::toResponse);
     }
 
     /**
@@ -621,7 +696,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 movementDate,
                 receipt.getPostedBy(),
                 notes,
-                lines);
+                lines,
+                receipt.getBranchId());
     }
 
     /**
@@ -672,6 +748,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Goods receipt " + id + " was not found"));
 
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Goods receipt " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
+
         if (receipt.getStockPostStatus() == StockPostStatus.POSTED) {
             return toResponse(receipt);
         }
@@ -682,7 +768,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                                 + " against PO " + receipt.getPoNumber()));
 
         return toResponse(receiptRepository
-                .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+                .findWithLinesByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElse(receipt));
     }
 
@@ -693,6 +779,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         GoodsReceipt receipt = receiptRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, goodsReceiptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Goods receipt " + goodsReceiptId + " not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Goods receipt " + goodsReceiptId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
 
         if (receipt.getStatus() == GoodsReceiptStatus.CANCELLED) {
             throw new IllegalStateException("Cannot allocate landed costs to a CANCELLED goods receipt");
@@ -788,6 +884,17 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         GoodsReceipt receipt = receiptRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, goodsReceiptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Goods receipt " + goodsReceiptId + " not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Goods receipt " + goodsReceiptId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
+
         List<GoodsReceiptLandedCost> costs = landedCostRepository
                 .findByTenantIdAndCompanyIdAndGoodsReceiptId(tenantId, companyId, goodsReceiptId);
         BigDecimal totalExtra = costs.stream()
@@ -824,5 +931,24 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             return "Unknown error";
         }
         return message.length() > 500 ? message.substring(0, 500) : message;
+    }
+
+    private Long resolveReadBranch() {
+        if (branchScopeGuard != null) {
+            return branchScopeGuard.resolveAuthorizedReadBranch(null, true);
+        }
+        return requireReadBranch();
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when none is
+     * selected so an unscoped request can never list other branches' receipts.
+     */
+    private Long requireReadBranch() {
+        Long branchId = BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
     }
 }

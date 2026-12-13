@@ -65,6 +65,8 @@ const ROUTE_PERMISSION_MAP: RouteRule[] = [
   { prefix: "/administrations/departments", permission: "DEPARTMENT_VIEW" },
   { prefix: "/permissions", permission: "PERMISSION_VIEW" },
   { prefix: "/administrations/permissions", permission: "PERMISSION_VIEW" },
+  { prefix: "/administrations/company-settings", permission: "COMPANY_UPDATE" },
+  { prefix: "/administrations/ird-sync-monitor", permission: "COMPANY_VIEW" },
   { prefix: "/companies", permission: "COMPANY_VIEW" },
 ];
 

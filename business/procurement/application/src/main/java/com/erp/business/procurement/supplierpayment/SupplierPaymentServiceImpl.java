@@ -10,6 +10,7 @@ import com.erp.business.procurement.purchasereturn.infrastructure.persistence.Pu
 import com.erp.business.procurement.shared.domain.DocumentSequence;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPayment;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPaymentAllocation;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPaymentStatus;
@@ -23,6 +24,11 @@ import com.erp.business.procurement.supplierpayment.dto.SupplierStatementLineRes
 import com.erp.business.procurement.supplierpayment.dto.SupplierStatementResponse;
 import com.erp.business.procurement.supplierpayment.infrastructure.persistence.SupplierPaymentRepository;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
@@ -75,6 +81,14 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
     private final ProcurementDocumentSequenceRepository sequenceRepository;
     private final SupplierService supplierService;
     private final ApplicationEventPublisher events;
+    private final BusinessContextAccessor context;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
 
     @Autowired
     public SupplierPaymentServiceImpl(SupplierPaymentRepository paymentRepository,
@@ -82,21 +96,24 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                                       PurchaseReturnRepository purchaseReturnRepository,
                                       ProcurementDocumentSequenceRepository sequenceRepository,
                                       SupplierService supplierService,
-                                      ApplicationEventPublisher events) {
+                                      ApplicationEventPublisher events,
+                                      BusinessContextAccessor context) {
         this.paymentRepository = paymentRepository;
         this.invoiceRepository = invoiceRepository;
         this.purchaseReturnRepository = purchaseReturnRepository;
         this.sequenceRepository = sequenceRepository;
         this.supplierService = supplierService;
         this.events = events;
+        this.context = java.util.Objects.requireNonNull(context, "BusinessContextAccessor is required");
     }
 
     public SupplierPaymentServiceImpl(SupplierPaymentRepository paymentRepository,
                                       PurchaseInvoiceRepository invoiceRepository,
                                       PurchaseReturnRepository purchaseReturnRepository,
                                       ProcurementDocumentSequenceRepository sequenceRepository,
-                                      SupplierService supplierService) {
-        this(paymentRepository, invoiceRepository, purchaseReturnRepository, sequenceRepository, supplierService, null);
+                                      SupplierService supplierService,
+                                      BusinessContextAccessor context) {
+        this(paymentRepository, invoiceRepository, purchaseReturnRepository, sequenceRepository, supplierService, null, context);
     }
 
     @Override
@@ -139,6 +156,13 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
         String paymentNumber = allocateNumber(tenantId, companyId, paymentDate);
 
+        // An advance is branch-scoped: require a writable branch and stamp it so the
+        // advance is only visible/allocatable within the branch that paid it.
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.requireWritableBranch()
+                : BranchReadScope.resolveReadBranchId();
+
+        Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, paymentDate);
         SupplierPayment payment = SupplierPayment.postMultiInvoice(
                 paymentNumber,
                 paymentDate,
@@ -151,8 +175,8 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 supplier.getCode(),
                 supplier.getName(),
                 "NPR",
-                null,
-                null,
+                branchId,
+                fiscalYearId,
                 request.notes() != null && !request.notes().isBlank()
                         ? request.notes().trim()
                         : "Supplier advance payment",
@@ -174,6 +198,16 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Purchase invoice " + request.purchaseInvoiceId() + " was not found"));
 
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && invoice.getBranchId() != null
+                && !selectedBranch.equals(invoice.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase invoice " + request.purchaseInvoiceId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && invoice.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+        }
+
         try {
             invoice.recordPayment(request.amount());
         } catch (IllegalStateException | IllegalArgumentException ex) {
@@ -193,6 +227,8 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 request.notes(),
                 actor);
         payment.assignScope(tenantId, companyId);
+        Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, paymentDate);
+        payment.assignFiscalYear(activeFiscalYearId);
 
         invoiceRepository.saveAndFlush(invoice);
         SupplierPayment saved = paymentRepository.saveAndFlush(payment);
@@ -237,6 +273,18 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
             }
         }
 
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        for (PurchaseInvoice inv : lockedInvoices) {
+            if (selectedBranch != null && inv.getBranchId() != null
+                    && !selectedBranch.equals(inv.getBranchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Purchase invoice " + inv.getId() + " does not belong to branch " + selectedBranch);
+            }
+            if (branchScopeGuard != null && inv.getBranchId() != null) {
+                branchScopeGuard.assertBranchAccess(inv.getBranchId());
+            }
+        }
+
         // 3. Validate supplier consistency
         PurchaseInvoice firstInvoice = lockedInvoices.get(0);
         Long supplierId = request.supplierId() != null ? request.supplierId() : firstInvoice.getSupplierId();
@@ -244,7 +292,8 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         String supplierName = firstInvoice.getSupplierName();
         String currency = firstInvoice.getCurrency();
         Long branchId = firstInvoice.getBranchId();
-        Long fiscalYearId = firstInvoice.getFiscalYearId();
+        LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
+        Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, paymentDate);
 
         for (PurchaseInvoice inv : lockedInvoices) {
             if (!supplierId.equals(inv.getSupplierId())) {
@@ -286,8 +335,6 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
 
         BigDecimal unallocatedAmount = request.amount().subtract(totalAllocated)
                 .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-
-        LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
 
         SupplierPayment payment = SupplierPayment.postMultiInvoice(
                 allocateNumber(tenantId, companyId, paymentDate),
@@ -332,16 +379,33 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
     @Transactional(readOnly = true)
     @RequiresPermission(ProcurementPermissions.SUPPLIER_PAYMENT_VIEW)
     public SupplierPaymentResponse getById(Long tenantId, Long companyId, Long id) {
-        return toResponse(paymentRepository
+        SupplierPayment payment = paymentRepository
                 .findWithAllocationsById(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Supplier payment " + id + " was not found")));
+                        "Supplier payment " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && payment.getBranchId() != null
+                && !selectedBranch.equals(payment.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Supplier payment " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && payment.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(payment.getBranchId());
+        }
+
+        return toResponse(payment);
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(ProcurementPermissions.SUPPLIER_PAYMENT_VIEW)
     public Page<SupplierPaymentResponse> findAll(Long tenantId, Long companyId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return paymentRepository.findInScopeByBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                    .map(this::toResponse);
+        }
         return paymentRepository.findInScope(tenantId, companyId, pageable).map(this::toResponse);
     }
 
@@ -350,6 +414,26 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
     @RequiresPermission(ProcurementPermissions.SUPPLIER_PAYMENT_VIEW)
     public Page<SupplierPaymentResponse> findByInvoice(Long tenantId, Long companyId, Long invoiceId,
                                                       Pageable pageable) {
+        PurchaseInvoice invoice = invoiceRepository
+                .findByTenantIdAndCompanyIdAndId(tenantId, companyId, invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Purchase invoice " + invoiceId + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && invoice.getBranchId() != null
+                && !selectedBranch.equals(invoice.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase invoice " + invoiceId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && invoice.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+        }
+
+        Long selectedBranch2 = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch2 != null) {
+            return paymentRepository.findByInvoiceAndBranchOrNull(tenantId, companyId, invoiceId, selectedBranch2, pageable)
+                    .map(this::toResponse);
+        }
         return paymentRepository.findByInvoice(tenantId, companyId, invoiceId, pageable)
                 .map(this::toResponse);
     }
@@ -361,7 +445,8 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         if (tenantId == null || companyId == null || supplierId == null) {
             return Collections.emptyList();
         }
-        return paymentRepository.findAvailableAdvances(tenantId, companyId, supplierId)
+        Long selectedBranch = requireReadBranch();
+        return paymentRepository.findAvailableAdvancesByBranchOrNull(tenantId, companyId, supplierId, selectedBranch)
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -398,6 +483,26 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 .findByIdForUpdate(tenantId, companyId, request.purchaseInvoiceId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Purchase invoice " + request.purchaseInvoiceId() + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null) {
+            if (payment.getBranchId() != null && !selectedBranch.equals(payment.getBranchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Advance payment " + payment.getId() + " does not belong to branch " + selectedBranch);
+            }
+            if (invoice.getBranchId() != null && !selectedBranch.equals(invoice.getBranchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Purchase invoice " + request.purchaseInvoiceId() + " does not belong to branch " + selectedBranch);
+            }
+        }
+        if (branchScopeGuard != null) {
+            if (payment.getBranchId() != null) {
+                branchScopeGuard.assertBranchAccess(payment.getBranchId());
+            }
+            if (invoice.getBranchId() != null) {
+                branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+            }
+        }
 
         if (!payment.getSupplierId().equals(invoice.getSupplierId())) {
             throw new ValidationException(String.format(
@@ -530,16 +635,28 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
             throw new ValidationException("Supplier ID is required");
         }
 
-        List<PurchaseInvoice> unpaidInvoices = invoiceRepository.findOutstandingBySupplier(
-                tenantId, companyId, supplierId, Pageable.unpaged()).getContent();
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        List<PurchaseInvoice> unpaidInvoices;
+        if (selectedBranch != null) {
+            unpaidInvoices = invoiceRepository.findOutstandingBySupplierAndBranchOrNull(
+                    tenantId, companyId, supplierId, selectedBranch, Pageable.unpaged()).getContent();
+        } else {
+            unpaidInvoices = invoiceRepository.findOutstandingBySupplier(
+                    tenantId, companyId, supplierId, Pageable.unpaged()).getContent();
+        }
 
         BigDecimal totalOutstandingPayable = unpaidInvoices.stream()
                 .map(PurchaseInvoice::getBalanceAmount)
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        List<SupplierPayment> advances = paymentRepository.findAvailableAdvances(
-                tenantId, companyId, supplierId);
+        List<SupplierPayment> advances;
+        if (selectedBranch != null) {
+            advances = paymentRepository.findAvailableAdvancesByBranchOrNull(
+                    tenantId, companyId, supplierId, selectedBranch);
+        } else {
+            advances = paymentRepository.findAvailableAdvances(tenantId, companyId, supplierId);
+        }
 
         BigDecimal totalAvailableAdvance = advances.stream()
                 .map(SupplierPayment::getUnallocatedAmount)
@@ -582,6 +699,19 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 tenantId, companyId, supplierId);
         List<PurchaseReturn> returns = purchaseReturnRepository.findByTenantIdAndCompanyIdAndSupplierId(
                 tenantId, companyId, supplierId);
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null) {
+            invoices = invoices.stream()
+                    .filter(inv -> inv.getBranchId() == null || selectedBranch.equals(inv.getBranchId()))
+                    .toList();
+            payments = payments.stream()
+                    .filter(pay -> pay.getBranchId() == null || selectedBranch.equals(pay.getBranchId()))
+                    .toList();
+            returns = returns.stream()
+                    .filter(ret -> ret.getBranchId() == null || selectedBranch.equals(ret.getBranchId()))
+                    .toList();
+        }
 
         // 2. Build flat list of all entries with date for sorting
         record RawEntry(LocalDate date, String type, Long id, String docNo, String refNo, String desc,
@@ -714,6 +844,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                     saved.getTenantId(),
                     saved.getCompanyId(),
                     saved.getBranchId(),
+                    saved.getFiscalYearId(),
                     saved.getId(),
                     saved.getPaymentNumber(),
                     saved.getSupplierId(),
@@ -731,5 +862,28 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         } catch (Exception ex) {
             log.error("Failed to publish SupplierPaymentPostedEvent for payment: {}", saved.getPaymentNumber(), ex);
         }
+    }
+
+    /**
+     * Resolves an authorized branch for read/list queries, failing closed when none
+     * is selected for non-admin callers so unscoped requests cannot leak other branches.
+     */
+    private Long resolveReadBranch() {
+        if (branchScopeGuard != null) {
+            return branchScopeGuard.resolveAuthorizedReadBranch(null, true);
+        }
+        return requireReadBranch();
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when none is
+     * selected so an unscoped request can never list other branches' advances.
+     */
+    private Long requireReadBranch() {
+        Long branchId = BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
     }
 }

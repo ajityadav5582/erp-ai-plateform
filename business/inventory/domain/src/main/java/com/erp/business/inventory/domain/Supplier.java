@@ -1,6 +1,6 @@
 package com.erp.business.inventory.domain;
 
-import com.erp.business.inventory.shared.domain.TenantScopedEntity;
+import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;

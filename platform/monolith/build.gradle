@@ -53,6 +53,7 @@ dependencies {
     implementation project(':business:sales:domain')
     implementation project(':business:sales:application')
 
+    implementation project(':business:pos:interfaces')
     implementation project(':business:pos:domain')
     implementation project(':business:pos:application')
 
@@ -87,7 +88,11 @@ dependencies {
     // Testing
     testImplementation project(':libraries:common-testing')
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security'
+    testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.springframework.modulith:spring-modulith-starter-test'
+    testImplementation 'org.testcontainers:postgresql'
+    testImplementation 'org.testcontainers:junit-jupiter'
     testImplementation "com.h2database:h2:${h2Version}"
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

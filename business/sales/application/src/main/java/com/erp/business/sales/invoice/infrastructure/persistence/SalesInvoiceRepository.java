@@ -34,23 +34,75 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
 
     Page<SalesInvoice> findByTenantIdAndCompanyId(Long tenantId, Long companyId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesInvoice> findByTenantIdAndCompanyIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     Page<SalesInvoice> findByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId,
                                                             SalesInvoiceStatus status, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND i.status = :status AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesInvoice> findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("status") SalesInvoiceStatus status,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     Page<SalesInvoice> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId,
                                                                 Long customerId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND i.customerId = :customerId AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesInvoice> findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("customerId") Long customerId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     List<SalesInvoice> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId, Long customerId);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND i.customerId = :customerId AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    java.util.List<SalesInvoice> findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("customerId") Long customerId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId);
 
     /** Invoices still owing money, for the receivables ageing / collection view. */
     List<SalesInvoice> findByTenantIdAndCompanyIdAndStatusInAndBalanceAmountGreaterThanOrderByIdDesc(
             Long tenantId, Long companyId, List<SalesInvoiceStatus> statuses,
             java.math.BigDecimal balanceThreshold);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND i.status IN :statuses AND i.balanceAmount > :balanceThreshold "
+            + "AND (i.branchId IS NULL OR i.branchId = :branchId) ORDER BY i.id DESC")
+    List<SalesInvoice> findByTenantIdAndCompanyIdAndStatusInAndBalanceAmountGreaterThanAndBranchOrNullOrderByIdDesc(
+            Long tenantId, Long companyId, List<SalesInvoiceStatus> statuses,
+            java.math.BigDecimal balanceThreshold, Long branchId);
+
     boolean existsByTenantIdAndCompanyIdAndInvoiceNumber(Long tenantId, Long companyId, String invoiceNumber);
 
     @Query("SELECT DISTINCT i.salesOrderId FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId AND i.status != 'CANCELLED'")
     List<Long> findInvoicedSalesOrderIds(@Param("tenantId") Long tenantId, @Param("companyId") Long companyId);
+
+    @Query("SELECT DISTINCT i.salesOrderId FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND i.status != 'CANCELLED' AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    List<Long> findInvoicedSalesOrderIdsByBranch(@Param("tenantId") Long tenantId,
+                                                 @Param("companyId") Long companyId,
+                                                 @Param("branchId") Long branchId);
 
     @Query("SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
             + "AND LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :term, '%'))")
@@ -58,6 +110,17 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
                                       @Param("companyId") Long companyId,
                                       @Param("term") String term,
                                       Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesInvoice> searchByNumberAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("term") String term,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * Sums the VAT register breakdown for issued invoices in a period, for the
@@ -72,6 +135,19 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
                          @Param("statuses") List<SalesInvoiceStatus> statuses,
                          @Param("from") java.time.LocalDate from,
                          @Param("to") java.time.LocalDate to);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT COALESCE(SUM(i.taxableAmount), 0), COALESCE(SUM(i.exemptAmount), 0), "
+            + "COALESCE(SUM(i.zeroRatedAmount), 0), COALESCE(SUM(i.vatAmount), 0), COUNT(i) "
+            + "FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND i.status IN :statuses AND i.invoiceDate BETWEEN :from AND :to "
+            + "AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    Object[] sumRegisterByBranchOrNull(@Param("tenantId") Long tenantId,
+                                     @Param("companyId") Long companyId,
+                                     @Param("statuses") List<SalesInvoiceStatus> statuses,
+                                     @Param("from") java.time.LocalDate from,
+                                     @Param("to") java.time.LocalDate to,
+                                     @Param("branchId") Long branchId);
 
     List<SalesInvoice> findByTenantIdAndCompanyIdAndCbmsSyncedFalse(Long tenantId, Long companyId);
 

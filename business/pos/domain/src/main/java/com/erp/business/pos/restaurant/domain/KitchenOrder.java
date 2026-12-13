@@ -1,5 +1,7 @@
 package com.erp.business.pos.restaurant.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,7 +40,13 @@ import java.time.Instant;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class KitchenOrder extends TenantScopedEntity<Long> {
+public class KitchenOrder extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 
@@ -46,6 +54,9 @@ public class KitchenOrder extends TenantScopedEntity<Long> {
 
     @Column(name = "table_id")
     private Long tableId;
+
+    @Column(name = "branch_id")
+    private Long branchId;
 
     @Column(name = "session_id")
     private Long sessionId;
@@ -114,6 +125,12 @@ public class KitchenOrder extends TenantScopedEntity<Long> {
         this.posTransactionId = posTransactionId;
         if (this.status != Status.CANCELLED) {
             this.status = Status.SERVED;
+        }
+    }
+
+    public void assignBranch(Long branchId) {
+        if (this.branchId == null) {
+            this.branchId = branchId;
         }
     }
 

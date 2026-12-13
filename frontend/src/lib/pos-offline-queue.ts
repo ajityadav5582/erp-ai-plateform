@@ -4,6 +4,8 @@ export interface OfflineTransactionRecord {
   id?: number;
   tempReceiptNumber: string;
   companyId: number;
+  /** Branch the sale was completed in; used to prevent cross-branch sync attribution. */
+  branchId?: number | null;
   payload: CheckoutRequest;
   receipt: PosReceipt;
   createdAt: string;
@@ -63,6 +65,7 @@ export function buildOfflineReceipt(params: {
   payload: CheckoutRequest;
   tempReceiptNumber: string;
   companyId: number;
+  branchId?: number | null;
   companyName?: string;
   cashierName?: string;
   registerCode?: string;
@@ -115,7 +118,7 @@ export function buildOfflineReceipt(params: {
     sessionId: params.payload.sessionId,
     registerId: 1,
     fiscalYearId: null,
-    branchId: null,
+    branchId: params.branchId ?? null,
     transactionDate: today,
     transactionDateNp: today,
     customerId: params.payload.customerId ?? null,

@@ -12,6 +12,12 @@ export interface PosCbmsSyncResult {
 export interface CbmsStatus {
   pendingTransactions: number;
   enabled: boolean;
+  companyWide?: boolean;
+}
+
+export interface GetCbmsStatusParams {
+  branchId?: number | null;
+  companyWide?: boolean;
 }
 
 /**
@@ -30,8 +36,19 @@ export const posCbmsApi = api.injectEndpoints({
     }),
 
     /** Pending outbox depth and whether CBMS is enabled. */
-    getCbmsStatus: build.query<CbmsStatus, void>({
-      query: () => ({ url: "/pos/cbms/status", method: "GET" }),
+    getCbmsStatus: build.query<CbmsStatus, GetCbmsStatusParams | void>({
+      query: (params) => ({
+        url: "/pos/cbms/status",
+        method: "GET",
+        params: params
+          ? {
+              ...(!params.companyWide && params.branchId != null
+                ? { branchId: params.branchId }
+                : {}),
+              ...(params.companyWide ? { companyWide: true } : {}),
+            }
+          : undefined,
+      }),
       providesTags: ["PosTransaction"],
     }),
   }),

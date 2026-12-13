@@ -12,9 +12,14 @@ import com.erp.business.pos.restaurant.infrastructure.persistence.KitchenOrderLi
 import com.erp.business.pos.restaurant.infrastructure.persistence.KitchenOrderRepository;
 import com.erp.business.pos.restaurant.infrastructure.persistence.PosTableRepository;
 import com.erp.business.pos.restaurant.infrastructure.persistence.TableSessionRepository;
+import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -32,6 +37,20 @@ public class PosTableServiceImpl implements PosTableService {
     private final KitchenOrderLineRepository lineRepository;
     private final ItemService itemService;
     private final CompanyRepository companyRepository;
+
+    private PosTransactionRepository transactionRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTransactionRepository(PosTransactionRepository transactionRepository) {
+        this.transactionRepository = transactionRepository;
+    }
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
 
     @Autowired(required = false)
     private com.erp.business.pos.poscompanyconfig.infrastructure.persistence.PosCompanyConfigRepository posCompanyConfigRepository;
@@ -72,17 +91,19 @@ public class PosTableServiceImpl implements PosTableService {
     @Override
     @Transactional
     public List<PosTable> listTables(Long tenantId, Long companyId, Long branchId) {
-        List<PosTable> tables = (branchId != null)
-                ? tableRepository.findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId)
-                : tableRepository.findByTenantIdAndCompanyId(tenantId, companyId);
+        Long effectiveBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(branchId, true)
+                : (branchId != null ? branchId : BranchReadScope.resolveReadBranchId());
+        List<PosTable> tables = tableRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, effectiveBranch);
         if (tables.isEmpty() && isRestaurant(tenantId, companyId)) {
-            seedDefaultTables(tenantId, companyId, branchId);
-            tables = (branchId != null)
-                    ? tableRepository.findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId)
-                    : tableRepository.findByTenantIdAndCompanyId(tenantId, companyId);
+            seedDefaultTables(tenantId, companyId, effectiveBranch);
+            tables = tableRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, effectiveBranch);
         }
         return tables;
     }
+
+    private static final java.util.Set<String> HOSPITALITY_BUSINESS_TYPES =
+            java.util.Set.of("RESTAURANT", "CAFE", "HOTEL");
 
     private boolean isRestaurant(Long tenantId, Long companyId) {
         if (companyRepository == null || tenantId == null || companyId == null) {
@@ -90,7 +111,8 @@ public class PosTableServiceImpl implements PosTableService {
         }
         try {
             return companyRepository.findByTenantIdAndId(tenantId, companyId)
-                    .map(c -> "RESTAURANT".equalsIgnoreCase(c.getBusinessType() != null ? c.getBusinessType().name() : ""))
+                    .map(c -> c.getBusinessType() != null
+                            && HOSPITALITY_BUSINESS_TYPES.contains(c.getBusinessType().name().toUpperCase(java.util.Locale.ROOT)))
                     .orElse(true);
         } catch (Exception ex) {
             return true;
@@ -180,6 +202,17 @@ public class PosTableServiceImpl implements PosTableService {
             throw new IllegalArgumentException("Table number already exists: " + trimmedNumber);
         }
 
+        if (request.branchId() != null) {
+            if (branchScopeGuard != null) {
+                branchScopeGuard.assertBranchAccess(request.branchId());
+            }
+            Long selectedBranch = BranchReadScope.resolveReadBranchId();
+            if (selectedBranch != null && !selectedBranch.equals(request.branchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Branch " + request.branchId() + " does not match selected branch " + selectedBranch);
+            }
+        }
+
         PosTable table = PosTable.builder()
                 .tableNumber(trimmedNumber)
                 .capacity(request.capacity())
@@ -196,6 +229,17 @@ public class PosTableServiceImpl implements PosTableService {
         PosTable table = findTableOrThrow(tenantId, companyId, tableId);
 
         Long effectiveBranchId = request.branchId() != null ? request.branchId() : table.getBranchId();
+
+        if (request.branchId() != null && !request.branchId().equals(table.getBranchId())) {
+            if (branchScopeGuard != null) {
+                branchScopeGuard.assertBranchAccess(request.branchId());
+            }
+            Long selectedBranch = BranchReadScope.resolveReadBranchId();
+            if (selectedBranch != null && !selectedBranch.equals(request.branchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Branch " + request.branchId() + " does not match selected branch " + selectedBranch);
+            }
+        }
 
         if (request.tableNumber() != null && !request.tableNumber().isBlank()) {
             String trimmedNumber = request.tableNumber().trim().toUpperCase();
@@ -553,6 +597,10 @@ public class PosTableServiceImpl implements PosTableService {
 
             for (KitchenOrder order : orders) {
                 order.linkTransaction(posTransactionId);
+                if (transactionRepository != null) {
+                    transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, posTransactionId)
+                            .ifPresent(tx -> order.assignBranch(tx.getBranchId()));
+                }
                 kitchenOrderRepository.save(order);
             }
 
@@ -580,12 +628,28 @@ public class PosTableServiceImpl implements PosTableService {
                         tenantId, companyId, tokenNumber.trim(), KitchenOrder.Status.CANCELLED);
         for (KitchenOrder order : orders) {
             order.linkTransaction(posTransactionId);
+            if (transactionRepository != null) {
+                transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, posTransactionId)
+                        .ifPresent(tx -> order.assignBranch(tx.getBranchId()));
+            }
             kitchenOrderRepository.save(order);
         }
     }
 
     private PosTable findTableOrThrow(Long tenantId, Long companyId, Long tableId) {
-        return tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, tableId)
+        PosTable table = tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, tableId)
                 .orElseThrow(() -> new IllegalArgumentException("Table not found with ID: " + tableId));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && table.getBranchId() != null
+                && !selectedBranch.equals(table.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Table " + tableId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && table.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(table.getBranchId());
+        }
+
+        return table;
     }
 }

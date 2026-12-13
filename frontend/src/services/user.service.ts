@@ -64,6 +64,11 @@ export interface User {
   roles?: UserRoleResponse[];
 }
 
+export interface BranchAssignmentRequest {
+  branchId: number;
+  isPrimary?: boolean;
+}
+
 export interface CreateUserRequest {
   username: string;
   email: string;
@@ -75,6 +80,7 @@ export interface CreateUserRequest {
   profileImageUrl?: string;
   branchId?: number;
   departmentId?: number;
+  branchAssignments?: BranchAssignmentRequest[];
 }
 
 export interface UpdateUserRequest {
@@ -86,6 +92,7 @@ export interface UpdateUserRequest {
   profileImageUrl?: string;
   branchId?: number;
   departmentId?: number;
+  branchAssignments?: BranchAssignmentRequest[];
 }
 
 export interface GetUsersParams {
@@ -138,6 +145,8 @@ export const userApi = api.injectEndpoints({
       invalidatesTags: (_result, _error, { userId }) => [
         { type: "User", id: userId },
         "User",
+        { type: "UserBranch", id: userId },
+        "UserBranch",
       ],
     }),
 

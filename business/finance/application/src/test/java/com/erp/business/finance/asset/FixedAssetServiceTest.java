@@ -8,7 +8,9 @@ import com.erp.business.finance.infrastructure.persistence.JournalVoucherReposit
 import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.shared.numbering.DocumentNumberService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import com.erp.platform.common.tenancy.BranchContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -70,6 +72,7 @@ class FixedAssetServiceTest {
             }
             return v;
         });
+        BranchContext.setBranchId(1L);
     }
 
     @Test

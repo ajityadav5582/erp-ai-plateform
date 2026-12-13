@@ -19,6 +19,11 @@ import com.erp.business.sales.delivery.mapper.SalesDeliveryMapper;
 import com.erp.business.sales.salesorder.SalesOrderService;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesDeliveryPermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
@@ -57,6 +62,20 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     private final SalesDeliveryMapper deliveryMapper;
     private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
+
+    private WarehouseService warehouseService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWarehouseService(WarehouseService warehouseService) {
+        this.warehouseService = warehouseService;
+    }
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
     private final ApplicationEventPublisher eventPublisher;
 
     @Autowired
@@ -127,8 +146,16 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
             }
         }
 
-        String periodKey = context.findFiscalYearId() != null
-                ? "FY" + context.findFiscalYearId() : "CY" + request.deliveryDate().getYear();
+        Long activeFiscalYearId = context.findFiscalYearId();
+        Long fiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
+                ? activeFiscalYearId
+                : order.fiscalYearId();
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, request.deliveryDate());
+        }
+
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.deliveryDate().getYear();
         String deliveryNumber = documentNumberService.nextNumber(
                 tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
@@ -136,7 +163,7 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                 deliveryNumber, order.id(), order.soNumber(),
                 order.customerId(), order.customerCode(), order.customerName(),
                 request.warehouseId(), order.warehouseCode(), order.warehouseName(),
-                request.deliveryDate(), order.fiscalYearId(), order.branchId(), request.notes());
+                request.deliveryDate(), fiscalYearId, order.branchId(), request.notes());
         delivery.assignScope(tenantId, companyId);
 
         int lineNumber = 1;
@@ -162,13 +189,35 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                 .findByTenantIdAndCompanyIdAndDeliveryNumber(tenantId, companyId, deliveryNumber)
                 .orElseThrow(() -> new SalesDeliveryNotFoundException(
                         "Sales delivery not found with number: " + deliveryNumber));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && delivery.getBranchId() != null
+                && !selectedBranch.equals(delivery.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Sales delivery " + delivery.getId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && delivery.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(delivery.getBranchId());
+        }
+
         return deliveryMapper.toResponse(delivery);
+    }
+
+    private Long resolveReadBranch() {
+        return branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(SalesDeliveryPermissions.SALES_DELIVERY_VIEW)
     public Page<SalesDeliveryResponse> listDeliveries(Long tenantId, Long companyId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return deliveryRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                    .map(deliveryMapper::toResponse);
+        }
         return deliveryRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
                 .map(deliveryMapper::toResponse);
     }
@@ -178,6 +227,11 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     @RequiresPermission(SalesDeliveryPermissions.SALES_DELIVERY_VIEW)
     public Page<SalesDeliveryResponse> listDeliveriesByStatus(Long tenantId, Long companyId,
                                                               DeliveryStatus status, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return deliveryRepository.findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(tenantId, companyId, status, selectedBranch, pageable)
+                    .map(deliveryMapper::toResponse);
+        }
         return deliveryRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
                 .map(deliveryMapper::toResponse);
     }
@@ -187,6 +241,11 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     @RequiresPermission(SalesDeliveryPermissions.SALES_DELIVERY_VIEW)
     public Page<SalesDeliveryResponse> listDeliveriesByOrder(Long tenantId, Long companyId,
                                                              Long salesOrderId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return deliveryRepository.findByTenantIdAndCompanyIdAndSalesOrderIdAndBranchOrNull(tenantId, companyId, salesOrderId, selectedBranch, pageable)
+                    .map(deliveryMapper::toResponse);
+        }
         return deliveryRepository.findByTenantIdAndCompanyIdAndSalesOrderId(tenantId, companyId, salesOrderId, pageable)
                 .map(deliveryMapper::toResponse);
     }
@@ -195,6 +254,11 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesDeliveryPermissions.SALES_DELIVERY_VIEW)
     public Page<SalesDeliveryResponse> searchDeliveries(Long tenantId, Long companyId, String term, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return deliveryRepository.searchByNumberAndBranchOrNull(tenantId, companyId, term, selectedBranch, pageable)
+                    .map(deliveryMapper::toResponse);
+        }
         return deliveryRepository.searchByNumber(tenantId, companyId, term, pageable)
                 .map(deliveryMapper::toResponse);
     }
@@ -203,6 +267,23 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     @RequiresPermission(SalesDeliveryPermissions.SALES_DELIVERY_POST)
     public SalesDeliveryResponse postDelivery(Long tenantId, Long companyId, Long id) {
         SalesDelivery delivery = loadDelivery(tenantId, companyId, id);
+
+        if (delivery.getWarehouseId() != null && warehouseService != null) {
+            com.erp.business.inventory.interfaces.warehouse.WarehouseService.WarehouseResponse warehouse =
+                    warehouseService.findById(delivery.getWarehouseId()).orElse(null);
+            if (warehouse == null) {
+                throw new IllegalArgumentException("Warehouse not found with ID: " + delivery.getWarehouseId());
+            }
+            Long deliveryBranch = delivery.getBranchId();
+            if (deliveryBranch != null && warehouse.getBranchId() != null
+                    && !deliveryBranch.equals(warehouse.getBranchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Warehouse " + delivery.getWarehouseId() + " does not belong to branch " + deliveryBranch);
+            }
+            if (branchScopeGuard != null && warehouse.getBranchId() != null) {
+                branchScopeGuard.assertBranchAccess(warehouse.getBranchId());
+            }
+        }
         delivery.post(currentUser());
         SalesDelivery saved = deliveryRepository.save(delivery);
 
@@ -263,9 +344,21 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     // -----------------------------------------------------------------------
 
     private SalesDelivery loadDelivery(Long tenantId, Long companyId, Long id) {
-        return deliveryRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        SalesDelivery delivery = deliveryRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new SalesDeliveryNotFoundException(
                         "Sales delivery not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && delivery.getBranchId() != null
+                && !selectedBranch.equals(delivery.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Sales delivery " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && delivery.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(delivery.getBranchId());
+        }
+
+        return delivery;
     }
 
     private SalesDeliveryLine buildLine(int lineNumber, DeliveryLineRequest request) {
@@ -290,7 +383,7 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                 .toList();
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, delivery.getId(), delivery.getDeliveryNumber(),
-                Instant.now(), currentUser(), null, stockLines);
+                Instant.now(), currentUser(), null, stockLines, delivery.getBranchId());
     }
 
     private String currentUser() {

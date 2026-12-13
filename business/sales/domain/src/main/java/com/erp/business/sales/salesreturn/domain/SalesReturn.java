@@ -1,5 +1,7 @@
 package com.erp.business.sales.salesreturn.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.CascadeType;
@@ -69,7 +71,13 @@ import java.util.Objects;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class SalesReturn extends TenantScopedEntity<Long> {
+public class SalesReturn extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 

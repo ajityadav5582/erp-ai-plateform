@@ -59,6 +59,58 @@ const lineSchema = z.object({
 
 export type RequisitionLineFormValues = z.infer<typeof lineSchema>;
 
+/**
+ * Calculates the line net amount, tax amount, and total for a requisition line.
+ * Uses the same logic as the backend (PurchaseRequisition.recalculateTotals)
+ * and the frontend table display.
+ *
+ * @param quantity - The quantity as a string or number
+ * @param estimatedUnitPrice - The estimated unit price as a string or number
+ * @param taxRate - The tax rate percentage as a string or number
+ * @returns Object with net, tax, and total amounts
+ */
+export function calculateLineTotals(
+  quantity: string | number,
+  estimatedUnitPrice: string | number,
+  taxRate: string | number
+): { net: number; tax: number; total: number } {
+  const qty = Number(quantity) || 0;
+  const price = Number(estimatedUnitPrice) || 0;
+  const taxRateValue = Number(taxRate) || 0;
+
+  const net = qty * price;
+  const tax = (net * taxRateValue) / 100;
+  const total = net + tax;
+
+  return { net, tax, total };
+}
+
+/**
+ * Calculates the estimated breakdown (subtotal, tax, total) for a list of requisition lines.
+ * Uses the same logic as the backend (PurchaseRequisition.recalculateTotals) and the frontend table.
+ *
+ * @param lines - Array of requisition line form values
+ * @returns Object with net, tax, and total amounts
+ */
+export function calculateEstimatedBreakdown(
+  lines: Array<{ quantity: string | number; estimatedUnitPrice: string | number; taxRate: string | number }>
+): { net: number; tax: number; total: number } {
+  return lines.reduce(
+    (acc, line) => {
+      const { net, tax, total } = calculateLineTotals(
+        line.quantity,
+        line.estimatedUnitPrice,
+        line.taxRate
+      );
+      acc.net += net;
+      acc.tax += tax;
+      acc.total += total;
+      return acc;
+    },
+    { net: 0, tax: 0, total: 0 }
+  );
+}
+
 export const requisitionFormSchema = z
   .object({
     // --- Scope ---

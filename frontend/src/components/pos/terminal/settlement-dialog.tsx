@@ -30,8 +30,7 @@ import { formatPosCurrency } from "@/lib/pos-format";
 import { computeNepalTax } from "@/lib/pos-tax";
 import { useSelectedCompany } from "@/config/company-context";
 import { useAppSelector } from "@/store/hooks";
-import { useQuery } from "@tanstack/react-query";
-import { axiosInstance } from "@/services/http-client";
+import { useGetPosCompanyConfigQuery } from "@/services/company-config.service";
 import { cn } from "@/lib/utils";
 
 const WALK_IN = "walk-in";
@@ -79,21 +78,10 @@ export function SettlementDialog({
   const tenantId = useAppSelector((s) => s.auth.tenantId);
   const companyId = selectedCompany?.id;
 
-  const { data: posConfig } = useQuery({
-    queryKey: ["pos-company-config", companyId, tenantId],
-    queryFn: async () => {
-      if (!companyId || !tenantId) return null;
-      try {
-        const res = await axiosInstance.get(
-          `/pos/company-config?tenantId=${tenantId}&companyId=${companyId}`
-        );
-        return res.data;
-      } catch {
-        return null;
-      }
-    },
-    enabled: !!companyId && !!tenantId && open,
-  });
+  const { data: posConfig } = useGetPosCompanyConfigQuery(
+    { tenantId: tenantId ?? "", companyId: companyId ?? 0 },
+    { skip: !companyId || !tenantId || !open }
+  );
 
   const availableMethods = React.useMemo(() => {
     if (!posConfig?.enabledPaymentMethods) {

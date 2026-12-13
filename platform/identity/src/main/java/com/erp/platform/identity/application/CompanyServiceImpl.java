@@ -3,6 +3,7 @@ package com.erp.platform.identity.application;
 import com.erp.platform.identity.application.dto.CreateCompanyRequest;
 import com.erp.platform.identity.application.dto.CompanyResponse;
 import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.domain.BusinessType;
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.domain.FiscalYearType;
@@ -22,7 +23,6 @@ import com.erp.platform.security.authentication.AuthenticatedUser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -39,7 +39,6 @@ import java.util.UUID;
  * @since 1.0.0
  */
 @Service
-@Transactional
 @Slf4j
 public class CompanyServiceImpl implements CompanyService {
 
@@ -158,6 +157,12 @@ public class CompanyServiceImpl implements CompanyService {
                         public Boolean getIsDefault() { return true; }
                         @Override
                         public Long getBranchId() { return savedBranch.getId(); }
+                        @Override
+                        public Boolean getAllowNegativeStock() {
+                            BusinessType bt = savedCompany.getBusinessType();
+                            return bt == BusinessType.RESTAURANT || bt == BusinessType.CAFE
+                                    || bt == BusinessType.HOTEL || bt == BusinessType.SWEETS_RETAIL;
+                        }
                     };
 
             WarehouseService.WarehouseResponse warehouse = warehouseService.createWarehouse(

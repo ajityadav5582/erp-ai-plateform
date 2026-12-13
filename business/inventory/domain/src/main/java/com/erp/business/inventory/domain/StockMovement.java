@@ -1,6 +1,8 @@
 package com.erp.business.inventory.domain;
 
-import com.erp.business.inventory.shared.domain.TenantScopedEntity;
+import com.erp.platform.data.entity.TenantScopedEntity;
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -45,7 +47,8 @@ import java.time.Instant;
                 @Index(name = "idx_stock_movements_tenant_company", columnList = "tenant_id, company_id"),
                 @Index(name = "idx_stock_movements_warehouse_item_unit", columnList = "tenant_id, company_id, warehouse_id, item_id, unit_id"),
                 @Index(name = "idx_stock_movements_reference", columnList = "reference_type, reference_id"),
-                @Index(name = "idx_stock_movements_date", columnList = "movement_date")
+                @Index(name = "idx_stock_movements_date", columnList = "movement_date"),
+                @Index(name = "idx_stock_movements_tenant_company_branch_fy", columnList = "tenant_id, company_id, branch_id, fiscal_year_id")
         }
 )
 @Getter
@@ -53,9 +56,14 @@ import java.time.Instant;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
 @ToString(callSuper = true)
-public class StockMovement extends TenantScopedEntity<Long> {
+public class StockMovement extends TenantScopedEntity<Long> implements BranchScoped {
 
     private static final long serialVersionUID = 1L;
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.WAREHOUSE_SCOPED;
+    }
 
     @NotNull(message = "Movement type is required")
     @Enumerated(EnumType.STRING)
@@ -109,6 +117,12 @@ public class StockMovement extends TenantScopedEntity<Long> {
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 
+    @Column(name = "branch_id")
+    private Long branchId;
+
+    @Column(name = "fiscal_year_id")
+    private Long fiscalYearId;
+
     public static StockMovement create(Long tenantId, Long companyId,
                                        StockMovementType movementType,
                                        Long warehouseId, Long itemId, Long unitId,
@@ -116,7 +130,8 @@ public class StockMovement extends TenantScopedEntity<Long> {
                                        String referenceType, Long referenceId, String referenceNumber,
                                        Instant movementDate, String postedBy, String notes) {
         return create(tenantId, companyId, movementType, warehouseId, itemId, unitId, quantity,
-                null, null, null, referenceType, referenceId, referenceNumber, movementDate, postedBy, notes);
+                null, null, null, referenceType, referenceId, referenceNumber, movementDate, postedBy, notes,
+                null, null);
     }
 
     public static StockMovement create(Long tenantId, Long companyId,
@@ -127,6 +142,20 @@ public class StockMovement extends TenantScopedEntity<Long> {
                                        String batchNumber, java.time.LocalDate expiryDate,
                                        String referenceType, Long referenceId, String referenceNumber,
                                        Instant movementDate, String postedBy, String notes) {
+        return create(tenantId, companyId, movementType, warehouseId, itemId, unitId, quantity,
+                unitCost, batchNumber, expiryDate, referenceType, referenceId, referenceNumber, movementDate, postedBy, notes,
+                null, null);
+    }
+
+    public static StockMovement create(Long tenantId, Long companyId,
+                                       StockMovementType movementType,
+                                       Long warehouseId, Long itemId, Long unitId,
+                                       BigDecimal quantity,
+                                       BigDecimal unitCost,
+                                       String batchNumber, java.time.LocalDate expiryDate,
+                                       String referenceType, Long referenceId, String referenceNumber,
+                                       Instant movementDate, String postedBy, String notes,
+                                       Long branchId, Long fiscalYearId) {
         BigDecimal total = (unitCost != null && quantity != null)
                 ? unitCost.multiply(quantity.abs()).setScale(4, RoundingMode.HALF_UP)
                 : null;
@@ -146,6 +175,8 @@ public class StockMovement extends TenantScopedEntity<Long> {
                 .movementDate(movementDate)
                 .postedBy(postedBy)
                 .notes(notes)
+                .branchId(branchId)
+                .fiscalYearId(fiscalYearId)
                 .build();
         movement.assignScope(tenantId, companyId);
         return movement;

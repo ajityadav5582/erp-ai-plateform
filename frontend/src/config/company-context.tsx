@@ -24,26 +24,35 @@ export interface CompanyContextValue {
     businessType: BusinessType | null;
     vatRegistered?: boolean | null;
   } | null;
+  /** The currently selected fiscal year metadata, or null while loading/none selected. */
+  fiscalYear: {
+    id: number;
+    name: string;
+    locked: boolean;
+    active: boolean;
+  } | null;
 }
 
 const CompanyContext = React.createContext<CompanyContextValue | null>(null);
 
 /**
- * Provides the currently selected company to descendant components.
+ * Provides the currently selected company and fiscal year to descendant components.
  *
  * Must be mounted inside `AppLayout` so that every page rendered within the
- * app shell has access to the header-selected company.
+ * app shell has access to the header-selected company and fiscal year.
  */
 export function CompanyProvider({
   company,
+  fiscalYear = null,
   children,
 }: {
   company: CompanyContextValue["company"];
+  fiscalYear?: CompanyContextValue["fiscalYear"];
   children: React.ReactNode;
 }) {
   const value = React.useMemo<CompanyContextValue>(
-    () => ({ company }),
-    [company]
+    () => ({ company, fiscalYear }),
+    [company, fiscalYear]
   );
 
   return (
@@ -67,4 +76,9 @@ export function useCompanyContext(): CompanyContextValue {
 /** Convenience accessor for the selected company id (or null). */
 export function useSelectedCompany() {
   return useCompanyContext().company;
+}
+
+/** Convenience accessor for the selected fiscal year (or null). */
+export function useSelectedFiscalYear() {
+  return useCompanyContext().fiscalYear;
 }

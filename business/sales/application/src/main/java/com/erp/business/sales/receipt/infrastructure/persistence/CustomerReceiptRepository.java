@@ -35,16 +35,64 @@ public interface CustomerReceiptRepository extends JpaRepository<CustomerReceipt
 
     Page<CustomerReceipt> findByTenantIdAndCompanyId(Long tenantId, Long companyId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM CustomerReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<CustomerReceipt> findByTenantIdAndCompanyIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     Page<CustomerReceipt> findByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId,
                                                                ReceiptStatus status, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM CustomerReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.status = :status AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<CustomerReceipt> findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("status") ReceiptStatus status,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     Page<CustomerReceipt> findByTenantIdAndCompanyIdAndInvoiceId(Long tenantId, Long companyId,
                                                                   Long invoiceId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM CustomerReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.invoiceId = :invoiceId AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<CustomerReceipt> findByTenantIdAndCompanyIdAndInvoiceIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("invoiceId") Long invoiceId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     Page<CustomerReceipt> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId,
                                                                    Long customerId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM CustomerReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.customerId = :customerId AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<CustomerReceipt> findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("customerId") Long customerId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     List<CustomerReceipt> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId, Long customerId);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM CustomerReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND r.customerId = :customerId AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    java.util.List<CustomerReceipt> findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("customerId") Long customerId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId);
 
     List<CustomerReceipt> findByTenantIdAndCompanyIdAndInvoiceIdAndStatus(
             Long tenantId, Long companyId, Long invoiceId, ReceiptStatus status);
@@ -57,6 +105,17 @@ public interface CustomerReceiptRepository extends JpaRepository<CustomerReceipt
                                          @Param("companyId") Long companyId,
                                          @Param("term") String term,
                                          Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT r FROM CustomerReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND LOWER(r.receiptNumber) LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    org.springframework.data.domain.Page<CustomerReceipt> searchByNumberAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("term") String term,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     @Query("SELECT COALESCE(SUM(r.unallocatedAmount), 0) FROM CustomerReceipt r "
             + "WHERE r.tenantId = :tenantId AND r.companyId = :companyId "

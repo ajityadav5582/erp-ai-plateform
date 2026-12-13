@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import * as React from "react";
 import type { Control, UseFormSetValue, UseFormWatch } from "react-hook-form";
 import {
   Barcode,
@@ -14,6 +15,7 @@ import {
   UtensilsCrossed,
   Wrench,
   Zap,
+  AlertTriangle,
 } from "lucide-react";
 import {
   TAXABILITY_TYPES,
@@ -55,6 +57,7 @@ import {
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { type ItemFormValues } from "@/components/items/item-form";
+import { RecipeBuilderSection, type RecipeIngredientRow } from "@/components/items/recipe-builder-section";
 
 const NO_CATEGORY = "__none__";
 const NO_BRAND = "__none__";
@@ -88,11 +91,35 @@ export function ItemFormFields({
   const [newBrandCode, setNewBrandCode] = useState("");
 
   const currentType = watch("itemType") ?? "GOODS";
+  const initialType = React.useMemo(() => watch("itemType") ?? "GOODS", []);
+  const initialTracked = React.useMemo(() => watch("isInventoryTracked") ?? false, []);
+  const initialManufactured = React.useMemo(() => watch("isManufactured") ?? false, []);
+
   const _taxabilityType = watch("taxabilityType");
   const isInventoryTracked = watch("isInventoryTracked");
   const _isBatchTracked = watch("isBatchTracked");
   const isSellable = watch("isSellable");
   const _isPurchasable = watch("isPurchasable");
+  const sellingPrice = watch("sellingPrice");
+  const purchasePrice = watch("purchasePrice");
+  const yieldQty = watch("yieldQty");
+  const yieldUomId = watch("yieldUomId");
+
+  // Recipe ingredient rows from form state (for FINISHED_GOODS)
+  const recipeRowsStr = watch("recipeRows") ?? "";
+  const recipeRows: RecipeIngredientRow[] = React.useMemo(() => {
+    try {
+      return recipeRowsStr ? JSON.parse(recipeRowsStr) : [];
+    } catch {
+      return [];
+    }
+  }, [recipeRowsStr]);
+
+  const setRecipeRows = (rows: RecipeIngredientRow[]) => {
+    if (setValue) {
+      setValue("recipeRows", JSON.stringify(rows), { shouldValidate: false });
+    }
+  };
 
   // Show "Raw Material" / "Kitchen Dish" options if company is hospitality, sweets, or manufacturing
   const showRawMaterialOption =
@@ -268,6 +295,62 @@ export function ItemFormFields({
         </div>
       </div>
 
+      {/* Type Transition Warning Notice */}
+      {isEdit && currentType !== initialType && (
+        <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-200">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="size-4 shrink-0 text-amber-600 mt-0.5" />
+            <div className="text-xs text-amber-800">
+              <span className="font-medium">Type change detected: </span>
+              {(() => {
+                const typeLabels: Record<string, string> = {
+                  GOODS: "Product",
+                  SERVICE: "Service",
+                  RAW_MATERIAL: "Raw Material",
+                  FINISHED_GOODS: "Kitchen / Dish",
+                };
+                return (
+                  <>
+                    <span className="font-medium">Type change detected: </span>
+                    <strong>{typeLabels[initialType] || initialType}</strong> to <strong>{typeLabels[currentType] || currentType}</strong>.
+                  </>
+                );
+              })()}
+              {currentType === "SERVICE" && (
+                <>
+                  <br />
+                  <span className="font-medium">Warning:</span> Switching to Service will disable stock tracking. This is only allowed if the item has no stock movements, recipes, or stock on hand.
+                </>
+              )}
+              {(currentType === "FINISHED_GOODS" && initialType !== "FINISHED_GOODS") && (
+                <>
+                  <br />
+                  <span className="font-medium">Note:</span> This item will be marked as manufactured and require a recipe.
+                </>
+              )}
+              {(initialType === "FINISHED_GOODS" && currentType !== "FINISHED_GOODS") && (
+                <>
+                  <br />
+                  <span className="font-medium">Warning:</span> Switching away from Kitchen/Dish will remove its recipe and manufacturing flag. Active recipes will be deactivated.
+                </>
+              )}
+              {Boolean(watch("isInventoryTracked")) === false && Boolean(initialTracked) === true && (
+                <>
+                  <br />
+                  <span className="font-medium">Warning:</span> Disabling stock tracking is only allowed if the item has zero stock on hand across all warehouses.
+                </>
+              )}
+              {Boolean(watch("isManufactured")) === false && Boolean(initialManufactured) === true && (
+                <>
+                  <br />
+                  <span className="font-medium">Warning:</span> Disabling manufacturing is only allowed if there are no active recipes for this item.
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ---------------- 2. Basic Information ---------------- */}
       <div className="rounded-xl border border-border/80 bg-card p-4 space-y-3 shadow-xs">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -331,32 +414,49 @@ export function ItemFormFields({
           <FormField
             control={control}
             name="uomId"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-xs font-medium">
-                  Unit of Measure (UOM) <span className="text-destructive">*</span>
-                </FormLabel>
-                <Select
-                  value={field.value ?? ""}
-                  onValueChange={field.onChange}
-                  disabled={disabled}
-                >
-                  <FormControl>
-                    <SelectTrigger className="h-9 text-xs">
-                      <SelectValue placeholder="Select Unit (Pcs, Plate, Kg, Strip, Box…)" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent className="max-h-56">
-                    {units.map((unit) => (
-                      <SelectItem key={unit.id} value={String(unit.id)}>
-                        {unit.name} ({unit.code})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
+            render={({ field }) => {
+              const [searchQuery, setSearchQuery] = React.useState("");
+              const filteredUnits = units.filter((unit) =>
+                unit.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                unit.code.toLowerCase().includes(searchQuery.toLowerCase())
+              );
+              return (
+                <FormItem>
+                  <FormLabel className="text-xs font-medium">
+                    Unit of Measure (UOM) <span className="text-destructive">*</span>
+                  </FormLabel>
+                  <Select
+                    value={field.value ?? ""}
+                    onValueChange={field.onChange}
+                    disabled={disabled}
+                  >
+                    <FormControl>
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Select Unit (Pcs, Plate, Kg, Strip, Box…)" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent className="max-h-56">
+                      <div className="p-2 border-b border-border">
+                        <Input
+                          type="search"
+                          placeholder="Search units..."
+                          className="h-8 text-xs"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        />
+                      </div>
+                      {filteredUnits.map((unit) => (
+                        <SelectItem key={unit.id} value={String(unit.id)}>
+                          {unit.name} ({unit.code})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              );
+            }}
           />
 
           {/* Category */}
@@ -543,6 +643,24 @@ export function ItemFormFields({
           />
         </div>
       </div>
+
+      {/* ---------------- Recipe / BOM Builder (Auto-expanded for Kitchen/Dish) ---------------- */}
+      {currentType === "FINISHED_GOODS" && (
+        <RecipeBuilderSection
+          rows={recipeRows}
+          onChange={setRecipeRows}
+          sellingPrice={Number(sellingPrice) || 0}
+          yieldQty={Number(yieldQty) || 1}
+          yieldUomId={yieldUomId ? Number(yieldUomId) : undefined}
+          onYieldChange={(qty, uomId) => {
+            if (setValue) {
+              setValue("yieldQty", String(qty));
+              setValue("yieldUomId", String(uomId));
+            }
+          }}
+          disabled={disabled}
+        />
+      )}
 
       {/* ---------------- 4. More Options (Collapsible) ---------------- */}
       <div className="rounded-xl border border-border/80 bg-card overflow-hidden shadow-xs">

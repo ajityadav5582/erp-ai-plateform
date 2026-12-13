@@ -11,12 +11,17 @@ import com.erp.business.inventory.infrastructure.persistence.NegativeStockProjec
 import com.erp.business.inventory.infrastructure.persistence.StockAgingProjection;
 import com.erp.business.inventory.infrastructure.persistence.StockValuationProjection;
 import com.erp.business.inventory.infrastructure.persistence.StockValuationTotalsProjection;
+import com.erp.business.inventory.domain.Warehouse;
 import com.erp.business.inventory.infrastructure.persistence.StockBalanceRepository;
+import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.business.inventory.infrastructure.persistence.StockLedgerProjection;
 import com.erp.business.inventory.infrastructure.persistence.OpeningBalanceProjection;
 import com.erp.business.inventory.infrastructure.persistence.StockMovementRepository;
 import com.erp.business.inventory.infrastructure.persistence.StockOnHandProjection;
 import com.erp.business.inventory.infrastructure.persistence.StockPeriodSummaryProjection;
+import com.erp.business.inventory.report.dto.StockAlertDto;
 import com.erp.business.inventory.report.dto.StockCardResponse;
 import com.erp.business.inventory.report.dto.StockCardRow;
 import com.erp.business.inventory.report.dto.StockMovementSummaryResponse;
@@ -43,6 +48,8 @@ public class StockReportServiceImpl implements StockReportService {
     private final StockBalanceRepository balanceRepository;
     private final StockMovementRepository movementRepository;
     private final ItemRepository itemRepository;
+    private WarehouseRepository warehouseRepository;
+    private BranchScopeGuard branchScopeGuard;
 
     public StockReportServiceImpl(StockBalanceRepository balanceRepository,
                                   StockMovementRepository movementRepository,
@@ -50,6 +57,17 @@ public class StockReportServiceImpl implements StockReportService {
         this.balanceRepository = balanceRepository;
         this.movementRepository = movementRepository;
         this.itemRepository = itemRepository;
+        this.warehouseRepository = null;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWarehouseRepository(WarehouseRepository warehouseRepository) {
+        this.warehouseRepository = warehouseRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
     }
 
     @Override
@@ -57,8 +75,15 @@ public class StockReportServiceImpl implements StockReportService {
     public Page<StockOnHandView> onHand(Long tenantId, Long companyId,
                                         Long warehouseId, Long itemId, boolean inStockOnly,
                                         Pageable pageable) {
+        validateWarehouseAccess(tenantId, companyId, warehouseId);
+        
+        // Resolve branch for filtering stock by branch
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
+        
         Page<StockOnHandProjection> page = balanceRepository.findOnHand(
-                tenantId, companyId, warehouseId, itemId, inStockOnly, pageable);
+                tenantId, companyId, warehouseId, itemId, inStockOnly, branchId, pageable);
         List<StockOnHandView> rows = page.getContent().stream()
                 .map(p -> new StockOnHandView(
                         p.getItemId(), p.getSku(), p.getItemName(),
@@ -73,6 +98,7 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public StockCardResponse stockCard(Long tenantId, Long companyId, Long itemId,
                                        Long warehouseId, String type, Instant from, Instant to) {
+        validateWarehouseAccess(tenantId, companyId, warehouseId);
         BigDecimal opening = movementRepository.sumOnHandBefore(tenantId, companyId, itemId, warehouseId, from);
         List<StockLedgerProjection> movements = movementRepository.findLedger(
                 tenantId, companyId, itemId, warehouseId, type, from, to);
@@ -121,6 +147,7 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public StockMovementSummaryResponse summarize(Long tenantId, Long companyId, Long warehouseId,
                                                   Instant from, Instant to) {
+        validateWarehouseAccess(tenantId, companyId, warehouseId);
         List<StockPeriodSummaryProjection> periodRows =
                 movementRepository.summarizePeriod(tenantId, companyId, warehouseId, from, to);
         List<OpeningBalanceProjection> openingRows =
@@ -164,8 +191,11 @@ public class StockReportServiceImpl implements StockReportService {
         }
 
         // Fallback for any items with on-hand balance not captured by movements query
+        Long branchIdForFallback = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
         Page<StockOnHandProjection> balances = balanceRepository.findOnHand(
-                tenantId, companyId, warehouseId, null, false, Pageable.unpaged());
+                tenantId, companyId, warehouseId, null, false, branchIdForFallback, Pageable.unpaged());
         for (StockOnHandProjection b : balances.getContent()) {
             String k = key(b.getItemId(), b.getWarehouseId(), b.getUnitId());
             if (!seenKeys.contains(k) && nz(b.getOnHand()).signum() != 0) {
@@ -187,6 +217,7 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public Page<LowStockView> lowStock(Long tenantId, Long companyId, Long warehouseId,
                                        Pageable pageable) {
+        validateWarehouseAccess(tenantId, companyId, warehouseId);
         Page<LowStockProjection> page =
                 balanceRepository.findLowStock(tenantId, companyId, warehouseId, pageable);
         List<LowStockView> rows = page.getContent().stream()
@@ -234,6 +265,7 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public StockValuationResponse valuation(Long tenantId, Long companyId, Long warehouseId,
                                             Pageable pageable) {
+        validateWarehouseAccess(tenantId, companyId, warehouseId);
         Page<StockValuationProjection> page =
                 balanceRepository.findValuation(tenantId, companyId, warehouseId, pageable);
         StockValuationTotalsProjection totals =
@@ -262,6 +294,7 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public Page<NegativeStockView> negativeStock(Long tenantId, Long companyId, Long warehouseId,
                                                  Pageable pageable) {
+        validateWarehouseAccess(tenantId, companyId, warehouseId);
         Page<NegativeStockProjection> page =
                 balanceRepository.findNegativeStock(tenantId, companyId, warehouseId, pageable);
         List<NegativeStockView> rows = page.getContent().stream()
@@ -279,12 +312,24 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public Page<StockAgingView> aging(Long tenantId, Long companyId, Long warehouseId, long minDays,
                                       Pageable pageable) {
+        validateWarehouseAccess(tenantId, companyId, warehouseId);
         Page<StockAgingProjection> page =
                 balanceRepository.findAging(tenantId, companyId, warehouseId, minDays, pageable);
         List<StockAgingView> rows = page.getContent().stream()
                 .map(StockReportServiceImpl::toAgingView)
                 .toList();
         return new PageImpl<>(rows, pageable, page.getTotalElements());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<StockAlertDto> findAlerts(Long tenantId, Long companyId, Long branchId) {
+        Long authorizedBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(branchId, true)
+                : (branchId != null
+                        ? branchId
+                        : com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId());
+        return balanceRepository.findStockAlerts(tenantId, companyId, authorizedBranch);
     }
 
     /** Buckets a row by how long it has been idle; a balance that never moved is its own bucket. */
@@ -318,4 +363,17 @@ public class StockReportServiceImpl implements StockReportService {
     private static BigDecimal nz(BigDecimal v) {
         return v != null ? v : BigDecimal.ZERO;
     }
+
+    private void validateWarehouseAccess(Long tenantId, Long companyId, Long warehouseId) {
+        if (warehouseId == null || warehouseRepository == null) {
+            return;
+        }
+        Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
+                .orElseThrow(() -> new UnauthorizedBranchAccessException(
+                        "Warehouse " + warehouseId + " does not belong to this company"));
+        if (branchScopeGuard != null) {
+            branchScopeGuard.assertWarehouseBranchAccess(warehouse.getBranchId(), null);
+        }
+    }
+
 }

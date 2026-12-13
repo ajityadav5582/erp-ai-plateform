@@ -8,6 +8,8 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
+
 /**
  * Payload for updating a unit, used by both PUT and PATCH.
  *
@@ -42,6 +44,13 @@ public class UnitUpdateRequest {
     @Min(value = 0, message = "Decimal scale cannot be negative")
     @Max(value = 6, message = "Decimal scale must not exceed 6 digits")
     private Integer decimalScale;
+
+    // Base unit conversion (optional)
+    private Long baseUnitId;
+
+    private BigDecimal conversionFactor;
+
+    private Boolean isBaseUnit;
 
     public UnitUpdateRequest() {
     }
@@ -94,5 +103,35 @@ public class UnitUpdateRequest {
     @JsonSetter("decimalScale")
     public void setDecimalScale(Integer decimalScale) {
         this.decimalScale = decimalScale;
+    }
+
+    @JsonIgnore
+    public Long baseUnitId() {
+        return baseUnitId;
+    }
+
+    @JsonSetter("baseUnitId")
+    public void setBaseUnitId(Long baseUnitId) {
+        this.baseUnitId = baseUnitId;
+    }
+
+    @JsonIgnore
+    public BigDecimal conversionFactor() {
+        return conversionFactor;
+    }
+
+    @JsonSetter("conversionFactor")
+    public void setConversionFactor(BigDecimal conversionFactor) {
+        this.conversionFactor = conversionFactor;
+    }
+
+    @JsonIgnore
+    public Boolean isBaseUnit() {
+        return isBaseUnit;
+    }
+
+    @JsonSetter("isBaseUnit")
+    public void setIsBaseUnit(Boolean isBaseUnit) {
+        this.isBaseUnit = isBaseUnit;
     }
 }

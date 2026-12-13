@@ -70,6 +70,15 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
          + "AND i.companyId = :companyId")
     Page<PurchaseInvoice> findInScope(Long tenantId, Long companyId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM PurchaseInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    org.springframework.data.domain.Page<PurchaseInvoice> findInScopeByBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     /**
      * Invoices still owing money, oldest due date first. This is the accounts payable
      * ageing worklist.
@@ -79,6 +88,18 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
          + "(com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoiceStatus.APPROVED, "
          + " com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoiceStatus.PARTIALLY_PAID)")
     Page<PurchaseInvoice> findOutstanding(Long tenantId, Long companyId, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM PurchaseInvoice i WHERE i.tenantId = :tenantId "
+            + "AND i.companyId = :companyId AND i.status IN "
+            + "(com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoiceStatus.APPROVED, "
+            + " com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoiceStatus.PARTIALLY_PAID) "
+            + "AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    org.springframework.data.domain.Page<PurchaseInvoice> findOutstandingByBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * Invoices still owing money for a specific supplier, oldest due date first.
@@ -92,6 +113,19 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
             @Param("companyId") Long companyId,
             @Param("supplierId") Long supplierId,
             Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT i FROM PurchaseInvoice i WHERE i.tenantId = :tenantId "
+            + "AND i.companyId = :companyId AND i.supplierId = :supplierId "
+            + "AND i.status IN (com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoiceStatus.APPROVED, "
+            + "com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoiceStatus.PARTIALLY_PAID) "
+            + "AND (i.branchId IS NULL OR i.branchId = :branchId)")
+    org.springframework.data.domain.Page<PurchaseInvoice> findOutstandingBySupplierAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("supplierId") Long supplierId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     java.util.List<PurchaseInvoice> findByTenantIdAndCompanyIdAndSupplierId(
             Long tenantId, Long companyId, Long supplierId);
@@ -128,5 +162,33 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
             @Param("supplierId") Long supplierId,
             @Param("fromDate") LocalDate fromDate,
             @Param("toDate") LocalDate toDate,
+            org.springframework.data.domain.Pageable pageable);
+
+    @Query(value = "SELECT pi.id, pi.invoice_date, pi.invoice_number, pi.supplier_name, s.tax_id, "
+            + "pi.total_amount, pi.subtotal_amount, pi.tax_amount "
+            + "FROM purchase_invoices pi LEFT JOIN suppliers s "
+            + "ON s.id = pi.supplier_id AND s.tenant_id = pi.tenant_id "
+            + "WHERE pi.tenant_id = :tenantId AND pi.company_id = :companyId "
+            + "AND (:fiscalYearId IS NULL OR pi.fiscal_year_id = :fiscalYearId) "
+            + "AND (:supplierId IS NULL OR pi.supplier_id = :supplierId) "
+            + "AND (:fromDate IS NULL OR pi.invoice_date >= :fromDate) "
+            + "AND (:toDate IS NULL OR pi.invoice_date <= :toDate) "
+            + "AND (:branchId IS NULL OR pi.branch_id IS NULL OR pi.branch_id = :branchId)",
+            countQuery = "SELECT COUNT(*) FROM purchase_invoices pi "
+                    + "WHERE pi.tenant_id = :tenantId AND pi.company_id = :companyId "
+                    + "AND (:fiscalYearId IS NULL OR pi.fiscal_year_id = :fiscalYearId) "
+                    + "AND (:supplierId IS NULL OR pi.supplier_id = :supplierId) "
+                    + "AND (:fromDate IS NULL OR pi.invoice_date >= :fromDate) "
+                    + "AND (:toDate IS NULL OR pi.invoice_date <= :toDate) "
+                    + "AND (:branchId IS NULL OR pi.branch_id IS NULL OR pi.branch_id = :branchId)",
+            nativeQuery = true)
+    org.springframework.data.domain.Page<Object[]> findPurchaseBookByBranch(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("fiscalYearId") Long fiscalYearId,
+            @Param("supplierId") Long supplierId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate,
+            @Param("branchId") Long branchId,
             org.springframework.data.domain.Pageable pageable);
 }

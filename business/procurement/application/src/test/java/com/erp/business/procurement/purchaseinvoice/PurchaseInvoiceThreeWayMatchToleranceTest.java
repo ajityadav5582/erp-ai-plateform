@@ -43,13 +43,15 @@ class PurchaseInvoiceThreeWayMatchToleranceTest {
     @Mock private SupplierService supplierService;
     @Mock private TaxRateService taxRateService;
     @Mock private GoodsReceiptService goodsReceiptService;
+    @Mock private com.erp.platform.business.context.BusinessContextAccessor context;
 
     private PurchaseInvoiceServiceImpl service;
 
     @BeforeEach
     void setUp() {
+        lenient().when(context.findFiscalYearId()).thenReturn(1L);
         service = new PurchaseInvoiceServiceImpl(
-                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService);
+                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService, context);
     }
 
     @Test

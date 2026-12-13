@@ -22,6 +22,7 @@ public class PosSessionMapper {
                 session.getRegisterId(),
                 session.getRegisterCode(),
                 session.getRegisterName(),
+                session.getBranchId(),
                 session.getFiscalYearId(),
                 session.getCashierId(),
                 session.getCashierName(),

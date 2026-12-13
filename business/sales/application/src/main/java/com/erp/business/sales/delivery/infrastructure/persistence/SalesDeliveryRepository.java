@@ -26,11 +26,40 @@ public interface SalesDeliveryRepository extends JpaRepository<SalesDelivery, Lo
 
     Page<SalesDelivery> findByTenantIdAndCompanyId(Long tenantId, Long companyId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT d FROM SalesDelivery d WHERE d.tenantId = :tenantId AND d.companyId = :companyId "
+            + "AND (d.branchId IS NULL OR d.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesDelivery> findByTenantIdAndCompanyIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     Page<SalesDelivery> findByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId,
                                                              DeliveryStatus status, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT d FROM SalesDelivery d WHERE d.tenantId = :tenantId AND d.companyId = :companyId "
+            + "AND d.status = :status AND (d.branchId IS NULL OR d.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesDelivery> findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("status") DeliveryStatus status,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
+
     Page<SalesDelivery> findByTenantIdAndCompanyIdAndSalesOrderId(Long tenantId, Long companyId,
                                                                    Long salesOrderId, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT d FROM SalesDelivery d WHERE d.tenantId = :tenantId AND d.companyId = :companyId "
+            + "AND d.salesOrderId = :salesOrderId AND (d.branchId IS NULL OR d.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesDelivery> findByTenantIdAndCompanyIdAndSalesOrderIdAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("salesOrderId") Long salesOrderId,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 
     List<SalesDelivery> findByTenantIdAndCompanyIdAndSalesOrderIdAndStatus(
             Long tenantId, Long companyId, Long salesOrderId, DeliveryStatus status);
@@ -43,4 +72,15 @@ public interface SalesDeliveryRepository extends JpaRepository<SalesDelivery, Lo
                                        @Param("companyId") Long companyId,
                                        @Param("term") String term,
                                        Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT d FROM SalesDelivery d WHERE d.tenantId = :tenantId AND d.companyId = :companyId "
+            + "AND LOWER(d.deliveryNumber) LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "AND (d.branchId IS NULL OR d.branchId = :branchId)")
+    org.springframework.data.domain.Page<SalesDelivery> searchByNumberAndBranchOrNull(
+            @org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+            @org.springframework.data.repository.query.Param("companyId") Long companyId,
+            @org.springframework.data.repository.query.Param("term") String term,
+            @org.springframework.data.repository.query.Param("branchId") Long branchId,
+            org.springframework.data.domain.Pageable pageable);
 }

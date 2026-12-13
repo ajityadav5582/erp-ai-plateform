@@ -1,6 +1,24 @@
-import { configureStore } from "@reduxjs/toolkit";
+import { configureStore, createListenerMiddleware } from "@reduxjs/toolkit";
 import { api } from "@/services/api";
 import authReducer from "@/store/slices/auth.slice";
+import branchReducer from "@/store/slices/branch.slice";
+
+/**
+ * Automatically clears cached RTK Query responses whenever the active branch
+ * changes (manual switch, auto-selection, restore, or clear) so stale data
+ * from another branch is never displayed across switches.
+ */
+const branchCacheSyncMiddleware = createListenerMiddleware();
+branchCacheSyncMiddleware.startListening({
+  predicate: (_action, currentState, previousState) => {
+    const prevBranch = (previousState as { branch?: { activeBranchId: number | null } }).branch?.activeBranchId ?? null;
+    const nextBranch = (currentState as { branch?: { activeBranchId: number | null } }).branch?.activeBranchId ?? null;
+    return prevBranch !== nextBranch;
+  },
+  effect: (_action, listenerApi) => {
+    listenerApi.dispatch(api.util.resetApiState());
+  },
+});
 
 /**
  * Root Redux store configuration.
@@ -32,6 +50,7 @@ export const makeStore = () => {
       [api.reducerPath]: api.reducer,
       // Feature slices
       auth: authReducer,
+      branch: branchReducer,
     },
     middleware: (getDefaultMiddleware) => {
       // In development, Redux Toolkit's default immutableCheck and serializableCheck
@@ -43,7 +62,9 @@ export const makeStore = () => {
         serializableCheck: false,
         immutableCheck: false,
       });
-      return defaultMiddleware.concat(api.middleware);
+      return defaultMiddleware
+        .prepend(branchCacheSyncMiddleware.middleware)
+        .concat(api.middleware);
     },
     devTools: !isProduction,
   });

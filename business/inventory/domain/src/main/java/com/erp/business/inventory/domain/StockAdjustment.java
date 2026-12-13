@@ -1,6 +1,8 @@
 package com.erp.business.inventory.domain;
 
-import com.erp.business.inventory.shared.domain.TenantScopedEntity;
+import com.erp.platform.data.entity.TenantScopedEntity;
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -50,10 +52,15 @@ import java.util.List;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class StockAdjustment extends TenantScopedEntity<Long> {
+public class StockAdjustment extends TenantScopedEntity<Long> implements BranchScoped {
 
     private static final long serialVersionUID = 1L;
     private static final int MONEY_SCALE = 4;
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.WAREHOUSE_SCOPED;
+    }
 
     @NotBlank(message = "Adjustment number is required")
     @Column(name = "adjustment_number", nullable = false, length = 40)

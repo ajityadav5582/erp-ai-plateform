@@ -72,10 +72,27 @@ public class BranchMapper {
     /**
      * Convert Branch entity to BranchListResponse.
      *
+     * <p>Uses {@code isPrimary = false} because the general branch listing is not
+     * user-specific. The user-specific {@code /my} endpoint uses
+     * {@link #toListResponse(Branch, boolean)} to carry the authenticated user's
+     * primary designation.
+     *
      * @param branch the branch entity
      * @return the BranchListResponse
      */
     public BranchListResponse toListResponse(Branch branch) {
+        return toListResponse(branch, false);
+    }
+
+    /**
+     * Convert Branch entity to BranchListResponse for the {@code /my} endpoint,
+     * carrying the authenticated user's primary designation for the branch.
+     *
+     * @param branch    the branch entity
+     * @param isPrimary whether this branch is the current user's primary branch
+     * @return the BranchListResponse
+     */
+    public BranchListResponse toListResponse(Branch branch, boolean isPrimary) {
         return new BranchListResponse(
                 branch.getId(),
                 branch.getCompanyId(),
@@ -85,7 +102,8 @@ public class BranchMapper {
                 branch.getAddress(),
                 branch.getWardNo(),
                 branch.getStatus(),
-                toLocalDateTime(branch.getCreatedAt())
+                toLocalDateTime(branch.getCreatedAt()),
+                isPrimary
         );
     }
 

@@ -23,10 +23,10 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
         WHERE l.tenantId = :tenantId
           AND l.companyId = :companyId
           AND l.account.id = :accountId
-          AND (:branchId IS NULL OR v.branchId = :branchId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId)
           AND v.status = 'POSTED'
-          AND (:fromDate IS NULL OR v.voucherDate >= :fromDate)
-          AND (:toDate IS NULL OR v.voucherDate <= :toDate)
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
         ORDER BY v.voucherDate ASC, v.id ASC, l.lineNumber ASC
     """)
     List<JournalVoucherLine> findLedgerLines(
@@ -49,7 +49,7 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
         WHERE l.tenantId = :tenantId
           AND l.companyId = :companyId
           AND l.account.id = :accountId
-          AND (:branchId IS NULL OR v.branchId = :branchId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId)
           AND v.status = 'POSTED'
           AND v.voucherDate < :beforeDate
     """)
@@ -71,10 +71,10 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
         JOIN l.journalVoucher v
         WHERE l.tenantId = :tenantId
           AND l.companyId = :companyId
-          AND (:branchId IS NULL OR v.branchId = :branchId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId)
           AND v.status = 'POSTED'
-          AND (:fromDate IS NULL OR v.voucherDate >= :fromDate)
-          AND (:toDate IS NULL OR v.voucherDate <= :toDate)
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
         GROUP BY l.account.id
     """)
     List<Object[]> sumTotalsByAccount(
@@ -115,7 +115,7 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
           AND l.subledgerType = :subledgerType
           AND l.subledgerId = :subledgerId
           AND (:accountId IS NULL OR l.account.id = :accountId)
-          AND (:branchId IS NULL OR v.branchId = :branchId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId)
           AND v.status = 'POSTED'
           AND v.voucherDate < :beforeDate
     """)
@@ -137,10 +137,10 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
           AND l.subledgerType = :subledgerType
           AND l.subledgerId = :subledgerId
           AND (:accountId IS NULL OR l.account.id = :accountId)
-          AND (:branchId IS NULL OR v.branchId = :branchId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId)
           AND v.status = 'POSTED'
-          AND (:fromDate IS NULL OR v.voucherDate >= :fromDate)
-          AND (:toDate IS NULL OR v.voucherDate <= :toDate)
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
         ORDER BY v.voucherDate ASC, v.id ASC, l.lineNumber ASC
     """)
     List<JournalVoucherLine> findSubledgerLines(
@@ -162,7 +162,7 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
           AND l.subledgerType = :subledgerType
           AND l.subledgerId IS NOT NULL
           AND (:accountId IS NULL OR l.account.id = :accountId)
-          AND (:branchId IS NULL OR v.branchId = :branchId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId)
           AND v.status = 'POSTED'
           AND v.voucherDate <= :asOfDate
         ORDER BY l.subledgerId ASC, v.voucherDate ASC, v.id ASC, l.lineNumber ASC
@@ -180,11 +180,11 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
         JOIN l.journalVoucher v
         WHERE l.tenantId = :tenantId
           AND l.companyId = :companyId
-          AND (:branchId IS NULL OR v.branchId = :branchId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId)
           AND l.account.isBankOrCash = true
           AND v.status = 'POSTED'
-          AND (:fromDate IS NULL OR v.voucherDate >= :fromDate)
-          AND (:toDate IS NULL OR v.voucherDate <= :toDate)
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
     """)
     List<Long> findVoucherIdsWithCashOrBank(
             @Param("tenantId") Long tenantId,

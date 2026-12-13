@@ -293,7 +293,7 @@ export default function FinancialReportsPage() {
                             </span>
                           )}
                         </TableCell>
-                        <TableCell className="text-muted-foreground">{line.groupName}</TableCell>
+                        <TableCell className="text-muted-foreground">{line.accountGroupName}</TableCell>
                         <TableCell>
                           <Badge variant="outline" className="text-[10px]">
                             {ROOT_TYPE_LABELS[line.rootType as keyof typeof ROOT_TYPE_LABELS] || line.rootType}
@@ -406,28 +406,28 @@ export default function FinancialReportsPage() {
                       कुल खर्च (Total Expense)
                     </CardDescription>
                     <CardTitle className="text-lg sm:text-xl font-mono text-rose-700 dark:text-rose-300">
-                      रु. {pl.totalExpense.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                      रु. {pl.totalOperatingExpenses.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </CardTitle>
                   </CardHeader>
                 </Card>
 
                 <Card
                   className={`border-l-4 shadow-sm ${
-                    pl.netProfit >= 0
+                    pl.netProfitOrLoss >= 0
                       ? "border-l-blue-600 bg-blue-50/40 dark:bg-blue-950/30"
                       : "border-l-amber-600 bg-amber-50/40 dark:bg-amber-950/30"
                   }`}
                 >
                   <CardHeader className="p-4 pb-2">
                     <CardDescription className="text-xs font-semibold text-foreground">
-                      {pl.netProfit >= 0 ? "खुद नाफा (Net Profit)" : "खुद नोक्सान (Net Loss)"}
+                      {pl.netProfitOrLoss >= 0 ? "खुद नाफा (Net Profit)" : "खुद नोक्सान (Net Loss)"}
                     </CardDescription>
                     <CardTitle
                       className={`text-lg sm:text-xl font-mono font-bold ${
-                        pl.netProfit >= 0 ? "text-blue-700 dark:text-blue-300" : "text-amber-700 dark:text-amber-300"
+                        pl.netProfitOrLoss >= 0 ? "text-blue-700 dark:text-blue-300" : "text-amber-700 dark:text-amber-300"
                       }`}
                     >
-                      रु. {Math.abs(pl.netProfit).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                      रु. {Math.abs(pl.netProfitOrLoss).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </CardTitle>
                   </CardHeader>
                 </Card>
@@ -455,14 +455,14 @@ export default function FinancialReportsPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {pl.revenues.length === 0 ? (
+                        {pl.revenueLines.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={4} className="h-16 text-center text-muted-foreground text-xs">
                               यस अवधिमा कुनै आम्दानी कारोबार छैन (No revenues recorded).
                             </TableCell>
                           </TableRow>
                         ) : (
-                          pl.revenues.map((r, i) => (
+                          pl.revenueLines.map((r, i) => (
                             <TableRow key={i} className="text-xs hover:bg-muted/20">
                               <TableCell className="font-mono">{r.accountCode}</TableCell>
                               <TableCell className="font-semibold">
@@ -492,7 +492,7 @@ export default function FinancialReportsPage() {
                   <CardTitle className="text-sm font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between">
                     <span>२. खर्च खाताहरू (Expenses)</span>
                     <span className="font-mono">
-                      रु. {pl.totalExpense.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                      रु. {pl.totalOperatingExpenses.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </span>
                   </CardTitle>
                 </CardHeader>
@@ -508,14 +508,14 @@ export default function FinancialReportsPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {pl.expenses.length === 0 ? (
+                        {pl.expenseLines.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={4} className="h-16 text-center text-muted-foreground text-xs">
                               यस अवधिमा कुनै खर्च कारोबार छैन (No expenses recorded).
                             </TableCell>
                           </TableRow>
                         ) : (
-                          pl.expenses.map((e, i) => (
+                          pl.expenseLines.map((e, i) => (
                             <TableRow key={i} className="text-xs hover:bg-muted/20">
                               <TableCell className="font-mono">{e.accountCode}</TableCell>
                               <TableCell className="font-semibold">
@@ -605,7 +605,7 @@ export default function FinancialReportsPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="p-3 sm:p-4 space-y-3">
-                    {bs.assets.map((sec, idx) => (
+                    {bs.assetSections.map((sec, idx) => (
                       <div key={idx} className="space-y-1 border rounded-md p-3">
                         <div className="flex items-center justify-between font-semibold text-xs border-b pb-1 text-foreground">
                           <span>{sec.groupName}</span>
@@ -641,7 +641,7 @@ export default function FinancialReportsPage() {
                   </CardHeader>
                   <CardContent className="p-3 sm:p-4 space-y-3">
                     {/* Liabilities */}
-                    {bs.liabilities.map((sec, idx) => (
+                    {bs.liabilitySections.map((sec, idx) => (
                       <div key={idx} className="space-y-1 border rounded-md p-3">
                         <div className="flex items-center justify-between font-semibold text-xs border-b pb-1 text-foreground">
                           <span>दायित्व: {sec.groupName}</span>
@@ -664,7 +664,7 @@ export default function FinancialReportsPage() {
                     ))}
 
                     {/* Equities */}
-                    {bs.equities.map((sec, idx) => (
+                    {bs.equitySections.map((sec, idx) => (
                       <div key={idx} className="space-y-1 border rounded-md p-3">
                         <div className="flex items-center justify-between font-semibold text-xs border-b pb-1 text-foreground">
                           <span>पूँजी: {sec.groupName}</span>

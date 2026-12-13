@@ -1,0 +1,29 @@
+package com.erp.business.pos.interfaces.integration;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * Immutable payload for an asynchronous POS-to-Sales invoice integration job.
+ */
+public record PosPendingSaleIntegrationJob(
+        Long jobId,
+        Long tenantId,
+        Long companyId,
+        Long posTransactionId,
+        Long fiscalYearId,
+        String cashierId,
+        Long branchId,
+        Long customerId,
+        String customerCode,
+        String customerName,
+        String customerPanNumber,
+        LocalDate transactionDate,
+        String notes,
+        BigDecimal discountAmount,
+        BigDecimal serviceChargeAmount,
+        BigDecimal deliveryCharge,
+        List<PosSaleLineSnapshot> lines
+) {
+}

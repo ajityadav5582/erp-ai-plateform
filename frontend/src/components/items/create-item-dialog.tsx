@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, Package } from "lucide-react";
+import { Loader2, Package, X, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { useCreateItemMutation } from "@/services/item.service";
+import { useSaveRecipeMutation } from "@/services/recipe.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useSelectedCompany } from "@/config/company-context";
 import {
@@ -16,6 +17,7 @@ import {
   type ItemFormValues,
 } from "@/components/items/item-form";
 import { ItemFormFields } from "@/components/items/item-form-fields";
+import { type RecipeIngredientRow } from "@/components/items/recipe-builder-section";
 
 import {
   Dialog,
@@ -27,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { Form } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 
 interface CreateItemDialogProps {
   open: boolean;
@@ -34,7 +37,8 @@ interface CreateItemDialogProps {
 }
 
 export function CreateItemDialog({ open, onOpenChange }: CreateItemDialogProps) {
-  const [createItem, { isLoading }] = useCreateItemMutation();
+  const [createItem, { isLoading: isCreatingItem }] = useCreateItemMutation();
+  const [saveRecipe, { isLoading: isSavingRecipe }] = useSaveRecipeMutation();
   const selectedCompany = useSelectedCompany();
 
   const form = useForm<ItemFormValues>({
@@ -60,6 +64,10 @@ export function CreateItemDialog({ open, onOpenChange }: CreateItemDialogProps) 
     }
   };
 
+  const formId = useId();
+
+  const isLoading = isCreatingItem || isSavingRecipe;
+
   const onSubmit = async (values: ItemFormValues) => {
     if (!selectedCompany) {
       toast.error("No company selected", {
@@ -69,13 +77,41 @@ export function CreateItemDialog({ open, onOpenChange }: CreateItemDialogProps) 
     }
 
     try {
-      // No companyId in the body: the backend scopes the create to the company
-      // carried by the X-Company-Id header.
       const result = await createItem(toCreateItemRequest(values)).unwrap();
 
-      toast.success(`Item "${result.nameEn}" created successfully!`, {
-        description: `SKU: ${result.sku}`,
-      });
+      if (values.itemType === "FINISHED_GOODS" && values.recipeRows) {
+        try {
+          const recipeRows: RecipeIngredientRow[] = JSON.parse(values.recipeRows);
+          const validRows = recipeRows.filter((r) => r.ingredientItemId > 0 && r.netQty > 0);
+          if (validRows.length > 0) {
+            await saveRecipe({
+              finishedItemId: result.id,
+              code: `RCP-${result.sku}`,
+              name: `${result.nameEn} Recipe`,
+              yieldQty: Number(values.yieldQty) || 1,
+              yieldUomId: Number(values.yieldUomId) || Number(values.uomId),
+              lines: validRows.map((row, idx) => ({
+                ingredientItemId: row.ingredientItemId,
+                netQty: row.netQty,
+                uomId: row.uomId,
+                wastagePct: row.wastagePct,
+                sortOrder: idx + 1,
+                notes: undefined,
+              })),
+            }).unwrap();
+            toast.success("Recipe saved successfully!");
+          }
+        } catch (recipeErr) {
+          toast.error("Item created but failed to save recipe", {
+            description: getApiErrorMessage(recipeErr),
+          });
+        }
+      } else {
+        toast.success(`Item "${result.nameEn}" created successfully!`, {
+          description: `SKU: ${result.sku}`,
+        });
+      }
+
       form.reset(getDefaultItemFormValues(selectedCompany?.businessType));
       onOpenChange(false);
     } catch (err) {
@@ -87,48 +123,52 @@ export function CreateItemDialog({ open, onOpenChange }: CreateItemDialogProps) 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] w-[96vw] max-w-[96vw] sm:max-w-2xl md:max-w-3xl overflow-y-auto p-4 sm:p-6">
-        <DialogHeader>
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+      <DialogContent className="w-full max-w-[96vw] sm:max-w-[520px] md:max-w-[720px] lg:max-w-[900px] xl:max-w-[1000px] max-h-[95vh] overflow-hidden">
+        <DialogHeader className="flex-shrink-0 px-4 py-3 sm:px-6 sm:py-4 border-b border-border/60">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary shrink-0">
               <Package className="size-5" />
             </div>
-            <div>
-              <DialogTitle className="text-lg font-bold">Add New Item</DialogTitle>
-              <DialogDescription className="text-xs">
-                Create a goods or service item tailored for your business. The item will be scoped to the company
-                selected in the header.
+            <div className="min-w-0">
+              <DialogTitle className="text-lg sm:text-xl font-bold truncate">Add New Item</DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Create a goods or service item tailored for your business. Scoped to the selected company.
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="space-y-4 py-2">
-            <ItemFormFields
-              control={form.control}
-              watch={form.watch}
-              setValue={form.setValue}
-              disabled={isLoading}
-            />
-
-            <DialogFooter className="sticky bottom-0 z-10 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 bg-background/95 backdrop-blur-xs border-t border-border/80 p-3 sm:p-4 gap-2 sm:gap-3 flex-row justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => onOpenChange(false)}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6" style={{ maxHeight: 'calc(95vh - 180px)' }}>
+          <Form {...form}>
+            <form id={formId} onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="space-y-4">
+              <ItemFormFields
+                control={form.control}
+                watch={form.watch}
+                setValue={form.setValue}
                 disabled={isLoading}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={isLoading || !selectedCompany} className="shadow-xs">
-                {isLoading && <Loader2 className="mr-2 size-4 animate-spin" />}
-                {isLoading ? "Creating..." : "Create Item"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
+              />
+            </form>
+          </Form>
+        </div>
+
+        <DialogFooter className="flex-shrink-0 sticky bottom-0 z-10 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 bg-background/95 backdrop-blur-sm border-t border-border/80 px-4 py-3 sm:px-6 sm:py-4 gap-2 sm:gap-3 flex-col sm:flex-row justify-end gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            disabled={isLoading}
+            className="w-full sm:w-auto"
+          >
+            <X className="mr-2 size-4" />
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} size="sm" disabled={isLoading || !selectedCompany} className="shadow-xs w-full sm:w-auto">
+            {isLoading && <Loader2 className="mr-2 size-4 animate-spin" />}
+            {isLoading ? "Creating..." : "Create Item"}
+            <Check className="ml-2 size-4" />
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

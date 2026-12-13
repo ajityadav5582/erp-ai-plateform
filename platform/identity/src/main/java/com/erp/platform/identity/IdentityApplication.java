@@ -28,6 +28,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 })
 @Import({
         com.erp.platform.data.audit.AuditingConfig.class,
+        com.erp.platform.shared.web.GlobalExceptionHandler.class,
         SecurityExceptionHandler.class,
         com.erp.platform.shared.config.InventoryClientConfiguration.class,
         com.erp.platform.shared.config.FinanceClientConfiguration.class,

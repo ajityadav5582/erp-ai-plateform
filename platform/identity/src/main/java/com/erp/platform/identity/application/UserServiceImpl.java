@@ -1,5 +1,6 @@
 package com.erp.platform.identity.application;
 
+import com.erp.platform.identity.application.dto.BranchAssignmentRequest;
 import com.erp.platform.identity.application.dto.CreateUserRequest;
 import com.erp.platform.identity.application.dto.UpdateUserRequest;
 import com.erp.platform.identity.application.dto.UserListResponse;
@@ -7,22 +8,30 @@ import com.erp.platform.identity.application.dto.UserResponse;
 import com.erp.platform.identity.application.dto.UserRoleResponse;
 import com.erp.platform.identity.application.mapper.UserMapper;
 import com.erp.platform.identity.application.mapper.UserRoleMapper;
+import com.erp.platform.identity.application.CurrentCompanyProvider;
 import com.erp.platform.identity.domain.Role;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.domain.BranchStatus;
 import com.erp.platform.identity.domain.User;
+import com.erp.platform.identity.domain.UserBranch;
 import com.erp.platform.identity.domain.UserRole;
 import com.erp.platform.identity.domain.UserStatus;
 import com.erp.platform.identity.domain.exception.CannotActivateUserException;
+import com.erp.platform.identity.domain.exception.CannotAssignInactiveBranchException;
 import com.erp.platform.identity.domain.exception.CannotDeactivateUserException;
 import com.erp.platform.identity.domain.exception.CannotDeleteUserException;
 import com.erp.platform.identity.domain.exception.DuplicateEmailException;
 import com.erp.platform.identity.domain.exception.UnauthorizedException;
 import com.erp.platform.identity.domain.exception.UserNotFoundException;
 import com.erp.platform.identity.infrastructure.persistence.RoleRepository;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
+import com.erp.platform.identity.infrastructure.persistence.UserBranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.UserRepository;
 import com.erp.platform.identity.infrastructure.persistence.UserRoleRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,7 +39,13 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Implementation of UserService.
@@ -49,6 +64,9 @@ public class UserServiceImpl implements UserService {
     private final RoleRepository roleRepository;
     private final AuthorizationService authorizationService;
     private final UserRoleMapper userRoleMapper;
+    private final UserBranchRepository userBranchRepository;
+    private final BranchRepository branchRepository;
+    private final CurrentCompanyProvider currentCompanyProvider;
 
     public UserServiceImpl(
             UserRepository userRepository,
@@ -58,6 +76,22 @@ public class UserServiceImpl implements UserService {
             RoleRepository roleRepository,
             AuthorizationService authorizationService,
             UserRoleMapper userRoleMapper) {
+        this(userRepository, userMapper, passwordEncoder, userRoleRepository, roleRepository,
+                authorizationService, userRoleMapper, null, null, null);
+    }
+
+    @Autowired
+    public UserServiceImpl(
+            UserRepository userRepository,
+            UserMapper userMapper,
+            PasswordEncoder passwordEncoder,
+            UserRoleRepository userRoleRepository,
+            RoleRepository roleRepository,
+            AuthorizationService authorizationService,
+            UserRoleMapper userRoleMapper,
+            UserBranchRepository userBranchRepository,
+            BranchRepository branchRepository,
+            CurrentCompanyProvider currentCompanyProvider) {
         this.userRepository = userRepository;
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
@@ -65,6 +99,9 @@ public class UserServiceImpl implements UserService {
         this.roleRepository = roleRepository;
         this.authorizationService = authorizationService;
         this.userRoleMapper = userRoleMapper;
+        this.userBranchRepository = userBranchRepository;
+        this.branchRepository = branchRepository;
+        this.currentCompanyProvider = currentCompanyProvider;
     }
 
     @Override
@@ -91,8 +128,21 @@ public class UserServiceImpl implements UserService {
                 : "UserPassword123!";
         String passwordHash = passwordEncoder.encode(rawPassword);
 
+        // Resolve and validate the requested branch assignments before creating
+        // the user, so invalid or cross-company branches fail the whole request.
+        BranchAssignmentResolution branchResolution = resolveBranchAssignments(tenantId, request);
+
         // Create user entity with password hash
         User user = userMapper.toEntity(request, tenantId, passwordHash);
+
+        if (branchResolution != null) {
+            if (branchResolution.primaryBranchId() != null) {
+                user.updateBranch(branchResolution.primaryBranchId());
+            }
+            if (branchResolution.companyId() != null) {
+                user.updateCompany(branchResolution.companyId());
+            }
+        }
 
         // Auto activate user created by admin if needed
         user.activate(Instant.now());
@@ -146,6 +196,36 @@ public class UserServiceImpl implements UserService {
             }
         }
 
+        // Persist branch assignments in the existing user_branches table.
+        if (branchResolution != null && !branchResolution.assignments().isEmpty()
+                && userBranchRepository != null && branchRepository != null) {
+            Long companyId = branchResolution.companyId();
+            Instant assignedAt = Instant.now();
+            for (BranchAssignmentRequest assignment : branchResolution.assignments()) {
+                Long assignmentCompanyId = branchResolution.companyId();
+                boolean alreadyAssigned = (assignmentCompanyId != null
+                        ? userBranchRepository.existsByTenantIdAndCompanyIdAndUserIdAndBranchId(
+                                tenantId, assignmentCompanyId, savedUser.getId(), assignment.branchId())
+                        : userBranchRepository.existsByTenantIdAndUserIdAndBranchId(
+                                tenantId, savedUser.getId(), assignment.branchId()));
+                if (alreadyAssigned) {
+                    throw new IllegalArgumentException(
+                            "Branch is already assigned to user: " + assignment.branchId());
+                }
+                UserBranch userBranch = UserBranch.assign(
+                        UUID.randomUUID(),
+                        savedUser.getId(),
+                        assignment.branchId(),
+                        tenantId,
+                        companyId,
+                        "system",
+                        assignedAt,
+                        assignment.isPrimary()
+                );
+                userBranchRepository.save(userBranch);
+            }
+        }
+
         return userMapper.toResponse(savedUser, primaryRole, assignedRoles);
     }
 
@@ -158,7 +238,8 @@ public class UserServiceImpl implements UserService {
             ));
 
         Role role = findRoleForUser(userId, tenantId);
-        return userMapper.toResponse(user, role);
+        List<UserRoleResponse> userRoles = getUserRolesForResponse(userId, tenantId);
+        return userMapper.toResponse(user, role, userRoles);
     }
 
     @Override
@@ -170,7 +251,8 @@ public class UserServiceImpl implements UserService {
             ));
 
         Role role = findRoleForUser(user.getId(), tenantId);
-        return userMapper.toResponse(user, role);
+        List<UserRoleResponse> userRoles = getUserRolesForResponse(user.getId(), tenantId);
+        return userMapper.toResponse(user, role, userRoles);
     }
 
     @Override
@@ -251,12 +333,17 @@ public class UserServiceImpl implements UserService {
             user.updateDepartment(request.departmentId());
         }
 
+        if (request.branchAssignments() != null) {
+            synchronizeUserBranches(tenantId, userId, user, request.branchAssignments());
+        }
+
         User updatedUser = userRepository.save(user);
 
         // Update roles if roleIds is provided
         if (request.roleIds() != null && !request.roleIds().isEmpty()) {
             // Delete existing roles
             userRoleRepository.deleteByUserIdAndTenantId(userId, tenantId);
+            userRoleRepository.flush();
 
             // Assign new roles
             List<UserRoleResponse> assignedRoles = new ArrayList<>();
@@ -352,6 +439,247 @@ public class UserServiceImpl implements UserService {
         }
 
         userRepository.save(user);
+    }
+
+    private record BranchAssignmentResolution(Long companyId, Long primaryBranchId,
+                                             List<BranchAssignmentRequest> assignments) {
+    }
+
+    private BranchAssignmentResolution resolveBranchAssignments(Long tenantId, CreateUserRequest request) {
+        if (branchRepository == null || userBranchRepository == null || currentCompanyProvider == null) {
+            // Backward-compatible path when optional dependencies are not available.
+            if (request.branchId() != null) {
+                return new BranchAssignmentResolution(null, request.branchId(),
+                        List.of(new BranchAssignmentRequest(request.branchId(), true)));
+            }
+            return null;
+        }
+
+        List<BranchAssignmentRequest> assignments = new ArrayList<>();
+        List<BranchAssignmentRequest> raw = request.branchAssignments();
+        if (raw != null && !raw.isEmpty()) {
+            for (BranchAssignmentRequest item : raw) {
+                if (item == null || item.branchId() == null) {
+                    throw new IllegalArgumentException("Branch ID is required for a branch assignment");
+                }
+                assignments.add(item);
+            }
+        } else if (request.branchId() != null) {
+            assignments.add(new BranchAssignmentRequest(request.branchId(), true));
+        }
+
+        if (assignments.isEmpty()) {
+            Long companyId = currentCompanyProvider.getCurrentCompanyIdOrNull();
+            if (companyId == null) {
+                // No company context to resolve a default branch from; keep legacy behaviour.
+                return new BranchAssignmentResolution(null, null, List.of());
+            }
+            // Default every user to the company's head-office branch so no user is left
+            // branch-less (a branch-less user cannot access any branch-scoped data).
+            Branch headOffice = branchRepository
+                    .findByTenantIdAndCompanyIdAndIsHeadOfficeTrue(tenantId, companyId)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "No default branch (head office) exists for the company; a branch assignment is required"));
+            if (headOffice.getStatus() == BranchStatus.INACTIVE) {
+                throw new CannotAssignInactiveBranchException(
+                        "Head office branch " + headOffice.getId() + " is inactive and cannot be assigned");
+            }
+            return new BranchAssignmentResolution(companyId, headOffice.getId(),
+                    List.of(new BranchAssignmentRequest(headOffice.getId(), true)));
+        }
+
+        // Prevent duplicate branch assignments in the same request.
+        Set<Long> uniqueBranchIds = new java.util.HashSet<>();
+        for (BranchAssignmentRequest assignment : assignments) {
+            if (!uniqueBranchIds.add(assignment.branchId())) {
+                throw new IllegalArgumentException("Duplicate branch assignment: " + assignment.branchId());
+            }
+        }
+
+        long primaryCount = assignments.stream().filter(item -> Boolean.TRUE.equals(item.isPrimary())).count();
+        if (primaryCount != 1) {
+            throw new IllegalArgumentException("Exactly one primary branch is required");
+        }
+        Long primaryBranchId = assignments.stream()
+                .filter(item -> Boolean.TRUE.equals(item.isPrimary()))
+                .findFirst()
+                .map(BranchAssignmentRequest::branchId)
+                .orElse(null);
+
+        Long requestedCompanyId = currentCompanyProvider.getCurrentCompanyIdOrNull();
+        Long resolvedCompanyId = requestedCompanyId;
+        List<Branch> validatedBranches = new ArrayList<>();
+        for (BranchAssignmentRequest assignment : assignments) {
+            Branch branch;
+            if (requestedCompanyId != null) {
+                branch = branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, requestedCompanyId, assignment.branchId())
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Branch not found or not in the selected company: " + assignment.branchId()));
+            } else {
+                branch = branchRepository.findByTenantIdAndId(tenantId, assignment.branchId())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Branch not found for tenant: " + assignment.branchId()));
+            }
+            if (branch.getStatus() == BranchStatus.INACTIVE) {
+                throw new CannotAssignInactiveBranchException(
+                        "Branch " + assignment.branchId() + " is inactive and cannot be assigned");
+            }
+            if (resolvedCompanyId == null) {
+                resolvedCompanyId = branch.getCompanyId();
+            } else if (!resolvedCompanyId.equals(branch.getCompanyId())) {
+                throw new IllegalArgumentException("All assigned branches must belong to the same company");
+            }
+            validatedBranches.add(branch);
+        }
+
+        return new BranchAssignmentResolution(resolvedCompanyId, primaryBranchId, assignments);
+    }
+
+    private void synchronizeUserBranches(Long tenantId, Long userId, User user, List<BranchAssignmentRequest> rawAssignments) {
+        if (userBranchRepository == null || branchRepository == null || currentCompanyProvider == null) {
+            return;
+        }
+
+        List<BranchAssignmentRequest> requested = new ArrayList<>();
+        if (rawAssignments != null) {
+            for (BranchAssignmentRequest item : rawAssignments) {
+                if (item == null || item.branchId() == null) {
+                    throw new IllegalArgumentException("Branch ID is required for a branch assignment");
+                }
+                requested.add(item);
+            }
+        }
+
+        Set<Long> uniqueBranchIds = new java.util.HashSet<>();
+        for (BranchAssignmentRequest assignment : requested) {
+            if (!uniqueBranchIds.add(assignment.branchId())) {
+                throw new IllegalArgumentException("Duplicate branch assignment: " + assignment.branchId());
+            }
+        }
+
+        if (!requested.isEmpty()) {
+            long primaryCount = requested.stream().filter(item -> Boolean.TRUE.equals(item.isPrimary())).count();
+            if (primaryCount != 1) {
+                throw new IllegalArgumentException("Exactly one primary branch is required");
+            }
+        }
+
+        Long companyId = currentCompanyProvider.getCurrentCompanyIdOrNull();
+        if (companyId == null) {
+            companyId = user.getCompanyId();
+        }
+
+        Set<Long> requestedIds = requested.stream()
+                .map(BranchAssignmentRequest::branchId)
+                .collect(Collectors.toSet());
+
+        for (BranchAssignmentRequest assignment : requested) {
+            Branch branch;
+            if (companyId != null) {
+                branch = branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, assignment.branchId())
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Branch not found or not in the selected company: " + assignment.branchId()));
+            } else {
+                branch = branchRepository.findByTenantIdAndId(tenantId, assignment.branchId())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Branch not found for tenant: " + assignment.branchId()));
+            }
+            if (branch.getStatus() == BranchStatus.INACTIVE) {
+                throw new CannotAssignInactiveBranchException(
+                        "Branch " + assignment.branchId() + " is inactive and cannot be assigned");
+            }
+            if (companyId == null) {
+                companyId = branch.getCompanyId();
+            } else if (!companyId.equals(branch.getCompanyId())) {
+                throw new IllegalArgumentException("All assigned branches must belong to the same company");
+            }
+        }
+
+        final Long scopedCompanyId = companyId;
+        List<UserBranch> existingCompany = userBranchRepository.findByTenantIdAndUserId(tenantId, userId).stream()
+                .filter(assignment -> scopedCompanyId == null || assignment.getCompanyId() == null
+                        || scopedCompanyId.equals(assignment.getCompanyId()))
+                .collect(Collectors.toList());
+
+        Map<Long, UserBranch> existingByBranch = existingCompany.stream()
+                .collect(Collectors.toMap(UserBranch::getBranchId, assignment -> assignment, (left, right) -> left));
+
+        Long requestedPrimary = requested.stream()
+                .filter(item -> Boolean.TRUE.equals(item.isPrimary()))
+                .findFirst()
+                .map(BranchAssignmentRequest::branchId)
+                .orElse(null);
+
+        // Clear any existing primary designation first so a deferred insert cannot
+        // violate the partial unique index on (tenant, company, user) where is_primary.
+        for (UserBranch existing : existingCompany) {
+            if (existing.isPrimary() && (requestedPrimary == null
+                    || !requestedPrimary.equals(existing.getBranchId()))) {
+                existing.removePrimaryDesignation();
+                userBranchRepository.save(existing);
+            }
+        }
+        userBranchRepository.flush();
+
+        for (UserBranch existing : existingCompany) {
+            if (!requestedIds.contains(existing.getBranchId())) {
+                userBranchRepository.delete(existing);
+            }
+        }
+        userBranchRepository.flush();
+
+        for (UserBranch existing : existingCompany) {
+            if (requestedIds.contains(existing.getBranchId())) {
+                boolean shouldBePrimary = requestedPrimary != null
+                        && requestedPrimary.equals(existing.getBranchId());
+                if (companyId != null && existing.getCompanyId() == null) {
+                    existing.updateCompany(companyId);
+                }
+                if (existing.isPrimary() != shouldBePrimary) {
+                    if (shouldBePrimary) {
+                        existing.setAsPrimary();
+                    } else {
+                        existing.removePrimaryDesignation();
+                    }
+                    userBranchRepository.save(existing);
+                } else if (companyId != null && existing.getCompanyId() == null) {
+                    userBranchRepository.save(existing);
+                }
+            }
+        }
+
+        Instant assignedAt = Instant.now();
+        for (BranchAssignmentRequest assignment : requested) {
+            if (!existingByBranch.containsKey(assignment.branchId())) {
+                if (companyId != null && userBranchRepository.existsByTenantIdAndCompanyIdAndUserIdAndBranchId(
+                        tenantId, companyId, userId, assignment.branchId())) {
+                    throw new IllegalArgumentException("Branch is already assigned to user: " + assignment.branchId());
+                }
+                if (userBranchRepository.existsByTenantIdAndUserIdAndBranchId(tenantId, userId, assignment.branchId())) {
+                    throw new IllegalArgumentException("Branch is already assigned to user: " + assignment.branchId());
+                }
+                UserBranch userBranch = UserBranch.assign(
+                        UUID.randomUUID(),
+                        userId,
+                        assignment.branchId(),
+                        tenantId,
+                        companyId,
+                        "system",
+                        assignedAt,
+                        assignment.isPrimary()
+                );
+                userBranchRepository.save(userBranch);
+            }
+        }
+
+        if (requestedPrimary != null) {
+            user.updateBranch(requestedPrimary);
+        } else if (requested.isEmpty()) {
+            user.updateBranch(null);
+        }
+        if (companyId != null) {
+            user.updateCompany(companyId);
+        }
     }
 
     private Role findRoleForUser(Long userId, Long tenantId) {

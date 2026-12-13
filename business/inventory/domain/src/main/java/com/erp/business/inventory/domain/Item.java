@@ -1,6 +1,6 @@
 package com.erp.business.inventory.domain;
 
-import com.erp.business.inventory.shared.domain.TenantScopedEntity;
+import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -658,7 +658,7 @@ public class Item extends TenantScopedEntity<Long> {
                 case GOODS         -> new UsageFlags(true,  true,  false, false);
                 case SERVICE       -> new UsageFlags(true,  true,  false, false); // Services can be purchased (direct expenses) and/or sold
                 case RAW_MATERIAL  -> new UsageFlags(true,  false, true,  false);
-                case FINISHED_GOODS-> new UsageFlags(false, true,  false, true);
+                case FINISHED_GOODS-> new UsageFlags(false, true,  false, false);
                 case CONSUMABLE    -> new UsageFlags(true,  false, false, false);
                 case SEMI_FINISHED -> new UsageFlags(false, false, true,  true);
             };

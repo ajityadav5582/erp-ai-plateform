@@ -77,7 +77,7 @@ public class PurchaseReturnController {
         Long companyId = context.getCompanyId();
 
         if (search != null && !search.isBlank()) {
-            return ResponseEntity.ok(returnService.searchReturns(tenantId, companyId, search.trim(), pageable));
+            return ResponseEntity.ok(returnService.searchReturns(tenantId, companyId, status, search.trim(), pageable));
         }
         if (invoiceId != null) {
             return ResponseEntity.ok(returnService.listReturnsByInvoice(tenantId, companyId, invoiceId, pageable));

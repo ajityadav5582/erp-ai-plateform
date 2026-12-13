@@ -42,26 +42,48 @@ interface SlotData {
   col: number;
 }
 
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
 function TileFace({ item, dragging }: { item: PosQuickItem; dragging?: boolean }) {
   const TileIcon = item.displayIcon ? TILE_ICONS[item.displayIcon] : undefined;
-  const bg = item.displayColor || "#3b82f6";
+  const accent = item.displayColor || null;
+  const name = item.itemName ?? "";
   return (
     <div
       className={cn(
-        "flex h-full w-full flex-col items-start justify-between gap-1 rounded-lg p-2 text-left text-white shadow-sm transition",
+        "group relative flex h-full min-h-[140px] w-full flex-col justify-between gap-1 rounded-lg border bg-card p-2.5 text-left shadow-sm transition-all",
+        "hover:border-primary/40 hover:shadow-md",
         dragging && "opacity-60",
+        !item.isActive && "opacity-50",
       )}
-      style={{ backgroundColor: bg }}
+      style={accent ? { borderLeftWidth: 3, borderLeftColor: accent } : undefined}
     >
-      <div className="flex w-full items-start justify-between gap-1">
-        {TileIcon ? <TileIcon className="h-4 w-4 shrink-0" /> : <GripVertical className="h-4 w-4 shrink-0 opacity-60" />}
-        <span className="line-clamp-2 text-xs font-semibold leading-tight">{item.itemName}</span>
+      <div className="flex items-start gap-2">
+        <span
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[11px] font-bold text-white"
+          style={{ backgroundColor: accent ?? "hsl(var(--primary))" }}
+        >
+          {TileIcon ? <TileIcon className="h-3.5 w-3.5" /> : initials(name) || "·"}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 text-sm font-semibold leading-tight text-foreground">{name}</p>
+          <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{item.itemCode}</p>
+        </div>
+        <GripVertical className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
       </div>
-      <div className="w-full space-y-0.5">
-        <p className="truncate text-[10px] opacity-80">{item.itemCode}</p>
-        <p className="text-[11px] font-bold">
-          {item.defaultPrice != null ? formatPosCurrency(item.defaultPrice) : "—"}
-        </p>
+      <div className="border-t border-border/60 pt-1">
+        {item.defaultPrice != null && (
+          <span className="text-sm font-bold text-foreground">
+            {formatPosCurrency(item.defaultPrice)}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -135,25 +157,26 @@ function DroppableSlot({
     );
   }
 
-  return (
-    <button
-      ref={setNodeRef}
-      type="button"
-      onClick={() => onSlotClick(row, col)}
-      className={cn(
-        "flex aspect-square flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed transition",
-        isOver
-          ? "border-primary bg-primary/10 text-primary"
-          : "border-muted-foreground/30 text-muted-foreground/60 hover:border-primary/50 hover:text-primary/70",
-      )}
-      aria-label={`Add quick item at row ${row + 1}, column ${col + 1}`}
-    >
-      <Plus className="h-5 w-5" />
-      <span className="text-[10px] font-medium">
-        R{row + 1}·C{col + 1}
-      </span>
-    </button>
-  );
+    return (
+      <button
+        ref={setNodeRef}
+        type="button"
+        onClick={() => onSlotClick(row, col)}
+        className={cn(
+          "group flex aspect-square flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed transition-all",
+          "text-muted-foreground/50 hover:border-primary/40 hover:bg-primary/5 hover:text-primary/70",
+          isOver
+            ? "border-primary bg-primary/10 text-primary"
+            : "border-muted-foreground/20",
+        )}
+        aria-label={`Add quick item at row ${row + 1}, column ${col + 1}`}
+      >
+        <Plus className="h-5 w-5 transition group-hover:scale-110" />
+        <span className="text-[10px] font-medium opacity-0 transition group-hover:opacity-100">
+          R{row + 1}·C{col + 1}
+        </span>
+      </button>
+    );
 }
 
 export function QuickItemsCanvas({

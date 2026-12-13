@@ -1,7 +1,9 @@
 "use client";
 
+import { useMemo } from "react";
 import { Check, ChevronDown, Building2 } from "lucide-react";
-import { useGetBranchesQuery, type BranchListResponse } from "@/services/branch.service";
+import { useGetBranchesQuery } from "@/services/branch.service";
+import { useAppSelector } from "@/store/hooks";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,13 +28,26 @@ export function BranchSelect({
   disabled = false,
   className,
 }: BranchSelectProps) {
-  const { data: branchesData, isLoading } = useGetBranchesQuery({
-    page: 0,
-    size: 100,
-    sort: "branchName,asc",
-  });
+  const availableBranches = useAppSelector((state) => state.branch.availableBranches);
+  const branchesLoaded = useAppSelector((state) => state.branch.loaded);
+  const { data: branchesData, isLoading } = useGetBranchesQuery(
+    {
+      page: 0,
+      size: 100,
+      status: "ACTIVE",
+      sort: "branchName,asc",
+    },
+    { skip: branchesLoaded && availableBranches.length > 0 }
+  );
 
-  const branches = branchesData?.content ?? [];
+  const branches = useMemo(() => {
+    const source =
+      branchesLoaded && availableBranches.length > 0
+        ? availableBranches
+        : branchesData?.content ?? [];
+    return source.filter((b) => b.status === "ACTIVE");
+  }, [branchesLoaded, availableBranches, branchesData]);
+
   const selectedBranch = branches.find((b) => b.id === value);
 
   return (
@@ -57,14 +72,7 @@ export function BranchSelect({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuItem
-          onSelect={() => onChange(undefined)}
-          className="cursor-pointer"
-        >
-          <span className={cn(!value ? "font-medium" : "")}>All Branches</span>
-          {!value && <Check className="ml-auto size-4" />}
-        </DropdownMenuItem>
-        {branches.map((branch: BranchListResponse) => (
+        {branches.map((branch) => (
           <DropdownMenuItem
             key={branch.id}
             onSelect={() => onChange(branch.id)}

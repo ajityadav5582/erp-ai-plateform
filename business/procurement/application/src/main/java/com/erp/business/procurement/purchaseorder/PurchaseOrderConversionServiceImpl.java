@@ -20,7 +20,13 @@ import com.erp.business.procurement.purchaseorder.infrastructure.persistence.Pur
 import com.erp.business.procurement.shared.domain.DocumentSequence;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.PurchaseOrderPermissions;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
@@ -75,6 +81,14 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
     private final SupplierService supplierService;
     private final WarehouseService warehouseService;
     private final TaxRateService taxRateService;
+    private final BusinessContextAccessor context;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
 
     @Override
     @Transactional
@@ -98,6 +112,11 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
 
         requireNoExistingOrder(tenantId, companyId, requisition);
 
+        // Authorize the requisition's branch before converting it into an order.
+        if (branchScopeGuard != null && requisition.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(requisition.getBranchId());
+        }
+
         List<PurchaseRequisitionLine> sourceLines = requisition.outstandingLines();
         if (sourceLines.isEmpty()) {
             throw new ValidationException(
@@ -109,6 +128,7 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
         validateUomCodes(sourceLines, tenantId, companyId);
 
         LocalDate orderDate = LocalDate.now();
+        Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, orderDate);
         PurchaseOrder order = PurchaseOrder.fromRequisition(
                 allocateNumber(tenantId, companyId, orderDate),
                 orderDate,
@@ -116,7 +136,7 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
                 request.supplierCode(),
                 request.supplierName(),
                 requisition.getCurrency(),
-                requisition.getFiscalYearId(),
+                fiscalYearId,
                 requisition.getBranchId(),
                 requisition.getId());
 
@@ -185,6 +205,10 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
 
         requireScope(tenantId, companyId);
 
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(request.branchId())
+                : request.branchId();
+
         if (request.lines() == null || request.lines().isEmpty()) {
             throw new ValidationException("At least one line item is required to create a purchase order");
         }
@@ -210,8 +234,9 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
             }
         }
 
-        // 3. Resolve order date and allocate document number
+        // 3. Resolve order date, writable fiscal year, and allocate document number
         LocalDate orderDate = request.orderDate() != null ? request.orderDate() : LocalDate.now();
+        Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, orderDate);
         String poNumber = allocateNumber(tenantId, companyId, orderDate);
 
         // 4. Instantiate Direct Draft PO
@@ -222,8 +247,8 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
                 supplierCode,
                 supplierName,
                 request.currency() != null && !request.currency().isBlank() ? request.currency() : "NPR",
-                null,
-                request.branchId(),
+                fiscalYearId,
+                branchId,
                 request.reference(),
                 request.notes());
 
@@ -343,17 +368,34 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
     @Transactional(readOnly = true)
     @RequiresPermission(PurchaseOrderPermissions.VIEW)
     public PurchaseOrderResponse getById(Long tenantId, Long companyId, Long id) {
-        return assembler.toResponse(orderRepository
+        PurchaseOrder order = orderRepository
                 .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Purchase order " + id + " was not found")));
+                        "Purchase order " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && order.getBranchId() != null
+                && !selectedBranch.equals(order.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase order " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && order.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(order.getBranchId());
+        }
+
+        return assembler.toResponse(order);
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(PurchaseOrderPermissions.VIEW)
     public Page<PurchaseOrderResponse> findAll(Long tenantId, Long companyId, Pageable pageable) {
-        return orderRepository.findInScope(tenantId, companyId, pageable)
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch == null) {
+            return orderRepository.findInScope(tenantId, companyId, pageable)
+                    .map(assembler::toResponse);
+        }
+        return orderRepository.findInScopeByBranchOrNull(tenantId, companyId, selectedBranch, pageable)
                 .map(assembler::toResponse);
     }
 
@@ -362,7 +404,12 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
     @RequiresPermission(PurchaseOrderPermissions.VIEW)
     public Page<PurchaseOrderResponse> findOutstanding(
             Long tenantId, Long companyId, Pageable pageable) {
-        return orderRepository.findOutstandingInScope(tenantId, companyId, pageable)
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch == null) {
+            return orderRepository.findOutstandingInScope(tenantId, companyId, pageable)
+                    .map(assembler::toResponse);
+        }
+        return orderRepository.findOutstandingInScopeByBranchOrNull(tenantId, companyId, selectedBranch, pageable)
                 .map(assembler::toResponse);
     }
 
@@ -461,6 +508,25 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
         if (companyId == null) {
             throw new ValidationException("A company scope is required to create a purchase order");
         }
+    }
+
+    private Long resolveReadBranch() {
+        if (branchScopeGuard != null) {
+            return branchScopeGuard.resolveAuthorizedReadBranch(null, true);
+        }
+        return requireReadBranch();
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when none is
+     * selected so an unscoped request can never list other branches' orders.
+     */
+    private Long requireReadBranch() {
+        Long branchId = BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
     }
 
 }

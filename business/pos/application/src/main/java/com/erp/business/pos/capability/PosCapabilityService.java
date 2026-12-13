@@ -26,6 +26,9 @@ public class PosCapabilityService {
             Map.entry("SERVICES", new PosCapabilities(false, true, true, false, false, true))
     );
 
+    private static final java.util.Set<String> HOSPITALITY_TYPES =
+            java.util.Set.of("RESTAURANT", "CAFE", "HOTEL");
+
     public PosCapabilities getCapabilities(String businessType) {
         if (businessType == null || businessType.isBlank()) {
             return PosCapabilities.DEFAULT;
@@ -33,8 +36,15 @@ public class PosCapabilityService {
         return BY_TYPE.getOrDefault(businessType.toUpperCase(), PosCapabilities.DEFAULT);
     }
 
+    /**
+     * Returns true only for hospitality business types (RESTAURANT, CAFE, HOTEL)
+     * that use floor/table management and kitchen order tickets (KOT/KDS).
+     * Excludes SERVICES even though SERVICES enables orderTypes and serviceSelection.
+     */
     public boolean isRestaurantFamily(String businessType) {
-        PosCapabilities c = getCapabilities(businessType);
-        return c.orderTypes() && c.serviceSelection();
+        if (businessType == null || businessType.isBlank()) {
+            return false;
+        }
+        return HOSPITALITY_TYPES.contains(businessType.trim().toUpperCase(java.util.Locale.ROOT));
     }
 }

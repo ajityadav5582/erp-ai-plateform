@@ -1,9 +1,12 @@
 package com.erp.business.reports.tax.tds;
 
+import com.erp.business.reports.shared.ReportBranchSupport;
 import com.erp.platform.security.annotation.RequiresModule;
 
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,6 +28,13 @@ public class TdsRegisterController {
     private final TdsRegisterService service;
     private final BusinessContextAccessor context;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @GetMapping
     public ResponseEntity<TdsRegisterResponse> getTdsRegister(
             @RequestParam(name = "companyId", required = false) Long companyId,
@@ -34,13 +44,15 @@ public class TdsRegisterController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(name = "toDate", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @RequestParam(name = "supplierId", required = false) Long supplierId) {
+            @RequestParam(name = "supplierId", required = false) Long supplierId,
+            @RequestParam(name = "branchId", required = false) Long branchId) {
 
         Long tenantId = context.getTenantId();
-        Long cid = companyId != null ? companyId : context.getCompanyId();
-        Long fy = fiscalYearId != null ? fiscalYearId : context.getFiscalYearId();
+        Long cid = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long fy = context.getFiscalYearId();
 
-        return ResponseEntity.ok(service.generateReport(tenantId, cid, fy, nepaliMonth, fromDate, toDate, supplierId));
+        return ResponseEntity.ok(service.generateReport(tenantId, cid, fy, nepaliMonth, fromDate, toDate, supplierId, resolvedBranchId));
     }
 }
 

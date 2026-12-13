@@ -2,6 +2,9 @@ package com.erp.business.procurement.reports.vatreconciliation;
 
 import com.erp.business.procurement.purchaseinvoice.infrastructure.persistence.PurchaseInvoiceRepository;
 import com.erp.platform.common.nepali.date.NepaliDate;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +18,13 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     private final PurchaseInvoiceRepository repository;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     public ReconciliationServiceImpl(PurchaseInvoiceRepository repository) {
         this.repository = repository;
     }
@@ -26,8 +36,13 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         LocalDate from = first.toAdDate();
         LocalDate to = last.toAdDate();
 
+        Long selectedBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
         BigDecimal inputVat = BigDecimal.ZERO;
-        var page = repository.findPurchaseBook(tenantId, companyId, null, null, from, to, PageRequest.of(0, Integer.MAX_VALUE));
+        var page = selectedBranch != null
+                ? repository.findPurchaseBookByBranch(tenantId, companyId, null, null, from, to, selectedBranch, PageRequest.of(0, Integer.MAX_VALUE))
+                : repository.findPurchaseBook(tenantId, companyId, null, null, from, to, PageRequest.of(0, Integer.MAX_VALUE));
         for (Object[] r : page.getContent()) {
             Object tax = r[6];
             if (tax != null) inputVat = inputVat.add(new BigDecimal(tax.toString()));

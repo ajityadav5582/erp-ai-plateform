@@ -8,6 +8,7 @@ import com.erp.platform.identity.application.dto.BranchResponse;
 import com.erp.platform.identity.application.dto.CreateBranchRequest;
 import com.erp.platform.identity.application.dto.UpdateBranchRequest;
 import com.erp.platform.identity.application.security.IdentityPermissions;
+import com.erp.platform.security.authentication.AuthenticatedUser;
 import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.identity.domain.exception.BranchNotFoundException;
 import com.erp.platform.identity.domain.exception.BranchOperationException;
@@ -19,7 +20,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.util.UriComponentsBuilder;
+
+import java.util.List;
 
 /**
  * REST controller for branch management.
@@ -77,6 +81,23 @@ public class BranchController {
         Long companyId = currentCompanyProvider.getCurrentCompanyId();
         Page<BranchListResponse> page = branchService.listBranches(tenantId, companyId, pageable);
         return ResponseEntity.ok(page);
+    }
+
+    /**
+     * Lists the branches assigned to the authenticated user for the active company.
+     *
+     * @param principal the authenticated user
+     * @return 200 OK with the assigned branches
+     */
+    @GetMapping("/my")
+    @RequiresPermission(value = {IdentityPermissions.USER_VIEW, IdentityPermissions.BRANCH_VIEW},
+            logical = RequiresPermission.LogicalOperator.OR)
+    public ResponseEntity<List<BranchListResponse>> listMyBranches(
+            @AuthenticationPrincipal AuthenticatedUser principal) {
+        Long tenantId = currentTenantProvider.getCurrentTenantId();
+        Long companyId = currentCompanyProvider.getCurrentCompanyId();
+        Long userId = Long.parseLong(principal.getUserId());
+        return ResponseEntity.ok(branchService.listMyBranches(tenantId, companyId, userId));
     }
 
     /**

@@ -1,5 +1,7 @@
 package com.erp.business.pos.domain;
 
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -101,7 +103,13 @@ import java.util.Objects;
 @Builder
 @ToString(callSuper = true, exclude = "lines")
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class PosTransaction extends TenantScopedEntity<Long> {
+public class PosTransaction extends TenantScopedEntity<Long> implements BranchScoped {
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.BRANCH_REQUIRED;
+    }
+
 
     private static final long serialVersionUID = 1L;
 
@@ -798,9 +806,15 @@ public class PosTransaction extends TenantScopedEntity<Long> {
      * @param response the raw CBMS response body (truncated to 500 chars)
      */
     public void markCbmsSynced(String response) {
+        markCbmsSynced(Instant.now(), response);
+    }
+
+    public void markCbmsSynced(Instant syncTime, String response) {
         this.cbmsSynced = true;
-        this.cbmsSyncTime = Instant.now();
-        this.cbmsResponse = truncate(response, 500);
+        this.cbmsSyncTime = syncTime != null ? syncTime : Instant.now();
+        if (response != null) {
+            this.cbmsResponse = truncate(response, 500);
+        }
     }
 
     /**
@@ -812,7 +826,9 @@ public class PosTransaction extends TenantScopedEntity<Long> {
     public void recordCbmsSyncFailure(String error) {
         this.cbmsSynced = false;
         this.cbmsRetryCount = (cbmsRetryCount + 1);
-        this.cbmsResponse = truncate(error, 500);
+        if (error != null) {
+            this.cbmsResponse = truncate(error, 500);
+        }
     }
 
     // -----------------------------------------------------------------------

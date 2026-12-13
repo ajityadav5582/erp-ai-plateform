@@ -32,6 +32,26 @@ public interface UserBranchRepository extends JpaRepository<UserBranch, Long> {
     Optional<UserBranch> findByTenantIdAndUserIdAndBranchId(Long tenantId, Long userId, Long branchId);
 
     /**
+     * Finds an assignment by its public user-branch UUID, restricted to a single tenant.
+     *
+     * @param userBranchId the public assignment UUID
+     * @param tenantId the tenant ID
+     * @return the assignment if it exists in the tenant, empty otherwise
+     */
+    Optional<UserBranch> findByUserBranchIdAndTenantId(UUID userBranchId, Long tenantId);
+
+    /**
+     * Finds an assignment by its public user-branch UUID, restricted to a single
+     * tenant and company.
+     *
+     * @param userBranchId the public assignment UUID
+     * @param tenantId the tenant ID
+     * @param companyId the company ID
+     * @return the assignment if it exists in that scope, empty otherwise
+     */
+    Optional<UserBranch> findByUserBranchIdAndTenantIdAndCompanyId(UUID userBranchId, Long tenantId, Long companyId);
+
+    /**
      * Finds an assignment by its id, restricted to a single tenant.
      *
      * <p>Keeps the tenant predicate in the WHERE clause. A plain {@code findById}

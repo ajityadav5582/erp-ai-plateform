@@ -89,6 +89,14 @@ public class WarehouseController {
                 context.getTenantId(), context.getCompanyId(), id));
     }
 
+    /** Assigns a branch-scoped warehouse as the default warehouse for its owning branch. */
+    @PostMapping("/{id}/branch-default")
+    @RequiresPermission(InventoryPermissions.WAREHOUSE_UPDATE)
+    public ResponseEntity<WarehouseResponse> setBranchDefaultWarehouse(@PathVariable Long id) {
+        return ResponseEntity.ok(warehouseService.setBranchDefaultWarehouse(
+                context.getTenantId(), context.getCompanyId(), id));
+    }
+
     @GetMapping
     @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
     public ResponseEntity<Page<WarehouseResponse>> listWarehouses(Pageable pageable) {

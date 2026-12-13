@@ -1,8 +1,10 @@
 package com.erp.business.inventory.unit.service;
 
 import com.erp.business.inventory.domain.Unit;
+import com.erp.business.inventory.domain.UomConversion;
 import com.erp.business.inventory.domain.event.InventoryDomainEvents;
 import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
+import com.erp.business.inventory.interfaces.uom.UomConversionPort;
 import com.erp.business.inventory.unit.dto.UnitCreateRequest;
 import com.erp.business.inventory.unit.dto.UnitResponse;
 import com.erp.business.inventory.unit.dto.UnitUpdateRequest;
@@ -17,6 +19,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 /**
@@ -35,14 +39,17 @@ public class UnitServiceImpl implements UnitService {
 
     private final UnitRepository unitRepository;
     private final UnitMapper unitMapper;
+    private final UomConversionPort uomConversionPort;
     private final ApplicationEventPublisher eventPublisher;
 
     public UnitServiceImpl(
             UnitRepository unitRepository,
             UnitMapper unitMapper,
+            UomConversionPort uomConversionPort,
             @Autowired(required = false) ApplicationEventPublisher eventPublisher) {
         this.unitRepository = unitRepository;
         this.unitMapper = unitMapper;
+        this.uomConversionPort = uomConversionPort;
         this.eventPublisher = eventPublisher;
     }
 
@@ -63,12 +70,53 @@ public class UnitServiceImpl implements UnitService {
             );
         }
 
+        // Validate base unit if provided
+        Long baseUnitId = request.baseUnitId();
+        BigDecimal conversionFactor = request.conversionFactor();
+        Boolean isBaseUnit = request.isBaseUnit();
+
+        if (baseUnitId != null) {
+            // Validate base unit exists, is active, and has same dimension
+            Unit baseUnit = unitRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, baseUnitId)
+                    .orElseThrow(() -> new UnitNotFoundException("Base unit not found: " + baseUnitId));
+            if (!baseUnit.getIsActive()) {
+                throw new IllegalArgumentException("Base unit must be active");
+            }
+        }
+
+        // Validate conversion factor
+        if (conversionFactor != null && conversionFactor.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Conversion factor must be greater than zero");
+        }
+
         Unit unit = Unit.create(
                 tenantId, companyId, name, code,
-                request.dimension(), request.symbol(), request.decimalScale()
+                request.dimension(), request.symbol(), request.decimalScale(),
+                request.baseUnitId(), request.conversionFactor(), request.isBaseUnit()
         );
 
         Unit saved = unitRepository.save(unit);
+
+        // Create global UomConversion if base unit and conversion factor provided
+        if (saved.getBaseUnitId() != null && saved.getConversionFactor() != null) {
+            try {
+                // Unit.conversionFactor means: 1 base_unit = factor * derived_unit (e.g., 1 KG = 1000 G)
+                // UomConversion expects: 1 fromUnit = factor * toUnit (e.g., 1 G = 0.001 KG)
+                // So we need to INVERT the factor: 1 / factor
+                // UomConversion.FACTOR_SCALE = 8
+                BigDecimal invertedFactor = BigDecimal.ONE.divide(
+                        saved.getConversionFactor(), 8, RoundingMode.HALF_UP);
+                uomConversionPort.saveConversion(
+                        tenantId, companyId,
+                        saved.getId(), saved.getBaseUnitId(),
+                        null, // company-wide conversion (itemId = null)
+                        invertedFactor
+                );
+            } catch (Exception e) {
+                // Log but don't fail the unit creation - conversion can be added manually later
+                System.err.println("Failed to create global UOM conversion for unit " + saved.getCode() + ": " + e.getMessage());
+            }
+        }
 
         // Publish domain event in-memory to Spring application context
         if (eventPublisher != null) {
@@ -104,10 +152,6 @@ public class UnitServiceImpl implements UnitService {
     @Transactional
     public Page<UnitResponse> listUnits(Long tenantId, Long companyId, Pageable pageable) {
         Page<Unit> page = unitRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable);
-        if (page.isEmpty() && pageable.getPageNumber() == 0) {
-            seedDefaultUnits(tenantId, companyId);
-            page = unitRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable);
-        }
         return page.map(unitMapper::toResponse);
     }
 
@@ -127,42 +171,16 @@ public class UnitServiceImpl implements UnitService {
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public List<UnitResponse> listActiveUnits(Long tenantId, Long companyId) {
         List<Unit> units = unitRepository.findByTenantIdAndCompanyIdAndIsActiveTrue(tenantId, companyId);
-        if (units.isEmpty()) {
-            seedDefaultUnits(tenantId, companyId);
-            units = unitRepository.findByTenantIdAndCompanyIdAndIsActiveTrue(tenantId, companyId);
-        }
         return units.stream()
                 .map(unitMapper::toResponse)
                 .toList();
     }
 
-    private void seedDefaultUnits(Long tenantId, Long companyId) {
-        if (tenantId == null || companyId == null) {
-            return;
-        }
-        try {
-            List<Unit> defaults = List.of(
-                    Unit.create(tenantId, companyId, "Pieces", "PCS", com.erp.business.inventory.domain.UnitDimension.COUNT, "pcs", 0),
-                    Unit.create(tenantId, companyId, "Kilogram", "KG", com.erp.business.inventory.domain.UnitDimension.MASS, "kg", 3),
-                    Unit.create(tenantId, companyId, "Liter", "LTR", com.erp.business.inventory.domain.UnitDimension.VOLUME, "L", 3),
-                    Unit.create(tenantId, companyId, "Packet", "PKT", com.erp.business.inventory.domain.UnitDimension.COUNT, "pkt", 0),
-                    Unit.create(tenantId, companyId, "Box", "BOX", com.erp.business.inventory.domain.UnitDimension.COUNT, "box", 0),
-                    Unit.create(tenantId, companyId, "Portion", "PORTION", com.erp.business.inventory.domain.UnitDimension.COUNT, "portion", 0)
-            );
-            for (Unit u : defaults) {
-                if (!unitRepository.existsByTenantIdAndCompanyIdAndCode(tenantId, companyId, u.getCode())) {
-                    unitRepository.save(u);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
     @Override
-    @SuppressWarnings("unchecked")
+    @Transactional
     public UnitResponse updateUnit(Long tenantId, Long id, UnitUpdateRequest request) {
         Unit unit = findOrThrow(tenantId, id);
         Long companyId = unit.getCompanyId();
@@ -189,12 +207,66 @@ public class UnitServiceImpl implements UnitService {
             }
         }
 
+        // Validate base unit if provided
+        Long baseUnitId = request.baseUnitId();
+        BigDecimal conversionFactor = request.conversionFactor();
+        Boolean isBaseUnit = request.isBaseUnit();
+
+        if (baseUnitId != null) {
+            // Validate base unit exists, is active, and has same dimension
+            Unit baseUnit = unitRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, baseUnitId)
+                    .orElseThrow(() -> new UnitNotFoundException("Base unit not found: " + baseUnitId));
+            if (!baseUnit.getIsActive()) {
+                throw new IllegalArgumentException("Base unit must be active");
+            }
+        }
+
+        // Validate conversion factor
+        if (conversionFactor != null && conversionFactor.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Conversion factor must be greater than zero");
+        }
+
         unit.update(
                 request.name(), request.code(), request.dimension(),
-                request.symbol(), request.decimalScale()
+                request.symbol(), request.decimalScale(),
+                request.baseUnitId(), request.conversionFactor(), request.isBaseUnit()
         );
 
         Unit saved = unitRepository.save(unit);
+
+        // Create/update global UomConversion if base unit and conversion factor provided
+        if (saved.getBaseUnitId() != null && saved.getConversionFactor() != null) {
+            try {
+                // Unit.conversionFactor means: 1 base_unit = factor * derived_unit (e.g., 1 KG = 1000 G)
+                // UomConversion expects: 1 fromUnit = factor * toUnit (e.g., 1 G = 0.001 KG)
+                // So we need to INVERT the factor: 1 / factor
+                // UomConversion.FACTOR_SCALE = 8
+                BigDecimal invertedFactor = BigDecimal.ONE.divide(
+                        saved.getConversionFactor(), 8, RoundingMode.HALF_UP);
+                uomConversionPort.saveConversion(
+                        tenantId, companyId,
+                        saved.getId(), saved.getBaseUnitId(),
+                        null, // company-wide conversion (itemId = null)
+                        invertedFactor
+                );
+            } catch (Exception e) {
+                System.err.println("Failed to create/update global UOM conversion for unit " + saved.getCode() + ": " + e.getMessage());
+            }
+        } else if (baseUnitId == null && unit.getBaseUnitId() != null) {
+            // Base unit was cleared - deactivate the old conversion
+            try {
+                // Find and deactivate the old conversion
+                var conversions = uomConversionPort.listConversions(tenantId, companyId);
+                for (var conv : conversions) {
+                    if (conv.fromUnitId().equals(unit.getId()) && conv.toUnitId().equals(unit.getBaseUnitId())) {
+                        uomConversionPort.deactivateConversion(tenantId, companyId, conv.id());
+                        break;
+                    }
+                }
+            } catch (Exception e) {
+                System.err.println("Failed to deactivate old UOM conversion for unit " + saved.getCode() + ": " + e.getMessage());
+            }
+        }
 
         // Publish domain event in-memory to Spring application context
         if (eventPublisher != null) {

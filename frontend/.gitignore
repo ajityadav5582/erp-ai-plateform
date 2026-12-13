@@ -8,6 +8,7 @@ dist
 
 # Testing
 coverage
+.tmp-tests
 
 # Misc
 .DS_Store

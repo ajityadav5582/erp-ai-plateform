@@ -58,7 +58,8 @@ import com.erp.platform.security.context.DefaultSecurityContext;
         "com.erp.business.procurement.purchasereturn.domain",
         "com.erp.business.procurement.supplierpayment.domain",
         "com.erp.business.procurement.shared.domain",
-        "com.erp.business.procurement.workflow.domain"
+        "com.erp.business.procurement.workflow.domain",
+        "com.erp.platform.identity.domain"
 })
 @EnableJpaRepositories(basePackages = {
         "com.erp.business.procurement.purchaserequisition.infrastructure.persistence",
@@ -68,10 +69,14 @@ import com.erp.platform.security.context.DefaultSecurityContext;
         "com.erp.business.procurement.purchasereturn.infrastructure.persistence",
         "com.erp.business.procurement.supplierpayment.infrastructure.persistence",
         "com.erp.business.procurement.shared.infrastructure.persistence",
-        "com.erp.business.procurement.workflow.infrastructure.persistence"
+        "com.erp.business.procurement.workflow.infrastructure.persistence",
+        "com.erp.platform.identity.infrastructure.persistence"
 })
 @Import({AuditingConfig.class, PermissionAspect.class, DefaultSecurityContext.class,
-        SecurityExceptionHandler.class, com.erp.platform.common.openapi.OpenApiConfig.class})
+        SecurityExceptionHandler.class, com.erp.platform.common.openapi.OpenApiConfig.class,
+        com.erp.platform.identity.application.IdentityFiscalYearContextResolver.class,
+        com.erp.platform.identity.application.FiscalYearScopeGuard.class,
+        com.erp.platform.identity.interfaces.rest.filter.FiscalYearFilter.class})
 public class ProcurementApplication {
 
     public static void main(String[] args) {

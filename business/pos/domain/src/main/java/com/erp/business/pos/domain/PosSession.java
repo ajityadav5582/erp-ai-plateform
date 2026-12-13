@@ -61,6 +61,8 @@ import java.util.Objects;
         indexes = {
                 @Index(name = "idx_pos_sessions_tenant_company",
                         columnList = "tenant_id, company_id"),
+                @Index(name = "idx_pos_sessions_tenant_company_branch",
+                        columnList = "tenant_id, company_id, branch_id, opened_at DESC"),
                 @Index(name = "idx_pos_sessions_register",
                         columnList = "tenant_id, company_id, register_id, opened_at DESC"),
                 @Index(name = "idx_pos_sessions_status",
@@ -103,6 +105,10 @@ public class PosSession extends TenantScopedEntity<Long> {
     @NotBlank(message = "Register name snapshot is required")
     @Column(name = "register_name", nullable = false, length = 255)
     private String registerName;
+
+    /** Branch this session belongs to (inherited from its register). */
+    @Column(name = "branch_id")
+    private Long branchId;
 
     /** Fiscal year the session belongs to. Nullable pre-assignment. */
     @Column(name = "fiscal_year_id")
@@ -221,6 +227,7 @@ public class PosSession extends TenantScopedEntity<Long> {
     public void setTotalBillCount(int v) { this.totalTransactions = v; }
     public void setClosedAt(Instant v) { this.closedAt = v; }
     public void setStatus(PosSessionStatus v) { this.status = v; }
+    public void assignBranch(Long branchId) { this.branchId = branchId; }
     // setZReportNumber already provided by Lombok/existing; no duplicate needed.
 
     @Column(name = "close_notes", columnDefinition = "TEXT")

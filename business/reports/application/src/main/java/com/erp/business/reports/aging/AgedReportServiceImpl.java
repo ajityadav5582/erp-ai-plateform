@@ -30,6 +30,11 @@ public class AgedReportServiceImpl implements AgedReportService {
 
     @Override
     public AgedReceivablesResponse generateAgedReceivables(Long tenantId, Long companyId, LocalDate asOfDate) {
+        return generateAgedReceivables(tenantId, companyId, asOfDate, null);
+    }
+
+    @Override
+    public AgedReceivablesResponse generateAgedReceivables(Long tenantId, Long companyId, LocalDate asOfDate, Long branchId) {
         LocalDate effectiveAsOf = asOfDate != null ? asOfDate : LocalDate.now();
         String asOfNp = safeBsDate(effectiveAsOf);
 
@@ -47,7 +52,7 @@ public class AgedReportServiceImpl implements AgedReportService {
             log.warn("Could not load company info for Aged Receivables: {}", e.getMessage());
         }
 
-        String sql = """
+        StringBuilder sql = new StringBuilder("""
             SELECT
                 si.id,
                 si.invoice_number,
@@ -69,10 +74,19 @@ public class AgedReportServiceImpl implements AgedReportService {
               AND si.status NOT IN ('CANCELLED', 'DRAFT')
               AND si.balance_amount > 0
               AND si.invoice_date <= ?
-            ORDER BY si.customer_name ASC, si.invoice_date ASC
-        """;
+        """);
 
-        List<Map<String, Object>> rows = jdbc.queryForList(sql, tenantId, companyId, Date.valueOf(effectiveAsOf));
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+        params.add(companyId);
+        params.add(Date.valueOf(effectiveAsOf));
+        if (branchId != null) {
+            sql.append(" AND si.branch_id = ?");
+            params.add(branchId);
+        }
+        sql.append(" ORDER BY si.customer_name ASC, si.invoice_date ASC");
+
+        List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), params.toArray());
 
         // Group by Customer ID (or fallback to customer name)
         Map<String, CustomerGroupAccumulator> customerGroups = new LinkedHashMap<>();
@@ -155,6 +169,11 @@ public class AgedReportServiceImpl implements AgedReportService {
 
     @Override
     public AgedPayablesResponse generateAgedPayables(Long tenantId, Long companyId, LocalDate asOfDate) {
+        return generateAgedPayables(tenantId, companyId, asOfDate, null);
+    }
+
+    @Override
+    public AgedPayablesResponse generateAgedPayables(Long tenantId, Long companyId, LocalDate asOfDate, Long branchId) {
         LocalDate effectiveAsOf = asOfDate != null ? asOfDate : LocalDate.now();
         String asOfNp = safeBsDate(effectiveAsOf);
 
@@ -172,7 +191,7 @@ public class AgedReportServiceImpl implements AgedReportService {
             log.warn("Could not load company info for Aged Payables: {}", e.getMessage());
         }
 
-        String sql = """
+        StringBuilder sql = new StringBuilder("""
             SELECT
                 pi.id,
                 pi.invoice_number,
@@ -191,10 +210,19 @@ public class AgedReportServiceImpl implements AgedReportService {
               AND pi.status NOT IN ('CANCELLED', 'DRAFT')
               AND pi.balance_amount > 0
               AND pi.invoice_date <= ?
-            ORDER BY pi.supplier_name ASC, pi.invoice_date ASC
-        """;
+        """);
 
-        List<Map<String, Object>> rows = jdbc.queryForList(sql, tenantId, companyId, Date.valueOf(effectiveAsOf));
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+        params.add(companyId);
+        params.add(Date.valueOf(effectiveAsOf));
+        if (branchId != null) {
+            sql.append(" AND pi.branch_id = ?");
+            params.add(branchId);
+        }
+        sql.append(" ORDER BY pi.supplier_name ASC, pi.invoice_date ASC");
+
+        List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), params.toArray());
 
         // Group by Supplier ID (or fallback to supplier name)
         Map<String, SupplierGroupAccumulator> supplierGroups = new LinkedHashMap<>();

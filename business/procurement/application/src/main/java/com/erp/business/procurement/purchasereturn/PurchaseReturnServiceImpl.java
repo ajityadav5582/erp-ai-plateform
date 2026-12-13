@@ -31,6 +31,10 @@ import com.erp.business.procurement.supplierpayment.domain.SupplierPaymentStatus
 import com.erp.business.procurement.supplierpayment.infrastructure.persistence.SupplierPaymentRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
@@ -60,6 +64,13 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     private static final int NUMBER_WIDTH = 5;
 
     private final PurchaseReturnRepository returnRepository;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
     private final PurchaseReturnLineRepository returnLineRepository;
     private final PurchaseInvoiceRepository invoiceRepository;
     private final GoodsReceiptRepository receiptRepository;
@@ -133,6 +144,15 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 .findWithLinesByTenantIdAndCompanyIdAndId(tenantId, companyId, request.purchaseInvoiceId())
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase invoice " + request.purchaseInvoiceId() + " was not found"));
 
+        Long selectedBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(invoice.getBranchId())
+                : BranchReadScope.resolveReadBranchId();
+        if (branchScopeGuard == null && selectedBranch != null && invoice.getBranchId() != null
+                && !selectedBranch.equals(invoice.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase invoice " + request.purchaseInvoiceId() + " does not belong to branch " + selectedBranch);
+        }
+
         if (invoice.getStatus() == PurchaseInvoiceStatus.CANCELLED) {
             throw new ValidationException("Cannot create a purchase return against cancelled invoice " + invoice.getInvoiceNumber());
         }
@@ -151,11 +171,26 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             }
         }
 
-        if (resolvedWarehouseId != null && (resolvedWarehouseCode == null || resolvedWarehouseName == null)) {
+        if (resolvedWarehouseId != null && warehouseService != null) {
             WarehouseService.WarehouseResponse wh = warehouseService.findById(resolvedWarehouseId).orElse(null);
+            if (wh == null && request.warehouseId() != null) {
+                throw new ValidationException("Selected warehouse " + resolvedWarehouseId + " was not found");
+            }
             if (wh != null) {
-                resolvedWarehouseCode = wh.getCode();
-                resolvedWarehouseName = wh.getName();
+                if (Boolean.FALSE.equals(wh.getIsActive())) {
+                    throw new ValidationException("Selected warehouse '" + wh.getName() + "' is inactive");
+                }
+                if (branchScopeGuard != null) {
+                    branchScopeGuard.assertWarehouseWriteAccess(
+                            wh.getBranchId(),
+                            selectedBranch != null ? selectedBranch : invoice.getBranchId());
+                }
+                if (resolvedWarehouseCode == null) {
+                    resolvedWarehouseCode = wh.getCode();
+                }
+                if (resolvedWarehouseName == null) {
+                    resolvedWarehouseName = wh.getName();
+                }
             }
         }
 
@@ -185,6 +220,11 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 request.notes()
         );
         purchaseReturn.assignScope(tenantId, companyId);
+        if (purchaseReturn.getBranchId() == null && selectedBranch != null) {
+            purchaseReturn.assignBranch(selectedBranch);
+        }
+        Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, returnDate);
+        purchaseReturn.assignFiscalYear(activeFiscalYearId);
 
         // Map existing invoice lines
         Map<Long, PurchaseInvoiceLine> invoiceLinesById = new HashMap<>();
@@ -195,8 +235,11 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
         // Map returned quantities previously recorded
         Map<Long, BigDecimal> alreadyReturnedByLineId = new HashMap<>();
         for (Object[] row : returnLineRepository.sumReturnedQuantitiesByInvoiceId(tenantId, companyId, invoice.getId())) {
-            if (row[0] != null) {
-                alreadyReturnedByLineId.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
+            if (row[0] != null && row[1] != null) {
+                BigDecimal returned = row[1] instanceof BigDecimal bd
+                        ? bd
+                        : new BigDecimal(row[1].toString());
+                alreadyReturnedByLineId.put(((Number) row[0]).longValue(), returned);
             }
         }
 
@@ -227,10 +270,20 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                         + " for item " + invLine.getItemName()
                         + " exceeds remaining returnable quantity (" + maxReturnable + ")");
             }
+            alreadyReturnedByLineId.put(invLine.getId(), priorReturned.add(lr.returnQuantity()));
 
             BigDecimal unitPrice = lr.unitPrice() != null ? lr.unitPrice() : invLine.getUnitPrice();
-            PurchaseTaxCategory taxCategory = lr.taxCategory() != null ? lr.taxCategory() : (invLine.getTaxCategory() != null ? invLine.getTaxCategory() : PurchaseTaxCategory.TAXABLE);
-            BigDecimal taxRate = lr.taxRate() != null ? lr.taxRate() : (invLine.getTaxRate() != null ? invLine.getTaxRate() : new BigDecimal("13.00"));
+            PurchaseTaxCategory defaultCategory = invLine.getTaxCategory() != null
+                    ? invLine.getTaxCategory()
+                    : (invLine.getTaxRate() != null && invLine.getTaxRate().signum() > 0
+                            ? PurchaseTaxCategory.TAXABLE
+                            : PurchaseTaxCategory.NON_TAXABLE);
+            PurchaseTaxCategory taxCategory = lr.taxCategory() != null ? lr.taxCategory() : defaultCategory;
+            BigDecimal taxRate = lr.taxRate() != null
+                    ? lr.taxRate()
+                    : (invLine.getTaxRate() != null
+                            ? invLine.getTaxRate()
+                            : (taxCategory == PurchaseTaxCategory.TAXABLE ? new BigDecimal("13.00") : BigDecimal.ZERO));
 
             PurchaseReturnLine returnLine = PurchaseReturnLine.create(
                     lineNumber++,
@@ -264,15 +317,24 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     @Transactional(readOnly = true)
     @RequiresPermission(value = {ProcurementPermissions.PURCHASE_RETURN_VIEW, ProcurementPermissions.PURCHASE_INVOICE_VIEW}, logical = RequiresPermission.LogicalOperator.OR)
     public PurchaseReturnResponse getReturnByDebitNoteNumber(Long tenantId, Long companyId, String debitNoteNumber) {
-        PurchaseReturn r = returnRepository.findByTenantIdAndCompanyIdAndDebitNoteNumber(tenantId, companyId, debitNoteNumber)
+        PurchaseReturn purchaseReturn = returnRepository
+                .findByTenantIdAndCompanyIdAndDebitNoteNumber(tenantId, companyId, debitNoteNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Debit note " + debitNoteNumber + " was not found"));
-        return returnMapper.toResponse(r);
+
+        assertReturnBranchAccess(purchaseReturn.getBranchId());
+
+        return returnMapper.toResponse(purchaseReturn);
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(value = {ProcurementPermissions.PURCHASE_RETURN_VIEW, ProcurementPermissions.PURCHASE_INVOICE_VIEW}, logical = RequiresPermission.LogicalOperator.OR)
     public Page<PurchaseReturnResponse> listReturns(Long tenantId, Long companyId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return returnRepository.findInScopeByBranchOrNull(tenantId, companyId, selectedBranch, pageable)
+                    .map(returnMapper::toResponse);
+        }
         return returnRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
                 .map(returnMapper::toResponse);
     }
@@ -281,6 +343,11 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     @Transactional(readOnly = true)
     @RequiresPermission(value = {ProcurementPermissions.PURCHASE_RETURN_VIEW, ProcurementPermissions.PURCHASE_INVOICE_VIEW}, logical = RequiresPermission.LogicalOperator.OR)
     public Page<PurchaseReturnResponse> listReturnsByStatus(Long tenantId, Long companyId, PurchaseReturnStatus status, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return returnRepository.findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(tenantId, companyId, status, selectedBranch, pageable)
+                    .map(returnMapper::toResponse);
+        }
         return returnRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
                 .map(returnMapper::toResponse);
     }
@@ -289,6 +356,11 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     @Transactional(readOnly = true)
     @RequiresPermission(value = {ProcurementPermissions.PURCHASE_RETURN_VIEW, ProcurementPermissions.PURCHASE_INVOICE_VIEW}, logical = RequiresPermission.LogicalOperator.OR)
     public Page<PurchaseReturnResponse> listReturnsByInvoice(Long tenantId, Long companyId, Long invoiceId, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (selectedBranch != null) {
+            return returnRepository.findByTenantIdAndCompanyIdAndPurchaseInvoiceIdAndBranchOrNull(tenantId, companyId, invoiceId, selectedBranch, pageable)
+                    .map(returnMapper::toResponse);
+        }
         return returnRepository.findByTenantIdAndCompanyIdAndPurchaseInvoiceId(tenantId, companyId, invoiceId, pageable)
                 .map(returnMapper::toResponse);
     }
@@ -297,6 +369,26 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     @Transactional(readOnly = true)
     @RequiresPermission(value = {ProcurementPermissions.PURCHASE_RETURN_VIEW, ProcurementPermissions.PURCHASE_INVOICE_VIEW}, logical = RequiresPermission.LogicalOperator.OR)
     public Page<PurchaseReturnResponse> searchReturns(Long tenantId, Long companyId, String term, Pageable pageable) {
+        return searchReturns(tenantId, companyId, null, term, pageable);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @RequiresPermission(value = {ProcurementPermissions.PURCHASE_RETURN_VIEW, ProcurementPermissions.PURCHASE_INVOICE_VIEW}, logical = RequiresPermission.LogicalOperator.OR)
+    public Page<PurchaseReturnResponse> searchReturns(Long tenantId, Long companyId, PurchaseReturnStatus status, String term, Pageable pageable) {
+        Long selectedBranch = resolveReadBranch();
+        if (status != null) {
+            if (selectedBranch != null) {
+                return returnRepository.searchByTermAndStatusAndBranchOrNull(tenantId, companyId, status, term, selectedBranch, pageable)
+                        .map(returnMapper::toResponse);
+            }
+            return returnRepository.searchByTermAndStatus(tenantId, companyId, status, term, pageable)
+                    .map(returnMapper::toResponse);
+        }
+        if (selectedBranch != null) {
+            return returnRepository.searchByTermAndBranchOrNull(tenantId, companyId, term, selectedBranch, pageable)
+                    .map(returnMapper::toResponse);
+        }
         return returnRepository.searchByTerm(tenantId, companyId, term, pageable)
                 .map(returnMapper::toResponse);
     }
@@ -316,9 +408,19 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     public PurchaseReturnResponse postReturn(Long tenantId, Long companyId, Long id) {
         PurchaseReturn purchaseReturn = returnRepository.findByIdForUpdate(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase return " + id + " was not found"));
+        assertReturnBranchAccess(purchaseReturn.getBranchId());
 
         if (purchaseReturn.getStatus() == PurchaseReturnStatus.POSTED) {
             return returnMapper.toResponse(purchaseReturn);
+        }
+
+        Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, purchaseReturn.getReturnDate());
+        purchaseReturn.assignFiscalYear(activeFiscalYearId);
+        if (purchaseReturn.getBranchId() == null) {
+            Long resolvedBranch = resolveReadBranch();
+            if (resolvedBranch != null) {
+                purchaseReturn.assignBranch(resolvedBranch);
+            }
         }
 
         purchaseReturn.post(currentUser());
@@ -340,6 +442,8 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             SupplierPayment advanceCredit = SupplierPayment.builder()
                     .paymentNumber(advPaymentNumber)
                     .paymentDate(purchaseReturn.getReturnDate() != null ? purchaseReturn.getReturnDate() : LocalDate.now())
+                    .branchId(purchaseReturn.getBranchId())
+                    .fiscalYearId(purchaseReturn.getFiscalYearId())
                     .supplierId(purchaseReturn.getSupplierId())
                     .supplierCode(purchaseReturn.getSupplierCode())
                     .supplierName(purchaseReturn.getSupplierName())
@@ -378,6 +482,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     public PurchaseReturnResponse cancelReturn(Long tenantId, Long companyId, Long id, ReturnDecisionRequest request) {
         PurchaseReturn purchaseReturn = returnRepository.findByIdForUpdate(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase return " + id + " was not found"));
+        assertReturnBranchAccess(purchaseReturn.getBranchId());
 
         boolean wasPosted = purchaseReturn.getStatus() == PurchaseReturnStatus.POSTED;
         purchaseReturn.cancel(currentUser(), request.reason());
@@ -416,6 +521,8 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     }
 
     @Override
+    @Transactional
+    @RequiresPermission(value = {ProcurementPermissions.PURCHASE_RETURN_CREATE, ProcurementPermissions.PURCHASE_INVOICE_CREATE}, logical = RequiresPermission.LogicalOperator.OR)
     public PurchaseReturnResponse retryStockPost(Long tenantId, Long companyId, Long id) {
         PurchaseReturn purchaseReturn = loadReturnWithLines(tenantId, companyId, id);
 
@@ -437,11 +544,15 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     public List<ReturnableLineResponse> getReturnableLinesForInvoice(Long tenantId, Long companyId, Long invoiceId) {
         PurchaseInvoice invoice = invoiceRepository.findWithLinesByTenantIdAndCompanyIdAndId(tenantId, companyId, invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase invoice " + invoiceId + " was not found"));
+        assertReturnBranchAccess(invoice.getBranchId());
 
         Map<Long, BigDecimal> alreadyReturnedByLineId = new HashMap<>();
         for (Object[] row : returnLineRepository.sumReturnedQuantitiesByInvoiceId(tenantId, companyId, invoiceId)) {
-            if (row[0] != null) {
-                alreadyReturnedByLineId.put(((Number) row[0]).longValue(), (BigDecimal) row[1]);
+            if (row[0] != null && row[1] != null) {
+                BigDecimal returned = row[1] instanceof BigDecimal bd
+                        ? bd
+                        : new BigDecimal(row[1].toString());
+                alreadyReturnedByLineId.put(((Number) row[0]).longValue(), returned);
             }
         }
 
@@ -469,14 +580,43 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
         return result;
     }
 
+    private Long resolveReadBranch() {
+        return branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
+    }
+
+    private void assertReturnBranchAccess(Long entityBranchId) {
+        if (branchScopeGuard != null) {
+            branchScopeGuard.assertEntityBranchAccess(entityBranchId);
+            return;
+        }
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && entityBranchId != null
+                && !selectedBranch.equals(entityBranchId)) {
+            throw new UnauthorizedBranchAccessException(
+                    "Record does not belong to branch " + selectedBranch);
+        }
+    }
+
     private PurchaseReturn loadReturn(Long tenantId, Long companyId, Long id) {
-        return returnRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        PurchaseReturn purchaseReturn = returnRepository
+                .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase return " + id + " was not found"));
+
+        assertReturnBranchAccess(purchaseReturn.getBranchId());
+
+        return purchaseReturn;
     }
 
     private PurchaseReturn loadReturnWithLines(Long tenantId, Long companyId, Long id) {
-        return returnRepository.findWithLinesByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        PurchaseReturn purchaseReturn = returnRepository
+                .findWithLinesByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase return " + id + " was not found"));
+
+        assertReturnBranchAccess(purchaseReturn.getBranchId());
+
+        return purchaseReturn;
     }
 
     private StockReceiptRequest stockBatch(PurchaseReturn purchaseReturn, Instant movementDate, String notes) {
@@ -496,7 +636,8 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 movementDate,
                 purchaseReturn.getPostedBy(),
                 notes,
-                lines);
+                lines,
+                purchaseReturn.getBranchId());
     }
 
     private void postStockAndUpdateStatus(Long tenantId, Long companyId, Long returnId, StockReceiptRequest batch) {
@@ -546,9 +687,43 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     }
 
     private long highestIssuedNumber(Long tenantId, Long companyId) {
-        Long highest = returnRepository.findHighestIssuedNumber(
-                tenantId, companyId, PREFIX, PREFIX.length());
-        return highest == null ? 0L : highest;
+        List<String> numbers = returnRepository.findAllDebitNoteNumbers(tenantId, companyId);
+        if (numbers == null || numbers.isEmpty()) {
+            return 0L;
+        }
+        long highest = 0L;
+        for (String number : numbers) {
+            if (number == null) continue;
+            long parsed = extractSequenceDigits(number);
+            if (parsed > highest) {
+                highest = parsed;
+            }
+        }
+        return highest;
+    }
+
+    private long extractSequenceDigits(String debitNoteNumber) {
+        String trimmed = debitNoteNumber.trim();
+        String remainder = trimmed;
+        if (remainder.startsWith(PREFIX)) {
+            remainder = remainder.substring(PREFIX.length());
+        } else if (remainder.startsWith("DN")) {
+            remainder = remainder.substring(2);
+        } else {
+            return 0L;
+        }
+        int end = 0;
+        while (end < remainder.length() && Character.isDigit(remainder.charAt(end))) {
+            end++;
+        }
+        if (end == 0) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(remainder.substring(0, end));
+        } catch (NumberFormatException ex) {
+            return 0L;
+        }
     }
 
     private String currentUser() {
@@ -580,6 +755,8 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             eventPublisher.publishEvent(new PurchaseReturnPostedEvent(
                     pr.getTenantId(),
                     pr.getCompanyId(),
+                    pr.getBranchId(),
+                    pr.getFiscalYearId(),
                     pr.getId(),
                     pr.getDebitNoteNumber(),
                     pr.getPurchaseInvoiceId(),

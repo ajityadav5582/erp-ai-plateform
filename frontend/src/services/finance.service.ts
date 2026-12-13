@@ -304,7 +304,7 @@ export interface GeneralLedgerReport {
   totalDebit: number;
   totalCredit: number;
   closingBalance: number;
-  lines: GeneralLedgerLine[];
+  entries: GeneralLedgerLine[];
 }
 
 export interface GetLedgerParams {
@@ -325,7 +325,7 @@ export interface TrialBalanceLine {
   accountName: string;
   accountNameNepali?: string | null;
   rootType: AccountRootType;
-  groupName: string;
+  accountGroupName: string;
   debitAmount: number;
   creditAmount: number;
 }
@@ -343,7 +343,8 @@ export interface ProfitLossLine {
   accountCode: string;
   accountName: string;
   accountNameNepali?: string | null;
-  groupName: string;
+  groupName?: string;
+  accountGroupName?: string;
   amount: number;
 }
 
@@ -351,15 +352,20 @@ export interface ProfitLossReport {
   branchId?: number | null;
   fromDate: string;
   toDate: string;
-  revenues: ProfitLossLine[];
+  revenueLines: ProfitLossLine[];
+  cogsLines: ProfitLossLine[];
+  expenseLines: ProfitLossLine[];
   totalRevenue: number;
-  expenses: ProfitLossLine[];
-  totalExpense: number;
-  netProfit: number;
+  totalCogs: number;
+  totalOperatingExpenses: number;
+  grossProfit: number;
+  netOperatingIncome: number;
+  netProfitOrLoss: number;
 }
 
 export interface BalanceSheetSection {
-  groupName: string;
+  groupName?: string;
+  accountGroupName?: string;
   accounts: {
     accountCode: string;
     accountName: string;
@@ -372,11 +378,11 @@ export interface BalanceSheetSection {
 export interface BalanceSheetReport {
   branchId?: number | null;
   asOfDate: string;
-  assets: BalanceSheetSection[];
+  assetSections: BalanceSheetSection[];
   totalAssets: number;
-  liabilities: BalanceSheetSection[];
+  liabilitySections: BalanceSheetSection[];
   totalLiabilities: number;
-  equities: BalanceSheetSection[];
+  equitySections: BalanceSheetSection[];
   totalEquity: number;
   currentPeriodProfit: number;
   totalLiabilitiesAndEquity: number;

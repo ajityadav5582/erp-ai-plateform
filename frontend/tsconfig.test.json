@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "jsx": "react-jsx",
+    "noEmit": false,
+    "outDir": ".tmp-tests",
+    "rootDir": "."
+  },
+  "include": [
+    "src/config/pos-capabilities.test.ts",
+    "src/lib/pos-cart-rules.test.ts",
+    "src/store/slices/branch-selection.test.ts",
+    "src/services/error-handler.test.ts",
+    "src/services/interceptors.test.ts",
+    "src/utils/documentNumber.test.ts"
+  ],
+  "exclude": ["node_modules", ".next"]
+}

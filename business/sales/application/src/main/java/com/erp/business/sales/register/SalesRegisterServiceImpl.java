@@ -1,5 +1,7 @@
 package com.erp.business.sales.register;
 
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
 import com.erp.business.sales.register.dto.SalesRegisterResponse;
@@ -28,6 +30,13 @@ public class SalesRegisterServiceImpl implements SalesRegisterService {
     private final SalesInvoiceRepository invoiceRepository;
     private final SalesReturnRepository returnRepository;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     public SalesRegisterServiceImpl(SalesInvoiceRepository invoiceRepository,
                                     SalesReturnRepository returnRepository) {
         this.invoiceRepository = invoiceRepository;
@@ -38,12 +47,26 @@ public class SalesRegisterServiceImpl implements SalesRegisterService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public SalesRegisterResponse getRegister(Long tenantId, Long companyId, LocalDate from, LocalDate to) {
-        Object[] sales = invoiceRepository.sumRegister(
-                tenantId, companyId,
-                List.of(SalesInvoiceStatus.ISSUED, SalesInvoiceStatus.PARTIALLY_PAID, SalesInvoiceStatus.PAID),
-                from, to);
-        Object[] credits = returnRepository.sumRegister(
-                tenantId, companyId, ReturnStatus.POSTED, from, to);
+        Long selectedBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
+        Object[] sales;
+        Object[] credits;
+        if (selectedBranch != null) {
+            sales = invoiceRepository.sumRegisterByBranchOrNull(
+                    tenantId, companyId,
+                    List.of(SalesInvoiceStatus.ISSUED, SalesInvoiceStatus.PARTIALLY_PAID, SalesInvoiceStatus.PAID),
+                    from, to, selectedBranch);
+            credits = returnRepository.sumRegisterByBranchOrNull(
+                    tenantId, companyId, ReturnStatus.POSTED, from, to, selectedBranch);
+        } else {
+            sales = invoiceRepository.sumRegister(
+                    tenantId, companyId,
+                    List.of(SalesInvoiceStatus.ISSUED, SalesInvoiceStatus.PARTIALLY_PAID, SalesInvoiceStatus.PAID),
+                    from, to);
+            credits = returnRepository.sumRegister(
+                    tenantId, companyId, ReturnStatus.POSTED, from, to);
+        }
 
         BigDecimal taxableSales = dec(sales[0]);
         BigDecimal exemptSales = dec(sales[1]);

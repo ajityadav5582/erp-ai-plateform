@@ -12,6 +12,7 @@ public record PurchaseReturnPostedEvent(
         Long tenantId,
         Long companyId,
         Long branchId,
+        Long fiscalYearId,
         Long returnId,
         String debitNoteNumber,
         Long purchaseInvoiceId,
@@ -47,7 +48,32 @@ public record PurchaseReturnPostedEvent(
             Instant postedAt,
             String postedBy
     ) {
-        this(tenantId, companyId, null, returnId, debitNoteNumber, purchaseInvoiceId, invoiceNumber,
+        this(tenantId, companyId, null, null, returnId, debitNoteNumber, purchaseInvoiceId, invoiceNumber,
+                returnDate, supplierId, supplierCode, supplierName, taxableAmount, nonTaxableAmount,
+                vatAmount, totalAmount, reason, postedAt, postedBy);
+    }
+
+    public PurchaseReturnPostedEvent(
+            Long tenantId,
+            Long companyId,
+            Long branchId,
+            Long returnId,
+            String debitNoteNumber,
+            Long purchaseInvoiceId,
+            String invoiceNumber,
+            LocalDate returnDate,
+            Long supplierId,
+            String supplierCode,
+            String supplierName,
+            BigDecimal taxableAmount,
+            BigDecimal nonTaxableAmount,
+            BigDecimal vatAmount,
+            BigDecimal totalAmount,
+            String reason,
+            Instant postedAt,
+            String postedBy
+    ) {
+        this(tenantId, companyId, branchId, null, returnId, debitNoteNumber, purchaseInvoiceId, invoiceNumber,
                 returnDate, supplierId, supplierCode, supplierName, taxableAmount, nonTaxableAmount,
                 vatAmount, totalAmount, reason, postedAt, postedBy);
     }

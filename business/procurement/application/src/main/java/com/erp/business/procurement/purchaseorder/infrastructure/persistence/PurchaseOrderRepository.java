@@ -94,6 +94,15 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
             @Param("companyId") Long companyId,
             Pageable pageable);
 
+    @Query("SELECT o FROM PurchaseOrder o WHERE o.tenantId = :tenantId AND o.companyId = :companyId "
+         + "AND (o.branchId IS NULL OR o.branchId = :branchId)")
+    Page<PurchaseOrder> findInScopeByBranchOrNull(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("branchId") Long branchId,
+            Pageable pageable);
+
+
     /**
      * The orders in the caller's scope that are still short of full receipt.
      *
@@ -115,6 +124,15 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     Page<PurchaseOrder> findOutstandingInScope(
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
+            Pageable pageable);
+
+    @Query("SELECT o FROM PurchaseOrder o WHERE o.tenantId = :tenantId AND o.companyId = :companyId "
+         + "AND o.status NOT IN ('RECEIVED', 'CLOSED', 'CANCELLED', 'REJECTED') "
+         + "AND (o.branchId IS NULL OR o.branchId = :branchId)")
+    Page<PurchaseOrder> findOutstandingInScopeByBranchOrNull(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("branchId") Long branchId,
             Pageable pageable);
 
     /**

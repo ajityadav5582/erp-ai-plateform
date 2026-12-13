@@ -79,6 +79,9 @@ public class JwtAuthenticatedUser implements AuthenticatedUser {
 
     @Override
     public boolean hasPermission(String permission) {
+        if (roles.contains("SUPER_ADMIN")) {
+            return true;
+        }
         return permissions.contains(permission);
     }
 
@@ -94,6 +97,9 @@ public class JwtAuthenticatedUser implements AuthenticatedUser {
 
     @Override
     public boolean hasAllPermissions(String... permissions) {
+        if (roles.contains("SUPER_ADMIN")) {
+            return true;
+        }
         for (String permission : permissions) {
             if (!this.permissions.contains(permission)) {
                 return false;

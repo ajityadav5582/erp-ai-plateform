@@ -62,6 +62,11 @@ public interface WarehouseService {
      */
     WarehouseResponse setDefaultWarehouse(Long tenantId, Long companyId, Long id);
 
+    /**
+     * Promotes a branch-scoped warehouse to be the default warehouse for its owning branch.
+     */
+    WarehouseResponse setBranchDefaultWarehouse(Long tenantId, Long companyId, Long id);
+
     WarehouseResponse getWarehouseById(Long tenantId, Long companyId, Long id);
 
     WarehouseResponse getWarehouseByCode(Long tenantId, Long companyId, String code);

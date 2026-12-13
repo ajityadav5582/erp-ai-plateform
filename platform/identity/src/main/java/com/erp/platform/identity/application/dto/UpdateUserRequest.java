@@ -31,6 +31,12 @@ public record UpdateUserRequest(
 
     Long branchId,
 
-    Long departmentId
+    Long departmentId,
+
+    /**
+     * Optional multi-branch assignment synchronization payload.
+     * Each entry is expected to expose {@code branchId} and {@code isPrimary}.
+     */
+    List<BranchAssignmentRequest> branchAssignments
 ) {
 }

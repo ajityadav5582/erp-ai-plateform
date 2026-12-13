@@ -9,7 +9,6 @@
  * <ul>
  *   <li>{@link com.erp.platform.common.kernel.BaseEntity} - Base entity</li>
  *   <li>{@link com.erp.platform.common.model.vo.Money} - Money value object</li>
- *   <li>{@link com.erp.platform.common.dto.ResponseWrapper} - Response wrapper</li>
  *   <li>{@link com.erp.platform.common.exception.ErpException} - Base exception</li>
  *   <li>{@link com.erp.platform.common.utils.UuidUtils} - UUID utilities</li>
  * </ul>

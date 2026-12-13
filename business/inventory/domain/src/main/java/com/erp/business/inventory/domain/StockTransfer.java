@@ -1,6 +1,8 @@
 package com.erp.business.inventory.domain;
 
-import com.erp.business.inventory.shared.domain.TenantScopedEntity;
+import com.erp.platform.data.entity.TenantScopedEntity;
+import com.erp.platform.data.entity.BranchScoped;
+import com.erp.platform.data.entity.BranchScopeType;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -34,9 +36,14 @@ import java.util.List;
 @Builder
 @ToString(callSuper = true)
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class StockTransfer extends TenantScopedEntity<Long> {
+public class StockTransfer extends TenantScopedEntity<Long> implements BranchScoped {
 
     private static final long serialVersionUID = 1L;
+
+    @Override
+    public BranchScopeType branchScopeType() {
+        return BranchScopeType.WAREHOUSE_SCOPED;
+    }
 
     @NotBlank(message = "Transfer number is required")
     @Column(name = "transfer_number", nullable = false, length = 64)

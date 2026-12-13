@@ -27,6 +27,7 @@ dependencyManagement {
 dependencies {
     // Shared platform library (Phase 1 consolidation)
     implementation project(':platform:shared')
+    api project(':business:pos:interfaces')
     api project(':business:pos:domain')
 
     // Inventory public contracts (item lookup, outbound stock-issue port).

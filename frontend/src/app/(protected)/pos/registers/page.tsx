@@ -38,12 +38,19 @@ import {
   type PosRegister,
   type PosRegisterStatus,
 } from "@/services/pos-register.service";
-import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
-import { useGetBranchesQuery, type BranchListResponse } from "@/services/branch.service";
+import {
+  useGetActiveWarehousesQuery,
+  NON_SELLABLE_POS_WAREHOUSE_TYPES,
+} from "@/services/warehouse.service";
+import { useGetBranchesQuery } from "@/services/branch.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { PosRegisterStatusBadge } from "@/components/pos/pos-status-badge";
-
-const NO_BRANCH = "none";
+import { useAppSelector } from "@/store/hooks";
+import {
+  BranchRequiredBanner,
+  BranchScopeBadge,
+  ReportErrorBanner,
+} from "@/components/common/branch-scope-status";
 
 /**
  * POS register administration — mobile first.
@@ -54,12 +61,20 @@ const NO_BRANCH = "none";
  * warehouse is fixed at creation, but the name, branch and notes stay editable.
  */
 export default function PosRegistersPage() {
+  const { activeBranchId, activeBranchName, availableBranches } = useAppSelector(
+    (state) => state.branch
+  );
+  const activeAssignedBranches = React.useMemo(
+    () => availableBranches.filter((b) => b.status === "ACTIVE"),
+    [availableBranches]
+  );
+
   const [page, setPage] = React.useState(0);
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
   const [term, setTerm] = React.useState("");
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<PosRegister | null>(null);
-  const { data, isLoading, isFetching, refetch } = useGetPosRegistersQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetPosRegistersQuery({
     page,
     size: 20,
     status: statusFilter === "ALL" ? undefined : (statusFilter as PosRegisterStatus),
@@ -70,9 +85,30 @@ export default function PosRegistersPage() {
   const [activateRegister] = useActivatePosRegisterMutation();
   const [deactivateRegister] = useDeactivatePosRegisterMutation();
   const { data: warehouses, isLoading: warehousesLoading } = useGetActiveWarehousesQuery();
-  const { data: branches } = useGetBranchesQuery({ size: 100, sort: "branchName,asc" });
+  const { data: branches } = useGetBranchesQuery(
+    { status: "ACTIVE", size: 100, sort: "branchName,asc" },
+    { skip: activeAssignedBranches.length > 0 }
+  );
 
-  const branchOptions: BranchListResponse[] = branches?.content ?? [];
+  const branchOptions = React.useMemo(
+    () =>
+      activeAssignedBranches.length > 0
+        ? activeAssignedBranches.map((b) => ({
+            id: b.id,
+            branchName: b.branchName,
+            branchCode: b.branchCode,
+          }))
+        : (branches?.content ?? []).map((b) => ({
+            id: b.id,
+            branchName: b.branchName,
+            branchCode: b.branchCode,
+          })),
+    [activeAssignedBranches, branches]
+  );
+
+  React.useEffect(() => {
+    setPage(0);
+  }, [activeBranchId]);
 
   const [form, setForm] = React.useState({
     registerCode: "",
@@ -92,20 +128,48 @@ export default function PosRegistersPage() {
     notes: "",
   });
 
-  const resetForm = () =>
+  const sellableBranchWarehouses = React.useMemo(() => {
+    const selectedBranch = form.branchId ? Number(form.branchId) : activeBranchId;
+    return (warehouses ?? []).filter((w) => {
+      if (!w.isActive) return false;
+      if (w.type && NON_SELLABLE_POS_WAREHOUSE_TYPES.includes(w.type)) return false;
+      if (selectedBranch != null && w.branchId != null && w.branchId !== selectedBranch) {
+        return false;
+      }
+      return true;
+    });
+  }, [warehouses, form.branchId, activeBranchId]);
+
+  React.useEffect(() => {
+    if (!isCreateOpen) return;
+    const preferredBranchId = activeBranchId ?? branchOptions[0]?.id ?? null;
+    if (preferredBranchId != null) {
+      const branch = branchOptions.find((b) => b.id === preferredBranchId);
+      setForm((prev) => ({
+        ...prev,
+        branchId: String(preferredBranchId),
+        branchName: branch?.branchName ?? activeBranchName ?? prev.branchName,
+      }));
+    }
+  }, [isCreateOpen, activeBranchId, activeBranchName, branchOptions]);
+
+  const resetForm = () => {
+    const preferredBranchId = activeBranchId ?? branchOptions[0]?.id ?? null;
+    const branch = preferredBranchId != null ? branchOptions.find((b) => b.id === preferredBranchId) : undefined;
     setForm({
       registerCode: "",
       registerName: "",
       warehouseId: "",
       warehouseCode: "",
       warehouseName: "",
-      branchId: "",
-      branchName: "",
+      branchId: preferredBranchId != null ? String(preferredBranchId) : "",
+      branchName: branch?.branchName ?? activeBranchName ?? "",
       notes: "",
     });
+  };
 
   const onWarehouseChange = (value: string) => {
-    const warehouse = (warehouses ?? []).find((w) => String(w.id) === value);
+    const warehouse = sellableBranchWarehouses.find((w) => String(w.id) === value);
     if (!warehouse) return;
     setForm((prev) => ({
       ...prev,
@@ -116,33 +180,37 @@ export default function PosRegistersPage() {
   };
 
   const onCreateBranchChange = (value: string) => {
-    if (value === NO_BRANCH) {
-      setForm((prev) => ({ ...prev, branchId: "", branchName: "" }));
-      return;
-    }
     const branch = branchOptions.find((b) => String(b.id) === value);
-    setForm((prev) => ({ ...prev, branchId: value, branchName: branch?.branchName ?? "" }));
+    setForm((prev) => ({
+      ...prev,
+      branchId: value,
+      branchName: branch?.branchName ?? "",
+      warehouseId: "",
+      warehouseCode: "",
+      warehouseName: "",
+    }));
   };
 
   const onEditBranchChange = (value: string) => {
-    if (value === NO_BRANCH) {
-      setEditForm((prev) => ({ ...prev, branchId: "", branchName: "" }));
-      return;
-    }
     const branch = branchOptions.find((b) => String(b.id) === value);
     setEditForm((prev) => ({ ...prev, branchId: value, branchName: branch?.branchName ?? "" }));
   };
 
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const targetBranchId = Number(form.branchId || activeBranchId);
+    if (!targetBranchId) {
+      toast.error("Select an active branch before creating a POS register.");
+      return;
+    }
     try {
       await createRegister({
         registerCode: form.registerCode.trim().toUpperCase(),
         registerName: form.registerName.trim(),
         warehouseId: Number(form.warehouseId),
-        warehouseCode: form.warehouseCode.trim(),
-        warehouseName: form.warehouseName.trim(),
-        branchId: form.branchId && form.branchId !== NO_BRANCH ? Number(form.branchId) : undefined,
+        warehouseCode: form.warehouseCode.trim() || undefined,
+        warehouseName: form.warehouseName.trim() || undefined,
+        branchId: targetBranchId,
         branchName: form.branchName.trim() || undefined,
         notes: form.notes.trim() || undefined,
       }).unwrap();
@@ -154,11 +222,16 @@ export default function PosRegistersPage() {
     }
   };
 
+  const editingWarehouseBranchId = React.useMemo(() => {
+    if (!editing) return null;
+    return (warehouses ?? []).find((w) => w.id === editing.warehouseId)?.branchId ?? null;
+  }, [editing, warehouses]);
+
   const openEdit = (register: PosRegister) => {
     setEditing(register);
     setEditForm({
       registerName: register.registerName,
-      branchId: register.branchId != null ? String(register.branchId) : NO_BRANCH,
+      branchId: register.branchId != null ? String(register.branchId) : "",
       branchName: register.branchName ?? "",
       notes: register.notes ?? "",
     });
@@ -172,7 +245,7 @@ export default function PosRegistersPage() {
         id: editing.id,
         body: {
           registerName: editForm.registerName.trim(),
-          branchId: editForm.branchId && editForm.branchId !== NO_BRANCH ? Number(editForm.branchId) : null,
+          branchId: editForm.branchId ? Number(editForm.branchId) : editing.branchId,
           branchName: editForm.branchName.trim() || null,
           notes: editForm.notes.trim() || null,
         },
@@ -204,21 +277,42 @@ export default function PosRegistersPage() {
     <div className="space-y-4 p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold">POS Registers</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold">POS Registers</h1>
+            <BranchScopeBadge
+              activeBranchId={activeBranchId}
+              activeBranchName={activeBranchName}
+              fallbackLabel="All Branches (Owner Only)"
+            />
+          </div>
           <p className="text-sm text-muted-foreground">
-            Terminals and the warehouses they deduct stock from.
+            Branch terminals and the sellable warehouses they deduct stock from.
           </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="icon" onClick={() => void refetch()} disabled={isFetching}>
             <RefreshCw className={isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
           </Button>
-          <Button onClick={() => setIsCreateOpen(true)}>
+          <Button
+            onClick={() => {
+              resetForm();
+              setIsCreateOpen(true);
+            }}
+            disabled={!activeBranchId && branchOptions.length === 0}
+          >
             <Plus className="mr-1 h-4 w-4" />
             New register
           </Button>
         </div>
       </header>
+
+      {isError && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load POS registers. Non-owner users must select an active branch."
+          onRetry={() => void refetch()}
+        />
+      )}
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
@@ -393,41 +487,51 @@ export default function PosRegistersPage() {
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="warehouse">Warehouse</Label>
+              <Label htmlFor="branch">Branch *</Label>
+              <Select
+                value={form.branchId}
+                onValueChange={onCreateBranchChange}
+                disabled={activeBranchId != null}
+              >
+                <SelectTrigger id="branch">
+                  <SelectValue placeholder="Select branch" />
+                </SelectTrigger>
+                <SelectContent>
+                  {branchOptions.map((b) => (
+                    <SelectItem key={b.id} value={String(b.id)}>
+                      {b.branchName} ({b.branchCode})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {activeBranchId != null && (
+                <p className="text-xs text-muted-foreground">
+                  Scoped to active branch ({activeBranchName || `#${activeBranchId}`}). Switch branches in the header to add a register elsewhere.
+                </p>
+              )}
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="warehouse">Sellable Warehouse *</Label>
               <Select value={form.warehouseId} onValueChange={onWarehouseChange}>
                 <SelectTrigger id="warehouse">
-                  <SelectValue placeholder={warehousesLoading ? "Loading…" : "Select warehouse"} />
+                  <SelectValue placeholder={warehousesLoading ? "Loading…" : "Select branch warehouse"} />
                 </SelectTrigger>
                 <SelectContent>
                   {warehousesLoading ? (
                     <div className="flex items-center gap-2 px-2 py-1.5 text-muted-foreground">
                       Loading…
                     </div>
-                  ) : (warehouses ?? []).length === 0 ? (
-                    <div className="px-2 py-1.5 text-muted-foreground">No warehouses configured</div>
+                  ) : sellableBranchWarehouses.length === 0 ? (
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                      No active sellable warehouses available for this branch
+                    </div>
                   ) : (
-                    (warehouses ?? []).map((w) => (
+                    sellableBranchWarehouses.map((w) => (
                       <SelectItem key={w.id} value={String(w.id)}>
                         {w.name} ({w.code})
                       </SelectItem>
                     ))
                   )}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="branch">Branch (optional)</Label>
-              <Select value={form.branchId} onValueChange={onCreateBranchChange}>
-                <SelectTrigger id="branch">
-                  <SelectValue placeholder="Company-wide (no branch)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_BRANCH}>Company-wide (no branch)</SelectItem>
-                  {branchOptions.map((b) => (
-                    <SelectItem key={b.id} value={String(b.id)}>
-                      {b.branchName} ({b.branchCode})
-                    </SelectItem>
-                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -440,7 +544,17 @@ export default function PosRegistersPage() {
                 placeholder="Anything worth remembering about this terminal"
               />
             </div>
-            <Button type="submit" className="w-full" disabled={isCreating || !form.warehouseId}>
+            {!form.branchId && (
+              <BranchRequiredBanner
+                title="Branch Required"
+                description="Select an active branch before creating a POS register."
+              />
+            )}
+            <Button
+              type="submit"
+              className="w-full"
+              disabled={isCreating || !form.warehouseId || !form.branchId}
+            >
               {isCreating ? "Creating…" : "Create register"}
             </Button>
           </form>
@@ -482,13 +596,16 @@ export default function PosRegistersPage() {
               </p>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="edit-branch">Branch (optional)</Label>
-              <Select value={editForm.branchId} onValueChange={onEditBranchChange}>
+              <Label htmlFor="edit-branch">Branch</Label>
+              <Select
+                value={editForm.branchId}
+                onValueChange={onEditBranchChange}
+                disabled={editing?.currentSessionId != null || editingWarehouseBranchId != null}
+              >
                 <SelectTrigger id="edit-branch">
-                  <SelectValue placeholder="Company-wide (no branch)" />
+                  <SelectValue placeholder="Select branch" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_BRANCH}>Company-wide (no branch)</SelectItem>
                   {branchOptions.map((b) => (
                     <SelectItem key={b.id} value={String(b.id)}>
                       {b.branchName} ({b.branchCode})
@@ -496,6 +613,13 @@ export default function PosRegistersPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {(editing?.currentSessionId != null || editingWarehouseBranchId != null) && (
+                <p className="text-xs text-muted-foreground">
+                  {editing?.currentSessionId != null
+                    ? "Close the open session before changing branch."
+                    : "Branch is locked to match the linked branch warehouse."}
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <Label htmlFor="edit-notes">Notes (optional)</Label>

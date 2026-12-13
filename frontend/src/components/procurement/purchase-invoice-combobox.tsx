@@ -17,6 +17,7 @@ import {
 
 export interface PurchaseInvoiceComboboxProps {
   value?: number | null;
+  fallbackSelectedInvoice?: PurchaseInvoice | null;
   invoices: PurchaseInvoice[];
   disabled?: boolean;
   isLoading?: boolean;
@@ -28,6 +29,7 @@ export interface PurchaseInvoiceComboboxProps {
 
 export function PurchaseInvoiceCombobox({
   value,
+  fallbackSelectedInvoice = null,
   invoices,
   disabled = false,
   isLoading = false,
@@ -41,8 +43,11 @@ export function PurchaseInvoiceCombobox({
 
   const selectedInvoice = useMemo(() => {
     if (!value) return null;
-    return invoices.find((inv) => inv.id === value) ?? null;
-  }, [invoices, value]);
+    return (
+      invoices.find((inv) => inv.id === value) ??
+      (fallbackSelectedInvoice?.id === value ? fallbackSelectedInvoice : null)
+    );
+  }, [invoices, fallbackSelectedInvoice, value]);
 
   const filteredInvoices = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -69,7 +74,16 @@ export function PurchaseInvoiceCombobox({
   }, [invoices, search]);
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) {
+          setSearch("");
+        }
+      }}
+      modal
+    >
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -155,7 +169,10 @@ export function PurchaseInvoiceCombobox({
           </div>
         </div>
 
-        <div className="max-h-[300px] overflow-y-auto p-1 text-xs">
+        <div
+          className="max-h-[300px] overflow-y-auto p-1 text-xs"
+          onWheel={(e) => e.stopPropagation()}
+        >
           {filteredInvoices.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">
               <FileText className="size-8 mx-auto mb-2 opacity-40" />
@@ -190,10 +207,14 @@ export function PurchaseInvoiceCombobox({
                       <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-normal">
                         {inv.status}
                       </Badge>
-                      {inv.grnNumber && (
+                      {inv.grnNumber ? (
                         <span className="text-[10px] text-muted-foreground font-mono">
                           GRN: {inv.grnNumber}
                         </span>
+                      ) : (
+                        <Badge variant="secondary" className="text-[10px] py-0 px-1.5 font-normal">
+                          Direct
+                        </Badge>
                       )}
                     </div>
 

@@ -69,6 +69,10 @@ public interface GoodsReceiptRepository extends JpaRepository<GoodsReceipt, Long
     @Query("SELECT r FROM GoodsReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId")
     Page<GoodsReceipt> findInScope(Long tenantId, Long companyId, Pageable pageable);
 
+    @Query("SELECT r FROM GoodsReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+         + "AND (r.branchId IS NULL OR r.branchId = :branchId)")
+    Page<GoodsReceipt> findInScopeByBranchOrNull(Long tenantId, Long companyId, Long branchId, Pageable pageable);
+
     /**
      * The receipts raised against a given goods receipt. Guards against invoicing the
      * same delivery twice.

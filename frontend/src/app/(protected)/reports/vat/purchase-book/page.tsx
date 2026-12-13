@@ -14,6 +14,9 @@ import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetPurchaseBookQuery } from "@/services/report.service";
+import { axiosInstance } from "@/services/http-client";
+import { useAppSelector } from "@/store/hooks";
+import { ReportErrorBanner } from "@/components/common/branch-scope-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -37,6 +40,7 @@ import { ReportViewToggle, type ReportViewMode } from "@/components/reports/repo
 export default function PurchaseBookPage() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
   const companyId = selectedCompany?.id ?? 1;
   const fiscalYearId = fiscalSelection?.fiscalYearId;
   const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered ?? fiscalSelection?.vatRegistered);
@@ -63,7 +67,7 @@ export default function PurchaseBookPage() {
     };
   }, [companyId, fiscalYearId, startDateNp, endDateNp]);
 
-  const { data, isLoading, isFetching, isError, refetch } = useGetPurchaseBookQuery(
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetPurchaseBookQuery(
     queryParams,
     { skip: !companyId }
   );
@@ -93,22 +97,17 @@ export default function PurchaseBookPage() {
   const handleExportExcel = async () => {
     setIsExportingExcel(true);
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-      const params = new URLSearchParams();
-      params.append("companyId", String(companyId));
-      if (fiscalYearId) params.append("fiscalYearId", String(fiscalYearId));
-      if (startDateNp) params.append("startDateNp", startDateNp);
-      if (endDateNp) params.append("endDateNp", endDateNp);
+      const params: Record<string, string> = {};
+      if (fiscalYearId) params.fiscalYearId = String(fiscalYearId);
+      if (startDateNp) params.startDateNp = startDateNp;
+      if (endDateNp) params.endDateNp = endDateNp;
 
-      const response = await fetch(`/api/v1/procurement/reports/purchase-book/export-excel?${params.toString()}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      const response = await axiosInstance.get("/api/v1/procurement/reports/purchase-book/export-excel", {
+        params,
+        responseType: "blob",
       });
 
-      if (!response.ok) {
-        throw new Error("Failed to export Excel spreadsheet");
-      }
-
-      const blob = await response.blob();
+      const blob = response.data as Blob;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -206,6 +205,9 @@ export default function PurchaseBookPage() {
         icon={FileSpreadsheet}
         companyName={selectedCompany?.name}
         companyType={selectedCompany?.businessType}
+        activeBranchId={activeBranchId}
+        activeBranchName={activeBranchName}
+        branchFallbackLabel="All Branches (Owner Only)"
         fiscalYearActive={!!fiscalSelection?.fiscalYearId}
         onRefresh={refetch}
         isRefreshing={isFetching}
@@ -220,6 +222,14 @@ export default function PurchaseBookPage() {
           />
         }
       />
+
+      {isError && (
+        <ReportErrorBanner
+          error={error}
+          fallbackMessage="Could not load Purchase Book. Non-owner users must select an active branch first."
+          onRetry={refetch}
+        />
+      )}
 
       {/* Advisory Guard for PAN-only companies */}
       {!isCompanyVatRegistered && (

@@ -21,6 +21,7 @@ export interface MyBranch {
   branchCode: string;
   branchName: string;
   status: BranchStatus;
+  isHeadOffice: boolean;
   isPrimary: boolean;
 }
 

@@ -301,6 +301,13 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                 .multiply(quantity)
                 .divide(orderLine.getQuantity(), MONEY_SCALE, RoundingMode.HALF_UP);
 
+        com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory resolvedTaxCategory = null;
+        if (orderLine.getTaxRate() != null) {
+            resolvedTaxCategory = orderLine.getTaxRate().signum() > 0
+                    ? com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE
+                    : com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
+        }
+
         return GoodsReceiptLine.builder()
                 .lineNumber(lineNumber)
                 .purchaseOrderLineId(orderLine.getId())
@@ -312,6 +319,7 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                 .receivedQuantity(quantity)
                 .unitPrice(orderLine.getUnitPrice())
                 .lineAmount(netAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP))
+                .taxCategory(resolvedTaxCategory)
                 .landedCostAllocated(BigDecimal.ZERO.setScale(4))
                 .effectiveUnitCost(orderLine.getUnitPrice().setScale(4, RoundingMode.HALF_UP))
                 .warehouseId(warehouseId)

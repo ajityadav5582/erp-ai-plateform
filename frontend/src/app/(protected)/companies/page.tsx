@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
+import { api } from "@/services/api";
 import { getApiErrorMessage } from "@/services/error-handler";
+import { useAppDispatch } from "@/store/hooks";
 import {
   useCreateCompanyMutation,
   useGetCompaniesQuery,
@@ -30,6 +32,7 @@ import {
 
 export default function CompaniesPage() {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const { data: companies = [], isLoading, isError, refetch } = useGetCompaniesQuery();
   const [createCompany, { isLoading: isCreating }] = useCreateCompanyMutation();
   const [fetchFiscalYears] = useLazyGetCompanyFiscalYearsQuery();
@@ -140,6 +143,7 @@ export default function CompaniesPage() {
               businessType: createdCompany.businessType ?? null,
             })
           );
+          dispatch(api.util.resetApiState());
           router.push("/");
           return;
         }
@@ -152,7 +156,8 @@ export default function CompaniesPage() {
     }
   };
 
-  const handleSelectCompany = async (targetCompany: Company) => {
+  const handleSelectCompany = async (targetCompany: Company, event?: React.MouseEvent<HTMLButtonElement>) => {
+    if (event) event.preventDefault();
     try {
       const years = await fetchFiscalYears(targetCompany.id).unwrap();
       const activeYear = years.find((y) => y.active) || years[0];
@@ -167,6 +172,7 @@ export default function CompaniesPage() {
             businessType: targetCompany.businessType ?? null,
           })
         );
+        dispatch(api.util.resetApiState());
         toast.success(`Switched to ${targetCompany.companyName}`);
         router.push("/");
         return;
@@ -626,9 +632,10 @@ export default function CompaniesPage() {
                     <span className="mt-3 inline-flex rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">{company.status}</span>
                     <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                       <Button
+                        type="button"
                         className="flex-1 w-full"
                         variant="outline"
-                        onClick={() => void handleSelectCompany(company)}
+                        onClick={(e) => void handleSelectCompany(company, e)}
                       >
                         Select company
                       </Button>

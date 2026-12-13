@@ -45,6 +45,8 @@ class SupplierStatementServiceTest {
     private ProcurementDocumentSequenceRepository sequenceRepository;
     @Mock
     private SupplierService supplierService;
+    @Mock
+    private com.erp.platform.business.context.BusinessContextAccessor context;
 
     private SupplierPaymentServiceImpl service;
 
@@ -55,7 +57,8 @@ class SupplierStatementServiceTest {
                 invoiceRepository,
                 purchaseReturnRepository,
                 sequenceRepository,
-                supplierService
+                supplierService,
+                context
         );
     }
 

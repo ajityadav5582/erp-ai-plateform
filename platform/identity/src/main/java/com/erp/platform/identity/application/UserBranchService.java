@@ -5,8 +5,11 @@ import com.erp.platform.identity.application.dto.AssignBranchRequest;
 import com.erp.platform.identity.application.dto.UserBranchListResponse;
 import com.erp.platform.identity.application.dto.UserBranchResponse;
 import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.domain.BranchStatus;
 import com.erp.platform.identity.domain.User;
 import com.erp.platform.identity.domain.UserBranch;
+import com.erp.platform.identity.domain.exception.CannotAssignInactiveBranchException;
+import com.erp.platform.identity.domain.exception.CannotRemoveLastBranchException;
 import com.erp.platform.identity.domain.exception.UserBranchNotFoundException;
 import com.erp.platform.identity.domain.exception.UserBranchOperationException;
 import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
@@ -23,6 +26,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -114,8 +118,20 @@ public class UserBranchService {
                 .orElseThrow(() -> new UserBranchNotFoundException(
                         "Branch not found with ID: " + request.branchId()));
 
-        // Check if assignment already exists
-        if (userBranchRepository.existsByTenantIdAndUserIdAndBranchId(tenantId, request.userId(), request.branchId())) {
+        // INACTIVE branches must not be used for new assignments (including primary).
+        if (branch.getStatus() == BranchStatus.INACTIVE) {
+            throw new CannotAssignInactiveBranchException(
+                    "Branch " + request.branchId() + " is inactive and cannot be assigned");
+        }
+
+        // Check if assignment already exists, scoped to the active company when one
+        // is selected so a sibling company's assignment cannot mask this one.
+        boolean alreadyAssigned = (companyId != null
+                ? userBranchRepository.existsByTenantIdAndCompanyIdAndUserIdAndBranchId(
+                        tenantId, companyId, request.userId(), request.branchId())
+                : userBranchRepository.existsByTenantIdAndUserIdAndBranchId(
+                        tenantId, request.userId(), request.branchId()));
+        if (alreadyAssigned) {
             throw new UserBranchNotFoundException(
                     "Branch is already assigned to user");
         }
@@ -151,17 +167,61 @@ public class UserBranchService {
     /**
      * Removes a branch assignment from a user.
      *
+     * <p>Safe-removal rules:
+     * <ul>
+     *   <li>Removing the user's last assignment is rejected (the user would be
+     *       unable to operate) - see {@link CannotRemoveLastBranchException}</li>
+     *   <li>If the removed assignment is primary and other assignments remain,
+     *       one remaining assignment is promoted to primary so exactly one
+     *       primary remains</li>
+     *   <li>Only existing assignments are promoted; no new branch is silently
+     *       granted</li>
+     *   <li>Tenant and company boundaries are respected</li>
+     * </ul>
+     *
      * @param userBranchId the user-branch assignment ID
      * @throws UserBranchNotFoundException if the assignment is not found
+     * @throws CannotRemoveLastBranchException if it is the user's last assignment
      */
     @Transactional
-    public void removeBranch(Long userBranchId) {
+    public void removeBranch(UUID userBranchId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
 
-        UserBranch userBranch = userBranchRepository.findByIdAndTenantId(userBranchId, tenantId)
+        // Honor the active company context when present, so an assignment from
+        // another company of the same tenant cannot be removed by guessing its
+        // public UUID.
+        Long companyId = currentCompanyProvider.getCurrentCompanyIdOrNull();
+        UserBranch userBranch = (companyId != null
+                ? userBranchRepository.findByUserBranchIdAndTenantIdAndCompanyId(userBranchId, tenantId, companyId)
+                : userBranchRepository.findByUserBranchIdAndTenantId(userBranchId, tenantId))
                 .orElseThrow(() -> new UserBranchNotFoundException(userBranchId));
 
+        Long scopedCompanyId = companyId != null ? companyId : userBranch.getCompanyId();
+
+        // Remaining assignments for this user within the same tenant and company.
+        List<UserBranch> remaining = userBranchRepository
+                .findByTenantIdAndUserId(tenantId, userBranch.getUserId()).stream()
+                .filter(ub -> !ub.getUserBranchId().equals(userBranch.getUserBranchId()))
+                .filter(ub -> scopedCompanyId == null || scopedCompanyId.equals(ub.getCompanyId()))
+                .collect(Collectors.toList());
+
+        if (remaining.isEmpty()) {
+            throw new CannotRemoveLastBranchException(
+                    "Cannot remove the user's last branch assignment; the user would be unable to operate");
+        }
+
+        boolean wasPrimary = userBranch.isPrimary();
         userBranchRepository.delete(userBranch);
+
+        // Keep exactly one primary: promote a remaining assignment when the
+        // removed one was primary. Only an existing assignment is promoted.
+        if (wasPrimary) {
+            UserBranch promoted = remaining.get(0);
+            if (!promoted.isPrimary()) {
+                promoted.setAsPrimary();
+                userBranchRepository.save(promoted);
+            }
+        }
     }
 
     /**
@@ -308,8 +368,10 @@ public class UserBranchService {
      */
     public Long getUserPrimaryBranchId(Long userId) {
         Long tenantId = currentTenantProvider.getCurrentTenantId();
-        return userBranchRepository.findByTenantIdAndUserIdAndIsPrimaryTrue(tenantId, userId)
-                .map(UserBranch::getBranchId)
-                .orElse(null);
+        Long companyId = currentCompanyProvider.getCurrentCompanyIdOrNull();
+        Optional<UserBranch> primary = (companyId != null
+                ? userBranchRepository.findByTenantIdAndCompanyIdAndUserIdAndIsPrimaryTrue(tenantId, companyId, userId)
+                : userBranchRepository.findByTenantIdAndUserIdAndIsPrimaryTrue(tenantId, userId));
+        return primary.map(UserBranch::getBranchId).orElse(null);
     }
 }

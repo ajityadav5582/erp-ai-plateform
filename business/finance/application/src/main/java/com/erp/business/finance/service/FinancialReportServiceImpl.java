@@ -25,6 +25,8 @@ import com.erp.business.finance.shared.security.FinancePermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
@@ -67,6 +69,20 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         this.companyRepository = companyRepository;
     }
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
+    private Long resolveAuthorizedReportBranch(Long requestedBranchId) {
+        if (branchScopeGuard == null) {
+            return requestedBranchId;
+        }
+        return branchScopeGuard.resolveAuthorizedReadBranch(requestedBranchId, true);
+    }
+
     private static final int MONEY_SCALE = 4;
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
@@ -74,11 +90,12 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Transactional(readOnly = true)
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
     public TrialBalanceResponse generateTrialBalance(Long tenantId, Long companyId, Long branchId, LocalDate asOfDate) {
+        branchId = resolveAuthorizedReportBranch(branchId);
         LocalDate targetDate = asOfDate != null ? asOfDate : LocalDate.now();
         String asOfDateNp = NepaliDateConverter.format(targetDate);
 
         List<Account> accounts = accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId);
-        List<Object[]> totals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, null, targetDate);
+        List<Object[]> totals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, java.time.LocalDate.MIN, targetDate);
 
         Map<Long, BigDecimal[]> accountTotalsMap = new HashMap<>();
         if (totals != null) {
@@ -155,6 +172,7 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Transactional(readOnly = true)
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
     public ProfitLossResponse generateProfitAndLoss(Long tenantId, Long companyId, Long branchId, LocalDate fromDate, LocalDate toDate) {
+        branchId = resolveAuthorizedReportBranch(branchId);
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
             throw new ValidationException(String.format(
                     "From date (%s) cannot be after To date (%s) / सुरु मिति (%s) अन्त्य मिति (%s) भन्दा पछि हुन सक्दैन",
@@ -247,11 +265,12 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Transactional(readOnly = true)
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
     public BalanceSheetResponse generateBalanceSheet(Long tenantId, Long companyId, Long branchId, LocalDate asOfDate) {
+        branchId = resolveAuthorizedReportBranch(branchId);
         LocalDate targetDate = asOfDate != null ? asOfDate : LocalDate.now();
         String asOfDateNp = NepaliDateConverter.format(targetDate);
 
         List<Account> accounts = accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId);
-        List<Object[]> totals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, null, targetDate);
+        List<Object[]> totals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, java.time.LocalDate.MIN, targetDate);
 
         Map<Long, BigDecimal[]> accountTotalsMap = new HashMap<>();
         if (totals != null) {
@@ -264,7 +283,7 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         }
 
         // Compute Current Year Profit to fold into Equity (respecting branchId)
-        ProfitLossResponse pl = generateProfitAndLoss(tenantId, companyId, branchId, null, targetDate);
+        ProfitLossResponse pl = generateProfitAndLoss(tenantId, companyId, branchId, java.time.LocalDate.MIN, targetDate);
         BigDecimal currentPeriodProfit = pl.netProfitOrLoss();
 
         Map<String, List<BalanceSheetResponse.BalanceSheetAccountLine>> assetSectionsMap = new HashMap<>();
@@ -364,6 +383,7 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Transactional(readOnly = true)
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
     public CashFlowStatementResponse generateCashFlowStatement(Long tenantId, Long companyId, Long branchId, LocalDate fromDate, LocalDate toDate) {
+        final Long effectiveBranchId = resolveAuthorizedReportBranch(branchId);
         LocalDate end = toDate != null ? toDate : LocalDate.now();
         LocalDate start = fromDate != null ? fromDate : end.withDayOfMonth(1);
 
@@ -377,11 +397,11 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         List<Account> allAccounts = accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId);
         List<Account> cashBankAccounts = allAccounts.stream()
                 .filter(a -> Boolean.TRUE.equals(a.getIsBankOrCash()))
-                .filter(a -> branchId == null || a.getBranchId() == null || a.getBranchId().equals(branchId))
+                .filter(a -> effectiveBranchId == null || a.getBranchId() == null || a.getBranchId().equals(effectiveBranchId))
                 .toList();
 
         // 1. Opening Balances for Cash & Bank Accounts (up to start.minusDays(1))
-        List<Object[]> openingTotals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, null, start.minusDays(1));
+        List<Object[]> openingTotals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, effectiveBranchId, java.time.LocalDate.MIN, start.minusDays(1));
         Map<Long, BigDecimal[]> openingMap = new HashMap<>();
         if (openingTotals != null) {
             for (Object[] row : openingTotals) {
@@ -393,7 +413,7 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         }
 
         // 2. Period Movements for Cash & Bank Accounts (start to end)
-        List<Object[]> periodTotals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, start, end);
+        List<Object[]> periodTotals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, effectiveBranchId, start, end);
         Map<Long, BigDecimal[]> periodMap = new HashMap<>();
         if (periodTotals != null) {
             for (Object[] row : periodTotals) {
@@ -616,6 +636,8 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
     public ArApAgingReportResponse generateAgingReport(
             Long tenantId, Long companyId, SubledgerType subledgerType, Long branchId, LocalDate asOfDate) {
+
+        branchId = resolveAuthorizedReportBranch(branchId);
 
         if (tenantId == null || companyId == null) {
             throw new ValidationException("Tenant and company scope are required");

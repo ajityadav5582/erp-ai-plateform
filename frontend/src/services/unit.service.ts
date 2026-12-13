@@ -13,12 +13,22 @@ export type UnitDimension = (typeof UNIT_DIMENSIONS)[number];
 
 /** Human-readable labels used by the dimension selects and table cells. */
 export const UNIT_DIMENSION_LABELS: Record<UnitDimension, string> = {
-  MASS: "Mass",
-  VOLUME: "Volume",
-  LENGTH: "Length",
+  MASS: "Weight / Mass",
+  VOLUME: "Volume / Liquid",
+  LENGTH: "Length / Distance",
   AREA: "Area",
-  COUNT: "Count",
+  COUNT: "Count / Quantity",
   TIME: "Time",
+};
+
+/** Default decimal places for each dimension (used as smart defaults in forms). */
+export const DEFAULT_DECIMAL_BY_DIMENSION: Record<UnitDimension, number> = {
+  MASS: 3,
+  VOLUME: 3,
+  LENGTH: 3,
+  AREA: 3,
+  COUNT: 0,
+  TIME: 0,
 };
 
 export function formatUnitDimension(dimension: string | null | undefined): string {
@@ -42,6 +52,10 @@ export interface Unit {
   createdBy: string;
   updatedBy: string;
   version: number;
+  // Base unit conversion fields (for standard unit-to-base conversions)
+  baseUnitId?: number | null;
+  conversionFactor?: number | null;
+  isBaseUnit?: boolean;
 }
 
 /** Mirrors the backend `UnitCreateRequest` record. */
@@ -51,6 +65,9 @@ export interface CreateUnitRequest {
   dimension: UnitDimension;
   symbol?: string;
   decimalScale?: number;
+  // Base unit conversion (optional)
+  baseUnitId?: number;
+  conversionFactor?: number;
 }
 
 /**
@@ -65,6 +82,9 @@ export interface UpdateUnitRequest {
   dimension?: UnitDimension;
   symbol?: string | null;
   decimalScale?: number | null;
+  // Base unit conversion (optional)
+  baseUnitId?: number;
+  conversionFactor?: number;
 }
 
 export interface GetUnitsParams {
@@ -81,6 +101,29 @@ export interface GetUnitsParams {
  * the company in the `X-Company-Id` header, which the Axios request interceptor
  * attaches from the user's current company/fiscal-year selection.
  */
+export interface UomConversionDto {
+  id: number;
+  tenantId: number;
+  companyId: number;
+  fromUnitId: number;
+  fromUnitCode: string;
+  fromUnitName: string;
+  toUnitId: number;
+  toUnitCode: string;
+  toUnitName: string;
+  itemId: number | null;
+  conversionFactor: number;
+  isActive: boolean;
+}
+
+export interface ConvertUomRequest {
+  itemId: number;
+  fromUnitId: number;
+  toUnitId: number;
+  qty: number;
+  forRecipeExplosion?: boolean;
+}
+
 export const unitApi = api.injectEndpoints({
   endpoints: (build) => ({
     getUnits: build.query<PageResponse<Unit>, GetUnitsParams | void>({
@@ -115,6 +158,14 @@ export const unitApi = api.injectEndpoints({
         method: "GET",
       }),
       providesTags: ["Unit"],
+    }),
+
+    convertUom: build.query<number, ConvertUomRequest>({
+      query: (params) => ({
+        url: "/inventory/uom-conversions/convert",
+        method: "GET",
+        params,
+      }),
     }),
 
     createUnit: build.mutation<Unit, CreateUnitRequest>({
@@ -187,6 +238,7 @@ export const {
   useGetUnitQuery,
   useGetUnitByCodeQuery,
   useGetActiveUnitsQuery,
+  useConvertUomQuery,
   useCreateUnitMutation,
   useUpdateUnitMutation,
   usePatchUnitMutation,

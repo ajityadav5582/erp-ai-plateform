@@ -14,12 +14,18 @@ import {
   PauseCircle,
   ChevronLeft,
   ChevronRight,
+  Download,
+  Upload,
+  AlertTriangle,
+  Check,
+  Loader2,
 } from "lucide-react";
 import {
   useGetUnitsQuery,
   useGetUnitQuery,
   useActivateUnitMutation,
   useDeactivateUnitMutation,
+  useCreateUnitMutation,
   formatUnitDimension,
   type Unit,
 } from "@/services/unit.service";
@@ -46,6 +52,16 @@ import {
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/services/error-handler";
 import dynamic from "next/dynamic";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 
 /**
  * Code-split modals. These components stay closed for the whole time this
@@ -82,6 +98,94 @@ const DeleteUnitDialog = dynamic(
   { ssr: false, loading: () => null }
 );
 
+// Standard units to seed with their base unit conversions
+interface StandardUnit {
+  name: string;
+  code: string;
+  dimension: "MASS" | "VOLUME" | "LENGTH" | "AREA" | "COUNT" | "TIME";
+  symbol: string;
+  decimalScale: number;
+  isBaseUnit?: boolean;
+  baseUnitCode?: string;
+  conversionFactor?: number;
+}
+
+const STANDARD_UNITS: StandardUnit[] = [
+  // Mass / Weight
+  { name: "Kilogram", code: "KG", dimension: "MASS", symbol: "kg", decimalScale: 3, isBaseUnit: true },
+  { name: "Gram", code: "G", dimension: "MASS", symbol: "g", decimalScale: 3, baseUnitCode: "KG", conversionFactor: 1000 },
+  { name: "Milligram", code: "MG", dimension: "MASS", symbol: "mg", decimalScale: 3, baseUnitCode: "G", conversionFactor: 1000 },
+  { name: "Pound", code: "LB", dimension: "MASS", symbol: "lb", decimalScale: 3, baseUnitCode: "KG", conversionFactor: 2.20462 },
+  { name: "Ounce", code: "OZ", dimension: "MASS", symbol: "oz", decimalScale: 3, baseUnitCode: "LB", conversionFactor: 16 },
+  { name: "Ton (Metric)", code: "TON", dimension: "MASS", symbol: "t", decimalScale: 3, baseUnitCode: "KG", conversionFactor: 1000 },
+  { name: "Quintal", code: "QTL", dimension: "MASS", symbol: "q", decimalScale: 3, baseUnitCode: "KG", conversionFactor: 100 },
+
+  // Volume / Liquid
+  { name: "Litre", code: "LTR", dimension: "VOLUME", symbol: "L", decimalScale: 3, isBaseUnit: true },
+  { name: "Millilitre", code: "ML", dimension: "VOLUME", symbol: "mL", decimalScale: 3, baseUnitCode: "LTR", conversionFactor: 1000 },
+  { name: "Cubic Meter", code: "M3", dimension: "VOLUME", symbol: "m³", decimalScale: 3, baseUnitCode: "LTR", conversionFactor: 1000 },
+  { name: "Gallon (US)", code: "GAL", dimension: "VOLUME", symbol: "gal", decimalScale: 3, baseUnitCode: "LTR", conversionFactor: 3.78541 },
+  { name: "Pint (US)", code: "PT", dimension: "VOLUME", symbol: "pt", decimalScale: 3, baseUnitCode: "GAL", conversionFactor: 8 },
+
+  // Length / Distance
+  { name: "Meter", code: "MTR", dimension: "LENGTH", symbol: "m", decimalScale: 3, isBaseUnit: true },
+  { name: "Centimeter", code: "CM", dimension: "LENGTH", symbol: "cm", decimalScale: 3, baseUnitCode: "MTR", conversionFactor: 100 },
+  { name: "Millimeter", code: "MM", dimension: "LENGTH", symbol: "mm", decimalScale: 3, baseUnitCode: "CM", conversionFactor: 10 },
+  { name: "Kilometer", code: "KM", dimension: "LENGTH", symbol: "km", decimalScale: 3, baseUnitCode: "MTR", conversionFactor: 1000 },
+  { name: "Foot", code: "FT", dimension: "LENGTH", symbol: "ft", decimalScale: 3, baseUnitCode: "MTR", conversionFactor: 3.28084 },
+  { name: "Inch", code: "IN", dimension: "LENGTH", symbol: "in", decimalScale: 3, baseUnitCode: "FT", conversionFactor: 12 },
+  { name: "Yard", code: "YD", dimension: "LENGTH", symbol: "yd", decimalScale: 3, baseUnitCode: "FT", conversionFactor: 3 },
+
+  // Area
+  { name: "Square Meter", code: "SQM", dimension: "AREA", symbol: "m²", decimalScale: 3, isBaseUnit: true },
+  { name: "Square Foot", code: "SQFT", dimension: "AREA", symbol: "ft²", decimalScale: 3, baseUnitCode: "SQM", conversionFactor: 10.7639 },
+  { name: "Acre", code: "ACRE", dimension: "AREA", symbol: "ac", decimalScale: 3, baseUnitCode: "SQM", conversionFactor: 4046.86 },
+  { name: "Hectare", code: "HA", dimension: "AREA", symbol: "ha", decimalScale: 3, baseUnitCode: "SQM", conversionFactor: 10000 },
+
+  // Count / Quantity
+  { name: "Piece", code: "PCS", dimension: "COUNT", symbol: "pcs", decimalScale: 0, isBaseUnit: true },
+  { name: "Dozen", code: "DOZEN", dimension: "COUNT", symbol: "dz", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 12 },
+  { name: "Packet", code: "PKT", dimension: "COUNT", symbol: "pkt", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Box", code: "BOX", dimension: "COUNT", symbol: "box", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Pack", code: "PACK", dimension: "COUNT", symbol: "pack", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Bundle", code: "BUNDLE", dimension: "COUNT", symbol: "bdl", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Pair", code: "PAIR", dimension: "COUNT", symbol: "pr", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 2 },
+  { name: "Ream", code: "REAM", dimension: "COUNT", symbol: "rm", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 500 },
+
+  // Time
+  { name: "Hour", code: "HR", dimension: "TIME", symbol: "hr", decimalScale: 2, isBaseUnit: true },
+  { name: "Minute", code: "MIN", dimension: "TIME", symbol: "min", decimalScale: 2, baseUnitCode: "HR", conversionFactor: 60 },
+  { name: "Second", code: "SEC", dimension: "TIME", symbol: "sec", decimalScale: 2, baseUnitCode: "MIN", conversionFactor: 60 },
+  { name: "Day", code: "DAY", dimension: "TIME", symbol: "day", decimalScale: 2, baseUnitCode: "HR", conversionFactor: 24 },
+  { name: "Week", code: "WK", dimension: "TIME", symbol: "wk", decimalScale: 2, baseUnitCode: "DAY", conversionFactor: 7 },
+  { name: "Month", code: "MTH", dimension: "TIME", symbol: "mth", decimalScale: 2, baseUnitCode: "DAY", conversionFactor: 30 },
+
+  // Common restaurant/hospitality units
+  { name: "Plate", code: "PLATE", dimension: "COUNT", symbol: "plate", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Portion", code: "PORTION", dimension: "COUNT", symbol: "portion", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Strip", code: "STRIP", dimension: "COUNT", symbol: "strip", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Scoop", code: "SCOOP", dimension: "COUNT", symbol: "scoop", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Teaspoon", code: "TSP", dimension: "VOLUME", symbol: "tsp", decimalScale: 1, baseUnitCode: "ML", conversionFactor: 5 },
+  { name: "Tablespoon", code: "TBSP", dimension: "VOLUME", symbol: "tbsp", decimalScale: 1, baseUnitCode: "TSP", conversionFactor: 3 },
+  { name: "Cup", code: "CUP", dimension: "VOLUME", symbol: "cup", decimalScale: 1, baseUnitCode: "ML", conversionFactor: 240 },
+  { name: "Pinch", code: "PINCH", dimension: "COUNT", symbol: "pinch", decimalScale: 0, baseUnitCode: "PCS", conversionFactor: 1 },
+  { name: "Dash", code: "DASH", dimension: "VOLUME", symbol: "dash", decimalScale: 1, baseUnitCode: "TSP", conversionFactor: 0.125 },
+
+  // Nepal-specific units
+  { name: "Mana (मान)", code: "MANA", dimension: "VOLUME", symbol: "मना", decimalScale: 2, baseUnitCode: "LTR", conversionFactor: 0.55 },
+  { name: "Pathi (पाथी)", code: "PATHI", dimension: "VOLUME", symbol: "पाथी", decimalScale: 2, baseUnitCode: "MANA", conversionFactor: 8 },
+  { name: "Muri (मुरी)", code: "MURI", dimension: "VOLUME", symbol: "मुरी", decimalScale: 2, baseUnitCode: "PATHI", conversionFactor: 20 },
+  { name: "Tola (तोला)", code: "TOLA", dimension: "MASS", symbol: "तोला", decimalScale: 2, baseUnitCode: "G", conversionFactor: 11.66 },
+  { name: "Chatak (चटाक)", code: "CHATAK", dimension: "MASS", symbol: "चटाक", decimalScale: 2, baseUnitCode: "TOLA", conversionFactor: 5 },
+  { name: "Pau (पाउ)", code: "PAU", dimension: "MASS", symbol: "पाउ", decimalScale: 2, baseUnitCode: "KG", conversionFactor: 0.25 },
+  { name: "Dharni (धर्नी)", code: "DHARNI", dimension: "MASS", symbol: "धर्नी", decimalScale: 2, baseUnitCode: "KG", conversionFactor: 2.5 },
+  { name: "Kaththa (कठ्ठा)", code: "KATHTHA", dimension: "AREA", symbol: "कठ्ठा", decimalScale: 2, baseUnitCode: "SQM", conversionFactor: 338.63 },
+  { name: "Bigha (बीघा)", code: "BIGHA", dimension: "AREA", symbol: "बीघा", decimalScale: 2, baseUnitCode: "KATHTHA", conversionFactor: 20 },
+  { name: "Ropani (रोपनी)", code: "ROPANI", dimension: "AREA", symbol: "रोपनी", decimalScale: 2, baseUnitCode: "SQM", conversionFactor: 508.72 },
+  { name: "Aana (आना)", code: "AANA", dimension: "AREA", symbol: "आना", decimalScale: 2, baseUnitCode: "ROPANI", conversionFactor: 16 },
+  { name: "Daam (दाम)", code: "DAAM", dimension: "AREA", symbol: "दाम", decimalScale: 2, baseUnitCode: "AANA", conversionFactor: 4 },
+  { name: "Paisa (पैसा)", code: "PAISA_AREA", dimension: "AREA", symbol: "पैसा", decimalScale: 2, baseUnitCode: "DAAM", conversionFactor: 4 },
+] as const;
 
 export default function UnitsPage() {
   const [page, setPage] = useState(0);
@@ -93,9 +197,11 @@ export default function UnitsPage() {
   const [selectedUnitIdForDetails, setSelectedUnitIdForDetails] = useState<string | null>(null);
   const [selectedUnitIdForEdit, setSelectedUnitIdForEdit] = useState<string | null>(null);
   const [unitToDelete, setUnitToDelete] = useState<Unit | null>(null);
+  const [isLoadStandardOpen, setIsLoadStandardOpen] = useState(false);
+  const [selectedStandardUnits, setSelectedStandardUnits] = useState<Set<string>>(new Set());
+  const [isLoadingStandard, setIsLoadingStandard] = useState(false);
 
-  // Query units list. The backend's /units endpoint already filters by the free
-  // text term across both name and code, so no client-side filtering is needed.
+  // Query units list
   const { data, isLoading, isFetching, refetch } = useGetUnitsQuery({
     page,
     size: pageSize,
@@ -103,13 +209,13 @@ export default function UnitsPage() {
     sort: "name,asc",
   });
 
-  // Fetch full unit for edit modal
   const { data: unitToEdit } = useGetUnitQuery(selectedUnitIdForEdit ?? "", {
     skip: !selectedUnitIdForEdit,
   });
 
   const [activateUnit] = useActivateUnitMutation();
   const [deactivateUnit] = useDeactivateUnitMutation();
+  const [createUnit] = useCreateUnitMutation();
 
   const handleActivate = async (unit: Unit) => {
     try {
@@ -129,9 +235,127 @@ export default function UnitsPage() {
     }
   };
 
+  const handleLoadStandardUnits = () => {
+    const existingCodes = new Set((data?.content ?? []).map((u) => u.code.toUpperCase()));
+    const unitsToCreate = STANDARD_UNITS.filter((u) => !existingCodes.has(u.code.toUpperCase()));
+    
+    // Pre-select all units that don't exist yet
+    setSelectedStandardUnits(new Set(unitsToCreate.map((u) => u.code)));
+    setIsLoadStandardOpen(true);
+  };
+
+  const handleConfirmLoadStandard = async () => {
+    if (selectedStandardUnits.size === 0) {
+      toast.info("No units selected to create.");
+      return;
+    }
+
+    setIsLoadingStandard(true);
+    let created = 0;
+    let failed = 0;
+
+    try {
+      // First pass: create base units (those without baseUnitCode or isBaseUnit)
+      const baseUnits = STANDARD_UNITS.filter(
+        (u) => selectedStandardUnits.has(u.code) && (u.isBaseUnit || !u.baseUnitCode)
+      );
+      
+      // Track created base units by code for second pass lookup
+      const createdBaseUnits = new Map<string, { id: number; code: string }>();
+
+      for (const u of baseUnits) {
+        try {
+          const result = await createUnit({
+            name: u.name,
+            code: u.code,
+            dimension: u.dimension as any,
+            symbol: u.symbol,
+            decimalScale: u.decimalScale,
+            baseUnitId: undefined,
+            conversionFactor: undefined,
+          }).unwrap();
+          created++;
+          // Track created base unit for second pass
+          createdBaseUnits.set(u.code.toUpperCase(), { id: result.id, code: result.code });
+        } catch (err) {
+          failed++;
+          console.error(`Failed to create base unit ${u.code}:`, err);
+        }
+      }
+
+      // Second pass: create derived units (those with baseUnitCode)
+      const derivedUnits = STANDARD_UNITS.filter(
+        (u) => selectedStandardUnits.has(u.code) && u.baseUnitCode
+      );
+
+      for (const u of derivedUnits) {
+        try {
+          // Find the base unit ID from created base units or existing units
+          const baseUnitCode = u.baseUnitCode!.toUpperCase();
+          const createdBase = createdBaseUnits.get(baseUnitCode);
+          const existingBase = (data?.content ?? []).find((bu) => bu.code.toUpperCase() === baseUnitCode);
+          const baseUnit = createdBase ?? existingBase;
+          
+          if (!baseUnit) {
+            toast.error(`Base unit ${u.baseUnitCode} not found for ${u.code}`);
+            failed++;
+            continue;
+          }
+          await createUnit({
+            name: u.name,
+            code: u.code,
+            dimension: u.dimension as any,
+            symbol: u.symbol,
+            decimalScale: u.decimalScale,
+            baseUnitId: baseUnit.id,
+            conversionFactor: u.conversionFactor,
+          }).unwrap();
+          created++;
+        } catch (err) {
+          failed++;
+          console.error(`Failed to create derived unit ${u.code}:`, err);
+        }
+      }
+
+      toast.success(`${created} standard unit${created !== 1 ? "s" : ""} created successfully!`);
+      if (failed > 0) {
+        toast.error(`${failed} unit${failed !== 1 ? "s" : ""} failed to create.`);
+      }
+      
+      setIsLoadStandardOpen(false);
+      setSelectedStandardUnits(new Set());
+      await refetch();
+    } catch (err) {
+      toast.error("Failed to load standard units", { description: getApiErrorMessage(err) });
+    } finally {
+      setIsLoadingStandard(false);
+    }
+  };
+
+  const toggleStandardUnit = (code: string) => {
+    setSelectedStandardUnits((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  };
+
+  const toggleAllStandardUnits = () => {
+    const existingCodes = new Set((data?.content ?? []).map((u) => u.code.toUpperCase()));
+    const allNewCodes = STANDARD_UNITS.filter((u) => !existingCodes.has(u.code.toUpperCase())).map((u) => u.code);
+    if (selectedStandardUnits.size === allNewCodes.length) {
+      setSelectedStandardUnits(new Set());
+    } else {
+      setSelectedStandardUnits(new Set(allNewCodes));
+    }
+  };
+
   const units = data?.content ?? [];
   const totalElements = data?.totalElements ?? 0;
   const totalPages = data?.totalPages ?? 1;
+  const existingCodes = new Set(units.map((u) => u.code.toUpperCase()));
+  const newStandardUnits = STANDARD_UNITS.filter((u) => !existingCodes.has(u.code.toUpperCase()));
 
   return (
     <div className="flex flex-1 flex-col space-y-6 p-4 sm:p-6 lg:p-8">
@@ -151,10 +375,20 @@ export default function UnitsPage() {
           </p>
         </div>
 
-        <Button onClick={() => setIsCreateOpen(true)} className="gap-2 self-start sm:self-auto shadow-sm">
-          <Plus className="size-4" />
-          Add Unit
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={handleLoadStandardUnits}
+            className="gap-2 self-start sm:self-auto shadow-sm"
+          >
+            <Download className="size-4" />
+            Load Standard/Custom Units
+          </Button>
+          <Button onClick={() => setIsCreateOpen(true)} className="gap-2 self-start sm:self-auto shadow-sm">
+            <Plus className="size-4" />
+            Add Unit
+          </Button>
+        </div>
       </div>
 
       {/* Filter Toolbar */}
@@ -422,6 +656,139 @@ export default function UnitsPage() {
           if (!open) setUnitToDelete(null);
         }}
       />
+
+      {/* Load Standard/Custom Units Dialog */}
+      <Dialog open={isLoadStandardOpen} onOpenChange={setIsLoadStandardOpen}>
+        <DialogContent className="max-w-2xl max-h-[80vh]">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Download className="size-5" />
+              </div>
+              <div>
+                <DialogTitle>Load Standard/Custom Units</DialogTitle>
+                <DialogDescription>
+                  Select standard and Nepal-specific units to create. Existing units are skipped automatically.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 max-h-[50vh] overflow-y-auto">
+            {/* Select All / None */}
+            <div className="flex items-center justify-between py-2 border-b border-border/40">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="select-all-standard"
+                  checked={selectedStandardUnits.size === newStandardUnits.length && newStandardUnits.length > 0}
+                  onCheckedChange={toggleAllStandardUnits}
+                  disabled={newStandardUnits.length === 0}
+                />
+                <Label htmlFor="select-all-standard" className="text-sm font-medium cursor-pointer">
+                  {newStandardUnits.length === 0
+                    ? "All standard units already exist"
+                    : `Select All (${newStandardUnits.length} new units)`}
+                </Label>
+              </div>
+              <span className="text-xs text-muted-foreground">
+                {STANDARD_UNITS.length - newStandardUnits.length} already exist
+              </span>
+            </div>
+
+            {/* Dimension Groups */}
+            <div className="space-y-3">
+              {["MASS", "VOLUME", "LENGTH", "AREA", "COUNT", "TIME"].map((dimension) => {
+                const dimensionUnits = STANDARD_UNITS.filter(
+                  (u) => u.dimension === dimension && !existingCodes.has(u.code.toUpperCase())
+                );
+                if (dimensionUnits.length === 0) return null;
+
+                const isAllSelected = dimensionUnits.every((u) => selectedStandardUnits.has(u.code));
+                const isSomeSelected = dimensionUnits.some((u) => selectedStandardUnits.has(u.code));
+
+                return (
+                  <div key={dimension} className="space-y-2">
+                    <div className="flex items-center gap-2 py-1 px-2 rounded bg-muted/30">
+                      <Checkbox
+                        id={`dim-${dimension}`}
+                        checked={isAllSelected}
+                        onCheckedChange={() => {
+                          if (isAllSelected) {
+                            dimensionUnits.forEach((u) => setSelectedStandardUnits((prev) => {
+                              const next = new Set(prev);
+                              next.delete(u.code);
+                              return next;
+                            }));
+                          } else {
+                            dimensionUnits.forEach((u) => setSelectedStandardUnits((prev) => {
+                              const next = new Set(prev);
+                              next.add(u.code);
+                              return next;
+                            }));
+                          }
+                        }}
+                        disabled={dimensionUnits.length === 0}
+                      />
+                      <Label htmlFor={`dim-${dimension}`} className="text-sm font-medium cursor-pointer">
+                        {dimension} ({dimensionUnits.length})
+                      </Label>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pl-6">
+                      {dimensionUnits.map((u) => (
+                        <label
+                          key={u.code}
+                          className="flex items-center gap-2 py-1 px-2 rounded hover:bg-muted/50 cursor-pointer text-sm"
+                        >
+                          <Checkbox
+                            id={`unit-${u.code}`}
+                            checked={selectedStandardUnits.has(u.code)}
+                            onCheckedChange={() => {
+                              setSelectedStandardUnits((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(u.code)) next.delete(u.code);
+                                else next.add(u.code);
+                                return next;
+                              });
+                            }}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <span className="font-medium text-foreground truncate block">{u.name}</span>
+                            <span className="text-xs text-muted-foreground truncate block">
+                              {u.code} • {u.symbol ?? "—"} • {u.dimension === "COUNT" ? "0" : u.decimalScale} dp
+                              {u.baseUnitCode && (
+                                <> → 1 {u.baseUnitCode} = {u.conversionFactor} {u.code}</>
+                              )}
+                            </span>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsLoadStandardOpen(false)}
+              disabled={isLoadingStandard}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmLoadStandard}
+              disabled={isLoadingStandard || selectedStandardUnits.size === 0}
+            >
+              {isLoadingStandard && <Loader2 className="mr-2 size-4 animate-spin" />}
+              {isLoadingStandard ? "Creating..." : `Create ${selectedStandardUnits.size} Unit${selectedStandardUnits.size !== 1 ? "s" : ""}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -262,7 +262,7 @@ export function PurchaseReturnDetailsSheet({
               )}
 
               {/* Action Toolbar */}
-              <div className="flex flex-wrap items-center gap-2 border-y py-2.5">
+              <div className="flex flex-wrap items-center gap-2 border-y py-2.5 print:hidden">
                 {purchaseReturn.status === "DRAFT" && (
                   <>
                     <Button
@@ -382,7 +382,22 @@ export function PurchaseReturnDetailsSheet({
                   {purchaseReturn.notes && (
                     <DetailRow label="Notes" value={purchaseReturn.notes} />
                   )}
-                  <DetailRow label="Warehouse" value={purchaseReturn.warehouseName || "Main"} />
+                  <DetailRow label="Warehouse" value={purchaseReturn.warehouseName || purchaseReturn.warehouseCode || "—"} />
+                  {purchaseReturn.branchId && (
+                    <DetailRow label="Branch ID" value={`#${purchaseReturn.branchId}`} />
+                  )}
+                  {purchaseReturn.approvedBy && (
+                    <DetailRow
+                      label="Approved By"
+                      value={purchaseReturn.approvedBy}
+                    />
+                  )}
+                  {purchaseReturn.postedBy && (
+                    <DetailRow
+                      label="Posted By"
+                      value={purchaseReturn.postedBy}
+                    />
+                  )}
                   {purchaseReturn.postedAt && (
                     <DetailRow
                       label="Posted At"

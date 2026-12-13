@@ -42,6 +42,12 @@ public record CreateUserRequest(
 
     Long branchId,
 
-    Long departmentId
+    Long departmentId,
+
+    /**
+     * Optional multi-branch assignments for the new user.
+     * Each entry is expected to expose {@code branchId} and {@code isPrimary}.
+     */
+    List<BranchAssignmentRequest> branchAssignments
 ) {
 }

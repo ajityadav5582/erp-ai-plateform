@@ -26,6 +26,7 @@ import {
   type ItemListResponse,
 } from "@/services/item.service";
 import { useGetBranchesQuery } from "@/services/branch.service";
+import { useAppSelector } from "@/store/hooks";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { formatMoney } from "@/lib/procurement-format";
 import { SupplierCombobox } from "@/components/procurement/supplier-combobox";
@@ -120,6 +121,8 @@ export function CreateDirectPurchaseInvoiceDialog({
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<InvoiceLineState[]>([createInitialLine()]);
   const [isTdsApplicable, setIsTdsApplicable] = useState(false);
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const availableBranches = useAppSelector((state) => state.branch.availableBranches);
   const [tdsRate, setTdsRate] = useState("10.0");
 
   const [createInvoice, { isLoading: isSubmitting }] = useCreatePurchaseInvoiceMutation();
@@ -132,14 +135,18 @@ export function CreateDirectPurchaseInvoiceDialog({
       setInvoiceNumber("");
       setInvoiceDate(todayISO());
       setDueDate("");
-      setBranchId(branches[0]?.id ? String(branches[0].id) : "");
+      const preferred =
+        (activeBranchId != null && availableBranches.find((b) => b.id === activeBranchId)) ||
+        (activeBranchId != null && branches.find((b) => b.id === activeBranchId)) ||
+        availableBranches[0];
+      setBranchId(preferred?.id ? String(preferred.id) : "");
       setCurrency("NPR");
       setNotes("");
       setIsTdsApplicable(false);
       setTdsRate("10.0");
       setLines([createInitialLine()]);
     }
-  }, [open, branches]);
+  }, [open, branches, availableBranches, activeBranchId]);
 
   // Handle supplier selection
   const handleSelectSupplier = (s: SupplierListResponse | null) => {
@@ -177,12 +184,16 @@ export function CreateDirectPurchaseInvoiceDialog({
         if (l.id !== lineId) return l;
 
         const isPanOnly = selectedSupplier?.vatRegistrationStatus === "PAN_ONLY";
+        const rawTaxability = item.taxabilityType?.toUpperCase();
         const taxCategory: TaxCategory = isPanOnly
           ? "EXEMPT"
-          : item.taxabilityType?.toUpperCase() === "EXEMPT"
+          : rawTaxability === "EXEMPT"
           ? "EXEMPT"
-          : item.taxabilityType?.toUpperCase() === "ZERO_RATED"
+          : rawTaxability === "ZERO_RATED"
           ? "ZERO_RATED"
+          : rawTaxability === "NON_TAXABLE" ||
+            (item.vatRate != null && Number(item.vatRate) === 0)
+          ? "NON_TAXABLE"
           : "TAXABLE";
 
         return {
@@ -303,18 +314,29 @@ export function CreateDirectPurchaseInvoiceDialog({
       isTdsApplicable,
       tdsRate: isTdsApplicable ? Number(tdsRate) : 0,
       notes: notes.trim() || undefined,
-      lines: lines.map((l) => ({
-        itemId: l.itemId!,
-        itemCode: l.item?.sku,
-        itemName: l.item?.nameEn,
-        uomCode: l.item?.uomCode || "UNIT",
-        quantity: Number(l.quantity),
-        unitPrice: Number(l.unitPrice),
-        discountPercentage: Number(l.discountPercentage) || 0,
-        taxRate: l.taxCategory === "TAXABLE" ? Number(l.taxRate) || 13 : 0,
-        taxCategory: l.taxCategory,
-        description: l.description.trim() || undefined,
-      })),
+      lines: lines.map((l) => {
+        const numericTaxRate =
+          l.taxCategory === "TAXABLE"
+            ? l.taxRate === ""
+              ? 0
+              : Number(l.taxRate)
+            : 0;
+        return {
+          itemId: l.itemId!,
+          itemCode: l.item?.sku,
+          itemName: l.item?.nameEn,
+          uomCode: l.item?.uomCode || "UNIT",
+          quantity: Number(l.quantity),
+          unitPrice: Number(l.unitPrice),
+          discountPercentage: Number(l.discountPercentage) || 0,
+          taxRate: numericTaxRate,
+          taxCategory:
+            l.taxCategory === "TAXABLE" && numericTaxRate === 0
+              ? "NON_TAXABLE"
+              : l.taxCategory,
+          description: l.description.trim() || undefined,
+        };
+      }),
     };
 
     try {
@@ -667,9 +689,10 @@ export function CreateDirectPurchaseInvoiceDialog({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="TAXABLE">Taxable (13%)</SelectItem>
+                              <SelectItem value="TAXABLE">Taxable</SelectItem>
                               <SelectItem value="EXEMPT">Exempt (0%)</SelectItem>
                               <SelectItem value="ZERO_RATED">Zero-Rated (0%)</SelectItem>
+                              <SelectItem value="NON_TAXABLE">Non-Taxable (0%)</SelectItem>
                             </SelectContent>
                           </Select>
                         </td>
@@ -815,7 +838,7 @@ export function CreateDirectPurchaseInvoiceDialog({
 
                 <div className="flex justify-between text-muted-foreground">
                   <span className="flex items-center gap-1">
-                    Input VAT (13% Creditable Tax)
+                    Input VAT (Creditable Tax)
                   </span>
                   <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                     +{formatMoney(calculatedTotals.taxAmount, currency)}

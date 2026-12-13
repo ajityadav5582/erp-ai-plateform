@@ -94,17 +94,17 @@ class PosTableServiceImplTest {
     }
 
     @Test
-    @DisplayName("listTables with branch should call branch-specific repository query")
+    @DisplayName("listTables with branch should call branch-aware repository query")
     void testListTablesWithBranchScoping() {
         Long branchId = 55L;
         PosTable t1 = PosTable.builder().tableNumber("T-1").branchId(branchId).build();
-        when(tableRepository.findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId)).thenReturn(List.of(t1));
+        when(tableRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, branchId)).thenReturn(List.of(t1));
 
         List<PosTable> tables = service.listTables(tenantId, companyId, branchId);
 
         assertEquals(1, tables.size());
         assertEquals("T-1", tables.get(0).getTableNumber());
-        verify(tableRepository).findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId);
+        verify(tableRepository).findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, branchId);
     }
 
     @Test

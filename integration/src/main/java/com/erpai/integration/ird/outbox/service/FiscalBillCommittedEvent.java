@@ -1,6 +1,7 @@
 package com.erpai.integration.ird.outbox.service;
 
 import com.erpai.integration.ird.outbox.entity.IrdInvoiceType;
+import com.erpai.integration.ird.outbox.entity.IrdSourceModule;
 import com.erpai.integration.ird.port.FiscalBillCommand;
 import com.erpai.integration.ird.port.FiscalCreditNoteCommand;
 
@@ -13,6 +14,7 @@ public record FiscalBillCommittedEvent(
         UUID outboxId,
         Long tenantId,
         Long companyId,
+        IrdSourceModule sourceModule,
         Long sourceTransactionId,
         IrdInvoiceType invoiceType,
         FiscalBillCommand billCommand,

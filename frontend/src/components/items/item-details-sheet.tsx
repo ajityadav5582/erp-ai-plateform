@@ -39,6 +39,7 @@ import {
   formatTaxabilityType,
 } from "@/services/item.service";
 import { getApiErrorMessage } from "@/services/error-handler";
+import { RecipeFoodCostCard } from "@/components/items/recipe-food-cost-card";
 
 interface ItemDetailsSheetProps {
   itemId: string | null;
@@ -369,6 +370,14 @@ export function ItemDetailsSheet({
               />
               <DetailRow icon={<Banknote className="size-4" />} label="MRP" value={item.mrp} />
             </div>
+
+            {/* Recipe Food Cost & Margin - only for manufactured items with recipes */}
+            {(item.isManufactured || item.isComponent) && item.sellingPrice && item.sellingPrice > 0 && (
+              <>
+                <Separator />
+                <RecipeFoodCostCard itemId={item.id} sellingPrice={item.sellingPrice} />
+              </>
+            )}
 
             <Separator />
 

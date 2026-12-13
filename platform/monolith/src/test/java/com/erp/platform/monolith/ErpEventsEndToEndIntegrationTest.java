@@ -178,10 +178,16 @@ public class ErpEventsEndToEndIntegrationTest {
         assertThat(categories).isNotEmpty();
         assertThat(categories).extracting(CategoryListResponse::slug).contains("general");
 
-        // 4. POS Dining Tables JIT for Restaurant
-        List<PosTable> tables = posTableService.listTables(TENANT_ID, companyId);
-        assertThat(tables).isNotEmpty();
-        assertThat(tables).extracting(PosTable::getTableNumber).contains("T-1", "T-2", "VIP-1");
+        // 4. POS Dining Tables JIT for Restaurant (company-wide owner scope during JIT check)
+        com.erp.platform.common.tenancy.BranchContext.setScope(
+                new com.erp.platform.common.tenancy.BranchContext.BranchScope(null, java.util.Set.of(), true));
+        try {
+            List<PosTable> tables = posTableService.listTables(TENANT_ID, companyId);
+            assertThat(tables).isNotEmpty();
+            assertThat(tables).extracting(PosTable::getTableNumber).contains("T-1", "T-2", "VIP-1");
+        } finally {
+            com.erp.platform.common.tenancy.BranchContext.clear();
+        }
     }
 
     @Test

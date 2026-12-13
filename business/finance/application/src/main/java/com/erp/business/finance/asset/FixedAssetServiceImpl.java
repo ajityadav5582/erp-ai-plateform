@@ -6,8 +6,13 @@ import com.erp.business.finance.infrastructure.persistence.AccountGroupRepositor
 import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherRepository;
 import com.erp.platform.common.nepali.date.NepaliDate;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.shared.numbering.DocumentNumberService;
 import lombok.RequiredArgsConstructor;
@@ -33,12 +38,23 @@ public class FixedAssetServiceImpl implements FixedAssetService {
     private final CompanyFiscalYearRepository fiscalYearRepository;
     private final DocumentNumberService documentNumberService;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     private static final BigDecimal FACTOR_ONE = BigDecimal.ONE;
     private static final BigDecimal FACTOR_TWO_THIRDS = new BigDecimal("2").divide(new BigDecimal("3"), 6, RoundingMode.HALF_UP);
     private static final BigDecimal FACTOR_ONE_THIRD = new BigDecimal("1").divide(new BigDecimal("3"), 6, RoundingMode.HALF_UP);
 
     @Override
     public FixedAssetResponse createAsset(Long tenantId, Long companyId, CreateFixedAssetRequest request) {
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(request.branchId())
+                : request.branchId();
+
         String code = request.assetCode().trim().toUpperCase();
         if (assetRepository.existsByTenantIdAndCompanyIdAndAssetCode(tenantId, companyId, code)) {
             throw new IllegalArgumentException("Fixed asset code already exists: " + code);
@@ -47,7 +63,7 @@ public class FixedAssetServiceImpl implements FixedAssetService {
         FixedAsset asset = FixedAsset.create(
                 tenantId,
                 companyId,
-                request.branchId(),
+                branchId,
                 code,
                 request.name(),
                 request.description(),
@@ -67,15 +83,31 @@ public class FixedAssetServiceImpl implements FixedAssetService {
     public FixedAssetResponse getAssetById(Long tenantId, Long companyId, Long id) {
         FixedAsset asset = assetRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new IllegalArgumentException("Fixed asset not found: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && asset.getBranchId() != null
+                && !selectedBranch.equals(asset.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Fixed asset " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && asset.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(asset.getBranchId());
+        }
+
         return FixedAssetResponse.from(asset);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<FixedAssetResponse> listAssets(Long tenantId, Long companyId, DepreciationPool pool) {
+        Long selectedBranch = branchScopeGuard != null
+                ? branchScopeGuard.requireReadableBranch()
+                : BranchReadScope.resolveReadBranchId();
         List<FixedAsset> assets = pool != null
-                ? assetRepository.findByTenantIdAndCompanyIdAndDepreciationPoolAndStatus(tenantId, companyId, pool, FixedAssetStatus.ACTIVE)
-                : assetRepository.findByTenantIdAndCompanyId(tenantId, companyId);
+                ? assetRepository.findByTenantIdAndCompanyIdAndDepreciationPoolAndStatusAndBranchOrNull(
+                        tenantId, companyId, pool, FixedAssetStatus.ACTIVE, selectedBranch)
+                : assetRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch);
+
         return assets.stream().map(FixedAssetResponse::from).toList();
     }
 
@@ -83,6 +115,16 @@ public class FixedAssetServiceImpl implements FixedAssetService {
     public FixedAssetResponse disposeAsset(Long tenantId, Long companyId, Long id, DisposeFixedAssetRequest request) {
         FixedAsset asset = assetRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new IllegalArgumentException("Fixed asset not found: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && asset.getBranchId() != null
+                && !selectedBranch.equals(asset.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Fixed asset " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && asset.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(asset.getBranchId());
+        }
 
         if (asset.getStatus() != FixedAssetStatus.ACTIVE) {
             throw new IllegalStateException("Fixed asset " + asset.getAssetCode() + " is already " + asset.getStatus());
@@ -96,6 +138,16 @@ public class FixedAssetServiceImpl implements FixedAssetService {
     @Override
     @Transactional(readOnly = true)
     public List<DepreciationScheduleResponse> calculateDepreciationSchedule(Long tenantId, Long companyId, String fiscalYearCode) {
+        return calculateDepreciationSchedule(tenantId, companyId, fiscalYearCode, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DepreciationScheduleResponse> calculateDepreciationSchedule(Long tenantId, Long companyId, String fiscalYearCode, Long branchId) {
+        Long effectiveBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(branchId, true)
+                : (branchId != null ? branchId : BranchReadScope.resolveReadBranchId());
+
         CompanyFiscalYear fiscalYear = resolveFiscalYear(tenantId, companyId, fiscalYearCode);
         LocalDate fyStartDate = (fiscalYear != null && fiscalYear.getStartDateAd() != null)
                 ? fiscalYear.getStartDateAd()
@@ -105,6 +157,24 @@ public class FixedAssetServiceImpl implements FixedAssetService {
                 : LocalDate.of(LocalDate.now().getYear() + 1, 7, 15);
 
         List<FixedAsset> allAssets = assetRepository.findByTenantIdAndCompanyId(tenantId, companyId);
+
+        if (effectiveBranch != null) {
+            allAssets = allAssets.stream()
+                    .filter(a -> a.getBranchId() == null || effectiveBranch.equals(a.getBranchId()))
+                    .toList();
+        }
+
+        for (FixedAsset asset : allAssets) {
+            if (asset.getBranchId() != null) {
+                if (effectiveBranch != null && !effectiveBranch.equals(asset.getBranchId())) {
+                    throw new UnauthorizedBranchAccessException(
+                            "Fixed asset " + asset.getId() + " does not belong to branch " + effectiveBranch);
+                }
+                if (branchScopeGuard != null) {
+                    branchScopeGuard.assertBranchAccess(tenantId, companyId, asset.getBranchId());
+                }
+            }
+        }
 
         List<DepreciationScheduleResponse> schedules = new ArrayList<>();
         for (DepreciationPool pool : DepreciationPool.values()) {
@@ -194,7 +264,19 @@ public class FixedAssetServiceImpl implements FixedAssetService {
 
     @Override
     public DepreciationRunResponse postDepreciationVoucher(Long tenantId, Long companyId, String fiscalYearCode, Long branchId) {
-        List<DepreciationScheduleResponse> schedules = calculateDepreciationSchedule(tenantId, companyId, fiscalYearCode);
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (branchId != null) {
+            if (branchScopeGuard != null) {
+                branchScopeGuard.assertBranchAccess(tenantId, companyId, branchId);
+            }
+            if (selectedBranch != null && !selectedBranch.equals(branchId)) {
+                throw new UnauthorizedBranchAccessException(
+                        "Branch " + branchId + " does not match selected branch " + selectedBranch);
+            }
+        }
+
+        Long effectiveBranch = branchId != null ? branchId : selectedBranch;
+        List<DepreciationScheduleResponse> schedules = calculateDepreciationSchedule(tenantId, companyId, fiscalYearCode, effectiveBranch);
 
         BigDecimal totalDepreciation = schedules.stream()
                 .map(DepreciationScheduleResponse::depreciationAmount)

@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, Package } from "lucide-react";
 import { toast } from "sonner";
 import { useUpdateItemMutation, type Item } from "@/services/item.service";
+import { useGetRecipeByItemQuery, useSaveRecipeMutation } from "@/services/recipe.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
   itemFormSchema,
@@ -14,6 +15,7 @@ import {
   type ItemFormValues,
 } from "@/components/items/item-form";
 import { ItemFormFields } from "@/components/items/item-form-fields";
+import { type RecipeIngredientRow } from "@/components/items/recipe-builder-section";
 
 import {
   Dialog,
@@ -33,12 +35,40 @@ interface EditItemDialogProps {
 }
 
 export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps) {
-  const [updateItem, { isLoading }] = useUpdateItemMutation();
+  const [updateItem, { isLoading: isUpdatingItem }] = useUpdateItemMutation();
+  const [saveRecipe, { isLoading: isSavingRecipe }] = useSaveRecipeMutation();
+  const { data: existingRecipe, isLoading: isLoadingRecipe } = useGetRecipeByItemQuery(item?.id ?? 0, {
+    skip: !item || item.itemType !== "FINISHED_GOODS",
+  });
 
   const form = useForm<ItemFormValues>({
     resolver: zodResolver(itemFormSchema),
     defaultValues: item ? itemToFormValues(item) : undefined,
   });
+
+  // Re-seed the form from the fetched item record each time it is opened.
+  useEffect(() => {
+    if (item) {
+      form.reset(itemToFormValues(item));
+    }
+  }, [item, form]);
+
+  // Load existing recipe into form state when recipe is loaded
+  useEffect(() => {
+    if (existingRecipe && existingRecipe.lines?.length > 0) {
+      const recipeRows: RecipeIngredientRow[] = existingRecipe.lines.map((line) => ({
+        id: crypto.randomUUID(),
+        ingredientItemId: line.ingredientItemId,
+        netQty: line.netQty,
+        uomId: line.uomId,
+        wastagePct: line.wastagePct,
+      }));
+      form.setValue("recipeRows", JSON.stringify(recipeRows), { shouldValidate: false });
+      // Load yield fields from existing recipe
+      form.setValue("yieldQty", String(existingRecipe.yieldQty ?? 1));
+      form.setValue("yieldUomId", String(existingRecipe.yieldUomId ?? ""));
+    }
+  }, [existingRecipe, form]);
 
   // Re-seed the form from the fetched item record each time it is opened.
   useEffect(() => {
@@ -87,6 +117,8 @@ export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps
       });
     }
   };
+
+  const isLoading = isUpdatingItem || isSavingRecipe;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

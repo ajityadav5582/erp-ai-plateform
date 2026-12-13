@@ -1,6 +1,9 @@
 package com.erp.business.pos.reports.salesbook;
 
 import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -11,12 +14,22 @@ public class SalesBookService {
 
     private final PosTransactionRepository repository;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     public SalesBookService(PosTransactionRepository repository) {
         this.repository = repository;
     }
 
     public List<SalesBookRow> fetch(Long companyId) {
-        return repository.findSalesBook(companyId).stream().map(r -> new SalesBookRow(
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
+        return repository.findSalesBook(companyId, branchId).stream().map(r -> new SalesBookRow(
                 String.valueOf(r[1]),
                 String.valueOf(r[1]),
                 (String) r[0],

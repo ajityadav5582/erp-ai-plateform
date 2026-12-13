@@ -3,6 +3,8 @@ package com.erp.business.pos.restaurant;
 import com.erp.business.pos.restaurant.domain.KitchenOrder;
 import com.erp.business.pos.restaurant.domain.KitchenOrderLine;
 import com.erp.business.pos.restaurant.domain.PosTable;
+import com.erp.business.pos.domain.PosSession;
+import com.erp.business.pos.domain.PosRegister;
 import com.erp.business.pos.restaurant.domain.TableSession;
 import com.erp.business.pos.restaurant.dto.KitchenTicketResponse;
 import com.erp.business.pos.restaurant.dto.RestaurantModifierPresetDto;
@@ -10,8 +12,15 @@ import com.erp.business.pos.restaurant.infrastructure.persistence.KitchenOrderLi
 import com.erp.business.pos.restaurant.infrastructure.persistence.KitchenOrderRepository;
 import com.erp.business.pos.restaurant.infrastructure.persistence.PosTableRepository;
 import com.erp.business.pos.restaurant.infrastructure.persistence.TableSessionRepository;
+import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
+import com.erp.business.pos.session.infrastructure.persistence.PosSessionRepository;
+import com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -33,6 +42,33 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
     private final TableSessionRepository tableSessionRepository;
     private final KdsBroadcaster kdsBroadcaster;
 
+    private PosTransactionRepository posTransactionRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPosTransactionRepository(PosTransactionRepository posTransactionRepository) {
+        this.posTransactionRepository = posTransactionRepository;
+    }
+
+    private PosSessionRepository posSessionRepository;
+    private PosRegisterRepository posRegisterRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPosSessionRepository(PosSessionRepository posSessionRepository) {
+        this.posSessionRepository = posSessionRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPosRegisterRepository(PosRegisterRepository posRegisterRepository) {
+        this.posRegisterRepository = posRegisterRepository;
+    }
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @Override
     public KitchenOrder fire(Long tenantId, Long companyId, Long tableId, Long sessionId, String waiter, List<KitchenOrderLine> lines) {
         return fire(tenantId, companyId, tableId, sessionId, waiter, tableId != null ? "DINE_IN" : "TAKEAWAY", null, null, null, lines);
@@ -50,6 +86,15 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
         if (tableId != null && effectiveSessionId == null) {
             PosTable table = tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, tableId).orElse(null);
             if (table != null) {
+                Long selectedBranch = BranchReadScope.resolveReadBranchId();
+                if (selectedBranch != null && table.getBranchId() != null
+                        && !selectedBranch.equals(table.getBranchId())) {
+                    throw new UnauthorizedBranchAccessException(
+                            "Table " + tableId + " does not belong to branch " + selectedBranch);
+                }
+                if (branchScopeGuard != null && table.getBranchId() != null) {
+                    branchScopeGuard.assertBranchAccess(table.getBranchId());
+                }
                 if (table.getCurrentSessionId() != null) {
                     effectiveSessionId = table.getCurrentSessionId();
                 } else {
@@ -74,9 +119,35 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
             }
         }
 
+        Long resolvedBranchId = null;
+        if (tableId != null) {
+            PosTable table = tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, tableId).orElse(null);
+            if (table != null) {
+                resolvedBranchId = table.getBranchId();
+            }
+        } else if (effectiveSessionId != null && posSessionRepository != null && posRegisterRepository != null) {
+            PosSession session = posSessionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, effectiveSessionId).orElse(null);
+            if (session != null && session.getRegisterId() != null) {
+                PosRegister register = posRegisterRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, session.getRegisterId()).orElse(null);
+                if (register != null) {
+                    resolvedBranchId = register.getBranchId();
+                }
+            }
+        }
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && resolvedBranchId != null && !selectedBranch.equals(resolvedBranchId)) {
+            throw new UnauthorizedBranchAccessException(
+                    "Branch " + resolvedBranchId + " does not match selected branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && resolvedBranchId != null) {
+            branchScopeGuard.assertBranchAccess(resolvedBranchId);
+        }
+
         KitchenOrder order = KitchenOrder.builder()
                 .tableId(tableId)
                 .sessionId(effectiveSessionId)
+                .branchId(resolvedBranchId)
                 .waiter(waiter)
                 .orderType(effectiveOrderType)
                 .course(initialCourse)
@@ -165,6 +236,30 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
     public KitchenOrder updateStatus(Long tenantId, Long companyId, Long kitchenOrderId, KitchenOrder.Status status) {
         KitchenOrder order = repository.findById(kitchenOrderId)
                 .orElseThrow(() -> new IllegalArgumentException("Kitchen order not found: " + kitchenOrderId));
+
+        if (order.getTenantId() != null && !tenantId.equals(order.getTenantId())) {
+            throw new IllegalArgumentException("Kitchen order not found: " + kitchenOrderId);
+        }
+        if (order.getCompanyId() != null && !companyId.equals(order.getCompanyId())) {
+            throw new IllegalArgumentException("Kitchen order not found: " + kitchenOrderId);
+        }
+
+        Long orderBranch = resolveKitchenOrderBranch(tenantId, companyId, order);
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null) {
+            if (orderBranch == null) {
+                throw new UnauthorizedBranchAccessException(
+                        "Kitchen order " + kitchenOrderId + " does not have a resolvable branch");
+            }
+            if (!selectedBranch.equals(orderBranch)) {
+                throw new UnauthorizedBranchAccessException(
+                        "Kitchen order " + kitchenOrderId + " does not belong to branch " + selectedBranch);
+            }
+        }
+        if (branchScopeGuard != null && orderBranch != null) {
+            branchScopeGuard.assertBranchAccess(orderBranch);
+        }
+
         switch (status) {
             case PREPARING -> order.markPreparing();
             case READY -> order.markReady();
@@ -183,13 +278,26 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
     @Override
     @Transactional(readOnly = true)
     public List<KitchenOrder> listByTable(Long tenantId, Long companyId, Long tableId) {
+        PosTable table = tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, tableId).orElse(null);
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (table != null && selectedBranch != null && table.getBranchId() != null
+                && !selectedBranch.equals(table.getBranchId())) {
+            return List.of();
+        }
+        if (table != null && table.getBranchId() != null && branchScopeGuard != null) {
+            branchScopeGuard.assertBranchAccess(table.getBranchId());
+        }
+        if (selectedBranch != null) {
+            return repository.findByTenantIdAndCompanyIdAndTableIdAndBranchId(tenantId, companyId, tableId, selectedBranch);
+        }
         return repository.findByTenantIdAndCompanyIdAndTableId(tenantId, companyId, tableId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<KitchenOrder> listAll(Long tenantId, Long companyId) {
-        return repository.findByTenantIdAndCompanyId(tenantId, companyId);
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        return repository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch);
     }
 
     @Override
@@ -204,7 +312,7 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
         if (orderIds.isEmpty()) {
             return List.of();
         }
-        return repository.findByTenantIdAndCompanyId(tenantId, companyId).stream()
+        return listAll(tenantId, companyId).stream()
                 .filter(o -> orderIds.contains(o.getId()))
                 .collect(Collectors.toList());
     }
@@ -212,6 +320,26 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
     @Override
     @Transactional(readOnly = true)
     public List<KitchenOrderLine> listLines(Long tenantId, Long companyId, Long kitchenOrderId) {
+        KitchenOrder order = repository.findById(kitchenOrderId)
+                .filter(o -> tenantId.equals(o.getTenantId()) && companyId.equals(o.getCompanyId()))
+                .orElseThrow(() -> new IllegalArgumentException("Kitchen order not found: " + kitchenOrderId));
+
+        Long orderBranch = resolveKitchenOrderBranch(tenantId, companyId, order);
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null) {
+            if (orderBranch == null) {
+                throw new UnauthorizedBranchAccessException(
+                        "Kitchen order " + kitchenOrderId + " does not have a resolvable branch");
+            }
+            if (!selectedBranch.equals(orderBranch)) {
+                throw new UnauthorizedBranchAccessException(
+                        "Kitchen order " + kitchenOrderId + " does not belong to branch " + selectedBranch);
+            }
+        }
+        if (branchScopeGuard != null && orderBranch != null) {
+            branchScopeGuard.assertBranchAccess(orderBranch);
+        }
+
         return lineRepository.findByTenantIdAndCompanyIdAndKitchenOrderId(tenantId, companyId, kitchenOrderId);
     }
 
@@ -221,6 +349,8 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
         if (station == null || station.isBlank() || "ALL".equalsIgnoreCase(station)) {
             return listLines(tenantId, companyId, kitchenOrderId);
         }
+        // Validate parent KOT branch before returning station-filtered lines.
+        listLines(tenantId, companyId, kitchenOrderId);
         return lineRepository.findByTenantIdAndCompanyIdAndKitchenOrderIdAndStation(
                 tenantId, companyId, kitchenOrderId, station.trim().toUpperCase());
     }
@@ -231,6 +361,22 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
         KitchenOrder order = repository.findById(orderId)
                 .filter(o -> tenantId.equals(o.getTenantId()) && companyId.equals(o.getCompanyId()))
                 .orElseThrow(() -> new IllegalArgumentException("Kitchen order not found: " + orderId));
+
+        Long orderBranch = resolveKitchenOrderBranch(tenantId, companyId, order);
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null) {
+            if (orderBranch == null) {
+                throw new UnauthorizedBranchAccessException(
+                        "Kitchen order " + orderId + " does not have a resolvable branch");
+            }
+            if (!selectedBranch.equals(orderBranch)) {
+                throw new UnauthorizedBranchAccessException(
+                        "Kitchen order " + orderId + " does not belong to branch " + selectedBranch);
+            }
+        }
+        if (branchScopeGuard != null && orderBranch != null) {
+            branchScopeGuard.assertBranchAccess(orderBranch);
+        }
 
         PosTable table = order.getTableId() != null
                 ? tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, order.getTableId()).orElse(null)
@@ -331,4 +477,42 @@ public class KitchenOrderServiceImpl implements KitchenOrderService {
                 )
         );
     }
+
+
+    private Long resolveKitchenOrderBranch(Long tenantId, Long companyId, KitchenOrder order) {
+        if (order.getBranchId() != null) {
+            return order.getBranchId();
+        }
+        if (order.getPosTransactionId() != null && posTransactionRepository != null) {
+            com.erp.business.pos.domain.PosTransaction transaction =
+                    posTransactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, order.getPosTransactionId()).orElse(null);
+            if (transaction != null) {
+                if (transaction.getTenantId() != null && !tenantId.equals(transaction.getTenantId())) {
+                    return null;
+                }
+                if (transaction.getCompanyId() != null && !companyId.equals(transaction.getCompanyId())) {
+                    return null;
+                }
+                return transaction.getBranchId();
+            }
+        }
+        if (order.getTableId() != null) {
+            PosTable table = tableRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, order.getTableId()).orElse(null);
+            if (table != null) {
+                return table.getBranchId();
+            }
+        }
+        if (order.getSessionId() != null && posSessionRepository != null && posRegisterRepository != null) {
+            PosSession session = posSessionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, order.getSessionId()).orElse(null);
+            if (session != null && session.getRegisterId() != null) {
+                com.erp.business.pos.domain.PosRegister register =
+                        posRegisterRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, session.getRegisterId()).orElse(null);
+                if (register != null) {
+                    return register.getBranchId();
+                }
+            }
+        }
+        return null;
+    }
+
 }

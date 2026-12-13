@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
@@ -33,6 +33,7 @@ import {
   TableEmptyRow,
   TableSkeletonRows,
 } from "@/components/common/table-state";
+import { useAppSelector } from "@/store/hooks";
 
 /**
  * The dialogs below together weigh ~55 kB of JS (the create form alone is ~28 kB)
@@ -128,7 +129,14 @@ const SCOPE_TABS: ScopeTab[] = [
 export default function PurchaseRequisitionsPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
-  const [branchFilter, setBranchFilter] = useState<number | undefined>();
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const [branchFilter, setBranchFilter] = useState<number | undefined>(
+    activeBranchId ?? undefined
+  );
+  useEffect(() => {
+    setBranchFilter(activeBranchId ?? undefined);
+    setPage(0);
+  }, [activeBranchId]);
   const [statusFilter, setStatusFilter] = useState<RequisitionStatus | undefined>();
   const [scope, setScope] = useState<RequisitionScope>("all");
 
@@ -384,10 +392,9 @@ export default function PurchaseRequisitionsPage() {
           }}
         >
           <SelectTrigger size="sm" className="h-9 w-48">
-            <SelectValue placeholder="All branches" />
+            <SelectValue placeholder="Select branch" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All branches</SelectItem>
             {branches.map((branch) => (
               <SelectItem key={branch.id} value={String(branch.id)}>
                 {branch.branchName}

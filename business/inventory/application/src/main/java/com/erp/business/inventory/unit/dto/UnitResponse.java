@@ -2,6 +2,7 @@ package com.erp.business.inventory.unit.dto;
 
 import com.erp.business.inventory.domain.UnitDimension;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -25,6 +26,10 @@ public record UnitResponse(
         LocalDateTime updatedAt,
         String createdBy,
         String updatedBy,
-        Integer version
+        Integer version,
+        // Base unit conversion fields
+        Long baseUnitId,
+        BigDecimal conversionFactor,
+        Boolean isBaseUnit
 ) {
 }

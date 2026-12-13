@@ -63,7 +63,7 @@ public class IrdOutboxService {
         entity = repository.save(entity);
 
         eventPublisher.publishEvent(new FiscalBillCommittedEvent(
-                entity.getId(), tenantId, companyId, sourceTransactionId,
+                entity.getId(), tenantId, companyId, sourceModule, sourceTransactionId,
                 IrdInvoiceType.SALES_BILL, command, null));
 
         return entity.getId();
@@ -101,7 +101,7 @@ public class IrdOutboxService {
         entity = repository.save(entity);
 
         eventPublisher.publishEvent(new FiscalBillCommittedEvent(
-                entity.getId(), tenantId, companyId, sourceTransactionId,
+                entity.getId(), tenantId, companyId, sourceModule, sourceTransactionId,
                 IrdInvoiceType.CREDIT_NOTE, null, command));
 
         return entity.getId();

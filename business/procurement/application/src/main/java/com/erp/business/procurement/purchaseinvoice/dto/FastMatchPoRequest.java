@@ -25,7 +25,19 @@ public record FastMatchPoRequest(
 
         Long warehouseId,
         String deliveryChallanNo,
-        String notes
+        String notes,
+        Boolean applyVat
 ) {
+    public FastMatchPoRequest(
+            Long purchaseOrderId,
+            String invoiceNumber,
+            LocalDate invoiceDate,
+            LocalDate dueDate,
+            Long warehouseId,
+            String deliveryChallanNo,
+            String notes
+    ) {
+        this(purchaseOrderId, invoiceNumber, invoiceDate, dueDate, warehouseId, deliveryChallanNo, notes, null);
+    }
 }
 

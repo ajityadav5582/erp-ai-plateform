@@ -1,10 +1,13 @@
 package com.erp.business.reports.vat.annex8;
 
 import com.erp.business.reports.export.VatReportExportService;
+import com.erp.business.reports.shared.ReportBranchSupport;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.security.annotation.RequiresModule;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +30,13 @@ public class PurchaseBookController {
     private final VatReportExportService exportService;
     private final BusinessContextAccessor context;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @GetMapping
     @RequiresPermission("REPORT_VIEW")
     public ResponseEntity<Annex8PurchaseBookResponse> getAnnex8(
@@ -35,9 +45,10 @@ public class PurchaseBookController {
             @RequestParam(required = false) Integer nepaliMonth,
             @RequestParam(required = false) Long branchId) {
 
-        Long effectiveCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Long effectiveCompanyId = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
         Annex8PurchaseBookResponse response = purchaseBookService.generateReport(
-                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, branchId);
+                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, resolvedBranchId);
         return ResponseEntity.ok(response);
     }
 
@@ -49,9 +60,10 @@ public class PurchaseBookController {
             @RequestParam(required = false) Integer nepaliMonth,
             @RequestParam(required = false) Long branchId) {
 
-        Long effectiveCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Long effectiveCompanyId = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
         Annex8PurchaseBookResponse response = purchaseBookService.generateReport(
-                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, branchId);
+                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, resolvedBranchId);
         byte[] bytes = exportService.exportAnnex8Excel(response);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=annex-8-purchase-book.xlsx")
@@ -67,9 +79,10 @@ public class PurchaseBookController {
             @RequestParam(required = false) Integer nepaliMonth,
             @RequestParam(required = false) Long branchId) {
 
-        Long effectiveCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Long effectiveCompanyId = context.getCompanyId();
+        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
         Annex8PurchaseBookResponse response = purchaseBookService.generateReport(
-                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, branchId);
+                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, resolvedBranchId);
         byte[] bytes = exportService.exportAnnex8Pdf(response);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=annex-8-purchase-book.pdf")
@@ -77,4 +90,3 @@ public class PurchaseBookController {
                 .body(bytes);
     }
 }
-

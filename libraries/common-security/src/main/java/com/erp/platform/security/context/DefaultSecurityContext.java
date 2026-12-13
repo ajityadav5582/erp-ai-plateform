@@ -44,7 +44,10 @@ public class DefaultSecurityContext implements SecurityContext {
     @Override
     public boolean hasPermission(String permission) {
         AuthenticatedUser user = getCurrentUser();
-        return user != null && user.hasPermission(permission);
+        if (user == null || permission == null || permission.isBlank()) {
+            return false;
+        }
+        return hasAllPermissionsRoleBypass(user) || user.hasPermission(permission);
     }
 
     @Override
@@ -52,6 +55,9 @@ public class DefaultSecurityContext implements SecurityContext {
         AuthenticatedUser user = getCurrentUser();
         if (user == null || permissions == null) {
             return false;
+        }
+        if (hasAllPermissionsRoleBypass(user)) {
+            return true;
         }
         for (String permission : permissions) {
             if (user.hasPermission(permission)) {
@@ -67,7 +73,27 @@ public class DefaultSecurityContext implements SecurityContext {
         if (user == null || permissions == null) {
             return false;
         }
-        return user.hasAllPermissions(permissions);
+        return hasAllPermissionsRoleBypass(user) || user.hasAllPermissions(permissions);
+    }
+
+    private boolean hasAllPermissionsRoleBypass(AuthenticatedUser user) {
+        if (user.hasAnyRole(
+                "SUPER_ADMIN", "TENANT_ADMIN", "OWNER",
+                "ROLE_SUPER_ADMIN", "ROLE_TENANT_ADMIN", "ROLE_OWNER")) {
+            return true;
+        }
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getAuthorities() != null) {
+            for (var authority : authentication.getAuthorities()) {
+                String name = authority.getAuthority();
+                if ("ROLE_SUPER_ADMIN".equals(name)
+                        || "ROLE_TENANT_ADMIN".equals(name)
+                        || "ROLE_OWNER".equals(name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Override

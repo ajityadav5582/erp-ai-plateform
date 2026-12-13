@@ -14,6 +14,7 @@ public record PurchaseInvoicePostedEvent(
         Long tenantId,
         Long companyId,
         Long branchId,
+        Long fiscalYearId,
         Long invoiceId,
         String invoiceNumber,
         LocalDate invoiceDate,
@@ -34,7 +35,7 @@ public record PurchaseInvoicePostedEvent(
         List<PurchaseInvoiceLineDetail> lines
 ) {
     /**
-     * Backwards-compatible constructor for callers without branchId.
+     * Backwards-compatible constructor for callers without branchId and fiscalYearId.
      */
     public PurchaseInvoicePostedEvent(
             Long tenantId,
@@ -58,7 +59,38 @@ public record PurchaseInvoicePostedEvent(
             String postedBy,
             List<PurchaseInvoiceLineDetail> lines
     ) {
-        this(tenantId, companyId, null, invoiceId, invoiceNumber, invoiceDate, supplierId, supplierCode,
+        this(tenantId, companyId, null, null, invoiceId, invoiceNumber, invoiceDate, supplierId, supplierCode,
+                supplierName, supplierTaxId, subtotalAmount, taxableAmount, nonTaxableAmount, vatAmount,
+                tdsAmount, netPayableAmount, totalAmount, invoiceType, postedAt, postedBy, lines);
+    }
+
+    /**
+     * Backwards-compatible constructor for callers without fiscalYearId.
+     */
+    public PurchaseInvoicePostedEvent(
+            Long tenantId,
+            Long companyId,
+            Long branchId,
+            Long invoiceId,
+            String invoiceNumber,
+            LocalDate invoiceDate,
+            Long supplierId,
+            String supplierCode,
+            String supplierName,
+            String supplierTaxId,
+            BigDecimal subtotalAmount,
+            BigDecimal taxableAmount,
+            BigDecimal nonTaxableAmount,
+            BigDecimal vatAmount,
+            BigDecimal tdsAmount,
+            BigDecimal netPayableAmount,
+            BigDecimal totalAmount,
+            String invoiceType,
+            Instant postedAt,
+            String postedBy,
+            List<PurchaseInvoiceLineDetail> lines
+    ) {
+        this(tenantId, companyId, branchId, null, invoiceId, invoiceNumber, invoiceDate, supplierId, supplierCode,
                 supplierName, supplierTaxId, subtotalAmount, taxableAmount, nonTaxableAmount, vatAmount,
                 tdsAmount, netPayableAmount, totalAmount, invoiceType, postedAt, postedBy, lines);
     }

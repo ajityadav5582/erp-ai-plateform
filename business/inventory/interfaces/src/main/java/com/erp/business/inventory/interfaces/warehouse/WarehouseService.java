@@ -86,6 +86,8 @@ public interface WarehouseService {
         String getWarehouseType(); // MAIN, BRANCH, VIRTUAL, etc.
         Boolean getIsActive();
         Boolean getIsDefault();
+        Long getBranchId();
+        Boolean getAllowNegativeStock();
     }
 
     /**
@@ -100,6 +102,7 @@ public interface WarehouseService {
        Boolean getIsActive();
        Boolean getIsDefault();
        Long getBranchId();
+       Boolean getAllowNegativeStock();
    }
 
     /**
@@ -112,5 +115,6 @@ public interface WarehouseService {
         String getWarehouseType();
         Boolean getIsActive();
         Boolean getIsDefault();
+        Long getBranchId();
     }
 }

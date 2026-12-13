@@ -14,10 +14,14 @@ import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherRepository;
 import com.erp.business.finance.shared.security.FinancePermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.shared.numbering.DocumentNumberService;
@@ -45,6 +49,13 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
     private final DocumentNumberService documentNumberService;
     private final CompanyFiscalYearRepository fiscalYearRepository;
 
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
+
     @Override
     @Transactional
     @RequiresPermission(FinancePermissions.FINANCE_CREATE)
@@ -52,6 +63,10 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
         if (request.lines() == null || request.lines().size() < 2) {
             throw new ValidationException("At least two lines are required for a double-entry voucher");
         }
+
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(request.branchId())
+                : request.branchId();
 
         LocalDate voucherDate = request.voucherDate() != null ? request.voucherDate() : LocalDate.now();
         validateFiscalYearNotLocked(tenantId, companyId, voucherDate, request.fiscalYearId());
@@ -66,7 +81,7 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
         JournalVoucher voucher = JournalVoucher.createDraft(
                 tenantId, companyId, voucherNumber,
                 request.voucherType(), voucherDate,
-                resolvedFiscalYearId, request.branchId(),
+                resolvedFiscalYearId, branchId,
                 request.narration(),
                 request.sourceModule() != null ? request.sourceModule() : "MANUAL",
                 request.resolveSourceReference()
@@ -138,6 +153,16 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
         JournalVoucher voucher = voucherRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, voucherId)
                 .orElseThrow(() -> new ResourceNotFoundException("Journal voucher " + voucherId + " not found"));
 
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && voucher.getBranchId() != null
+                && !selectedBranch.equals(voucher.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Journal voucher " + voucherId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && voucher.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(voucher.getBranchId());
+        }
+
         validateFiscalYearNotLocked(tenantId, companyId, voucher.getVoucherDate(), voucher.getFiscalYearId());
 
         try {
@@ -156,6 +181,16 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
         JournalVoucher voucher = voucherRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, voucherId)
                 .orElseThrow(() -> new ResourceNotFoundException("Journal voucher " + voucherId + " not found"));
 
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && voucher.getBranchId() != null
+                && !selectedBranch.equals(voucher.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Journal voucher " + voucherId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && voucher.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(voucher.getBranchId());
+        }
+
         validateFiscalYearNotLocked(tenantId, companyId, voucher.getVoucherDate(), voucher.getFiscalYearId());
 
         try {
@@ -173,6 +208,16 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
     public JournalVoucherResponse reverseVoucher(Long tenantId, Long companyId, Long voucherId, ReverseVoucherRequest request, String actor) {
         JournalVoucher voucher = voucherRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, voucherId)
                 .orElseThrow(() -> new ResourceNotFoundException("Journal voucher " + voucherId + " not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && voucher.getBranchId() != null
+                && !selectedBranch.equals(voucher.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Journal voucher " + voucherId + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && voucher.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(voucher.getBranchId());
+        }
 
         if (voucher.getStatus() != JournalVoucherStatus.POSTED) {
             throw new ValidationException(String.format(
@@ -262,6 +307,17 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
     public JournalVoucherResponse getById(Long tenantId, Long companyId, Long id) {
         JournalVoucher voucher = voucherRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Journal voucher " + id + " not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && voucher.getBranchId() != null
+                && !selectedBranch.equals(voucher.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Journal voucher " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && voucher.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(voucher.getBranchId());
+        }
+
         return toVoucherResponse(voucher);
     }
 
@@ -273,6 +329,13 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
                                                     JournalVoucherStatus status,
                                                     LocalDate fromDate, LocalDate toDate,
                                                     String sourceModule, Pageable pageable) {
+        Long selectedBranch = branchScopeGuard != null
+                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
+                : BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null) {
+            return voucherRepository.findInScopeByBranchOrNull(tenantId, companyId, voucherType, status, fromDate, toDate, sourceModule, selectedBranch, pageable)
+                    .map(this::toVoucherResponse);
+        }
         return voucherRepository.findInScope(tenantId, companyId, voucherType, status, fromDate, toDate, sourceModule, pageable)
                 .map(this::toVoucherResponse);
     }

@@ -50,5 +50,28 @@ public interface JournalVoucherRepository extends JpaRepository<JournalVoucher, 
             @Param("sourceModule") String sourceModule,
             Pageable pageable
     );
+
+    @Query("""
+        SELECT v FROM JournalVoucher v
+        WHERE v.tenantId = :tenantId AND v.companyId = :companyId
+          AND (:voucherType IS NULL OR v.voucherType = :voucherType)
+          AND (:status IS NULL OR v.status = :status)
+          AND (:fromDate IS NULL OR v.voucherDate >= :fromDate)
+          AND (:toDate IS NULL OR v.voucherDate <= :toDate)
+          AND (:sourceModule IS NULL OR v.sourceModule = :sourceModule)
+          AND (v.branchId IS NULL OR v.branchId = :branchId)
+        ORDER BY v.voucherDate DESC, v.id DESC
+    """)
+    Page<JournalVoucher> findInScopeByBranchOrNull(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("voucherType") JournalVoucherType voucherType,
+            @Param("status") JournalVoucherStatus status,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate,
+            @Param("sourceModule") String sourceModule,
+            @Param("branchId") Long branchId,
+            Pageable pageable
+    );
 }
 

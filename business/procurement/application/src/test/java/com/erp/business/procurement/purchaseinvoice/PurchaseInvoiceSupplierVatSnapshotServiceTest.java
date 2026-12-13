@@ -11,6 +11,7 @@ import com.erp.business.procurement.purchaseinvoice.dto.CreateInvoiceRequest;
 import com.erp.business.procurement.purchaseinvoice.infrastructure.persistence.PurchaseInvoiceRepository;
 import com.erp.business.inventory.interfaces.item.ItemService;
 import com.erp.business.inventory.interfaces.tax.TaxRateService;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -82,8 +83,10 @@ class PurchaseInvoiceSupplierVatSnapshotServiceTest {
         when(taxRateService.findActive(Mockito.eq(1L), Mockito.eq(1L), Mockito.eq("VAT"), Mockito.any())).thenReturn(taxRate);
 
         com.erp.business.procurement.goodsreceipt.GoodsReceiptService goodsReceiptService = Mockito.mock(com.erp.business.procurement.goodsreceipt.GoodsReceiptService.class);
+        BusinessContextAccessor context = Mockito.mock(BusinessContextAccessor.class);
+        Mockito.lenient().when(context.findFiscalYearId()).thenReturn(1L);
         PurchaseInvoiceServiceImpl service = new PurchaseInvoiceServiceImpl(
-                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService);
+                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService, context);
 
         CreateInvoiceRequest.Line line = new CreateInvoiceRequest.Line(
                 100L, null, null, null, null, null,
@@ -146,8 +149,10 @@ class PurchaseInvoiceSupplierVatSnapshotServiceTest {
         when(invoiceRepo.saveAndFlush(Mockito.any())).thenAnswer(inv -> inv.getArgument(0));
 
         com.erp.business.procurement.goodsreceipt.GoodsReceiptService goodsReceiptService = Mockito.mock(com.erp.business.procurement.goodsreceipt.GoodsReceiptService.class);
+        BusinessContextAccessor context = Mockito.mock(BusinessContextAccessor.class);
+        Mockito.lenient().when(context.findFiscalYearId()).thenReturn(1L);
         PurchaseInvoiceServiceImpl service = new PurchaseInvoiceServiceImpl(
-                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService);
+                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService, context);
 
         CreateInvoiceRequest.Line line = new CreateInvoiceRequest.Line(
                 200L, null, null, null, null, null,
@@ -207,8 +212,10 @@ class PurchaseInvoiceSupplierVatSnapshotServiceTest {
         when(invoiceRepo.saveAndFlush(Mockito.any())).thenAnswer(inv -> inv.getArgument(0));
 
         com.erp.business.procurement.goodsreceipt.GoodsReceiptService goodsReceiptService = Mockito.mock(com.erp.business.procurement.goodsreceipt.GoodsReceiptService.class);
+        BusinessContextAccessor context = Mockito.mock(BusinessContextAccessor.class);
+        Mockito.lenient().when(context.findFiscalYearId()).thenReturn(1L);
         PurchaseInvoiceServiceImpl service = new PurchaseInvoiceServiceImpl(
-                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService);
+                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService, context);
 
         CreateInvoiceRequest.Line line = new CreateInvoiceRequest.Line(
                 300L, null, null, null, null, null,
@@ -261,8 +268,10 @@ class PurchaseInvoiceSupplierVatSnapshotServiceTest {
         when(invoiceRepo.existsByTenantIdAndCompanyIdAndSupplierIdAndInvoiceNumber(1L, 1L, 5L, "INV-050")).thenReturn(false);
 
         com.erp.business.procurement.goodsreceipt.GoodsReceiptService goodsReceiptService = Mockito.mock(com.erp.business.procurement.goodsreceipt.GoodsReceiptService.class);
+        BusinessContextAccessor context = Mockito.mock(BusinessContextAccessor.class);
+        Mockito.lenient().when(context.findFiscalYearId()).thenReturn(1L);
         PurchaseInvoiceServiceImpl service = new PurchaseInvoiceServiceImpl(
-                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService);
+                invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService, context);
 
         CreateInvoiceRequest.Line line = new CreateInvoiceRequest.Line(
                 500L, new BigDecimal("1"), new BigDecimal("100"), BigDecimal.ZERO, null, null,

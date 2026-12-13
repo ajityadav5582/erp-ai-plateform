@@ -38,6 +38,7 @@ dependencies {
     api project(':libraries:common-data')
     implementation project(':libraries:common-events')
     implementation project(':libraries:common-security')
+    implementation project(':platform:identity')
     implementation project(':libraries:common-nepali-date')
 
     // Spring Boot Starters

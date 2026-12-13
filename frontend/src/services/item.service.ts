@@ -72,6 +72,14 @@ export function formatExciseType(exciseType: string | null | undefined): string 
   return EXCISE_TYPE_LABELS[exciseType as ExciseType] ?? exciseType;
 }
 
+export interface ItemUnitConversion {
+  fromUnitId: number;
+  fromUnitCode: string;
+  toUnitId: number;
+  toUnitCode: string;
+  conversionFactor: number;
+}
+
 // No hardcoded VAT default; rate must come from backend TaxRate configuration.
 
 /**
@@ -98,7 +106,7 @@ export interface ItemListResponse {
   itemType: ItemType | null;
   taxabilityType: TaxabilityType | null;
   vatRate: number | null;
-  sellingPrice: number;
+  sellingPrice: number | null;
   wholesalePrice?: number | null;
   minSellingPrice?: number | null;
   purchasePrice: number | null;
@@ -113,6 +121,7 @@ export interface ItemListResponse {
   isSerialTracked?: boolean;
   warrantyMonths?: number;
   isActive: boolean;
+  unitConversions?: ItemUnitConversion[];
 }
 
 /** Mirrors the backend `ItemResponse` record. */
@@ -271,9 +280,7 @@ export const itemApi = api.injectEndpoints({
       query: (params) => {
         const { search, ...rest } = params ?? {};
         return {
-          url: search?.trim()
-            ? "/inventory/items/search"
-            : "/inventory/items",
+          url: search?.trim() ? "/inventory/items/search" : "/inventory/items",
           method: "GET",
           params: search?.trim() ? { ...rest, query: search.trim() } : rest,
         };
@@ -302,9 +309,7 @@ export const itemApi = api.injectEndpoints({
         url: `/inventory/items/by-barcode/${encodeURIComponent(barcode)}`,
         method: "GET",
       }),
-      providesTags: (_result, _error, barcode) => [
-        { type: "Item", id: `barcode-${barcode}` },
-      ],
+      providesTags: (_result, _error, barcode) => [{ type: "Item", id: `barcode-${barcode}` }],
     }),
 
     getActiveItems: build.query<PageResponse<ItemListResponse>, GetItemsParams | void>({
@@ -448,7 +453,9 @@ export async function downloadItemTemplateCsv(): Promise<void> {
   const response = await axiosInstance.get("/inventory/items/csv/template", {
     responseType: "blob",
   });
-  const url = window.URL.createObjectURL(new Blob([response.data], { type: "text/csv;charset=utf-8;" }));
+  const url = window.URL.createObjectURL(
+    new Blob([response.data], { type: "text/csv;charset=utf-8;" }),
+  );
   const link = document.createElement("a");
   link.href = url;
   link.setAttribute("download", "items_template.csv");
@@ -462,7 +469,9 @@ export async function exportItemsCsv(): Promise<void> {
   const response = await axiosInstance.get("/inventory/items/csv/export", {
     responseType: "blob",
   });
-  const url = window.URL.createObjectURL(new Blob([response.data], { type: "text/csv;charset=utf-8;" }));
+  const url = window.URL.createObjectURL(
+    new Blob([response.data], { type: "text/csv;charset=utf-8;" }),
+  );
   const link = document.createElement("a");
   link.href = url;
   const dateStr = new Date().toISOString().slice(0, 10);

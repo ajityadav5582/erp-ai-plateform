@@ -1,0 +1,117 @@
+package com.erp.business.pos.interfaces.adapter;
+
+import com.erp.business.pos.domain.PosSalesIntegrationJob;
+import com.erp.business.pos.domain.PosTransaction;
+import com.erp.business.pos.integration.PosSalesIntegrationJobRepository;
+import com.erp.business.pos.interfaces.integration.PosPendingSaleIntegrationJob;
+import com.erp.business.pos.interfaces.integration.PosSaleLineSnapshot;
+import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort;
+import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Adapter implementing {@link PosSalesIntegrationPort} inside {@code business:pos:application}
+ * so the Sales module consumes immutable snapshots rather than POS domain entities.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
+
+    private final PosSalesIntegrationJobRepository jobRepository;
+    private final PosTransactionRepository transactionRepository;
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public List<Long> fetchAndLeasePendingJobs(int maxAttempts, Instant leaseExpiry) {
+        List<PosSalesIntegrationJob> jobs = jobRepository.findPendingForUpdate("PENDING", Instant.now());
+        List<Long> leasedIds = new ArrayList<>();
+
+        for (PosSalesIntegrationJob job : jobs) {
+            if (job.getAttemptCount() >= maxAttempts) {
+                job.markFailed("Max retry attempts exceeded");
+                jobRepository.save(job);
+                log.error("POS sales integration job {} permanently failed", job.getId());
+                continue;
+            }
+            job.markInProgress(leaseExpiry);
+            jobRepository.save(job);
+            leasedIds.add(job.getId());
+        }
+        return leasedIds;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PosPendingSaleIntegrationJob> loadJobForProcessing(Long jobId) {
+        PosSalesIntegrationJob job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new IllegalStateException("Integration job not found: " + jobId));
+
+        PosTransaction tx = transactionRepository
+                .findByTenantIdAndCompanyIdAndId(job.getTenantId(), job.getCompanyId(), job.getPosTransactionId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "POS transaction not found: " + job.getPosTransactionId()));
+
+        List<PosSaleLineSnapshot> lines = tx.getLines().stream()
+                .map(line -> new PosSaleLineSnapshot(
+                        line.getItemId(),
+                        line.getUomCode(),
+                        line.getQuantity(),
+                        line.getUnitPrice(),
+                        line.getDiscountPercentage(),
+                        line.getVatType().name(),
+                        line.getVatRate(),
+                        line.getDescription()))
+                .toList();
+
+        return Optional.of(new PosPendingSaleIntegrationJob(
+                job.getId(),
+                job.getTenantId(),
+                job.getCompanyId(),
+                job.getPosTransactionId(),
+                tx.getFiscalYearId(),
+                tx.getCashierId(),
+                tx.getBranchId(),
+                tx.getCustomerId(),
+                tx.getCustomerCode(),
+                tx.getCustomerName(),
+                tx.getCustomerPanNumber(),
+                tx.getTransactionDate(),
+                tx.getNotes(),
+                tx.getDiscountAmount(),
+                tx.getServiceChargeAmount(),
+                tx.getDeliveryCharge(),
+                lines));
+    }
+
+    @Override
+    @Transactional
+    public void markJobCompleted(Long jobId) {
+        PosSalesIntegrationJob job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new IllegalStateException("Integration job not found: " + jobId));
+        job.markCompleted();
+        job.setLeaseExpiresAt(null);
+        jobRepository.save(job);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markJobFailedForRetry(Long jobId, String errorMessage, Instant nextRetryAt) {
+        jobRepository.findById(jobId).ifPresent(job -> {
+            job.markPending(errorMessage, nextRetryAt);
+            job.setLeaseExpiresAt(null);
+            jobRepository.save(job);
+            log.warn("POS sales integration job {} failed (attempt {}): {}",
+                    job.getId(), job.getAttemptCount(), errorMessage);
+        });
+    }
+}

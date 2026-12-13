@@ -5,13 +5,22 @@ import { skipToken } from "@reduxjs/toolkit/query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { axiosInstance } from "@/services/http-client";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { toast } from "sonner";
 import { Loader2, Save } from "lucide-react";
 import { useUpdateCompanyMutation, type Company, type CompanyType, type BusinessType, type FiscalYearType } from "@/services/company.service";
 import { useGetProvincesQuery, useGetDistrictsByProvinceQuery, useGetLocalLevelsByDistrictQuery } from "@/services/geography.service";
+import {
+  useGetIrdCompanyConfigQuery,
+  useSaveIrdCompanyConfigMutation,
+  useToggleIrdCbmsActivationMutation,
+  useGetPosCompanyConfigQuery,
+  useSavePosCompanyConfigMutation,
+} from "@/services/company-config.service";
+import {
+  useGetWorkflowConfigurationQuery,
+  useUpdateWorkflowConfigurationMutation,
+} from "@/services/workflow-configuration.service";
 
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -125,38 +134,10 @@ const posSchema = z
 
 type PosValues = z.infer<typeof posSchema>;
 
-interface PosCompanyConfig {
-  id: number;
-  tenantId: number;
-  companyId: number;
-  enabledPaymentMethods: string | null;
-  cashRounding: boolean;
-  serviceChargePercent: number;
-  tipHandling: string;
-  defaultRegisterId: number | null;
-  defaultWarehouseId: number | null;
-  priceListId: number | null;
-  restaurantSettings: string | null;
-}
-
-interface IrdCompanyConfig {
-  id: number;
-  tenantId: number;
-  companyId: number;
-  sellerPan: string;
-  apiUsername: string;
-  environment: "SANDBOX" | "PRODUCTION";
-  cbmsActive: boolean;
-  verificationStatus: "NOT_CONFIGURED" | "PENDING_VERIFICATION" | "VERIFIED" | "FAILED";
-  lastVerifiedAt?: string | null;
-  lastErrorMessage?: string | null;
-}
-
 export default memo(function CompanySettingsDrawer({ company, open, onOpenChange, tenantId }: Props) {
   const [activeTab, setActiveTab] = useState("general");
   const [showPassword, setShowPassword] = useState(false);
   const [updateCompany, { isLoading: isUpdating }] = useUpdateCompanyMutation();
-  const queryClient = useQueryClient();
 
   // ---------- General form ----------
   // Structured address state (cascading dropdowns)
@@ -276,21 +257,10 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
     defaultValues: { sellerPan: "", apiUsername: "", apiPassword: "", isLiveEnvironment: false, isCbmsActive: false },
   });
 
-  const { data: irdConfig, isLoading: irdLoading, refetch: refetchIrd } = useQuery<IrdCompanyConfig | null>({
-    queryKey: ["ird-company-config", company?.id, tenantId],
-    queryFn: async () => {
-      if (!company) return null;
-      try {
-        const res = await axiosInstance.get(`/ird/company-config?tenantId=${tenantId}&companyId=${company.id}`);
-        return res.data as IrdCompanyConfig;
-      } catch (e: unknown) {
-        const err = e as { response?: { status?: number } };
-        if (err?.response?.status === 404) return null;
-        throw e;
-      }
-    },
-    enabled: !!company && open,
-  });
+  const { data: irdConfig, isLoading: irdLoading } = useGetIrdCompanyConfigQuery(
+    { tenantId: tenantId ?? "", companyId: company?.id ?? 0 },
+    { skip: !company || !open || !tenantId }
+  );
 
   useEffect(() => {
     if (irdConfig) {
@@ -304,46 +274,41 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
     }
   }, [irdConfig, irdForm]);
 
-  const saveIrdMutation = useMutation({
-    mutationFn: async (values: IrdValues) => {
-      if (!company) throw new Error("No company");
-      const payload = {
-        sellerPan: values.sellerPan,
-        apiUsername: values.apiUsername,
-        ...(values.apiPassword ? { apiPassword: values.apiPassword } : {}),
-        environment: values.isLiveEnvironment ? "PRODUCTION" : "SANDBOX",
-      };
-      const url = `/ird/company-config?tenantId=${tenantId}&companyId=${company.id}`;
-      const res = irdConfig ? await axiosInstance.put(url, payload) : await axiosInstance.post(url, payload);
-      return res.data;
-    },
-    onSuccess: () => {
-      toast.success("IRD settings saved");
-      refetchIrd();
-    },
-    onError: (err: unknown) => toast.error("Failed to save IRD settings", { description: getApiErrorMessage(err) }),
-  });
+  const [saveIrdConfig, { isLoading: isSavingIrd }] = useSaveIrdCompanyConfigMutation();
+  const [toggleCbmsActivation] = useToggleIrdCbmsActivationMutation();
 
-  const activationMutation = useMutation({
-    mutationFn: async (active: boolean) => {
-      if (!company) throw new Error("No company");
-      const action = active ? "activate-cbms" : "deactivate-cbms";
-      const res = await axiosInstance.post(`/ird/company-config/${action}?tenantId=${tenantId}&companyId=${company.id}`);
-      return res.data as IrdCompanyConfig;
-    },
-    onSuccess: () => refetchIrd(),
-    onError: (err: unknown) => {
+  const handleToggleIrdActivation = async (active: boolean) => {
+    if (!company || !tenantId) return;
+    try {
+      await toggleCbmsActivation({ tenantId, companyId: company.id, active }).unwrap();
+    } catch (err: unknown) {
       toast.error("Unable to change CBMS activation", { description: getApiErrorMessage(err) });
-      refetchIrd();
-    },
-  });
+      irdForm.setValue("isCbmsActive", irdConfig?.cbmsActive ?? !active);
+    }
+  };
 
-  const onIrdSubmit = (values: IrdValues) => {
+  const onIrdSubmit = async (values: IrdValues) => {
+    if (!company || !tenantId) return;
     if (!irdConfig && !values.apiPassword) {
       irdForm.setError("apiPassword", { message: "CBMS API password is required for initial setup." });
       return;
     }
-    saveIrdMutation.mutate(values);
+    try {
+      await saveIrdConfig({
+        tenantId,
+        companyId: company.id,
+        method: irdConfig ? "PUT" : "POST",
+        payload: {
+          sellerPan: values.sellerPan,
+          apiUsername: values.apiUsername,
+          ...(values.apiPassword ? { apiPassword: values.apiPassword } : {}),
+          environment: values.isLiveEnvironment ? "PRODUCTION" : "SANDBOX",
+        },
+      }).unwrap();
+      toast.success("IRD settings saved");
+    } catch (err: unknown) {
+      toast.error("Failed to save IRD settings", { description: getApiErrorMessage(err) });
+    }
   };
 
   const irdVerificationStatus = irdConfig?.verificationStatus ?? "NOT_CONFIGURED";
@@ -372,21 +337,10 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
     },
   });
 
-  const { data: posConfig, isLoading: posLoading } = useQuery<PosCompanyConfig | null>({
-    queryKey: ["pos-company-config", company?.id, tenantId],
-    queryFn: async () => {
-      if (!company) return null;
-      try {
-        const res = await axiosInstance.get(`/pos/company-config?tenantId=${tenantId}&companyId=${company.id}`);
-        return res.data as PosCompanyConfig;
-      } catch (e: unknown) {
-        const err = e as { response?: { status?: number } };
-        if (err?.response?.status === 404) return null;
-        throw e;
-      }
-    },
-    enabled: !!company && open,
-  });
+  const { data: posConfig, isLoading: posLoading } = useGetPosCompanyConfigQuery(
+    { tenantId: tenantId ?? "", companyId: company?.id ?? 0 },
+    { skip: !company || !open || !tenantId }
+  );
 
   useEffect(() => {
     if (posConfig) {
@@ -417,68 +371,57 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
     }
   }, [posConfig, posForm]);
 
-  const savePosMutation = useMutation({
-    mutationFn: async (values: PosValues) => {
-      if (!company) throw new Error("No company");
-      const restaurantSettings = JSON.stringify({
-        dineIn: values.dineIn,
-        takeaway: values.takeaway,
-        delivery: values.delivery,
-        tableManagement: values.tableManagement,
-        kot: values.kot,
-        kds: values.kds,
-        kitchenPrinter: values.kitchenPrinter,
-        waiterAssignment: values.waiterAssignment,
-        orderNotes: values.orderNotes,
-      });
-      const payload = {
-        enabledPaymentMethods: values.enabledPaymentMethods || null,
-        cashRounding: values.cashRounding,
-        serviceChargePercent: values.serviceChargePercent,
-        tipHandling: values.tipHandling,
-        defaultRegisterId: values.defaultRegisterId === "" ? null : Number(values.defaultRegisterId),
-        defaultWarehouseId: values.defaultWarehouseId === "" ? null : Number(values.defaultWarehouseId),
-        priceListId: values.priceListId === "" ? null : Number(values.priceListId),
-        restaurantSettings,
-      };
-      const res = await axiosInstance.put(`/pos/company-config?tenantId=${tenantId}&companyId=${company.id}`, payload);
-      return res.data as PosCompanyConfig;
-    },
-    onSuccess: () => {
-      toast.success("POS configuration saved");
-      queryClient.invalidateQueries({ queryKey: ["pos-company-config", company?.id, tenantId] });
-    },
-    onError: (e) => toast.error(getApiErrorMessage(e) || "Failed to save POS configuration"),
-  });
+  const [savePosConfig, { isLoading: isSavingPos }] = useSavePosCompanyConfigMutation();
 
-  // ---------- Workflow form ----------
-  const [approvalRequired, setApprovalRequired] = useState(true);
-  const [workflowLoading, setWorkflowLoading] = useState(false);
-
-  const loadWorkflow = async () => {
-    if (!company) return;
-    setWorkflowLoading(true);
+  const onPosSubmit = async (values: PosValues) => {
+    if (!company || !tenantId) return;
+    const restaurantSettings = JSON.stringify({
+      dineIn: values.dineIn,
+      takeaway: values.takeaway,
+      delivery: values.delivery,
+      tableManagement: values.tableManagement,
+      kot: values.kot,
+      kds: values.kds,
+      kitchenPrinter: values.kitchenPrinter,
+      waiterAssignment: values.waiterAssignment,
+      orderNotes: values.orderNotes,
+    });
+    const payload = {
+      enabledPaymentMethods: values.enabledPaymentMethods || null,
+      cashRounding: values.cashRounding,
+      serviceChargePercent: values.serviceChargePercent,
+      tipHandling: values.tipHandling,
+      defaultRegisterId: values.defaultRegisterId === "" ? null : Number(values.defaultRegisterId),
+      defaultWarehouseId: values.defaultWarehouseId === "" ? null : Number(values.defaultWarehouseId),
+      priceListId: values.priceListId === "" ? null : Number(values.priceListId),
+      restaurantSettings,
+    };
     try {
-      const res = await axiosInstance.get(`/procurement/workflow-configuration`);
-      setApprovalRequired(Boolean(res.data?.purchaseRequisitionApprovalRequired ?? true));
-    } catch {
-      setApprovalRequired(true);
-    } finally {
-      setWorkflowLoading(false);
+      await savePosConfig({ tenantId, companyId: company.id, payload }).unwrap();
+      toast.success("POS configuration saved");
+    } catch (e) {
+      toast.error(getApiErrorMessage(e) || "Failed to save POS configuration");
     }
   };
 
+  // ---------- Workflow form ----------
+  const [approvalRequired, setApprovalRequired] = useState(true);
+  const { data: workflowConfig, isLoading: workflowLoading } = useGetWorkflowConfigurationQuery(
+    undefined,
+    { skip: !open || !company || activeTab !== "workflows" }
+  );
+  const [updateWorkflowConfiguration] = useUpdateWorkflowConfigurationMutation();
+
   useEffect(() => {
-    if (open && company && activeTab === "workflows") {
-      loadWorkflow();
+    if (workflowConfig) {
+      setApprovalRequired(Boolean(workflowConfig.purchaseRequisitionApprovalRequired));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, company, activeTab]);
+  }, [workflowConfig]);
 
   const saveWorkflow = async () => {
     if (!company) return;
     try {
-      await axiosInstance.put(`/procurement/workflow-configuration`, { purchaseRequisitionApprovalRequired: approvalRequired });
+      await updateWorkflowConfiguration({ purchaseRequisitionApprovalRequired: approvalRequired }).unwrap();
       toast.success("Workflow settings saved");
     } catch (e) {
       toast.error(getApiErrorMessage(e) || "Failed to save workflow settings");
@@ -618,7 +561,7 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
                     checked={irdForm.watch("isCbmsActive")}
                     onCheckedChange={(v) => {
                       irdForm.setValue("isCbmsActive", v);
-                      activationMutation.mutate(v);
+                      void handleToggleIrdActivation(v);
                     }}
                   />
                 </div>
@@ -667,8 +610,8 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
                         {irdConfig?.lastErrorMessage && <p className="text-xs text-destructive">{irdConfig.lastErrorMessage}</p>}
                       </div>
                       <div className="flex justify-end gap-2">
-                        <Button type="submit" disabled={saveIrdMutation.isPending}>
-                          {saveIrdMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save CBMS
+                        <Button type="submit" disabled={isSavingIrd}>
+                          {isSavingIrd ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save CBMS
                         </Button>
                       </div>
                     </form>
@@ -722,7 +665,7 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
               <div className="flex items-center justify-center p-8"><Loader2 className="size-6 animate-spin" /></div>
             ) : (
               <Form {...posForm}>
-                <form onSubmit={posForm.handleSubmit((v) => savePosMutation.mutate(v))} className="space-y-4">
+                <form onSubmit={posForm.handleSubmit(onPosSubmit)} className="space-y-4">
                   <Card>
                     <CardContent className="space-y-4 pt-6">
                       <div className="grid gap-4 sm:grid-cols-2">
@@ -772,8 +715,8 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
                     </CardContent>
                   </Card>
                   <div className="flex justify-end">
-                    <Button type="submit" disabled={savePosMutation.isPending}>
-                      {savePosMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save POS
+                    <Button type="submit" disabled={isSavingPos}>
+                      {isSavingPos ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save POS
                     </Button>
                   </div>
                 </form>

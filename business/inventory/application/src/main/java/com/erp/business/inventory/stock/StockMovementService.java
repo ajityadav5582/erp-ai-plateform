@@ -186,9 +186,11 @@ public interface StockMovementService {
                                                Long warehouseId, Long itemId, Pageable pageable);
 
     /**
-     * Finds all movements posted against a source document.
+     * Finds all movements posted against a source document within a tenant and
+     * company. The scope is required so a reference lookup can never return a
+     * row from another company.
      */
-    List<StockMovement> findByReference(String referenceType, Long referenceId);
+    List<StockMovement> findByReference(Long tenantId, Long companyId, String referenceType, Long referenceId);
 
     /**
      * Current on-hand quantity for an item in a warehouse, in the given unit.

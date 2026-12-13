@@ -58,6 +58,7 @@ include "business:manufacturing:interfaces"
 // (OPEN → COMPLETED in seconds), while Sales is a multi-step ERP workflow.
 // POS reuses Inventory for item lookup and stock deduction.
 // It publishes events that the future Accounts module can consume.
+include "business:pos:interfaces"
 include "business:pos:domain"
 include "business:pos:application"
 

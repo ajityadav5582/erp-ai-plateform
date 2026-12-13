@@ -44,6 +44,19 @@ public class TdsRegisterServiceImpl implements TdsRegisterService {
             LocalDate fromDate,
             LocalDate toDate,
             Long supplierId) {
+        return generateReport(tenantId, companyId, fiscalYearId, nepaliMonth, fromDate, toDate, supplierId, null);
+    }
+
+    @Override
+    public TdsRegisterResponse generateReport(
+            Long tenantId,
+            Long companyId,
+            Long fiscalYearId,
+            Integer nepaliMonth,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Long supplierId,
+            Long branchId) {
 
         String companyName = "Company";
         String companyPan = "—";
@@ -108,6 +121,11 @@ public class TdsRegisterServiceImpl implements TdsRegisterService {
         if (toDate != null) {
             sql.append(" AND pi.invoice_date <= ?");
             params.add(Date.valueOf(toDate));
+        }
+
+        if (branchId != null) {
+            sql.append(" AND pi.branch_id = ?");
+            params.add(branchId);
         }
 
         sql.append(" ORDER BY pi.invoice_date ASC, pi.id ASC");

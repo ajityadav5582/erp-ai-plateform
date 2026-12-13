@@ -85,6 +85,7 @@ public class CompanyFiscalYearController {
         }
         fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId)
                 .forEach(CompanyFiscalYear::deactivate);
+        fiscalYearRepository.flush();
         selected.activate();
         return CompanyFiscalYearResponse.from(selected);
     }

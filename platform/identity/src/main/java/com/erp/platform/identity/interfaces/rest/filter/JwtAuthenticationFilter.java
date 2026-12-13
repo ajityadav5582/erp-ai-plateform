@@ -1,11 +1,13 @@
 package com.erp.platform.identity.interfaces.rest.filter;
 
 import com.erp.platform.common.context.RequestContext;
+import com.erp.platform.common.tenancy.FiscalYearContext;
 import com.erp.platform.common.tenancy.TenantContext;
 import com.erp.platform.identity.application.security.AccessTokenClaims;
 import com.erp.platform.identity.application.security.JwtAuthenticatedUser;
 import com.erp.platform.identity.application.security.JwtService;
 import com.erp.platform.security.authentication.AuthenticatedUser;
+import com.erp.platform.security.filter.PlatformJwtAuthenticationFilter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -86,8 +88,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         // than token claims, so the user can switch them without
                         // re-authenticating. They are read only from the headers and
                         // never from the body or query string.
-                        RequestContext.setCompanyId(request.getHeader(HEADER_COMPANY_ID));
-                        RequestContext.setFiscalYearId(request.getHeader(HEADER_FISCAL_YEAR_ID));
+                        RequestContext.setCompanyId(PlatformJwtAuthenticationFilter.sanitizeNumericHeader(request.getHeader(HEADER_COMPANY_ID)));
+                        RequestContext.setFiscalYearId(PlatformJwtAuthenticationFilter.sanitizeNumericHeader(request.getHeader(HEADER_FISCAL_YEAR_ID)));
 
                         // Create authenticated user
                         AuthenticatedUser authenticatedUser = JwtAuthenticatedUser.from(claims);
@@ -125,6 +127,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // the next request served by this pooled thread.
             TenantContext.clear();
             RequestContext.clear();
+            FiscalYearContext.clear();
             SecurityContextHolder.clearContext();
         }
     }

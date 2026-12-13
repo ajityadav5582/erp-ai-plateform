@@ -30,6 +30,11 @@ import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.business.sales.salesorder.SalesOrderService;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.business.sales.shared.security.SalesInvoicePermissions;
 import com.erp.platform.security.annotation.RequiresPermission;
@@ -70,6 +75,13 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     private final TaxInvoiceMapper taxInvoiceMapper;
     private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
+
+    private BranchScopeGuard branchScopeGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
+        this.branchScopeGuard = branchScopeGuard;
+    }
     private final CompanyRepository companyRepository;
     private final TaxRateService taxRateService;
     private final com.erpai.integration.ird.outbox.service.IrdOutboxService irdOutboxService;
@@ -179,7 +191,16 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
 
         Long branchId = order.branchId();
-        Long fiscalYearId = order.fiscalYearId() != null ? order.fiscalYearId() : context.findFiscalYearId();
+        if (branchScopeGuard != null && branchId != null) {
+            branchScopeGuard.assertBranchAccess(branchId);
+        }
+        Long activeFiscalYearId = context.findFiscalYearId();
+        Long fiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
+                ? activeFiscalYearId
+                : order.fiscalYearId();
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
+        }
         String branchCode = resolveBranchCode(tenantId, companyId, branchId);
         String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
         String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
@@ -203,7 +224,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 request.deliveryId(), null,
                 order.customerId(), order.customerCode(), order.customerName(),
                 order.customerPanNumber(), request.invoiceDate(), request.dueDate(),
-                isTaxInvoice, order.currency(), order.fiscalYearId(), order.branchId(),
+                isTaxInvoice, order.currency(), fiscalYearId, order.branchId(),
                 request.notes());
         invoice.assignScope(tenantId, companyId);
 
@@ -218,6 +239,10 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @Override
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_CREATE)
     public SalesInvoiceResponse createDirectInvoice(Long tenantId, Long companyId, CreateDirectSalesInvoiceRequest request) {
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(request.branchId())
+                : request.branchId();
+
         if (request.lines() == null || request.lines().isEmpty()) {
             throw new IllegalArgumentException("Tax Invoice must contain at least one line item.");
         }
@@ -247,8 +272,10 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             customerName = request.customerName().trim();
         }
 
-        Long branchId = request.branchId();
         Long fiscalYearId = context.findFiscalYearId();
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
+        }
         String branchCode = resolveBranchCode(tenantId, companyId, branchId);
         String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
         String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
@@ -304,7 +331,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             if (!stockLines.isEmpty()) {
                 StockReceiptRequest stockRequest = new StockReceiptRequest(
                         "SALES_INVOICE", saved.getId(), saved.getInvoiceNumber(),
-                        Instant.now(), currentUser(), "Direct Sales Tax Invoice Outbound Issue", stockLines
+                        Instant.now(), currentUser(), "Direct Sales Tax Invoice Outbound Issue", stockLines, invoice.getBranchId()
                 );
                 stockMovementService.postIssue(stockRequest);
             }
@@ -348,6 +375,23 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             return invoiceMapper.toResponse(existing.get());
         }
 
+        if (request.branchId() != null) {
+            if (branchScopeGuard != null) {
+                var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+                if (auth != null && auth.isAuthenticated()
+                        && !(auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken)) {
+                    branchScopeGuard.assertBranchAccess(request.branchId());
+                } else {
+                    branchScopeGuard.verifyBranchOwnership(tenantId, companyId, request.branchId());
+                }
+            }
+            Long selectedBranch = BranchReadScope.resolveReadBranchId();
+            if (selectedBranch != null && !selectedBranch.equals(request.branchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Branch " + request.branchId() + " does not match selected branch " + selectedBranch);
+            }
+        }
+
         String customerCode = "WALK-IN";
         String customerName = "Walk-in Customer";
         String customerPan = request.customerPanNumber();
@@ -372,8 +416,11 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             customerName = request.customerName().trim();
         }
 
-        Long branchId = request.branchId();
+        Long branchId = request.branchId() != null ? request.branchId() : BranchContext.getBranchId();
         Long fiscalYearId = context.findFiscalYearId();
+        if (fiscalYearId != null && fiscalYearId > 0) {
+            context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
+        }
         String branchCode = resolveBranchCode(tenantId, companyId, branchId);
         String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
         String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
@@ -454,6 +501,17 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 .findByTenantIdAndCompanyIdAndInvoiceNumber(tenantId, companyId, invoiceNumber)
                 .orElseThrow(() -> new SalesInvoiceNotFoundException(
                         "Sales invoice not found with number: " + invoiceNumber));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && invoice.getBranchId() != null
+                && !selectedBranch.equals(invoice.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Sales invoice " + invoice.getId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && invoice.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+        }
+
         return invoiceMapper.toResponse(invoice);
     }
 
@@ -465,14 +523,39 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 .findFirstByTenantIdAndCompanyIdAndSalesOrderIdOrderByInvoiceDateDesc(tenantId, companyId, salesOrderId)
                 .orElseThrow(() -> new SalesInvoiceNotFoundException(
                         "Sales invoice not found for order: " + salesOrderId));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && invoice.getBranchId() != null
+                && !selectedBranch.equals(invoice.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Sales invoice " + invoice.getId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && invoice.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+        }
+
         return invoiceMapper.toResponse(invoice);
+    }
+
+    /**
+     * Resolves the branch a read must be scoped to, failing closed when no branch
+     * is selected. This removes the historical “no branch ⇒ all branches” fallback
+     * so an unscoped request can never leak other branches' invoices.
+     */
+    private Long requireReadBranch() {
+        Long branchId = BranchReadScope.resolveReadBranchId();
+        if (branchId == null) {
+            throw new MissingBranchContextException();
+        }
+        return branchId;
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public Page<SalesInvoiceResponse> listInvoices(Long tenantId, Long companyId, Pageable pageable) {
-        return invoiceRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
+        Long selectedBranch = requireReadBranch();
+        return invoiceRepository.findByTenantIdAndCompanyIdAndBranchOrNull(tenantId, companyId, selectedBranch, pageable)
                 .map(invoiceMapper::toResponse);
     }
 
@@ -481,7 +564,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public Page<SalesInvoiceResponse> listInvoicesByStatus(Long tenantId, Long companyId,
                                                            SalesInvoiceStatus status, Pageable pageable) {
-        return invoiceRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
+        Long selectedBranch = requireReadBranch();
+        return invoiceRepository.findByTenantIdAndCompanyIdAndStatusAndBranchOrNull(tenantId, companyId, status, selectedBranch, pageable)
                 .map(invoiceMapper::toResponse);
     }
 
@@ -490,7 +574,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public Page<SalesInvoiceResponse> listInvoicesByCustomer(Long tenantId, Long companyId,
                                                              Long customerId, Pageable pageable) {
-        return invoiceRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId, pageable)
+        Long selectedBranch = requireReadBranch();
+        return invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch, pageable)
                 .map(invoiceMapper::toResponse);
     }
 
@@ -498,7 +583,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public Page<SalesInvoiceResponse> searchInvoices(Long tenantId, Long companyId, String term, Pageable pageable) {
-        return invoiceRepository.searchByNumber(tenantId, companyId, term, pageable)
+        Long selectedBranch = requireReadBranch();
+        return invoiceRepository.searchByNumberAndBranchOrNull(tenantId, companyId, term, selectedBranch, pageable)
                 .map(invoiceMapper::toResponse);
     }
 
@@ -506,19 +592,21 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public List<SalesInvoiceResponse> listOutstandingInvoices(Long tenantId, Long companyId) {
-        return invoiceRepository
-                .findByTenantIdAndCompanyIdAndStatusInAndBalanceAmountGreaterThanOrderByIdDesc(
+        Long selectedBranch = requireReadBranch();
+        List<SalesInvoice> invoices = invoiceRepository
+                .findByTenantIdAndCompanyIdAndStatusInAndBalanceAmountGreaterThanAndBranchOrNullOrderByIdDesc(
                         tenantId, companyId,
                         List.of(SalesInvoiceStatus.ISSUED, SalesInvoiceStatus.PARTIALLY_PAID),
-                        BigDecimal.ZERO)
-                .stream().map(invoiceMapper::toResponse).toList();
+                        BigDecimal.ZERO, selectedBranch);
+        return invoices.stream().map(invoiceMapper::toResponse).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public List<Long> getInvoicedOrderIds(Long tenantId, Long companyId) {
-        return invoiceRepository.findInvoicedSalesOrderIds(tenantId, companyId);
+        Long selectedBranch = requireReadBranch();
+        return invoiceRepository.findInvoicedSalesOrderIdsByBranch(tenantId, companyId, selectedBranch);
     }
 
     @Override
@@ -627,9 +715,21 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     // -----------------------------------------------------------------------
 
     private SalesInvoice loadInvoice(Long tenantId, Long companyId, Long id) {
-        return invoiceRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+        SalesInvoice invoice = invoiceRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new SalesInvoiceNotFoundException(
                         "Sales invoice not found with ID: " + id));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && invoice.getBranchId() != null
+                && !selectedBranch.equals(invoice.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Sales invoice " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && invoice.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+        }
+
+        return invoice;
     }
 
     private SalesInvoiceLine buildLine(int lineNumber, InvoiceLineRequest request) {
