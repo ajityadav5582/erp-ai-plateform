@@ -42,6 +42,9 @@ include "business:sales:application"
 include "business:sales:infrastructure"
 include "business:sales:interfaces"
 
+include "business:fuel:domain"
+include "business:fuel:application"
+
 include "business:procurement:domain"
 include "business:procurement:application"
 include "business:procurement:infrastructure"

@@ -1,0 +1,74 @@
+plugins {
+    id 'org.springframework.boot' version '3.3.4'
+    id 'io.spring.dependency-management'
+    id 'java-library'
+}
+
+group = 'com.erp.business.fuel'
+version = '1.0.0-SNAPSHOT'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+repositories {
+    mavenCentral()
+    maven { url "https://repo.spring.io/milestone" }
+    maven { url "https://repo.spring.io/snapshot" }
+}
+
+dependencyManagement {
+    imports {
+        mavenBom "org.springframework.boot:spring-boot-dependencies:${springBootVersion}"
+    }
+}
+
+dependencies {
+    // Shared platform library (Phase 1 consolidation)
+    implementation project(':platform:shared')
+    implementation project(':platform:identity')
+
+    // Domain entities + shared TenantScopedEntity live in the sibling domain module.
+    api project(':business:fuel:domain')
+
+    // Sales port contract used to raise credit-slip and walk-in invoices from fuel
+    // meter shifts and tank-dip reconciliation.
+    implementation project(':business:sales:interfaces')
+
+    // Inventory public contracts (item lookup, warehouse lookup, stock balances,
+    // and the outbound stock-adjustment port used for dip reconciliation).
+    implementation project(':business:inventory:interfaces')
+
+    api project(':libraries:common-core')
+    api project(':libraries:common-data')
+    implementation project(':libraries:common-events')
+    implementation project(':libraries:common-security')
+    implementation project(':libraries:common-nepali-date')
+
+    implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+
+    // Required by @RequiresPermission / @RequiresRole, enforced by the shared
+    // PermissionAspect in libraries:common-security.
+    implementation 'org.springframework.boot:spring-boot-starter-aop'
+
+    implementation "org.postgresql:postgresql:${postgresqlVersion}"
+
+    implementation "org.apache.commons:commons-lang3:${commonsLangVersion}"
+    implementation "org.projectlombok:lombok:${lombokVersion}"
+    annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs << "-Xlint:-processing"
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}

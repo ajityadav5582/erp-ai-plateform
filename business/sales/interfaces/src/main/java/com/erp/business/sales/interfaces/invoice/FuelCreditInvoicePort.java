@@ -2,6 +2,7 @@ package com.erp.business.sales.interfaces.invoice;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Cross-module contract for generating AR SalesInvoices from Petrol Pump vehicle credit slips
@@ -12,6 +13,7 @@ public interface FuelCreditInvoicePort {
     record CreditSlipInvoiceCommand(
             Long customerId,
             Long branchId,
+            Long fiscalYearId,
             LocalDate invoiceDate,
             Long fuelItemId,
             BigDecimal liters,
@@ -23,5 +25,40 @@ public interface FuelCreditInvoicePort {
     ) {}
 
     Long createCreditSlipInvoice(Long tenantId, Long companyId, CreditSlipInvoiceCommand command);
+
+    record WalkInFuelLine(
+            Long fuelItemId,
+            BigDecimal liters,
+            BigDecimal unitPrice,
+            BigDecimal amount
+    ) {}
+
+    record WalkInFuelSalesCommand(
+            Long branchId,
+            Long fiscalYearId,
+            LocalDate invoiceDate,
+            String shiftNumber,
+            BigDecimal cashCollected,
+            BigDecimal digitalCollected,
+            List<WalkInFuelLine> lines,
+            String notes
+    ) {}
+
+    record WalkInFuelInvoiceSummary(
+            Long invoiceId,
+            BigDecimal taxableAmount,
+            BigDecimal exemptAmount,
+            BigDecimal nonTaxableAmount,
+            BigDecimal vatAmount,
+            BigDecimal totalAmount
+    ) {}
+
+    Long createWalkInFuelSalesInvoice(Long tenantId, Long companyId, WalkInFuelSalesCommand command);
+
+    WalkInFuelInvoiceSummary createWalkInFuelSalesInvoiceSummary(
+            Long tenantId,
+            Long companyId,
+            WalkInFuelSalesCommand command
+    );
 }
 
