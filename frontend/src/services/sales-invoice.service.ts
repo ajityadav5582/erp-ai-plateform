@@ -165,9 +165,23 @@ export interface GetInvoicesParams {
   page?: number;
   size?: number;
   sort?: string;
+  customerId?: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 const BASE_URL = "/sales/invoices";
+
+function normalizeInvoiceList(payload: unknown): SalesInvoice[] {
+  const outer = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+  const value = outer.data ?? payload;
+  if (Array.isArray(value)) return value as SalesInvoice[];
+  if (value && typeof value === "object") {
+    const content = (value as Record<string, unknown>).content;
+    if (Array.isArray(content)) return content as SalesInvoice[];
+  }
+  return [];
+}
 
 export const salesInvoiceApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -181,6 +195,7 @@ export const salesInvoiceApi = api.injectEndpoints({
 
     getOutstandingInvoices: build.query<SalesInvoice[], void>({
       query: () => ({ url: `${BASE_URL}/outstanding`, method: "GET" }),
+      transformResponse: (response: unknown) => normalizeInvoiceList(response),
       providesTags: ["SalesInvoice"],
     }),
 

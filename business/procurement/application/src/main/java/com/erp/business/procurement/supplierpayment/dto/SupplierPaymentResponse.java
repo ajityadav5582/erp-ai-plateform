@@ -40,7 +40,9 @@ public record SupplierPaymentResponse(
         Instant createdAt,
 
         /** The line allocations settled by this payment. */
-        List<PaymentAllocationResponse> allocations
+        List<PaymentAllocationResponse> allocations,
+        LocalDate chequeDate,
+        String bounceReason
 ) {
 
     /** Backward-compatible constructor without unallocatedAmount and allocations. */
@@ -94,7 +96,9 @@ public record SupplierPaymentResponse(
                 postedBy,
                 cancellationReason,
                 createdAt,
-                Collections.emptyList()
+                Collections.emptyList(),
+                null,
+                null
         );
     }
 }

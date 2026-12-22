@@ -23,6 +23,7 @@ import {
   BranchScopeBadge,
   ReportErrorBanner,
 } from "@/components/common/branch-scope-status";
+import { CustomerLink } from "@/components/sales/customer-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -40,7 +41,7 @@ import { formatMoney } from "@/lib/format";
 export default function AgedReceivablesPage() {
   const selectedCompany = useSelectedCompany();
   const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
-  const companyId = selectedCompany?.id ?? 1;
+  const companyId = selectedCompany?.id;
 
   const [asOfDate, setAsOfDate] = React.useState<string>(() => new Date().toISOString().split("T")[0] ?? "");
   const [expandedCustomers, setExpandedCustomers] = React.useState<Set<string>>(new Set());
@@ -292,7 +293,7 @@ export default function AgedReceivablesPage() {
                         <TableCell>
                           <div className="font-semibold text-foreground flex items-center gap-1.5">
                             <Users className="h-3.5 w-3.5 text-muted-foreground" />
-                            {c.customerName}
+                            <CustomerLink customerId={c.customerId} name={c.customerName} />
                           </div>
                           <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-2 mt-0.5">
                             <span>Code: {c.customerCode || "-"}</span>
@@ -342,7 +343,11 @@ export default function AgedReceivablesPage() {
                                   {c.invoices.map((inv) => (
                                     <TableRow key={inv.invoiceId} className="text-xs hover:bg-slate-50">
                                       <TableCell className="font-mono font-semibold">
-                                        {inv.invoiceNumber}
+                                        <span>{inv.invoiceNumber}</span>
+                                        {!!inv.dueDate && inv.dueDate < (data?.asOfDate ?? asOfDate)
+                                          && inv.balanceAmount > 0 && (
+                                          <Badge variant="outline" className="ml-2 border-amber-400 bg-amber-50 text-amber-800 text-[10px]">Overdue</Badge>
+                                        )}
                                       </TableCell>
                                       <TableCell>
                                         <div>{inv.invoiceDateNp || "-"} BS</div>

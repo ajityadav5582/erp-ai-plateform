@@ -394,6 +394,16 @@ public class PurchaseInvoice extends TenantScopedEntity<Long> implements BranchS
         this.status = PurchaseInvoiceStatus.fromPaidAmount(effectivePayable, this.paidAmount);
     }
 
+    /** Restores an allocation when a pending cheque is returned unpaid. */
+    public void reversePayment(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) throw new IllegalArgumentException("Reversal amount must be positive");
+        if (amount.compareTo(this.paidAmount) > 0) throw new IllegalStateException("Reversal exceeds amount paid on " + invoiceNumber);
+        BigDecimal effectivePayable = (this.netPayableAmount != null && this.netPayableAmount.signum() > 0) ? this.netPayableAmount : this.totalAmount;
+        this.paidAmount = this.paidAmount.subtract(amount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        this.balanceAmount = effectivePayable.subtract(this.paidAmount).max(BigDecimal.ZERO).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        this.status = PurchaseInvoiceStatus.fromPaidAmount(effectivePayable, this.paidAmount);
+    }
+
     /**
      * Applies a debit note reduction to this invoice's payable balance.
      *

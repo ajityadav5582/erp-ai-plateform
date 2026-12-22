@@ -2,24 +2,17 @@
 
 import * as React from "react";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Receipt, Loader2, AlertCircle } from "lucide-react";
+import { Receipt, Loader2, AlertCircle, Sparkles } from "lucide-react";
 import {
   useCreateReceiptMutation,
   type CreateReceiptRequest,
@@ -27,15 +20,15 @@ import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
 } from "@/services/customer-receipt.service";
-import {
-  useGetOutstandingInvoicesQuery,
-  type SalesInvoice,
-} from "@/services/sales-invoice.service";
+import { useGetOutstandingInvoicesQuery, type SalesInvoice } from "@/services/sales-invoice.service";
+import { useGetActiveCustomersQuery } from "@/services/customer.service";
 import { formatMoney, formatDate } from "@/lib/sales-format";
+import { formatBsLong } from "@/lib/nepali-date";
 import { getApiErrorMessage } from "@/services/error-handler";
 
 interface CreateReceiptDialogProps {
   invoice?: SalesInvoice | null;
+  defaultCustomerId?: number | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
@@ -43,93 +36,111 @@ interface CreateReceiptDialogProps {
 
 export function CreateReceiptDialog({
   invoice,
+  defaultCustomerId,
   open,
   onOpenChange,
   onSuccess,
 }: CreateReceiptDialogProps) {
   const [createReceipt, { isLoading }] = useCreateReceiptMutation();
-  const { data: outstandingInvoices, isLoading: invoicesLoading } =
+  const { data: outstandingInvoices = [], isLoading: invoicesLoading } =
     useGetOutstandingInvoicesQuery(undefined, { skip: !open });
+  const { data: customers = [], isLoading: customersLoading } =
+    useGetActiveCustomersQuery(undefined, { skip: !open || !!invoice });
 
-  const [selectedInvoiceId, setSelectedInvoiceId] = React.useState<string>("");
-  const [amount, setAmount] = React.useState<number>(0);
+  const [customerId, setCustomerId] = React.useState("");
+  const [amount, setAmount] = React.useState("");
+  const [manualAllocations, setManualAllocations] = React.useState<Record<number, string>>({});
+  const [autoAllocate, setAutoAllocate] = React.useState(false);
   const [paymentMethod, setPaymentMethod] = React.useState<PaymentMethod>("BANK_TRANSFER");
-  const [receiptDate, setReceiptDate] = React.useState<string>(
-    () => new Date().toISOString().slice(0, 10)
-  );
-  const [reference, setReference] = React.useState<string>("");
-  const [notes, setNotes] = React.useState<string>("");
+  const [receiptDate, setReceiptDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [chequeDate, setChequeDate] = React.useState("");
+  const [reference, setReference] = React.useState("");
+  const [notes, setNotes] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
 
-  const activeInvoice: SalesInvoice | undefined = React.useMemo(() => {
-    if (invoice) return invoice;
-    if (selectedInvoiceId) {
-      return outstandingInvoices?.find((i) => String(i.id) === selectedInvoiceId);
-    }
-    return undefined;
-  }, [invoice, selectedInvoiceId, outstandingInvoices]);
-
   React.useEffect(() => {
-    if (open) {
-      setError(null);
-      setReceiptDate(new Date().toISOString().slice(0, 10));
-      setReference("");
-      setNotes("");
-      setPaymentMethod("BANK_TRANSFER");
-
-      if (invoice) {
-        setSelectedInvoiceId(String(invoice.id));
-        setAmount(invoice.balanceAmount);
-      } else {
-        setSelectedInvoiceId("");
-        setAmount(0);
-      }
+    if (!open) return;
+    setError(null);
+    setReceiptDate(new Date().toISOString().slice(0, 10));
+    setChequeDate("");
+    setReference("");
+    setNotes("");
+    setPaymentMethod("BANK_TRANSFER");
+    setAutoAllocate(false);
+    if (invoice) {
+      setCustomerId(String(invoice.customerId));
+      setAmount(String(invoice.balanceAmount));
+      setManualAllocations({ [invoice.id]: String(invoice.balanceAmount) });
+    } else {
+      setCustomerId(defaultCustomerId ? String(defaultCustomerId) : "");
+      setAmount("");
+      setManualAllocations({});
     }
-  }, [open, invoice]);
+  }, [open, invoice, defaultCustomerId]);
 
-  React.useEffect(() => {
-    if (!invoice && activeInvoice) {
-      setAmount(activeInvoice.balanceAmount);
+  const selectedCustomerId = (invoice?.customerId ?? Number(customerId)) || undefined;
+  const customerInvoices = React.useMemo(() => (outstandingInvoices ?? [])
+    .filter((row) => selectedCustomerId === row.customerId
+      && (row.status === "ISSUED" || row.status === "PARTIALLY_PAID")
+      && Number(row.balanceAmount) > 0)
+    .sort((a, b) => {
+      if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+      if (a.dueDate && !b.dueDate) return -1;
+      if (!a.dueDate && b.dueDate) return 1;
+      return a.invoiceDate.localeCompare(b.invoiceDate) || a.id - b.id;
+    }), [outstandingInvoices, selectedCustomerId]);
+
+  const amountValue = Number(amount) || 0;
+  const fifoAllocations = React.useMemo(() => {
+    let remaining = amountValue;
+    const result: Record<number, number> = {};
+    for (const row of customerInvoices) {
+      if (remaining <= 0) break;
+      const allocation = Math.min(remaining, Number(row.balanceAmount));
+      if (allocation > 0) result[row.id] = allocation;
+      remaining -= allocation;
     }
-  }, [activeInvoice, invoice]);
+    return result;
+  }, [amountValue, customerInvoices]);
 
-  const currency = activeInvoice?.currency ?? "NPR";
-  const maxAmount = activeInvoice?.balanceAmount ?? 0;
-  const isDraftInvoice = activeInvoice?.status === "DRAFT";
+  const liveAmounts = React.useMemo(() => {
+    const currentAllocations = autoAllocate
+      ? Object.values(fifoAllocations)
+      : Object.values(manualAllocations).map((value) => Number(value) || 0);
+    const totalAllocated = currentAllocations.reduce((sum, value) => sum + value, 0);
+    return { totalAllocated, unallocated: Math.max(0, amountValue - totalAllocated) };
+  }, [autoAllocate, fifoAllocations, manualAllocations, amountValue, JSON.stringify(manualAllocations)]);
 
-  const canSubmit =
-    !!activeInvoice &&
-    !isDraftInvoice &&
-    amount > 0 &&
-    amount <= maxAmount + 0.0001 &&
-    !isLoading;
+  const isPostDated = paymentMethod === "CHEQUE" && !!chequeDate && chequeDate > receiptDate;
 
   const handleSubmit = async () => {
     setError(null);
-    if (!activeInvoice) {
-      return setError("Please select an invoice.");
+    if (!selectedCustomerId) return setError("Please select a customer.");
+    if (amountValue <= 0) return setError("Receipt amount must be greater than zero.");
+    if (liveAmounts.totalAllocated > amountValue + 0.00001) {
+      return setError("Total allocations cannot exceed the receipt amount.");
     }
-    if (isDraftInvoice) {
-      return setError(
-        `Invoice ${activeInvoice.invoiceNumber} is in DRAFT. You must Issue the invoice before recording payment.`
-      );
-    }
-    if (amount <= 0) {
-      return setError("Payment amount must be greater than zero.");
-    }
-    if (amount > maxAmount) {
-      return setError(
-        `Amount cannot exceed the remaining invoice balance of ${formatMoney(maxAmount, currency)}.`
-      );
-    }
+    if (paymentMethod === "CHEQUE" && !chequeDate) return setError("Cheque date is required.");
+
+    const allocations = autoAllocate ? [] : Object.entries(manualAllocations)
+      .map(([id, value]) => ({ invoiceId: Number(id), allocatedAmount: Number(value) || 0 }))
+      .filter((row) => row.allocatedAmount > 0);
+    if (!autoAllocate && allocations.some((row) => {
+      const target = customerInvoices.find((item) => item.id === row.invoiceId);
+      return !target || row.allocatedAmount > target.balanceAmount;
+    })) return setError("An allocation cannot exceed that invoice's balance.");
 
     const payload: CreateReceiptRequest = {
-      invoiceId: activeInvoice.id,
-      amount,
+      customerId: selectedCustomerId,
+      amount: amountValue,
       paymentMethod,
       receiptDate,
       reference: reference || undefined,
       notes: notes || undefined,
+      allocations,
+      autoAllocate: autoAllocate || undefined,
+      chequeDate: paymentMethod === "CHEQUE" ? chequeDate : undefined,
+      isPostDated: paymentMethod === "CHEQUE" ? isPostDated : undefined,
     };
 
     try {
@@ -141,167 +152,190 @@ export function CreateReceiptDialog({
     }
   };
 
+  const setAllocation = (id: number, value: string) => {
+    setAutoAllocate(false);
+    setManualAllocations((current) => ({ ...current, [id]: value }));
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-5xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Receipt className="h-5 w-5 text-primary" />
-            Record Customer Receipt
+            <Receipt className="h-5 w-5 text-primary" /> Record Customer Receipt
           </DialogTitle>
           <DialogDescription>
-            Record payment received against an issued tax invoice to settle customer accounts receivable.
+            Allocate a receipt across open invoices, apply FIFO, or keep it as an unallocated customer advance.
           </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 text-sm py-2">
           {!invoice && (
             <div className="grid gap-1.5">
-              <Label>Outstanding Tax Invoice</Label>
-              <Select value={selectedInvoiceId} onValueChange={setSelectedInvoiceId}>
-                <SelectTrigger>
-                  <SelectValue
-                    placeholder={
-                      invoicesLoading
-                        ? "Loading outstanding invoices…"
-                        : "Select an issued invoice to receive payment"
-                    }
-                  />
-                </SelectTrigger>
+              <Label>Customer</Label>
+              <Select value={customerId} onValueChange={(value) => {
+                setCustomerId(value);
+                setManualAllocations({});
+                setAutoAllocate(false);
+              }}>
+                <SelectTrigger><SelectValue placeholder={customersLoading ? "Loading customers…" : "Select customer"} /></SelectTrigger>
                 <SelectContent>
-                  {invoicesLoading ? (
-                    <div className="flex items-center gap-2 px-2 py-1.5 text-muted-foreground">
-                      <Loader2 className="h-3 w-3 animate-spin" /> Loading…
-                    </div>
-                  ) : (outstandingInvoices ?? []).length === 0 ? (
-                    <div className="px-2 py-1.5 text-muted-foreground">
-                      No issued invoices awaiting payment
-                    </div>
-                  ) : (
-                    (outstandingInvoices ?? []).map((inv) => (
-                      <SelectItem key={inv.id} value={String(inv.id)}>
-                        {inv.invoiceNumber} — {inv.customerName} (Bal: {formatMoney(inv.balanceAmount, inv.currency)})
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-
-          {activeInvoice && (
-            <div className="rounded-lg border bg-muted/40 p-3 space-y-1.5 text-xs">
-              <div className="flex justify-between items-center">
-                <span className="font-semibold text-foreground text-sm">
-                  {activeInvoice.invoiceNumber}
-                </span>
-                <span className="font-medium text-muted-foreground">
-                  {activeInvoice.customerName} ({activeInvoice.customerCode})
-                </span>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>Invoice Date: {formatDate(activeInvoice.invoiceDate)}</span>
-                <span>SO Ref: {activeInvoice.soNumber}</span>
-              </div>
-              <div className="pt-1.5 border-t flex justify-between items-center text-xs">
-                <span>Total Invoice: {formatMoney(activeInvoice.totalAmount, currency)}</span>
-                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                  Balance Due: {formatMoney(activeInvoice.balanceAmount, currency)}
-                </span>
-              </div>
-
-              {isDraftInvoice && (
-                <div className="flex items-center gap-1.5 p-2 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs mt-1">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>
-                    This invoice is in DRAFT. You must <strong>Issue</strong> it first before recording payments.
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5">
-              <Label>Payment Amount ({currency})</Label>
-              <Input
-                type="number"
-                min="0.01"
-                max={maxAmount}
-                step="any"
-                value={amount || ""}
-                onChange={(e) => setAmount(Number(e.target.value))}
-                placeholder="0.00"
-              />
-              {activeInvoice && maxAmount > 0 && amount !== maxAmount && (
-                <button
-                  type="button"
-                  onClick={() => setAmount(maxAmount)}
-                  className="text-xs text-primary hover:underline text-left mt-0.5"
-                >
-                  Pay full balance ({formatMoney(maxAmount, currency)})
-                </button>
-              )}
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label>Payment Method</Label>
-              <Select
-                value={paymentMethod}
-                onValueChange={(val: PaymentMethod) => setPaymentMethod(val)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PAYMENT_METHODS.map((pm) => (
-                    <SelectItem key={pm} value={pm}>
-                      {PAYMENT_METHOD_LABELS[pm]}
+                  {customers.map((customer) => (
+                    <SelectItem key={customer.id} value={String(customer.id)}>
+                      {customer.name} ({customer.code})
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-          </div>
+          )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5">
-              <Label>Receipt Date</Label>
-              <Input
-                type="date"
-                value={receiptDate}
-                onChange={(e) => setReceiptDate(e.target.value)}
-              />
+          {invoice && (
+            <div className="rounded-md border bg-muted/40 p-3 text-xs flex justify-between">
+              <span className="font-semibold">{invoice.customerName} ({invoice.customerCode})</span>
+              <span>Starting invoice: {invoice.invoiceNumber}</span>
             </div>
+          )}
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div className="grid gap-1.5">
-              <Label>Reference / Cheque # / Tx ID</Label>
-              <Input
-                placeholder="e.g. CHQ-9901, E-Sewa Ref"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-              />
+              <Label>Receipt Amount (NPR)</Label>
+              <Input type="number" min="0.01" step="0.01" value={amount}
+                onChange={(event) => setAmount(event.target.value)} placeholder="0.00" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Payment Method</Label>
+              <Select value={paymentMethod} onValueChange={(value: PaymentMethod) => setPaymentMethod(value)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_METHODS.map((method) => <SelectItem key={method} value={method}>{PAYMENT_METHOD_LABELS[method]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Receipt Date (AD)</Label>
+              <Input type="date" value={receiptDate} onChange={(event) => setReceiptDate(event.target.value)} />
+              {receiptDate && <span className="text-[11px] text-muted-foreground">{formatBsLong(receiptDate)} BS</span>}
             </div>
           </div>
 
-          <div className="grid gap-1.5">
-            <Label>Notes (Optional)</Label>
-            <Input
-              placeholder="e.g. Deposited in Nabil Bank Account"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-2">
+              <Checkbox checked={autoAllocate} onCheckedChange={(checked) => setAutoAllocate(checked === true)}
+                disabled={!selectedCustomerId || customerInvoices.length === 0} />
+              <span className="font-medium">Auto-Allocate (FIFO)</span>
+            </label>
+            <Button type="button" variant="outline" size="sm" onClick={() => {
+              setAutoAllocate(false);
+              setManualAllocations({});
+            }}>
+              Keep full amount as advance
+            </Button>
           </div>
 
-          {error && <p className="text-sm text-red-600 font-medium">{error}</p>}
+          {selectedCustomerId && (
+            <div className="rounded-md border overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-xs">
+                  <thead className="bg-muted/60">
+                    <tr>
+                      <th className="text-left p-2">Invoice #</th>
+                      <th className="text-left p-2">Date (BS / AD)</th>
+                      <th className="text-left p-2">Due Date</th>
+                      <th className="text-right p-2">Total</th>
+                      <th className="text-right p-2">Balance Due</th>
+                      <th className="text-left p-2 min-w-36">Allocate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoicesLoading ? (
+                      <tr><td colSpan={6} className="p-4 text-center text-muted-foreground"><Loader2 className="inline size-4 animate-spin mr-2" />Loading invoices…</td></tr>
+                    ) : customerInvoices.length === 0 ? (
+                      <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">No open invoices. This receipt will remain a customer advance.</td></tr>
+                    ) : customerInvoices.map((row) => {
+                      const value = autoAllocate ? (fifoAllocations[row.id] ?? 0) : (Number(manualAllocations[row.id]) || 0);
+                      return (
+                        <tr key={row.id} className="border-t">
+                          <td className="p-2 font-mono font-semibold">{row.invoiceNumber}</td>
+                          <td className="p-2">
+                            <div>{row.invoiceDateNp || "—"} BS</div>
+                            <div className="text-muted-foreground">{formatDate(row.invoiceDate)} AD</div>
+                          </td>
+                          <td className="p-2">
+                            {row.dueDate ? <><div>{formatBsLong(row.dueDate)} BS</div><div className="text-muted-foreground">{formatDate(row.dueDate)} AD</div></> : "—"}
+                          </td>
+                          <td className="p-2 text-right">{formatMoney(row.totalAmount, row.currency)}</td>
+                          <td className="p-2 text-right font-medium">{formatMoney(row.balanceAmount, row.currency)}</td>
+                          <td className="p-2">
+                            <div className="flex items-center gap-2">
+                              <Input type="number" min="0" max={row.balanceAmount} step="0.01"
+                                value={value || ""} disabled={autoAllocate}
+                                onChange={(event) => setAllocation(row.id, event.target.value)} />
+                              <Button type="button" variant="ghost" size="sm" className="h-8 px-2"
+                                disabled={autoAllocate}
+                                onClick={() => setAllocation(row.id, String(row.balanceAmount))}>Full</Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/40 p-3 text-xs">
+            <div><span className="block text-muted-foreground">Total Received</span><strong>{formatMoney(amountValue)}</strong></div>
+            <div><span className="block text-muted-foreground">Total Allocated</span><strong>{formatMoney(liveAmounts.totalAllocated)}</strong></div>
+            <div><span className="block text-muted-foreground">Unallocated Advance</span><strong className="text-emerald-700">{formatMoney(liveAmounts.unallocated)}</strong></div>
+          </div>
+
+          {paymentMethod === "CHEQUE" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label>Cheque Number</Label>
+                <Input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Cheque number" />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Cheque Date (AD)</Label>
+                <Input type="date" value={chequeDate} onChange={(event) => setChequeDate(event.target.value)} />
+                {chequeDate && <span className="text-[11px] text-muted-foreground">{formatBsLong(chequeDate)} BS</span>}
+              </div>
+              {isPostDated && <Badge className="sm:col-span-2 w-fit bg-amber-100 text-amber-800 hover:bg-amber-100">
+                Will save as Pending Clearance until cleared
+              </Badge>}
+            </div>
+          )}
+
+          {paymentMethod !== "CHEQUE" && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label>Reference / Transaction ID</Label>
+                <Input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Bank, card, or wallet reference" />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Notes (Optional)</Label>
+                <Input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Receipt notes" />
+              </div>
+            </div>
+          )}
+          {paymentMethod === "CHEQUE" && (
+            <div className="grid gap-1.5"><Label>Notes (Optional)</Label>
+              <Input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Receipt notes" />
+            </div>
+          )}
+
+          {!selectedCustomerId && !invoice && <p className="text-xs text-muted-foreground">Choose a customer to load open invoices or record an advance.</p>}
+          {error && <p className="text-sm text-red-600 font-medium"><AlertCircle className="inline size-4 mr-1" />{error}</p>}
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={!canSubmit}>
-            {isLoading ? "Posting…" : "Confirm Receipt"}
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button onClick={handleSubmit} disabled={isLoading || amountValue <= 0 || !selectedCustomerId
+            || liveAmounts.totalAllocated > amountValue + 0.00001
+            || (paymentMethod === "CHEQUE" && !chequeDate)}>
+            {isLoading ? "Posting…" : <><Sparkles className="mr-1 size-4" />Confirm Receipt</>}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -16,6 +16,14 @@ import {
   useGetOpenSalesOrdersQuery,
   type SalesOrder,
 } from "@/services/sales-order.service";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ListPageHeader } from "@/components/common/list-page-header";
 import { ListPagination } from "@/components/common/list-pagination";
 import { SalesInvoiceStatusBadge, SalesOrderStatusBadge } from "@/components/sales/sales-status-badge";
@@ -24,9 +32,12 @@ import { CreateInvoiceDialog } from "@/components/sales/create-invoice-dialog";
 import { CreateDirectSalesInvoiceDialog } from "@/components/sales/create-direct-sales-invoice-dialog";
 import { CreateReceiptDialog } from "@/components/sales/create-receipt-dialog";
 import { ApplyAdvanceDialog } from "@/components/sales/apply-advance-dialog";
+import { CustomerLink } from "@/components/sales/customer-link";
 import { TaxInvoiceViewDialog } from "@/components/sales/tax-invoice-view-dialog";
 import { CreateReturnDialog } from "@/components/sales/create-return-dialog";
 import { formatMoney, formatDate } from "@/lib/sales-format";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -53,6 +64,9 @@ export default function SalesInvoicesPage() {
   const [viewInvoiceId, setViewInvoiceId] = React.useState<number | null>(null);
   const [returnOpen, setReturnOpen] = React.useState(false);
   const [returnInvoice, setReturnInvoice] = React.useState<SalesInvoice | null>(null);
+  const [cancelOpen, setCancelOpen] = React.useState(false);
+  const [cancelInvoiceId, setCancelInvoiceId] = React.useState<number | null>(null);
+  const [cancelReason, setCancelReason] = React.useState<string>("");
 
   const { data, isLoading, isFetching } = useGetInvoicesQuery({ page, size: 20, sort: "createdAt,desc" });
   const { data: openOrders, isLoading: ordersLoading } = useGetOpenSalesOrdersQuery();
@@ -70,11 +84,14 @@ export default function SalesInvoicesPage() {
     }
   };
 
-  const handleCancelInvoice = async (id: number) => {
+  const handleCancelInvoice = async (id: number, reason: string) => {
     try {
-      await cancel({ id, data: { reason: "Cancelled by user" } }).unwrap();
+      await cancel({ id, data: { reason } }).unwrap();
       toast.success("Tax invoice cancelled");
       if (selected?.id === id) setSelected(null);
+      setCancelOpen(false);
+      setCancelInvoiceId(null);
+      setCancelReason("");
     } catch (err) {
       toast.error("Cannot cancel invoice", { description: getApiErrorMessage(err) });
     }
@@ -168,7 +185,9 @@ export default function SalesInvoicesPage() {
                   invoices.map((i) => (
                     <TableRow key={i.id}>
                       <TableCell className="font-medium">{i.invoiceNumber}</TableCell>
-                      <TableCell>{i.customerName}</TableCell>
+                      <TableCell>
+                        <CustomerLink customerId={i.customerId} name={i.customerName} />
+                      </TableCell>
                       <TableCell>{i.invoiceDateNp}</TableCell>
                       <TableCell><SalesInvoiceStatusBadge status={i.status} /></TableCell>
                       <TableCell className="text-right">{formatMoney(i.totalAmount, i.currency)}</TableCell>
@@ -205,10 +224,10 @@ export default function SalesInvoicesPage() {
                                 <Undo className="mr-2 h-4 w-4 text-amber-600" />Sales Return (क्रेडिट नोट)
                               </DropdownMenuItem>
                             )}
-                            {i.status !== "CANCELLED" && i.status !== "PAID" && (
+                            {i.status === "DRAFT" && (
                               <>
                                 <DropdownMenuSeparator />
-                                <DropdownMenuItem className="text-red-600" onClick={() => handleCancelInvoice(i.id)}>
+                                <DropdownMenuItem className="text-red-600" onClick={() => { setCancelInvoiceId(i.id); setCancelOpen(true); }}>
                                   <X className="mr-2 h-4 w-4" />Cancel
                                 </DropdownMenuItem>
                               </>
@@ -347,6 +366,44 @@ export default function SalesInvoicesPage() {
         onSuccess={() => setActiveTab("invoices")}
       />
 
+      <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancel Tax Invoice</DialogTitle>
+            <DialogDescription>
+              Enter a reason for cancelling invoice. This will zero the balance and void the
+              receivable. A void event is queued to IRD CBMS.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label>Cancellation Reason (Required)</Label>
+            <Textarea
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="e.g. Duplicate entry, wrong customer, cancelled by customer"
+              className="min-h-[100px]"
+            />
+            {cancelReason.trim() === "" && (
+              <p className="text-xs text-red-600">A reason is required to cancel.</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (!cancelReason.trim() || !cancelInvoiceId) return;
+                handleCancelInvoice(cancelInvoiceId, cancelReason.trim());
+              }}
+              disabled={!cancelReason.trim() || !cancelInvoiceId}
+            >
+              Confirm Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <SalesDetailsSheet
         open={!!selected}
         onOpenChange={(o) => !o && setSelected(null)}
@@ -364,12 +421,12 @@ export default function SalesInvoicesPage() {
         actions={
           selected ? (
             <div className="flex w-full items-center justify-between gap-2">
-              {selected.status !== "CANCELLED" && selected.status !== "PAID" && (
+              {selected.status === "DRAFT" && (
                 <Button
                   variant="outline"
                   size="sm"
                   className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                  onClick={() => handleCancelInvoice(selected.id)}
+                  onClick={() => { setCancelInvoiceId(selected.id); setCancelOpen(true); }}
                 >
                   <X className="mr-1.5 h-3.5 w-3.5" />Cancel Invoice
                 </Button>

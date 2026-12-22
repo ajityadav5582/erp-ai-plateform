@@ -17,6 +17,8 @@ import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository
 import com.erp.business.inventory.interfaces.stock.StockMovementLineRequest;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.exception.FiscalYearOperationException;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -54,6 +56,7 @@ public class StockMovementServiceImpl implements StockMovementService {
 
     private BranchScopeGuard branchScopeGuard;
     private BusinessContextAccessor businessContextAccessor;
+    private CompanyFiscalYearRepository fiscalYearRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
@@ -63,6 +66,11 @@ public class StockMovementServiceImpl implements StockMovementService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBusinessContextAccessor(BusinessContextAccessor businessContextAccessor) {
         this.businessContextAccessor = businessContextAccessor;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFiscalYearRepository(CompanyFiscalYearRepository fiscalYearRepository) {
+        this.fiscalYearRepository = fiscalYearRepository;
     }
 
     @Override
@@ -391,9 +399,20 @@ public class StockMovementServiceImpl implements StockMovementService {
         }
 
         Long effectiveBranchId = sourceBranchId != null ? sourceBranchId : warehouse.getBranchId();
-        Long effectiveFiscalYearId = fiscalYearId != null
-                ? fiscalYearId
-                : (businessContextAccessor != null ? businessContextAccessor.findFiscalYearId() : null);
+        Long effectiveFiscalYearId;
+        if (fiscalYearId != null) {
+            if (fiscalYearId <= 0) {
+                throw FiscalYearOperationException.invalidId(String.valueOf(fiscalYearId));
+            }
+            if (fiscalYearRepository != null
+                    && fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId).isEmpty()) {
+                throw FiscalYearOperationException.unauthorizedAccess(
+                        "Fiscal year " + fiscalYearId + " does not belong to company " + companyId + ".");
+            }
+            effectiveFiscalYearId = fiscalYearId;
+        } else {
+            effectiveFiscalYearId = businessContextAccessor != null ? businessContextAccessor.findFiscalYearId() : null;
+        }
 
         StockMovement movement = StockMovement.create(
                 tenantId, companyId, type, warehouseId, itemId, unitId, quantity,
@@ -499,23 +518,26 @@ public class StockMovementServiceImpl implements StockMovementService {
     }
 
     /**
-     * Resolves the set of warehouse ids visible to the selected branch (the branch's
-     * own warehouses plus company-wide warehouses with no branch).
+     * Resolves the set of warehouse ids visible strictly to the selected branch.
      */
     private List<Long> resolveWarehouseIds(Long tenantId, Long companyId) {
         Long branchId = requireReadBranch();
         return warehouseRepository
-                .findWarehouseIdsByTenantIdAndCompanyIdAndBranchIdOrBranchIdIsNull(tenantId, companyId, branchId);
+                .findWarehouseIdsByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId);
     }
 
     /**
-     * Ensures the given warehouse is visible to the selected branch.
+     * Ensures the given warehouse belongs strictly to the selected branch.
      */
     private void assertWarehouseInBranch(Long tenantId, Long companyId, Long warehouseId) {
         Long branchId = requireReadBranch();
         Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
                 .orElseThrow(() -> new UnauthorizedBranchAccessException(
                         "Warehouse " + warehouseId + " does not belong to company " + companyId));
+        if (warehouse.getBranchId() == null || !branchId.equals(warehouse.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Warehouse " + warehouseId + " does not belong to branch " + branchId);
+        }
         if (branchScopeGuard != null) {
             branchScopeGuard.assertWarehouseBranchAccess(warehouse.getBranchId(), branchId);
         }

@@ -15,6 +15,7 @@ import { useAppSelector } from "@/store/hooks";
 import { ReportErrorBanner } from "@/components/common/branch-scope-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { exportRowsToCsv } from "@/lib/export-utils";
 import {
   Table,
   TableBody,
@@ -36,7 +37,7 @@ export default function CreditNotesPage() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
   const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
-  const companyId = selectedCompany?.id ?? 1;
+  const companyId = selectedCompany?.id;
 
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
@@ -50,7 +51,7 @@ export default function CreditNotesPage() {
   }, []);
 
   const { data: rows = [], isLoading, isFetching, isError, error, refetch } = useGetCreditNotesQuery(
-    { companyId },
+    { companyId: companyId ?? 0 },
     { skip: !companyId }
   );
 
@@ -106,29 +107,24 @@ export default function CreditNotesPage() {
     ];
 
     const csvData = filteredRows.map((r) => [
-      `"${r.returnDateBs ?? ""}"`,
-      `"${r.creditNoteNumber ?? ""}"`,
-      `"${r.originalInvoiceNumber ?? ""}"`,
-      `"${(r.buyerName ?? "Walk-in Customer").replace(/"/g, '""')}"`,
-      `"${r.buyerPan ?? "—"}"`,
+      r.returnDateBs ?? "",
+      r.creditNoteNumber ?? "",
+      r.originalInvoiceNumber ?? "",
+      r.buyerName ?? "Walk-in Customer",
+      r.buyerPan ?? "—",
       Number(r.returnAmount || 0).toFixed(2),
       Number(r.taxableReturnAmount || 0).toFixed(2),
       Number(r.vatDeducted || 0).toFixed(2),
-      `"${(r.reason ?? "").replace(/"/g, '""')}"`,
-      `"${r.cbmsStatus ?? "SYNCED"}"`,
+      r.reason ?? "",
+      r.cbmsStatus ?? "SYNCED",
     ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...csvData.map((e) => e.join(","))].join("\n");
+    exportRowsToCsv({
+      headers,
+      rows: csvData,
+      filename: `Credit_Notes_Annex6_${new Date().toISOString().slice(0, 10)}`,
+    });
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Credit_Notes_Annex6_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
     toast.success("Credit Notes CSV exported successfully");
   };
 

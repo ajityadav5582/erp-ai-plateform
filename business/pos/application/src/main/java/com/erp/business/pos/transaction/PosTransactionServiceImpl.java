@@ -35,6 +35,7 @@ import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.business.pos.shared.numbering.PosDocumentNumberService;
 import com.erp.business.pos.shared.security.PosTransactionPermissions;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
+import com.erp.platform.shared.event.PosRecipeCogsPostedEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import com.erp.business.pos.transaction.dto.CheckoutLineRequest;
 import com.erp.business.pos.transaction.dto.CheckoutRequest;
@@ -297,6 +298,20 @@ public class PosTransactionServiceImpl implements PosTransactionService {
             );
         }
 
+        if (request.paymentMethod() == PosPaymentMethod.SPLIT) {
+            BigDecimal cash = request.splitCashAmount() != null ? request.splitCashAmount() : BigDecimal.ZERO;
+            BigDecimal digital = request.splitDigitalAmount() != null ? request.splitDigitalAmount() : BigDecimal.ZERO;
+            BigDecimal settled = cash.add(digital);
+            if (settled.signum() > 0 && settled.compareTo(saved.getTotalAmount()) > 0) {
+                throw new IllegalArgumentException("Split tender amounts cannot exceed the POS transaction total");
+            }
+            if (settled.signum() > 0 && settled.compareTo(saved.getTotalAmount()) < 0
+                    && request.customerId() == null) {
+                throw new IllegalArgumentException(
+                        "A registered customer is required when a split POS sale leaves a credit balance");
+            }
+        }
+
         // Allocate the number, then deduct stock, then complete — the domain
         // contract. All three share this transaction, so a failure at any step
         // rolls the whole sale back, number allocation included.
@@ -304,10 +319,12 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         saved = transactionRepository.save(saved);
         transactionRepository.flush();
 
+        BigDecimal recipeCogsCost = BigDecimal.ZERO;
         if (posStockDeductionService != null) {
             validateWarehouseBranch(saved);
             PosStockDeductionService.DeductionOutcome outcome =
                     posStockDeductionService.deductForCheckout(saved, transactionNumber, saved.getLines(), itemCache);
+            recipeCogsCost = outcome.recipeCogsCost() != null ? outcome.recipeCogsCost() : BigDecimal.ZERO;
             if (outcome.standardRequest() != null || outcome.recipeRequest() != null) {
                 TransactionCallbacks.onRollback(() -> posStockDeductionService.reverseOnRollback(outcome));
             }
@@ -359,6 +376,11 @@ public class PosTransactionServiceImpl implements PosTransactionService {
 
         // Emit Spring Domain Event for decoupled Finance/Ledger posting
         if (eventPublisher != null) {
+            if (recipeCogsCost.signum() > 0 && completed.getBranchId() != null && resolvedFiscalYearId != null) {
+                eventPublisher.publishEvent(new PosRecipeCogsPostedEvent(tenantId, companyId, completed.getBranchId(),
+                        resolvedFiscalYearId, completed.getId(), completed.getTransactionNumber(),
+                        completed.getTransactionDate(), recipeCogsCost));
+            }
             List<PosSaleCompletedEvent.PosSaleItemLine> itemLines = completed.getLines().stream()
                     .map(l -> {
                         BigDecimal taxAmount = l.getVatRate() != null && l.getVatRate().signum() > 0
@@ -376,7 +398,8 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                     .add(completed.getZeroRatedAmount() != null ? completed.getZeroRatedAmount() : BigDecimal.ZERO);
 
             eventPublisher.publishEvent(new PosSaleCompletedEvent(
-                    tenantId, companyId, completed.getBranchId(), completed.getId(), completed.getTransactionNumber(),
+                    tenantId, companyId, completed.getBranchId(), completed.getFiscalYearId(),
+                    completed.getId(), completed.getTransactionNumber(),
                     completed.getCustomerId(), completed.getCustomerName(), completed.getCustomerPanNumber(),
                     completed.getPaymentMethod() != null ? completed.getPaymentMethod().name() : "CASH",
                     completed.getSubtotalAmount(), completed.getDiscountAmount(),
@@ -384,6 +407,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                     completed.getVatAmount(), completed.getTotalAmount(),
                     completed.getAmountTendered(), completed.getChangeAmount(),
                     completed.getSplitCashAmount(), completed.getSplitDigitalAmount(),
+                    completed.getTransactionDate(),
                     completed.getCompletedAt() != null ? completed.getCompletedAt() : Instant.now(),
                     completed.getCashierId(), itemLines
             ));
@@ -441,6 +465,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     public PosTransactionResponse addLine(Long tenantId, Long companyId, Long transactionId,
                                           CheckoutLineRequest request) {
         PosTransaction transaction = loadTransaction(tenantId, companyId, transactionId);
+        assertTransactionFiscalYearWritable(transaction);
         int nextLineNumber = transaction.getLines().stream()
                 .mapToInt(PosTransactionLine::getLineNumber)
                 .max()
@@ -461,6 +486,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                     "Provide a quantity and/or a discount percentage to update the line.");
         }
         PosTransaction transaction = loadTransaction(tenantId, companyId, transactionId);
+        assertTransactionFiscalYearWritable(transaction);
         if (request.quantity() != null) {
             transaction.updateLineQuantity(lineNumber, request.quantity());
         }
@@ -474,8 +500,23 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_CHECKOUT)
     public PosTransactionResponse removeLine(Long tenantId, Long companyId, Long transactionId, int lineNumber) {
         PosTransaction transaction = loadTransaction(tenantId, companyId, transactionId);
+        assertTransactionFiscalYearWritable(transaction);
         transaction.removeLine(lineNumber);
         return transactionMapper.toResponse(transactionRepository.save(transaction));
+    }
+
+    private void assertTransactionFiscalYearWritable(PosTransaction transaction) {
+        if (context == null || transaction == null) {
+            return;
+        }
+        LocalDate txDate = transaction.getTransactionDate() != null
+                ? transaction.getTransactionDate()
+                : LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu"));
+        if (transaction.getFiscalYearId() != null && transaction.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(transaction.getFiscalYearId(), txDate);
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, txDate);
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -487,6 +528,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     public PosTransactionResponse voidTransaction(Long tenantId, Long companyId, Long id,
                                                   VoidTransactionRequest request) {
         PosTransaction transaction = loadTransaction(tenantId, companyId, id);
+        assertTransactionFiscalYearWritable(transaction);
         boolean wasCompleted = transaction.getStatus() == PosTransactionStatus.COMPLETED;
 
         // A completed sale has stock out and session totals up: reverse both
@@ -629,6 +671,41 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                     .map(transactionMapper::toResponse);
         }
         return transactionRepository.filterTransactionsWithPatternAndBranchOrNull(tenantId, companyId, status, registerId, sessionId, "%" + cleanTerm.toLowerCase() + "%", selectedBranch, pageable)
+                .map(transactionMapper::toResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_VIEW)
+    public Page<PosTransactionResponse> filterTransactions(Long tenantId, Long companyId,
+                                                           Long customerId,
+                                                           PosTransactionStatus status,
+                                                           Long registerId,
+                                                           Long sessionId,
+                                                           String term,
+                                                           Long branchId,
+                                                           boolean includeAllBranches,
+                                                           Pageable pageable) {
+        if (customerId == null && branchId == null && !includeAllBranches) {
+            return filterTransactions(tenantId, companyId, status, registerId, sessionId, term, pageable);
+        }
+        Long resolvedBranch;
+        if (branchScopeGuard != null) {
+            resolvedBranch = branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(branchId, includeAllBranches);
+        } else if (includeAllBranches) {
+            resolvedBranch = null;
+        } else {
+            resolvedBranch = branchId != null ? branchId : requireReadBranch();
+        }
+        String cleanTerm = (term != null && !term.isBlank()) ? term.trim() : null;
+        if (cleanTerm == null) {
+            return transactionRepository.filterTransactionsNoTermStrict(
+                    tenantId, companyId, customerId, status, registerId, sessionId, resolvedBranch, pageable)
+                    .map(transactionMapper::toResponse);
+        }
+        return transactionRepository.filterTransactionsWithPatternStrict(
+                tenantId, companyId, customerId, status, registerId, sessionId,
+                "%" + cleanTerm.toLowerCase() + "%", resolvedBranch, pageable)
                 .map(transactionMapper::toResponse);
     }
 
@@ -821,12 +898,12 @@ public class PosTransactionServiceImpl implements PosTransactionService {
 
     private String resolvePosFiscalYearCode(Long companyId, Long fiscalYearId) {
         if (jdbcTemplate != null) {
-            if (fiscalYearId != null) {
+            if (fiscalYearId != null && fiscalYearId > 0) {
                 try {
                     List<String> codes = jdbcTemplate.query(
-                            "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.id = ?",
+                            "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.id = ? AND cfy.company_id = ?",
                             (rs, rowNum) -> rs.getString("code"),
-                            fiscalYearId
+                            fiscalYearId, companyId
                     );
                     if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
                         return formatFiscalYearForInvoice(codes.get(0));
@@ -836,7 +913,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
             }
             try {
                 List<String> codes = jdbcTemplate.query(
-                        "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.company_id = ? AND cfy.is_active = true LIMIT 1",
+                        "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.company_id = ? AND cfy.is_active = true ORDER BY cfy.start_date_ad DESC LIMIT 1",
                         (rs, rowNum) -> rs.getString("code"),
                         companyId
                 );
@@ -846,12 +923,19 @@ public class PosTransactionServiceImpl implements PosTransactionService {
             } catch (Exception ignored) {
             }
         }
-        return "081/82";
+        return currentNepaliFiscalYearCode();
+    }
+
+    private String currentNepaliFiscalYearCode() {
+        com.erp.platform.common.nepali.date.NepaliDate bs =
+                NepaliDateConverter.fromAd(LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu")));
+        int startYear = bs.month() >= 4 ? bs.year() : bs.year() - 1;
+        return formatFiscalYearForInvoice(startYear + "/" + String.format("%02d", (startYear + 1) % 100));
     }
 
     private String formatFiscalYearForInvoice(String code) {
-        if (code == null) return "081/82";
-        String cleaned = code.trim();
+        if (code == null || code.isBlank()) return currentNepaliFiscalYearCode();
+        String cleaned = code.trim().replace("-", "/");
         if (cleaned.contains("/")) {
             String[] parts = cleaned.split("/");
             if (parts.length == 2) {
@@ -899,7 +983,8 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         String referenceNumber = transactionNumber != null ? transactionNumber : transaction.getTransactionNumber();
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, transaction.getId(), referenceNumber,
-                Instant.now(), context.getUserId(), null, stockLines, transaction.getBranchId());
+                Instant.now(), context.getUserId(), null, stockLines, transaction.getBranchId(),
+                transaction.getFiscalYearId());
     }
 
     private boolean isInventoryIssueRequired(ItemService.ItemResponse item) {

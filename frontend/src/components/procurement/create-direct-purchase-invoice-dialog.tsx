@@ -27,6 +27,7 @@ import {
 } from "@/services/item.service";
 import { useGetBranchesQuery } from "@/services/branch.service";
 import { useAppSelector } from "@/store/hooks";
+import { useSelectedCompany } from "@/config/company-context";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { formatMoney } from "@/lib/procurement-format";
 import { SupplierCombobox } from "@/components/procurement/supplier-combobox";
@@ -69,7 +70,7 @@ interface InvoiceLineState {
   taxRate: number | "";
 }
 
-const createInitialLine = (): InvoiceLineState => ({
+const createInitialLine = (isVatRegistered = true): InvoiceLineState => ({
   id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
   itemId: null,
   item: null,
@@ -77,8 +78,8 @@ const createInitialLine = (): InvoiceLineState => ({
   quantity: 1,
   unitPrice: "",
   discountPercentage: 0,
-  taxCategory: "TAXABLE",
-  taxRate: 13,
+  taxCategory: isVatRegistered ? "TAXABLE" : "NON_TAXABLE",
+  taxRate: isVatRegistered ? 13 : 0,
 });
 
 interface CreateDirectPurchaseInvoiceDialogProps {
@@ -122,6 +123,8 @@ export function CreateDirectPurchaseInvoiceDialog({
   const [lines, setLines] = useState<InvoiceLineState[]>([createInitialLine()]);
   const [isTdsApplicable, setIsTdsApplicable] = useState(false);
   const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const activeCompany = useSelectedCompany();
+  const companyVatRegistered = activeCompany?.vatRegistered === true;
   const availableBranches = useAppSelector((state) => state.branch.availableBranches);
   const [tdsRate, setTdsRate] = useState("10.0");
 
@@ -144,9 +147,9 @@ export function CreateDirectPurchaseInvoiceDialog({
       setNotes("");
       setIsTdsApplicable(false);
       setTdsRate("10.0");
-      setLines([createInitialLine()]);
+      setLines([createInitialLine(companyVatRegistered)]);
     }
-  }, [open, branches, availableBranches, activeBranchId]);
+  }, [open, branches, availableBranches, activeBranchId, companyVatRegistered]);
 
   // Handle supplier selection
   const handleSelectSupplier = (s: SupplierListResponse | null) => {
@@ -167,7 +170,7 @@ export function CreateDirectPurchaseInvoiceDialog({
 
   // Line item manipulation
   const handleAddLine = () => {
-    setLines((prev) => [...prev, createInitialLine()]);
+    setLines((prev) => [...prev, createInitialLine(companyVatRegistered)]);
   };
 
   const handleRemoveLine = (id: string) => {
@@ -185,7 +188,9 @@ export function CreateDirectPurchaseInvoiceDialog({
 
         const isPanOnly = selectedSupplier?.vatRegistrationStatus === "PAN_ONLY";
         const rawTaxability = item.taxabilityType?.toUpperCase();
-        const taxCategory: TaxCategory = isPanOnly
+        const taxCategory: TaxCategory = !companyVatRegistered
+          ? "NON_TAXABLE"
+          : isPanOnly
           ? "EXEMPT"
           : rawTaxability === "EXEMPT"
           ? "EXEMPT"
@@ -220,6 +225,10 @@ export function CreateDirectPurchaseInvoiceDialog({
 
         // When changing taxCategory to EXEMPT/ZERO_RATED, reset tax rate to 0
         if (field === "taxCategory") {
+          if (!companyVatRegistered && value === "TAXABLE") {
+            toast.warning("This company is not VAT-registered. Supplier VAT will be included in the expense amount, not claimed as Input VAT.");
+            return { ...l, taxCategory: "NON_TAXABLE", taxRate: 0 };
+          }
           if (selectedSupplier?.vatRegistrationStatus === "PAN_ONLY" && value === "TAXABLE") {
             toast.warning("Supplier is PAN-only. Under Nepal VAT Act, VAT cannot be charged on this invoice.");
             return l;
@@ -387,6 +396,12 @@ export function CreateDirectPurchaseInvoiceDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6 pt-2">
+          {!companyVatRegistered && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <Info className="mt-0.5 size-4 shrink-0" />
+              <span>This company is not VAT-registered. Lines default to Non-VAT (0%). If supplier prices include VAT, enter the gross amount; it will be capitalized into the expense and no Input VAT claim will be posted.</span>
+            </div>
+          )}
           {/* Section 1: Supplier & Invoice Header Details */}
           <div className="rounded-xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-4">
             <div className="flex items-center gap-2 border-b border-border/60 pb-2.5">

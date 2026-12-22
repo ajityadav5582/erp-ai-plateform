@@ -26,10 +26,33 @@ public class SalesBookService {
     }
 
     public List<SalesBookRow> fetch(Long companyId) {
-        Long branchId = branchScopeGuard != null
-                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
-                : BranchReadScope.resolveReadBranchId();
-        return repository.findSalesBook(companyId, branchId).stream().map(r -> new SalesBookRow(
+        return fetch(null, companyId, null, null, false);
+    }
+
+    public List<SalesBookRow> fetch(Long companyId, Long requestedBranchId, boolean includeAllBranches) {
+        return fetch(null, companyId, null, requestedBranchId, includeAllBranches);
+    }
+
+    public List<SalesBookRow> fetch(
+            Long tenantId,
+            Long companyId,
+            Long fiscalYearId,
+            Long requestedBranchId,
+            boolean includeAllBranches
+    ) {
+        Long branchId;
+        if (branchScopeGuard != null) {
+            branchId = branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(requestedBranchId, includeAllBranches);
+        } else if (includeAllBranches) {
+            if (!(BranchReadScope.resolveReadPolicy() instanceof BranchReadScope.BranchReadPolicy.CompanyWide)) {
+                throw new com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException(
+                        "Company-wide consolidated view requires Head Office / company-wide admin privileges");
+            }
+            branchId = null;
+        } else {
+            branchId = requestedBranchId != null ? requestedBranchId : BranchReadScope.resolveReadBranchId();
+        }
+        return repository.findSalesBook(tenantId, companyId, fiscalYearId, branchId).stream().map(r -> new SalesBookRow(
                 String.valueOf(r[1]),
                 String.valueOf(r[1]),
                 (String) r[0],

@@ -11,7 +11,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Printer, Truck, FileText } from "lucide-react";
 import type { SalesDelivery } from "@/services/sales-delivery.service";
+import { useGetCompanyQuery } from "@/services/company.service";
 import { formatDate, formatQty } from "@/lib/sales-format";
+import { useSelectedCompany } from "@/config/company-context";
 
 interface DeliveryChallanViewDialogProps {
   delivery: SalesDelivery | null;
@@ -26,6 +28,19 @@ export function DeliveryChallanViewDialog({
 }: DeliveryChallanViewDialogProps) {
   const [printCount, setPrintCount] = React.useState(0);
 
+  const selectedCompany = useSelectedCompany();
+  const { data: company } = useGetCompanyQuery(selectedCompany?.id ?? 0, {
+    skip: !selectedCompany?.id,
+  });
+
+  const companyName =
+    company?.companyName ?? company?.legalName ?? selectedCompany?.name ?? "";
+  const contactParts = [
+    company?.address ?? company?.city ?? "",
+    company?.phone ? `Tel: ${company.phone}` : null,
+    company?.panNumber ? `PAN: ${company.panNumber}` : null,
+  ].filter(Boolean);
+
   const handlePrint = () => {
     setPrintCount((prev) => prev + 1);
     setTimeout(() => {
@@ -35,11 +50,16 @@ export function DeliveryChallanViewDialog({
 
   if (!open || !delivery) return null;
 
-  const totalQuantity = (delivery.lines ?? []).reduce((sum, l) => sum + (l.quantity || 0), 0);
+  const lines = delivery.lines ?? [];
+  const totalQuantity = lines.reduce((sum, l) => sum + (l.quantity || 0), 0);
+  const unitsUsed = new Set(lines.map((l) => l.uomCode));
+  const isSingleUnit = unitsUsed.size <= 1;
+  const lineCount = lines.length;
+  const primaryUnit = lines[0]?.uomCode;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto p-4 sm:p-6 print:p-0 print:border-none print:shadow-none print:max-w-none print:m-0">
+      <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto p-4 sm:p-6 print:p-0 print:border-none print:shadow-none print:max-w-none print:m-0">
         <DialogHeader className="print:hidden">
           <div className="flex items-center justify-between">
             <div>
@@ -79,11 +99,11 @@ export function DeliveryChallanViewDialog({
           {/* Seller / Company Details */}
           <div className="text-center space-y-0.5 pt-1">
             <h1 className="text-lg sm:text-xl font-bold uppercase tracking-tight">
-              ERP ENTERPRISE NEPAL PVT. LTD.
+              {companyName}
             </h1>
-            <p className="text-xs text-muted-foreground">
-              Kathmandu, Bagmati, Nepal • Tel: +977-1-4400000 • PAN: 601234567
-            </p>
+            {contactParts.length > 0 && (
+              <p className="text-xs text-muted-foreground">{contactParts.join(" • ")}</p>
+            )}
             <div className="pt-1">
               <span className="inline-block border-2 border-primary/60 px-4 py-0.5 rounded font-bold uppercase text-xs tracking-wider bg-primary/5">
                 DELIVERY CHALLAN / ढुवानी चलानी
@@ -108,7 +128,15 @@ export function DeliveryChallanViewDialog({
               </div>
               <div className="flex">
                 <span className="w-28 text-muted-foreground">Dispatch Warehouse:</span>
-                <span className="font-medium text-foreground">{delivery.warehouseName || `Warehouse #${delivery.warehouseId}`}</span>
+                <span className="font-medium text-foreground">
+                  {delivery.warehouseName
+                    ? delivery.warehouseCode
+                      ? `${delivery.warehouseName} (${delivery.warehouseCode})`
+                      : delivery.warehouseName
+                    : delivery.warehouseCode
+                      ? `Warehouse (${delivery.warehouseCode})`
+                      : `Warehouse #${delivery.warehouseId}`}
+                </span>
               </div>
             </div>
 
@@ -183,7 +211,9 @@ export function DeliveryChallanViewDialog({
                     Total Dispatched Items / कुल परिमाण:
                   </td>
                   <td className="p-2 text-right border-r font-bold text-primary">
-                    {formatQty(totalQuantity)}
+                    {isSingleUnit && primaryUnit
+                      ? `${formatQty(totalQuantity)} ${primaryUnit.toUpperCase()}`
+                      : `${lineCount} items`}
                   </td>
                   <td className="p-2"></td>
                 </tr>

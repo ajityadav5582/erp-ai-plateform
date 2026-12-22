@@ -18,6 +18,8 @@ import com.erp.business.procurement.purchaseorder.dto.CreateDirectPurchaseOrderR
 import com.erp.business.procurement.purchaseorder.dto.PurchaseOrderResponse;
 import com.erp.business.procurement.purchaseorder.infrastructure.persistence.PurchaseOrderRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.PurchaseOrderPermissions;
 import com.erp.platform.business.context.BusinessContextAccessor;
@@ -90,6 +92,13 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private BranchRepository branchRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchRepository(BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
+    }
+
     @Override
     @Transactional
     @RequiresPermission(PurchaseOrderPermissions.CREATE)
@@ -130,7 +139,7 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
         LocalDate orderDate = LocalDate.now();
         Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, orderDate);
         PurchaseOrder order = PurchaseOrder.fromRequisition(
-                allocateNumber(tenantId, companyId, orderDate),
+                allocateNumber(tenantId, companyId, requisition.getBranchId(), orderDate),
                 orderDate,
                 request.supplierId(),
                 request.supplierCode(),
@@ -237,7 +246,7 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
         // 3. Resolve order date, writable fiscal year, and allocate document number
         LocalDate orderDate = request.orderDate() != null ? request.orderDate() : LocalDate.now();
         Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, orderDate);
-        String poNumber = allocateNumber(tenantId, companyId, orderDate);
+        String poNumber = allocateNumber(tenantId, companyId, branchId, orderDate);
 
         // 4. Instantiate Direct Draft PO
         PurchaseOrder order = PurchaseOrder.directDraft(
@@ -449,17 +458,31 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
      * requisition numbering is: two buyers converting at the same moment must not
      * read the same counter value.
      */
-    private String allocateNumber(Long tenantId, Long companyId, LocalDate orderDate) {
+    private String allocateNumber(Long tenantId, Long companyId, Long branchId, LocalDate orderDate) {
         String periodKey = fiscalPeriodKey(orderDate);
-        DocumentSequence sequence = sequenceRepository
-                .findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey)
+        long effectiveBranch = (branchId != null && branchId > 0) ? branchId : 0L;
+        DocumentSequence sequence = (effectiveBranch > 0
+                ? sequenceRepository.findForUpdate(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey)
+                : sequenceRepository.findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey))
                 .orElseGet(() -> sequenceRepository.save(
-                        DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
+                        DocumentSequence.startAt(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
         long allocated = sequence.allocate();
         String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
-        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
+        String branchCode = resolveBranchCodeForSequence(tenantId, companyId, branchId);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-%s-%s", PREFIX.replace("-", ""), allocated, branchCode, fyCode);
+    }
+
+    private String resolveBranchCodeForSequence(Long tenantId, Long companyId, Long branchId) {
+        if (branchId != null && branchRepository != null) {
+            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+                    .map(Branch::getBranchCode)
+                    .filter(c -> c != null && !c.isBlank())
+                    .map(c -> c.trim().toUpperCase())
+                    .orElse("HO");
+        }
+        return "HO";
     }
 
     /**

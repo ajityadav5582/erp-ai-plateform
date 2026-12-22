@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { ApplyAdvanceCreditDialog } from "@/components/procurement/apply-advance-credit-dialog";
+import { useGetOutstandingInvoicesQuery, type PurchaseInvoice } from "@/services/purchase-invoice.service";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -25,6 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface SupplierStatementDialogProps {
   supplierId: number | null;
@@ -41,6 +44,8 @@ export function SupplierStatementDialog({
 }: SupplierStatementDialogProps) {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [advancePickerOpen, setAdvancePickerOpen] = useState(false);
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
 
   const { data: statement, isLoading, isFetching } = useGetSupplierStatementQuery(
     {
@@ -50,6 +55,11 @@ export function SupplierStatementDialog({
     },
     { skip: !open || !supplierId }
   );
+
+  const { data: openInvoicesPage } = useGetOutstandingInvoicesQuery({ supplierId: supplierId ?? undefined, size: 100 }, { skip: !open || !supplierId });
+  const openInvoices = useMemo(() => openInvoicesPage?.content ?? [], [openInvoicesPage]);
+  const selectedInvoice: PurchaseInvoice | null = openInvoices.find((invoice) => String(invoice.id) === selectedInvoiceId) ?? null;
+  const [applyAdvanceOpen, setApplyAdvanceOpen] = useState(false);
 
   const currency = statement?.currency ?? "NPR";
 
@@ -148,6 +158,17 @@ export function SupplierStatementDialog({
               </Button>
             )}
           </div>
+
+          {openInvoices.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-lg border border-amber-300/70 bg-amber-50/50 p-3 sm:flex-row sm:items-center dark:border-amber-800 dark:bg-amber-950/20">
+              <span className="text-xs font-medium">Apply existing supplier advance against an open bill:</span>
+              <Select value={selectedInvoiceId} onValueChange={setSelectedInvoiceId}>
+                <SelectTrigger className="h-8 text-xs sm:w-64"><SelectValue placeholder="Select open invoice" /></SelectTrigger>
+                <SelectContent>{openInvoices.map((invoice) => <SelectItem key={invoice.id} value={String(invoice.id)}>{invoice.invoiceNumber} · Due {formatMoney(invoice.balanceAmount, invoice.currency)}</SelectItem>)}</SelectContent>
+              </Select>
+              <Button type="button" size="sm" variant="outline" disabled={!selectedInvoice} onClick={() => setApplyAdvanceOpen(true)}>Apply Advance Credit</Button>
+            </div>
+          )}
 
           {/* Statement Financial Metrics */}
           {statement && (
@@ -254,6 +275,8 @@ export function SupplierStatementDialog({
           )}
         </div>
       </DialogContent>
+      <ApplyAdvanceCreditDialog open={applyAdvanceOpen} onOpenChange={setApplyAdvanceOpen} invoice={selectedInvoice}
+        onApplied={() => { setApplyAdvanceOpen(false); }} />
     </Dialog>
   );
 }

@@ -26,9 +26,22 @@ public class CreditNoteService {
     }
 
     public List<CreditNoteRow> fetch(Long companyId) {
-        Long branchId = branchScopeGuard != null
-                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
-                : BranchReadScope.resolveReadBranchId();
+        return fetch(companyId, null, false);
+    }
+
+    public List<CreditNoteRow> fetch(Long companyId, Long requestedBranchId, boolean includeAllBranches) {
+        Long branchId;
+        if (branchScopeGuard != null) {
+            branchId = branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(requestedBranchId, includeAllBranches);
+        } else if (includeAllBranches) {
+            if (!(BranchReadScope.resolveReadPolicy() instanceof BranchReadScope.BranchReadPolicy.CompanyWide)) {
+                throw new com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException(
+                        "Company-wide consolidated view requires Head Office / company-wide admin privileges");
+            }
+            branchId = null;
+        } else {
+            branchId = requestedBranchId != null ? requestedBranchId : BranchReadScope.resolveReadBranchId();
+        }
         return repository.findCreditNotes(companyId, branchId).stream().map(r -> new CreditNoteRow(
                 String.valueOf(r[1]),
                 (String) r[0],

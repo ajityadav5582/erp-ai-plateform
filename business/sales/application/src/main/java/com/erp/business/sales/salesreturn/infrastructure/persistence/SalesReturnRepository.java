@@ -63,6 +63,9 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long> 
 
     List<SalesReturn> findByTenantIdAndCompanyIdAndCustomerId(Long tenantId, Long companyId, Long customerId);
 
+    List<SalesReturn> findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(
+            Long tenantId, Long companyId, Long customerId, Long branchId);
+
     @org.springframework.data.jpa.repository.Query(
             "SELECT r FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
             + "AND r.customerId = :customerId AND (r.branchId IS NULL OR r.branchId = :branchId)")
@@ -98,21 +101,23 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long> 
      */
     @Query("SELECT COALESCE(SUM(r.subtotalAmount), 0), COALESCE(SUM(r.vatAmount), 0), COUNT(r) "
             + "FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
-            + "AND r.status = :status AND r.returnDate BETWEEN :from AND :to")
+            + "AND r.status = :status AND (:fiscalYearId IS NULL OR r.fiscalYearId = :fiscalYearId) AND r.returnDate BETWEEN :from AND :to")
     Object[] sumRegister(@Param("tenantId") Long tenantId,
                          @Param("companyId") Long companyId,
                          @Param("status") ReturnStatus status,
+                         @Param("fiscalYearId") Long fiscalYearId,
                          @Param("from") java.time.LocalDate from,
                          @Param("to") java.time.LocalDate to);
 
     @org.springframework.data.jpa.repository.Query(
             "SELECT COALESCE(SUM(r.subtotalAmount), 0), COALESCE(SUM(r.vatAmount), 0), COUNT(r) "
             + "FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
-            + "AND r.status = :status AND r.returnDate BETWEEN :from AND :to "
-            + "AND (r.branchId IS NULL OR r.branchId = :branchId)")
+            + "AND r.status = :status AND (:fiscalYearId IS NULL OR r.fiscalYearId = :fiscalYearId) AND r.returnDate BETWEEN :from AND :to "
+            + "AND r.branchId = :branchId")
     Object[] sumRegisterByBranchOrNull(@Param("tenantId") Long tenantId,
                                      @Param("companyId") Long companyId,
                                      @Param("status") ReturnStatus status,
+                                     @Param("fiscalYearId") Long fiscalYearId,
                                      @Param("from") java.time.LocalDate from,
                                      @Param("to") java.time.LocalDate to,
                                      @Param("branchId") Long branchId);

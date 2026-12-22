@@ -155,6 +155,7 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_EDIT)
     public SalesOrderResponse updateOrder(Long tenantId, Long companyId, Long id, UpdateSalesOrderRequest request) {
         SalesOrder order = loadOrder(tenantId, companyId, id);
+        assertOrderFiscalYearWritable(order, request.orderDate() != null ? request.orderDate() : order.getOrderDate());
 
         if (order.getStatus() != SalesOrderStatus.DRAFT) {
             throw new IllegalStateException("Sales Order " + order.getSoNumber()
@@ -304,10 +305,23 @@ public class SalesOrderServiceImpl implements SalesOrderService {
         return orders.stream().map(orderMapper::toResponse).toList();
     }
 
+    private void assertOrderFiscalYearWritable(SalesOrder order, java.time.LocalDate effectiveDate) {
+        if (context == null || order == null) {
+            return;
+        }
+        java.time.LocalDate txDate = effectiveDate != null ? effectiveDate : order.getOrderDate();
+        if (order.getFiscalYearId() != null && order.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(order.getFiscalYearId(), txDate);
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, txDate);
+        }
+    }
+
     @Override
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_CONFIRM)
     public SalesOrderResponse confirmOrder(Long tenantId, Long companyId, Long id) {
         SalesOrder order = loadOrder(tenantId, companyId, id);
+        assertOrderFiscalYearWritable(order, order.getOrderDate());
 
         if (order.getStatus() != SalesOrderStatus.DRAFT) {
             throw new IllegalStateException("Sales Order " + order.getSoNumber()
@@ -364,6 +378,7 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     public SalesOrderResponse cancelOrder(Long tenantId, Long companyId, Long id,
                                           SalesOrderDecisionRequest request) {
         SalesOrder order = loadOrder(tenantId, companyId, id);
+        assertOrderFiscalYearWritable(order, order.getOrderDate());
 
         if (order.getStatus() == SalesOrderStatus.CANCELLED) {
             throw new IllegalStateException("Sales Order " + order.getSoNumber() + " is already cancelled.");
@@ -397,6 +412,7 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     @RequiresPermission(SalesOrderPermissions.SALES_ORDER_CLOSE)
     public SalesOrderResponse closeOrder(Long tenantId, Long companyId, Long id) {
         SalesOrder order = loadOrder(tenantId, companyId, id);
+        assertOrderFiscalYearWritable(order, order.getOrderDate());
         order.close(currentUser());
         return orderMapper.toResponse(orderRepository.save(order));
     }
@@ -436,7 +452,7 @@ public class SalesOrderServiceImpl implements SalesOrderService {
                 .toList();
         return new StockReceiptRequest(
                 "SALES_ORDER", order.getId(), order.getSoNumber(),
-                null, context.getUserId(), notes, lines, order.getBranchId());
+                null, context.getUserId(), notes, lines, order.getBranchId(), order.getFiscalYearId());
     }
 
     /**

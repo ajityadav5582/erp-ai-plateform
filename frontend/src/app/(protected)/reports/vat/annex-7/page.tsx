@@ -70,7 +70,7 @@ export default function PurchaseReturnAnnex7Page() {
   const [selectedMonth, setSelectedMonth] = React.useState<number>(0);
   const [exportingType, setExportingType] = React.useState<"excel" | "pdf" | null>(null);
 
-  const fiscalYearId = fiscalScope === "active" ? (activeFiscalYearId ?? 0) : 0;
+  const fiscalYearId = fiscalScope === "active" ? (activeFiscalYearId ?? undefined) : undefined;
 
   const queryParams = React.useMemo(() => {
     return {

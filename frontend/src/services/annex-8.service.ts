@@ -36,6 +36,7 @@ export interface GetAnnex8Params {
   fiscalYearId?: number;
   nepaliMonth?: number;
   branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 const BASE_URL = "/reports/vat/annex-8";

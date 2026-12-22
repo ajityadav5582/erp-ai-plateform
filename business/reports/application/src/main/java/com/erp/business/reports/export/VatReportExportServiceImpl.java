@@ -12,6 +12,7 @@ import com.lowagie.text.FontFactory;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
+import com.lowagie.text.pdf.BaseFont;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -26,11 +27,15 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
 
 @Slf4j
@@ -38,6 +43,27 @@ import java.time.format.DateTimeFormatter;
 public class VatReportExportServiceImpl implements VatReportExportService {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+
+    // Devanagari-capable font for Nepali text in PDFs; falls back to Helvetica if TTF missing.
+    private com.lowagie.text.Font devanagariFont(float size, int style, Color color) {
+        try {
+            ClassPathResource resource = new ClassPathResource("fonts/NotoSansDevanagari-Regular.ttf");
+            if (resource.exists()) {
+                BaseFont baseFont = BaseFont.createFont(
+                        resource.getFile().getAbsolutePath(),
+                        BaseFont.IDENTITY_H,
+                        BaseFont.EMBEDDED);
+                return new com.lowagie.text.Font(baseFont, size, style, color);
+            }
+        } catch (Exception e) {
+            log.debug("Devanagari TTF font not available, falling back to Helvetica: {}", e.getMessage());
+        }
+        return FontFactory.getFont(FontFactory.HELVETICA, size, style, color);
+    }
+
+    private com.lowagie.text.Font devanagariBold(float size, Color color) {
+        return devanagariFont(size, com.lowagie.text.Font.BOLD, color);
+    }
 
     // =========================================================================
     // ANNEX 5: SALES BOOK
@@ -738,12 +764,12 @@ public class VatReportExportServiceImpl implements VatReportExportService {
     }
 
     private void addPdfHeader(Document doc, String title, String compName, String pan, String fy, String month) throws DocumentException {
-        com.lowagie.text.Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14, Color.BLACK);
+        com.lowagie.text.Font titleFont = devanagariBold(14, Color.BLACK);
         Paragraph pTitle = new Paragraph(title, titleFont);
         pTitle.setAlignment(Element.ALIGN_CENTER);
         doc.add(pTitle);
 
-        com.lowagie.text.Font subFont = FontFactory.getFont(FontFactory.HELVETICA, 10, Color.DARK_GRAY);
+        com.lowagie.text.Font subFont = devanagariFont(10, com.lowagie.text.Font.NORMAL, Color.DARK_GRAY);
         String sub = "Company: " + (compName != null ? compName : "N/A") + "  |  PAN: " + (pan != null ? pan : "N/A")
                 + "  |  FY: " + (fy != null ? fy : "N/A") + "  |  Period: " + (month != null ? month : "N/A");
         Paragraph pSub = new Paragraph(sub, subFont);
@@ -753,7 +779,7 @@ public class VatReportExportServiceImpl implements VatReportExportService {
     }
 
     private PdfPCell createPdfHeaderCell(String text) {
-        com.lowagie.text.Font font = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, Color.WHITE);
+        com.lowagie.text.Font font = devanagariBold(8, Color.WHITE);
         PdfPCell cell = new PdfPCell(new Phrase(text, font));
         cell.setBackgroundColor(new Color(41, 128, 185));
         cell.setHorizontalAlignment(Element.ALIGN_CENTER);
@@ -763,7 +789,7 @@ public class VatReportExportServiceImpl implements VatReportExportService {
     }
 
     private PdfPCell createPdfCell(String text, int align) {
-        com.lowagie.text.Font font = FontFactory.getFont(FontFactory.HELVETICA, 7.5f, Color.BLACK);
+        com.lowagie.text.Font font = devanagariFont(7.5f, com.lowagie.text.Font.NORMAL, Color.BLACK);
         PdfPCell cell = new PdfPCell(new Phrase(text != null ? text : "", font));
         cell.setHorizontalAlignment(align);
         cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
@@ -772,7 +798,7 @@ public class VatReportExportServiceImpl implements VatReportExportService {
     }
 
     private PdfPCell createPdfBoldCell(String text, int align) {
-        com.lowagie.text.Font font = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, Color.BLACK);
+        com.lowagie.text.Font font = devanagariBold(8, Color.BLACK);
         PdfPCell cell = new PdfPCell(new Phrase(text != null ? text : "", font));
         cell.setHorizontalAlignment(align);
         cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
@@ -781,7 +807,7 @@ public class VatReportExportServiceImpl implements VatReportExportService {
     }
 
     private void addPdfSectionHeader(PdfPTable table, String section) {
-        com.lowagie.text.Font font = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Color.DARK_GRAY);
+        com.lowagie.text.Font font = devanagariBold(9, Color.DARK_GRAY);
         PdfPCell cell = new PdfPCell(new Phrase(section, font));
         cell.setColspan(2);
         cell.setBackgroundColor(new Color(240, 240, 240));
@@ -791,8 +817,8 @@ public class VatReportExportServiceImpl implements VatReportExportService {
 
     private void addPdfRow(PdfPTable table, String label, String amount, boolean bold) {
         com.lowagie.text.Font font = bold
-                ? FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8.5f, Color.BLACK)
-                : FontFactory.getFont(FontFactory.HELVETICA, 8, Color.BLACK);
+                ? devanagariBold(8.5f, Color.BLACK)
+                : devanagariFont(8, com.lowagie.text.Font.NORMAL, Color.BLACK);
         PdfPCell c1 = new PdfPCell(new Phrase(label, font));
         c1.setPadding(4);
         PdfPCell c2 = new PdfPCell(new Phrase(amount, font));
@@ -805,5 +831,55 @@ public class VatReportExportServiceImpl implements VatReportExportService {
     private String formatMoney(BigDecimal val) {
         if (val == null) return "0.00";
         return String.format("%,.2f", val.doubleValue());
+    }
+
+    // =========================================================================
+    // CSV EXPORT HELPER (shared across all annex reports)
+    // =========================================================================
+
+    /**
+     * Builds a UTF-8 CSV byte array with BOM so Excel renders Nepali/Devanagari text correctly.
+     *
+     * @param headers column headers
+     * @param rows    each row as an array of cell values
+     * @return CSV bytes prefixed with UTF-8 BOM (\uFEFF)
+     */
+    public byte[] exportToCsv(String[] headers, String[][] rows) {
+        StringBuilder sb = new StringBuilder();
+        sb.append('\uFEFF'); // UTF-8 BOM for Excel compatibility
+
+        // Header row
+        for (int i = 0; i < headers.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(escapeCsv(headers[i]));
+        }
+        sb.append('\n');
+
+        // Data rows
+        if (rows != null) {
+            for (String[] row : rows) {
+                for (int i = 0; i < row.length; i++) {
+                    if (i > 0) sb.append(',');
+                    sb.append(escapeCsv(row[i] != null ? row[i] : ""));
+                }
+                sb.append('\n');
+            }
+        }
+
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String escapeCsv(String value) {
+        boolean needsQuotes = value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r");
+        if (!needsQuotes) return value;
+        StringBuilder sb = new StringBuilder();
+        sb.append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '"') sb.append("\"\"");
+            else sb.append(c);
+        }
+        sb.append('"');
+        return sb.toString();
     }
 }

@@ -11,6 +11,9 @@ import {
   Calendar,
   Layers,
 } from "lucide-react";
+import { useSelectedCompany, useSelectedFiscalYear } from "@/config/company-context";
+import { useGetCompanyFiscalYearsQuery } from "@/services/company.service";
+import { bsToAd, safeAdToBs } from "@/lib/nepali-date";
 import { useGetStockCardQuery } from "@/services/stock.service";
 import { useGetItemsQuery } from "@/services/item.service";
 import { ReportPageHeader } from "@/components/reports/report-page-header";
@@ -70,6 +73,19 @@ function StockLedgerContent() {
   const [to, setTo] = React.useState<string>(defaultTo);
   const [typeFilter, setTypeFilter] = React.useState<string>("");
   const [viewMode, setViewMode] = React.useState<ReportViewMode>("table");
+  const selectedCompany = useSelectedCompany();
+  const selectedFiscalYear = useSelectedFiscalYear();
+  const { data: fiscalYears = [] } = useGetCompanyFiscalYearsQuery(selectedCompany?.id ?? 0, {
+    skip: !selectedCompany?.id,
+  });
+  const activeFiscalYear = React.useMemo(
+    () =>
+      fiscalYears.find((fy) => fy.id === selectedFiscalYear?.id) ??
+      fiscalYears.find((fy) => fy.active) ??
+      fiscalYears[0] ??
+      null,
+    [fiscalYears, selectedFiscalYear?.id]
+  );
 
   // Fetch items list for selector
   const { data: itemsPage, isLoading: isItemsLoading } = useGetItemsQuery({
@@ -81,7 +97,7 @@ function StockLedgerContent() {
   // Date Presets
   const setPreset = (preset: "this-month" | "last-30" | "this-year" | "fy" | "all-time") => {
     const now = new Date();
-    const toStr = formatYMD(now);
+    let toStr = formatYMD(now);
     let fromStr = toStr;
 
     if (preset === "this-month") {
@@ -93,9 +109,18 @@ function StockLedgerContent() {
     } else if (preset === "this-year") {
       fromStr = formatYMD(new Date(now.getFullYear(), 0, 1));
     } else if (preset === "fy") {
-      const currentYear = now.getFullYear();
-      const fyStart = now.getMonth() >= 6 ? new Date(currentYear, 6, 16) : new Date(currentYear - 1, 6, 16);
-      fromStr = formatYMD(fyStart);
+      if (activeFiscalYear?.startDateAd) {
+        fromStr = activeFiscalYear.startDateAd;
+        if (activeFiscalYear.endDateAd && toStr > activeFiscalYear.endDateAd) {
+          toStr = activeFiscalYear.endDateAd;
+        }
+      } else {
+        const bsToday = safeAdToBs(toStr);
+        if (bsToday) {
+          const fyStartYear = bsToday.month >= 4 ? bsToday.year : bsToday.year - 1;
+          fromStr = bsToAd(fyStartYear, 4, 1);
+        }
+      }
     } else if (preset === "all-time") {
       fromStr = "2020-01-01";
     }

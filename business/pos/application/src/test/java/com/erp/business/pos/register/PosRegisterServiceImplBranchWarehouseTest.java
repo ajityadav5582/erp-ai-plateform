@@ -3,12 +3,15 @@ package com.erp.business.pos.register;
 import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.business.pos.domain.PosRegister;
 import com.erp.business.pos.domain.PosRegisterStatus;
+import com.erp.business.pos.domain.PosSession;
+import com.erp.business.pos.domain.PosSessionStatus;
 import com.erp.business.pos.register.dto.CreatePosRegisterRequest;
 import com.erp.business.pos.register.dto.PosRegisterResponse;
 import com.erp.business.pos.register.dto.UpdatePosRegisterRequest;
 import com.erp.business.pos.register.exception.PosRegisterOperationException;
 import com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepository;
 import com.erp.business.pos.register.mapper.PosRegisterMapper;
+import com.erp.business.pos.session.infrastructure.persistence.PosSessionRepository;
 import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.identity.application.BranchAccessEvaluator;
 import com.erp.platform.identity.application.BranchScopeGuard;
@@ -25,6 +28,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -40,6 +44,7 @@ import static org.mockito.Mockito.when;
 class PosRegisterServiceImplBranchWarehouseTest {
 
     @Mock private PosRegisterRepository registerRepository;
+    @Mock private PosSessionRepository sessionRepository;
     @Mock private WarehouseService warehouseService;
     @Mock private BranchAccessEvaluator branchAccessEvaluator;
 
@@ -50,6 +55,7 @@ class PosRegisterServiceImplBranchWarehouseTest {
         service = new PosRegisterServiceImpl(registerRepository, new PosRegisterMapper());
         service.setBranchScopeGuard(new BranchScopeGuard(new CurrentBranchProvider(), branchAccessEvaluator));
         service.setWarehouseService(warehouseService);
+        service.setSessionRepository(sessionRepository);
     }
 
     @AfterEach
@@ -137,6 +143,36 @@ class PosRegisterServiceImplBranchWarehouseTest {
                 .isInstanceOf(PosRegisterOperationException.class);
     }
 
+    @Test
+    void filterRegistersEnrichesOpenSessionMetadataScopedToBranch() {
+        BranchContext.setScope(new BranchContext.BranchScope(5L, Set.of(5L), false));
+        PosRegister register = PosRegister.create("JNK-REG-1", "Janakpur Counter 1", 20L, "WH-JNK", "Janakpur Store", 5L, "Janakpur Branch", null);
+        register.setId(77L);
+        register.assignScope(1L, 10L);
+        register.recordSessionOpened(2L);
+
+        PosSession openSession = PosSession.open(
+                "SES-FY1-000002", 77L, "JNK-REG-1", "Janakpur Counter 1",
+                "ry-user", "Ram Yadav", new BigDecimal("1000.00"), 1L, null);
+        openSession.setId(2L);
+        openSession.assignBranch(5L);
+        openSession.assignScope(1L, 10L);
+
+        when(registerRepository.filterRegistersByBranchNoTerm(1L, 10L, PosRegisterStatus.ACTIVE, 5L, PageRequest.of(0, 50)))
+                .thenReturn(new PageImpl<>(List.of(register)));
+        when(sessionRepository.findByTenantIdAndCompanyIdAndRegisterIdInAndStatus(
+                1L, 10L, List.of(77L), PosSessionStatus.OPEN))
+                .thenReturn(List.of(openSession));
+
+        Page<PosRegisterResponse> page = service.filterRegisters(1L, 10L, PosRegisterStatus.ACTIVE, null, PageRequest.of(0, 50));
+
+        assertThat(page.getContent()).hasSize(1);
+        PosRegisterResponse dto = page.getContent().get(0);
+        assertThat(dto.activeSessionId()).isEqualTo(2L);
+        assertThat(dto.activeSessionNumber()).isEqualTo("SES-FY1-000002");
+        assertThat(dto.openedByName()).isEqualTo("Ram Yadav");
+    }
+
     private WarehouseService.WarehouseResponse mockWarehouse(
             Long id, String code, String name, String type, boolean active, Long branchId) {
         return new WarehouseService.WarehouseResponse() {
@@ -149,6 +185,7 @@ class PosRegisterServiceImplBranchWarehouseTest {
             @Override public Boolean getIsActive() { return active; }
             @Override public Boolean getIsDefault() { return false; }
             @Override public Long getBranchId() { return branchId; }
+            @Override public Boolean getAllowNegativeStock() { return false; }
         };
     }
 }

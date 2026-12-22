@@ -6,6 +6,7 @@ import com.erp.platform.security.annotation.RequiresPermission;
 
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.business.inventory.warehouse.dto.CreateWarehouseRequest;
+import com.erp.business.inventory.warehouse.dto.TransferDestinationWarehouseResponse;
 import com.erp.business.inventory.warehouse.dto.UpdateWarehouseRequest;
 import com.erp.business.inventory.warehouse.dto.WarehouseResponse;
 import com.erp.business.inventory.warehouse.service.WarehouseService;
@@ -99,15 +100,32 @@ public class WarehouseController {
 
     @GetMapping
     @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
-    public ResponseEntity<Page<WarehouseResponse>> listWarehouses(Pageable pageable) {
+    public ResponseEntity<Page<WarehouseResponse>> listWarehouses(
+            @RequestParam(defaultValue = "false") boolean includeAllBranches,
+            Pageable pageable) {
         return ResponseEntity.ok(warehouseService.listWarehouses(
-                context.getTenantId(), context.getCompanyId(), pageable));
+                context.getTenantId(), context.getCompanyId(), includeAllBranches, pageable));
     }
 
     @GetMapping("/active")
     @RequiresPermission(InventoryPermissions.WAREHOUSE_VIEW)
-    public ResponseEntity<List<WarehouseResponse>> listActiveWarehouses() {
+    public ResponseEntity<List<WarehouseResponse>> listActiveWarehouses(
+            @RequestParam(defaultValue = "false") boolean includeAllBranches) {
         return ResponseEntity.ok(warehouseService.listActiveWarehouses(
+                context.getTenantId(), context.getCompanyId(), includeAllBranches));
+    }
+
+    @GetMapping("/transfer-destinations")
+    @RequiresPermission(
+            value = {
+                    InventoryPermissions.STOCK_TRANSFER_VIEW,
+                    InventoryPermissions.STOCK_TRANSFER_CREATE,
+                    InventoryPermissions.WAREHOUSE_VIEW
+            },
+            logical = RequiresPermission.LogicalOperator.OR
+    )
+    public ResponseEntity<List<TransferDestinationWarehouseResponse>> listTransferDestinations() {
+        return ResponseEntity.ok(warehouseService.listTransferDestinations(
                 context.getTenantId(), context.getCompanyId()));
     }
 

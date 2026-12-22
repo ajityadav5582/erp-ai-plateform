@@ -48,6 +48,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -85,7 +86,7 @@ class ProcurementFiscalYearPropagationTest {
                 context);
 
         when(context.findFiscalYearId()).thenReturn(77L);
-        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq("PURCHASE_ORDER"), any()))
+        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq(3L), eq("PURCHASE_ORDER"), any()))
                 .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, "PURCHASE_ORDER", "2082/83", 0L)));
         when(unitService.findByCode("PCS")).thenReturn(Optional.of(mock(UnitService.UnitResponse.class)));
         when(orderRepository.saveAndFlush(any(PurchaseOrder.class))).thenAnswer(inv -> {
@@ -135,7 +136,7 @@ class ProcurementFiscalYearPropagationTest {
         when(pcsUnit.getIsActive()).thenReturn(true);
         when(unitService.findByCode("PCS")).thenReturn(Optional.of(pcsUnit));
         when(context.findFiscalYearId()).thenReturn(77L);
-        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq("PURCHASE_ORDER"), any()))
+        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq(3L), eq("PURCHASE_ORDER"), any()))
                 .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, "PURCHASE_ORDER", "2082/83", 0L)));
         when(orderRepository.saveAndFlush(any(PurchaseOrder.class))).thenAnswer(inv -> {
             PurchaseOrder po = inv.getArgument(0);
@@ -180,7 +181,7 @@ class ProcurementFiscalYearPropagationTest {
         when(unitService.findByCode("PCS")).thenReturn(Optional.of(pcsUnit));
         when(warehouseService.validateWarehouse(9L)).thenReturn(true);
         when(context.findFiscalYearId()).thenReturn(77L);
-        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq("GOODS_RECEIPT"), any()))
+        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), anyLong(), eq("GOODS_RECEIPT"), any()))
                 .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, "GOODS_RECEIPT", "2082/83", 0L)));
         when(receiptRepository.saveAndFlush(any(GoodsReceipt.class))).thenAnswer(inv -> {
             GoodsReceipt grn = inv.getArgument(0);

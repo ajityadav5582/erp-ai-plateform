@@ -166,6 +166,42 @@ public interface PosTransactionRepository extends JpaRepository<PosTransaction, 
             @org.springframework.data.repository.query.Param("branchId") Long branchId,
             org.springframework.data.domain.Pageable pageable);
 
+    @Query("SELECT t FROM PosTransaction t WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
+            + "AND (:customerId IS NULL OR t.customerId = :customerId) "
+            + "AND (:status IS NULL OR t.status = :status) "
+            + "AND (:registerId IS NULL OR t.registerId = :registerId) "
+            + "AND (:sessionId IS NULL OR t.sessionId = :sessionId) "
+            + "AND (:branchId IS NULL OR t.branchId = :branchId)")
+    Page<PosTransaction> filterTransactionsNoTermStrict(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("customerId") Long customerId,
+            @Param("status") PosTransactionStatus status,
+            @Param("registerId") Long registerId,
+            @Param("sessionId") Long sessionId,
+            @Param("branchId") Long branchId,
+            Pageable pageable);
+
+    @Query("SELECT t FROM PosTransaction t WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
+            + "AND (:customerId IS NULL OR t.customerId = :customerId) "
+            + "AND (:status IS NULL OR t.status = :status) "
+            + "AND (:registerId IS NULL OR t.registerId = :registerId) "
+            + "AND (:sessionId IS NULL OR t.sessionId = :sessionId) "
+            + "AND (LOWER(t.transactionNumber) LIKE :pattern "
+            + "     OR LOWER(t.customerName) LIKE :pattern "
+            + "     OR (t.customerPanNumber IS NOT NULL AND LOWER(t.customerPanNumber) LIKE :pattern)) "
+            + "AND (:branchId IS NULL OR t.branchId = :branchId)")
+    Page<PosTransaction> filterTransactionsWithPatternStrict(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("customerId") Long customerId,
+            @Param("status") PosTransactionStatus status,
+            @Param("registerId") Long registerId,
+            @Param("sessionId") Long sessionId,
+            @Param("pattern") String pattern,
+            @Param("branchId") Long branchId,
+            Pageable pageable);
+
     // -----------------------------------------------------------------------
     // CBMS outbox (used by PosCbmsSyncWorker)
     // -----------------------------------------------------------------------
@@ -209,22 +245,61 @@ public interface PosTransactionRepository extends JpaRepository<PosTransaction, 
     Object[] aggregateBySession(@Param("sessionId") Long sessionId);
 
     @Query(value = "SELECT pt.transaction_number, pt.transaction_date, pt.customer_name, pt.customer_pan_number, " +
-            "pt.total_amount, pt.exempt_amount, 0, pt.taxable_amount, pt.vat_amount, pt.status " +
-            "FROM pos_transactions pt WHERE pt.company_id = :companyId AND pt.status IN ('COMPLETED','CREDIT_NOTE') " +
-            "  AND (:branchId IS NULL OR pt.branch_id IS NULL OR pt.branch_id = :branchId) " +
+            "pt.total_amount, pt.exempt_amount, pt.zero_rated_amount, pt.taxable_amount, pt.vat_amount, CAST(pt.status AS VARCHAR(32)) AS status " +
+            "FROM pos_transactions pt WHERE (:tenantId IS NULL OR pt.tenant_id = :tenantId) " +
+            "  AND pt.company_id = :companyId AND pt.status IN ('COMPLETED','CREDIT_NOTE') " +
+            "  AND (:fiscalYearId IS NULL OR pt.fiscal_year_id = :fiscalYearId) " +
+            "  AND (:branchId IS NULL OR pt.branch_id = :branchId) " +
             "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id) " +
             "UNION ALL " +
             "SELECT si.invoice_number AS transaction_number, si.invoice_date AS transaction_date, si.customer_name, si.customer_pan_number, " +
-            "si.total_amount, si.exempt_amount, 0, si.taxable_amount, si.vat_amount, si.status " +
-            "FROM sales_invoices si WHERE si.company_id = :companyId AND si.status NOT IN ('CANCELLED','DRAFT') " +
-            "  AND (:branchId IS NULL OR si.branch_id IS NULL OR si.branch_id = :branchId) " +
+            "si.total_amount, si.exempt_amount, si.zero_rated_amount, si.taxable_amount, si.vat_amount, CAST(si.status AS VARCHAR(32)) AS status " +
+            "FROM sales_invoices si WHERE (:tenantId IS NULL OR si.tenant_id = :tenantId) " +
+            "  AND si.company_id = :companyId AND si.status NOT IN ('CANCELLED','DRAFT') " +
+            "  AND (:fiscalYearId IS NULL OR si.fiscal_year_id = :fiscalYearId) " +
+            "  AND (:branchId IS NULL OR si.branch_id = :branchId) " +
             "ORDER BY transaction_date DESC", nativeQuery = true)
-    List<Object[]> findSalesBook(@Param("companyId") Long companyId, @Param("branchId") Long branchId);
+    List<Object[]> findSalesBook(@Param("tenantId") Long tenantId,
+                                 @Param("companyId") Long companyId,
+                                 @Param("fiscalYearId") Long fiscalYearId,
+                                 @Param("branchId") Long branchId);
+
+    @Query(value = "SELECT pt.transaction_number, pt.transaction_date, pt.customer_name, pt.customer_pan_number, " +
+            "pt.total_amount, pt.exempt_amount, 0, pt.taxable_amount, pt.vat_amount, CAST(pt.status AS VARCHAR(32)) AS status " +
+            "FROM pos_transactions pt WHERE pt.company_id = :companyId AND pt.status IN ('COMPLETED','CREDIT_NOTE','VOIDED') " +
+            "  AND (:branchId IS NULL OR pt.branch_id = :branchId) " +
+            "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id) " +
+            "UNION ALL " +
+            "SELECT si.invoice_number AS transaction_number, si.invoice_date AS transaction_date, si.customer_name, si.customer_pan_number, " +
+            "si.total_amount, si.exempt_amount, 0, si.taxable_amount, si.vat_amount, " +
+            "CASE WHEN CAST(si.status AS VARCHAR(32)) = 'CANCELLED' THEN 'VOIDED' ELSE CAST(si.status AS VARCHAR(32)) END AS status " +
+            "FROM sales_invoices si WHERE si.company_id = :companyId AND si.status != 'DRAFT' " +
+            "  AND (:branchId IS NULL OR si.branch_id = :branchId) " +
+            "ORDER BY transaction_date DESC", nativeQuery = true)
+    List<Object[]> findAuditorSalesBook(@Param("companyId") Long companyId, @Param("branchId") Long branchId);
 
     @Query(value = "SELECT transaction_number, transaction_date, customer_name, customer_pan_number, " +
             "total_amount, taxable_amount, vat_amount, void_reason, cbms_synced " +
             "FROM pos_transactions WHERE company_id = :companyId AND status = 'CREDIT_NOTE' " +
-            "  AND (:branchId IS NULL OR branch_id IS NULL OR branch_id = :branchId) " +
+            "  AND (:branchId IS NULL OR branch_id = :branchId) " +
             "ORDER BY transaction_date", nativeQuery = true)
     List<Object[]> findCreditNotes(@Param("companyId") Long companyId, @Param("branchId") Long branchId);
+
+    @Query(value = "SELECT o.invoice_number, o.last_response_code, o.last_error_message, " +
+            "o.created_at, o.last_attempted_at, o.sync_status " +
+            "FROM ird_sync_outbox o " +
+            "WHERE o.company_id = :companyId " +
+            "  AND o.sync_status IN ('SYNCED', 'FAILED', 'DEAD_LETTER') " +
+            "  AND (:branchId IS NULL " +
+            "       OR (o.source_module = 'POS' AND EXISTS (" +
+            "           SELECT 1 FROM pos_transactions pt " +
+            "           WHERE pt.id = o.source_transaction_id AND pt.company_id = o.company_id AND pt.branch_id = :branchId)) " +
+            "       OR (o.source_module = 'SALES' AND o.invoice_type = 'SALES_BILL' AND EXISTS (" +
+            "           SELECT 1 FROM sales_invoices si " +
+            "           WHERE si.id = o.source_transaction_id AND si.company_id = o.company_id AND si.branch_id = :branchId)) " +
+            "       OR (o.source_module = 'SALES' AND o.invoice_type = 'CREDIT_NOTE' AND EXISTS (" +
+            "           SELECT 1 FROM sales_returns sr " +
+            "           WHERE sr.id = o.source_transaction_id AND sr.company_id = o.company_id AND sr.branch_id = :branchId))) " +
+            "ORDER BY o.created_at DESC", nativeQuery = true)
+    List<Object[]> findAuditorCbmsLogs(@Param("companyId") Long companyId, @Param("branchId") Long branchId);
 }

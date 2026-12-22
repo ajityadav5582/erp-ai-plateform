@@ -69,10 +69,10 @@ class FiscalYearFilterAndGuardTest {
         resolverField.setAccessible(true);
         resolverField.set(accessor, resolver);
 
-        authenticateAndBindScope("1");
+        authenticateAndBindScope("6");
 
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/procurement/purchase-orders");
-        request.addHeader(FiscalYearFilter.HEADER_FISCAL_YEAR_ID, "1");
+        request.addHeader(FiscalYearFilter.HEADER_FISCAL_YEAR_ID, "6");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         AtomicReference<Long> resolvedInsideChain = new AtomicReference<>();
@@ -88,7 +88,18 @@ class FiscalYearFilterAndGuardTest {
         assertThat(snapshotInsideChain.get()).isNotNull();
         assertThat(resolvedInsideChain.get()).isEqualTo(6L);
         assertThat(FiscalYearContext.getSnapshot()).isNull();
-        verify(fiscalYearRepository).findByTenantIdAndCompanyIdOrderByStartDateDesc(TENANT_ID, COMPANY_ID);
+
+        // Write carrying locked historical X-Fiscal-Year-Id=1 must be rejected even when active 6 is unlocked
+        RequestContext.setFiscalYearId("1");
+        MockHttpServletRequest lockedHistWrite = new MockHttpServletRequest("POST", "/api/v1/procurement/purchase-orders");
+        lockedHistWrite.addHeader(FiscalYearFilter.HEADER_FISCAL_YEAR_ID, "1");
+        MockHttpServletResponse lockedHistRes = new MockHttpServletResponse();
+        filter.doFilter(lockedHistWrite, lockedHistRes, (req, res) -> {});
+        assertThat(lockedHistRes.getStatus()).isEqualTo(409);
+        assertThat(lockedHistRes.getContentAsString()).contains("FISCAL_YEAR_LOCKED");
+
+        verify(fiscalYearRepository, org.mockito.Mockito.times(2))
+                .findByTenantIdAndCompanyIdOrderByStartDateDesc(TENANT_ID, COMPANY_ID);
         verifyNoMoreInteractions(fiscalYearRepository);
     }
 
@@ -156,6 +167,70 @@ class FiscalYearFilterAndGuardTest {
         assertThatThrownBy(() -> guard.assertFiscalYearWritable(6L, LocalDate.of(2025, 8, 1)))
                 .isInstanceOf(FiscalYearOperationException.class)
                 .hasMessageContaining("locked fiscal year");
+    }
+
+    @Test
+    @DisplayName("FiscalYearScopeGuard rejects transaction dates outside active fiscal year bounds with FISCAL_YEAR_OUT_OF_RANGE")
+    void guardRejectsTransactionDateOutsideFiscalYearBounds() {
+        CompanyFiscalYear activeYear = fiscalYear(7L, "2083-84", LocalDate.of(2026, 7, 17), true, false);
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(TENANT_ID, COMPANY_ID))
+                .thenReturn(List.of(activeYear));
+
+        IdentityFiscalYearContextResolver resolver = new IdentityFiscalYearContextResolver(fiscalYearRepository);
+        FiscalYearScopeGuard guard = new FiscalYearScopeGuard(resolver);
+
+        authenticateAndBindScope("7");
+
+        assertThatThrownBy(() -> guard.assertFiscalYearWritable(7L, LocalDate.of(2024, 1, 1)))
+                .isInstanceOf(FiscalYearOperationException.class)
+                .satisfies(ex -> {
+                    FiscalYearOperationException fyEx = (FiscalYearOperationException) ex;
+                    assertThat(fyEx.getErrorCode()).isEqualTo("FISCAL_YEAR_OUT_OF_RANGE");
+                });
+    }
+
+    @Test
+    @DisplayName("FiscalYearFilter allows bootstrap GET endpoints with stale or cross-company X-Fiscal-Year-Id, while rejecting non-bootstrap reads with 403")
+    void filterAllowsBootstrapReadsWithStaleFiscalYearHeader() throws Exception {
+        CompanyFiscalYear activeUnlocked = fiscalYear(6L, "2082-83", LocalDate.of(2025, 7, 17), true, false);
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(TENANT_ID, COMPANY_ID))
+                .thenReturn(List.of(activeUnlocked));
+
+        IdentityFiscalYearContextResolver resolver = new IdentityFiscalYearContextResolver(fiscalYearRepository);
+        FiscalYearFilter filter = new FiscalYearFilter(resolver);
+
+        authenticateAndBindScope("99999");
+
+        List<String> bootstrapPaths = List.of(
+                "/api/v1/identity/companies",
+                "/api/v1/identity/companies/20/fiscal-years",
+                "/api/v1/identity/auth/me",
+                "/api/v1/identity/fiscal-years"
+        );
+
+        for (String path : bootstrapPaths) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", path);
+            req.addHeader(FiscalYearFilter.HEADER_FISCAL_YEAR_ID, "99999");
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            AtomicReference<FiscalYearContext.FiscalYearSnapshot> insideSnapshot = new AtomicReference<>();
+
+            filter.doFilter(req, res, (r, s) -> insideSnapshot.set(FiscalYearContext.getSnapshot()));
+
+            assertThat(res.getStatus()).as("Expected 200 on bootstrap path %s", path).isEqualTo(200);
+            assertThat(insideSnapshot.get()).isNotNull();
+            assertThat(insideSnapshot.get().activeFiscalYearId()).isEqualTo(6L);
+            assertThat(insideSnapshot.get().requestedFiscalYearId()).isNull();
+            assertThat(FiscalYearContext.getSnapshot()).isNull();
+        }
+
+        // Non-bootstrap endpoint still rejects unowned X-Fiscal-Year-Id with 403
+        MockHttpServletRequest reportReq = new MockHttpServletRequest("GET", "/api/v1/reports/purchase-register");
+        reportReq.addHeader(FiscalYearFilter.HEADER_FISCAL_YEAR_ID, "99999");
+        MockHttpServletResponse reportRes = new MockHttpServletResponse();
+        filter.doFilter(reportReq, reportRes, (r, s) -> {});
+
+        assertThat(reportRes.getStatus()).isEqualTo(403);
+        assertThat(reportRes.getContentAsString()).contains("FISCAL_YEAR_ACCESS_DENIED");
     }
 
     private void authenticateAndBindScope(String headerFyId) {

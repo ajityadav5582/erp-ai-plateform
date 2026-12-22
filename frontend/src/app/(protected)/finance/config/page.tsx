@@ -47,6 +47,7 @@ export default function FinanceConfigPage() {
     defaultVatInputAccountId: undefined,
     defaultRetainedEarningsAccountId: undefined,
     defaultTdsPayableAccountId: undefined,
+    defaultCustomerAdvanceAccountId: undefined,
     autoPostSalesInvoices: true,
     autoPostCustomerReceipts: true,
     autoPostSupplierPayments: true,
@@ -70,6 +71,7 @@ export default function FinanceConfigPage() {
         defaultVatInputAccountId: config.defaultVatInputAccountId ?? undefined,
         defaultRetainedEarningsAccountId: config.defaultRetainedEarningsAccountId ?? undefined,
         defaultTdsPayableAccountId: config.defaultTdsPayableAccountId ?? undefined,
+        defaultCustomerAdvanceAccountId: config.defaultCustomerAdvanceAccountId ?? undefined,
         autoPostSalesInvoices: config.autoPostSalesInvoices,
         autoPostCustomerReceipts: config.autoPostCustomerReceipts,
         autoPostSupplierPayments: config.autoPostSupplierPayments,
@@ -302,6 +304,16 @@ export default function FinanceConfigPage() {
                 (val) => setFormData((prev) => ({ ...prev, defaultVatOutputAccountId: val })),
                 "बिक्री भ्याट खाता छान्नुहोस्..."
               )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">ग्राहक अग्रिम / अग्रिम आम्दानी दायित्व (Customer Advances / Unearned Revenue)</Label>
+              {renderAccountSelect(
+                formData.defaultCustomerAdvanceAccountId,
+                (val) => setFormData((prev) => ({ ...prev, defaultCustomerAdvanceAccountId: val })),
+                "ग्राहक अग्रिम दायित्व खाता छान्नुहोस्..."
+              )}
+              <p className="text-[11px] text-muted-foreground">Unallocated receipt advances are credited here instead of Accounts Receivable.</p>
             </div>
 
             <div className="space-y-1.5">

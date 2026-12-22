@@ -2,6 +2,7 @@ package com.erp.platform.identity.application;
 
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.context.RequestContext;
+import com.erp.platform.common.exception.FiscalYearOperationException;
 import com.erp.platform.common.tenancy.TenantContext;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.domain.FiscalYearType;
@@ -18,6 +19,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -65,8 +67,8 @@ class IdentityFiscalYearContextResolverTest {
     }
 
     @Test
-    @DisplayName("Ignores cross-company X-Fiscal-Year-Id and falls back to company's active fiscal year 6")
-    void overridesCrossCompanyFiscalYearId() {
+    @DisplayName("Rejects cross-company X-Fiscal-Year-Id with FISCAL_YEAR_ACCESS_DENIED instead of falling back")
+    void rejectsCrossCompanyFiscalYearId() {
         CompanyFiscalYear companyActive = fiscalYear(6L, "2082-83", LocalDate.of(2025, 7, 17), true, false);
         when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(TENANT_ID, COMPANY_ID))
                 .thenReturn(List.of(companyActive));
@@ -74,8 +76,12 @@ class IdentityFiscalYearContextResolverTest {
         BusinessContextAccessor accessor = wiredAccessor();
         bindRequestContext("1");
 
-        assertThat(accessor.findFiscalYearId()).isEqualTo(6L);
-        assertThat(accessor.getFiscalYearId()).isEqualTo(6L);
+        assertThatThrownBy(accessor::findFiscalYearId)
+                .isInstanceOf(FiscalYearOperationException.class)
+                .hasMessageContaining("does not belong to company");
+        assertThatThrownBy(accessor::getFiscalYearId)
+                .isInstanceOf(FiscalYearOperationException.class)
+                .hasMessageContaining("does not belong to company");
     }
 
     @Test
@@ -93,16 +99,24 @@ class IdentityFiscalYearContextResolverTest {
     }
 
     @Test
-    @DisplayName("Preserves header value when company has no company_fiscal_years rows")
-    void preservesHeaderWhenNoFiscalYearsConfigured() {
+    @DisplayName("Rejects X-Fiscal-Year-Id when company has no company_fiscal_years rows, and returns null when omitted")
+    void rejectsHeaderWhenNoFiscalYearsConfigured() {
         when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(TENANT_ID, COMPANY_ID))
                 .thenReturn(List.of());
 
         BusinessContextAccessor accessor = wiredAccessor();
         bindRequestContext("6");
 
-        assertThat(accessor.findFiscalYearId()).isEqualTo(6L);
-        assertThat(accessor.getFiscalYearId()).isEqualTo(6L);
+        assertThatThrownBy(accessor::findFiscalYearId)
+                .isInstanceOf(FiscalYearOperationException.class)
+                .hasMessageContaining("no fiscal years configured");
+        assertThatThrownBy(accessor::getFiscalYearId)
+                .isInstanceOf(FiscalYearOperationException.class)
+                .hasMessageContaining("no fiscal years configured");
+
+        RequestContext.clear();
+        bindRequestContext(null);
+        assertThat(accessor.findFiscalYearId()).isNull();
     }
 
     private BusinessContextAccessor wiredAccessor() {

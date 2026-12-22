@@ -8,6 +8,8 @@ import com.erp.business.procurement.purchasereturn.domain.PurchaseReturn;
 import com.erp.business.procurement.purchasereturn.domain.PurchaseReturnStatus;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.platform.business.context.BusinessContextAccessor;
@@ -90,6 +92,13 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private BranchRepository branchRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchRepository(BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
+    }
+
     @Autowired
     public SupplierPaymentServiceImpl(SupplierPaymentRepository paymentRepository,
                                       PurchaseInvoiceRepository invoiceRepository,
@@ -131,6 +140,9 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         if (request.paymentMethod() == null) {
             throw new ValidationException("A payment method is required");
         }
+        if (request.paymentMethod() == com.erp.business.procurement.supplierpayment.domain.PaymentMethod.PDC_CHEQUE && request.chequeDate() == null) {
+            throw new ValidationException("Cheque date is required for a post-dated cheque");
+        }
 
         boolean hasAllocations = request.allocations() != null && !request.allocations().isEmpty();
 
@@ -153,14 +165,14 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         SupplierService.SupplierResponse supplier = supplierService.findById(request.supplierId())
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier " + request.supplierId() + " was not found"));
 
-        LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
-        String paymentNumber = allocateNumber(tenantId, companyId, paymentDate);
-
         // An advance is branch-scoped: require a writable branch and stamp it so the
         // advance is only visible/allocatable within the branch that paid it.
         Long branchId = branchScopeGuard != null
                 ? branchScopeGuard.requireWritableBranch()
                 : BranchReadScope.resolveReadBranchId();
+
+        LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
+        String paymentNumber = allocateNumber(tenantId, companyId, branchId, paymentDate);
 
         Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, paymentDate);
         SupplierPayment payment = SupplierPayment.postMultiInvoice(
@@ -183,8 +195,9 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 actor
         );
         payment.assignScope(tenantId, companyId);
+        if (request.paymentMethod() == com.erp.business.procurement.supplierpayment.domain.PaymentMethod.PDC_CHEQUE) payment.markPendingClearance(request.chequeDate());
         SupplierPayment saved = paymentRepository.saveAndFlush(payment);
-        publishSupplierPaymentEvent(saved);
+        if (saved.getStatus() == SupplierPaymentStatus.POSTED) publishSupplierPaymentEvent(saved);
         return toResponse(saved);
     }
 
@@ -217,7 +230,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
 
         SupplierPayment payment = SupplierPayment.post(
-                allocateNumber(tenantId, companyId, paymentDate),
+                allocateNumber(tenantId, companyId, invoice.getBranchId(), paymentDate),
                 paymentDate,
                 request.amount(),
                 request.paymentMethod(),
@@ -229,10 +242,11 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         payment.assignScope(tenantId, companyId);
         Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, paymentDate);
         payment.assignFiscalYear(activeFiscalYearId);
+        if (request.paymentMethod() == com.erp.business.procurement.supplierpayment.domain.PaymentMethod.PDC_CHEQUE) payment.markPendingClearance(request.chequeDate());
 
         invoiceRepository.saveAndFlush(invoice);
         SupplierPayment saved = paymentRepository.saveAndFlush(payment);
-        publishSupplierPaymentEvent(saved);
+        if (saved.getStatus() == SupplierPaymentStatus.POSTED) publishSupplierPaymentEvent(saved);
         return toResponse(saved);
     }
 
@@ -337,7 +351,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
         SupplierPayment payment = SupplierPayment.postMultiInvoice(
-                allocateNumber(tenantId, companyId, paymentDate),
+                allocateNumber(tenantId, companyId, branchId, paymentDate),
                 paymentDate,
                 request.amount(),
                 unallocatedAmount,
@@ -354,6 +368,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 actor
         );
         payment.assignScope(tenantId, companyId);
+        if (request.paymentMethod() == com.erp.business.procurement.supplierpayment.domain.PaymentMethod.PDC_CHEQUE) payment.markPendingClearance(request.chequeDate());
 
         for (PaymentAllocationRequest allocReq : allocationRequests) {
             PurchaseInvoice invoice = invoiceMap.get(allocReq.purchaseInvoiceId());
@@ -371,8 +386,75 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         // Save all updated invoices and the payment
         invoiceRepository.saveAllAndFlush(lockedInvoices);
         SupplierPayment saved = paymentRepository.saveAndFlush(payment);
+        if (saved.getStatus() == SupplierPaymentStatus.POSTED) publishSupplierPaymentEvent(saved);
+        return toResponse(saved);
+    }
+
+    private void assertPaymentFiscalYearWritable(SupplierPayment payment) {
+        if (context == null || payment == null) {
+            return;
+        }
+        if (payment.getFiscalYearId() != null && payment.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(payment.getFiscalYearId(), payment.getPaymentDate());
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, payment.getPaymentDate());
+        }
+    }
+
+    private void assertInvoiceFiscalYearWritable(PurchaseInvoice invoice) {
+        if (context == null || invoice == null) {
+            return;
+        }
+        if (invoice.getFiscalYearId() != null && invoice.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(invoice.getFiscalYearId(), invoice.getInvoiceDate());
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, invoice.getInvoiceDate());
+        }
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission(ProcurementPermissions.SUPPLIER_PAYMENT_CREATE)
+    public SupplierPaymentResponse clearCheque(Long tenantId, Long companyId, Long id, String actor) {
+        Long branchId = requireReadBranch();
+        SupplierPayment payment = paymentRepository.findByIdForUpdate(tenantId, companyId, id)
+                .orElseThrow(() -> new ResourceNotFoundException("Supplier payment " + id + " was not found"));
+        assertPaymentBranchAccess(payment, branchId);
+        assertPaymentFiscalYearWritable(payment);
+        try { payment.clearCheque(actor); }
+        catch (IllegalStateException ex) { throw new ValidationException(ex.getMessage()); }
+        SupplierPayment saved = paymentRepository.saveAndFlush(payment);
         publishSupplierPaymentEvent(saved);
         return toResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission(ProcurementPermissions.SUPPLIER_PAYMENT_CREATE)
+    public SupplierPaymentResponse bounceCheque(Long tenantId, Long companyId, Long id, String reason) {
+        Long branchId = requireReadBranch();
+        SupplierPayment payment = paymentRepository.findByIdForUpdate(tenantId, companyId, id)
+                .orElseThrow(() -> new ResourceNotFoundException("Supplier payment " + id + " was not found"));
+        assertPaymentBranchAccess(payment, branchId);
+        assertPaymentFiscalYearWritable(payment);
+        if (reason == null || reason.isBlank()) throw new ValidationException("A bounce reason is required");
+        List<SupplierPaymentAllocation> allocations = payment.getAllocations() != null ? payment.getAllocations() : List.of();
+        if (allocations.isEmpty() && payment.getPurchaseInvoiceId() != null) {
+            PurchaseInvoice invoice = invoiceRepository.findByIdForUpdate(tenantId, companyId, payment.getPurchaseInvoiceId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Purchase invoice was not found"));
+            invoice.reversePayment(payment.getAmount());
+            invoiceRepository.saveAndFlush(invoice);
+        } else {
+            for (SupplierPaymentAllocation allocation : allocations.stream().sorted(java.util.Comparator.comparing(SupplierPaymentAllocation::getPurchaseInvoiceId)).toList()) {
+                PurchaseInvoice invoice = invoiceRepository.findByIdForUpdate(tenantId, companyId, allocation.getPurchaseInvoiceId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Purchase invoice " + allocation.getPurchaseInvoiceId() + " was not found"));
+                invoice.reversePayment(allocation.getAllocatedAmount());
+                invoiceRepository.saveAndFlush(invoice);
+            }
+        }
+        try { payment.bounceCheque(reason); }
+        catch (IllegalStateException | IllegalArgumentException ex) { throw new ValidationException(ex.getMessage()); }
+        return toResponse(paymentRepository.saveAndFlush(payment));
     }
 
     @Override
@@ -455,6 +537,47 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
     @Override
     @Transactional
     @RequiresPermission(ProcurementPermissions.SUPPLIER_PAYMENT_CREATE)
+    public com.erp.business.procurement.supplierpayment.dto.SupplierAdvanceApplicationResponse applyAdvanceFifo(
+            Long tenantId, Long companyId,
+            com.erp.business.procurement.supplierpayment.dto.ApplyAdvanceFifoRequest request, String actor) {
+        if (tenantId == null || companyId == null) throw new ValidationException("Tenant and company scope are required");
+        Long branchId = requireReadBranch();
+        PurchaseInvoice invoice = invoiceRepository.findByIdForUpdate(tenantId, companyId, request.purchaseInvoiceId())
+                .orElseThrow(() -> new ResourceNotFoundException("Purchase invoice " + request.purchaseInvoiceId() + " was not found"));
+        if (!request.supplierId().equals(invoice.getSupplierId())) throw new ValidationException("Selected supplier does not own this purchase invoice");
+        if (invoice.getBranchId() != null && !invoice.getBranchId().equals(branchId)) throw new UnauthorizedBranchAccessException("Purchase invoice is outside the selected branch");
+        if (branchScopeGuard != null && invoice.getBranchId() != null) branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+        assertInvoiceFiscalYearWritable(invoice);
+
+        List<SupplierPayment> advances = paymentRepository.findAvailableAdvancesForUpdate(tenantId, companyId, request.supplierId(), branchId);
+        BigDecimal remaining = invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO;
+        BigDecimal applied = BigDecimal.ZERO;
+        List<com.erp.business.procurement.supplierpayment.dto.SupplierAdvanceApplicationResponse.AppliedAdvance> appliedLines = new ArrayList<>();
+        for (SupplierPayment advance : advances) {
+            if (remaining.signum() <= 0) break;
+            if (!invoice.getCurrency().equalsIgnoreCase(advance.getCurrency())) continue;
+            if (advance.getBranchId() != null && !advance.getBranchId().equals(branchId)) continue;
+            BigDecimal available = advance.getUnallocatedAmount() != null ? advance.getUnallocatedAmount() : BigDecimal.ZERO;
+            BigDecimal amount = available.min(remaining);
+            if (amount.signum() <= 0) continue;
+            invoice.recordPayment(amount);
+            advance.deductUnallocated(amount);
+            advance.addAllocation(SupplierPaymentAllocation.of(advance, invoice.getId(), invoice.getInvoiceNumber(), amount,
+                    BigDecimal.ZERO, "FIFO advance credit applied to invoice " + invoice.getInvoiceNumber()));
+            paymentRepository.saveAndFlush(advance);
+            appliedLines.add(new com.erp.business.procurement.supplierpayment.dto.SupplierAdvanceApplicationResponse.AppliedAdvance(advance.getPaymentNumber(), amount));
+            applied = applied.add(amount);
+            remaining = remaining.subtract(amount);
+        }
+        if (applied.signum() == 0) throw new ValidationException("No available supplier advance credit can be applied to this invoice");
+        invoiceRepository.saveAndFlush(invoice);
+        return new com.erp.business.procurement.supplierpayment.dto.SupplierAdvanceApplicationResponse(
+                invoice.getInvoiceNumber(), applied, invoice.getBalanceAmount(), invoice.getStatus(), appliedLines);
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission(ProcurementPermissions.SUPPLIER_PAYMENT_CREATE)
     public SupplierPaymentResponse applyAdvance(Long tenantId, Long companyId,
                                                 ApplyAdvanceRequest request, String actor) {
         if (tenantId == null || companyId == null) {
@@ -504,6 +627,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
             }
         }
 
+        assertInvoiceFiscalYearWritable(invoice);
         if (!payment.getSupplierId().equals(invoice.getSupplierId())) {
             throw new ValidationException(String.format(
                     "Advance payment belongs to supplier %s but invoice belongs to supplier %s",
@@ -546,17 +670,31 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
      * Allocates the next payment number for the payment's own fiscal period, taking the same
      * pessimistic write lock the other document sequences use.
      */
-    private String allocateNumber(Long tenantId, Long companyId, LocalDate paymentDate) {
+    private String allocateNumber(Long tenantId, Long companyId, Long branchId, LocalDate paymentDate) {
         String periodKey = fiscalPeriodKey(paymentDate);
-        DocumentSequence sequence = sequenceRepository
-                .findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey)
+        long effectiveBranch = (branchId != null && branchId > 0) ? branchId : 0L;
+        DocumentSequence sequence = (effectiveBranch > 0
+                ? sequenceRepository.findForUpdate(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey)
+                : sequenceRepository.findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey))
                 .orElseGet(() -> sequenceRepository.save(
-                        DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
+                        DocumentSequence.startAt(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
         long allocated = sequence.allocate();
         String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
-        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
+        String branchCode = resolveBranchCodeForSequence(tenantId, companyId, branchId);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-%s-%s", PREFIX.replace("-", ""), allocated, branchCode, fyCode);
+    }
+
+    private String resolveBranchCodeForSequence(Long tenantId, Long companyId, Long branchId) {
+        if (branchId != null && branchRepository != null) {
+            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+                    .map(Branch::getBranchCode)
+                    .filter(c -> c != null && !c.isBlank())
+                    .map(c -> c.trim().toUpperCase())
+                    .orElse("HO");
+        }
+        return "HO";
     }
 
     /**
@@ -621,7 +759,9 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 payment.getPostedBy(),
                 payment.getCancellationReason(),
                 payment.getCreatedAt(),
-                allocationResponses);
+                allocationResponses,
+                payment.getChequeDate(),
+                payment.getBounceReason());
     }
 
     @Override
@@ -885,5 +1025,15 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
             throw new MissingBranchContextException();
         }
         return branchId;
+    }
+
+    private void assertPaymentBranchAccess(SupplierPayment payment, Long selectedBranchId) {
+        Long paymentBranchId = payment.getBranchId();
+        if (paymentBranchId != null && !paymentBranchId.equals(selectedBranchId)) {
+            throw new UnauthorizedBranchAccessException("Supplier payment is outside the selected branch");
+        }
+        if (branchScopeGuard != null && paymentBranchId != null) {
+            branchScopeGuard.assertBranchAccess(paymentBranchId);
+        }
     }
 }

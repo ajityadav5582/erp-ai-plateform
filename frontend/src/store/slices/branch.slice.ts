@@ -209,6 +209,7 @@ const branchSlice = createSlice({
 
     /** Reset in-memory branch state when switching company/fiscal year without erasing persisted per-company choices. */
     resetBranchState: (state) => {
+      state.activeCompanyId = null;
       state.activeBranchId = null;
       state.activeBranchName = null;
       state.availableBranches = [];
@@ -233,12 +234,21 @@ const branchSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(fetchMyBranches.pending, (state, action) => {
-        if (action.meta.arg !== undefined) {
-          state.activeCompanyId = action.meta.arg;
+        // Do not clobber loaded state when refetching the same company
+        // (prevents loaded from bouncing false->true->false during rapid switches).
+        const sameCompanyAlreadyLoaded =
+          state.loaded &&
+          state.activeCompanyId != null &&
+          action.meta.arg !== undefined &&
+          String(state.activeCompanyId) === String(action.meta.arg);
+        if (!sameCompanyAlreadyLoaded) {
+          if (action.meta.arg !== undefined) {
+            state.activeCompanyId = action.meta.arg;
+          }
+          state.loading = true;
+          state.error = null;
+          state.latestRequestId = action.meta.requestId;
         }
-        state.loading = true;
-        state.error = null;
-        state.latestRequestId = action.meta.requestId;
       })
       .addCase(fetchMyBranches.fulfilled, (state, action) => {
         // Discard stale responses from a previous company/selection.

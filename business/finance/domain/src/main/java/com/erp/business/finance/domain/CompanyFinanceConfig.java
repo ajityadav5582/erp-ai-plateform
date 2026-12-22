@@ -54,6 +54,10 @@ public class CompanyFinanceConfig extends TenantScopedEntity<Long> {
     private Account defaultReceivableAccount;
 
     @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "default_customer_advance_account_id")
+    private Account defaultCustomerAdvanceAccount;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "default_payable_account_id")
     private Account defaultPayableAccount;
 

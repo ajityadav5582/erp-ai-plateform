@@ -14,11 +14,17 @@ import com.erpai.integration.ird.port.FiscalCreditNoteCommand;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.exception.FiscalYearOperationException;
+import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
+import com.erp.platform.shared.util.FiscalYearCodeFormatter;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -39,6 +45,8 @@ public class PosReturnServiceImpl implements PosReturnService {
     private final ItemService itemService;
 
     private BranchScopeGuard branchScopeGuard;
+    private BusinessContextAccessor context;
+    private CompanyFiscalYearRepository fiscalYearRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.erp.business.pos.transaction.PosStockDeductionService posStockDeductionService;
@@ -46,6 +54,16 @@ public class PosReturnServiceImpl implements PosReturnService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
         this.branchScopeGuard = branchScopeGuard;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBusinessContextAccessor(BusinessContextAccessor context) {
+        this.context = context;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFiscalYearRepository(CompanyFiscalYearRepository fiscalYearRepository) {
+        this.fiscalYearRepository = fiscalYearRepository;
     }
 
     public void setPosStockDeductionService(com.erp.business.pos.transaction.PosStockDeductionService posStockDeductionService) {
@@ -94,11 +112,22 @@ public class PosReturnServiceImpl implements PosReturnService {
                     + " cannot be returned because it is in status: " + original.getStatus());
         }
 
-        String creditNoteNumber = fiscalSequenceService.nextNumber(
-                original.getTenantId(), original.getCompanyId(), null, "CREDIT_NOTE", "CN-83/84-");
-
-        LocalDate returnDate = LocalDate.now();
+        LocalDate returnDate = LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu"));
         String returnDateNp = NepaliDateConverter.format(returnDate);
+
+        Long resolvedFiscalYearId = context != null ? context.findFiscalYearId() : null;
+        CompanyFiscalYear resolvedFiscalYear = resolveWritableFiscalYear(
+                original.getTenantId(), original.getCompanyId(), resolvedFiscalYearId, returnDate);
+        if (resolvedFiscalYear != null) {
+            resolvedFiscalYearId = resolvedFiscalYear.getId();
+        }
+        if (resolvedFiscalYearId == null || resolvedFiscalYearId <= 0) {
+            throw FiscalYearOperationException.missingContext();
+        }
+        String fiscalYearCode = resolveCreditNoteFiscalYearCode(resolvedFiscalYear, returnDate);
+        String creditNotePrefix = "CN-" + fiscalYearCode + "-";
+        String creditNoteNumber = fiscalSequenceService.nextNumber(
+                original.getTenantId(), original.getCompanyId(), resolvedFiscalYearId, "CREDIT_NOTE", creditNotePrefix);
         String reason = (dto.reason() != null && !dto.reason().isBlank())
                 ? dto.reason().trim()
                 : "Customer Counter Return";
@@ -237,7 +266,7 @@ public class PosReturnServiceImpl implements PosReturnService {
                 .transactionNumber(creditNoteNumber)
                 .sessionId(original.getSessionId() != null ? original.getSessionId() : 0L)
                 .registerId(original.getRegisterId() != null ? original.getRegisterId() : 0L)
-                .fiscalYearId(original.getFiscalYearId())
+                .fiscalYearId(resolvedFiscalYearId)
                 .branchId(original.getBranchId())
                 .transactionDate(returnDate)
                 .transactionDateNp(returnDateNp)
@@ -331,7 +360,8 @@ public class PosReturnServiceImpl implements PosReturnService {
                         original.getCashierId() != null ? original.getCashierId() : "system",
                         "POS Bill Return restock: " + (dto.reason() != null ? dto.reason() : "Customer Return"),
                         stockLines,
-                        original.getBranchId()
+                        original.getBranchId(),
+                        resolvedFiscalYearId
                 );
                 stockMovementService.postReceipt(stockReq);
             }
@@ -346,9 +376,9 @@ public class PosReturnServiceImpl implements PosReturnService {
                 original.getTenantId(),
                 original.getCompanyId(),
                 creditNote.getTransactionNumber(),
-                null,
+                returnDateNp,
                 original.getTransactionNumber(),
-                null,
+                fiscalYearCode,
                 original.getCustomerPanNumber(),
                 original.getCustomerName(),
                 creditNote.getTotalAmount(),
@@ -378,5 +408,52 @@ public class PosReturnServiceImpl implements PosReturnService {
                 creditNote.getVatAmount(),
                 dto.reason()
         );
+    }
+
+    private CompanyFiscalYear resolveWritableFiscalYear(Long tenantId, Long companyId, Long activeFiscalYearId, LocalDate txDate) {
+        CompanyFiscalYear fy = null;
+        if (fiscalYearRepository != null) {
+            if (activeFiscalYearId != null && activeFiscalYearId > 0) {
+                fy = fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, activeFiscalYearId)
+                        .orElseThrow(() -> FiscalYearOperationException.unauthorizedAccess(
+                                "Fiscal year " + activeFiscalYearId + " does not belong to company " + companyId + "."));
+            } else {
+                List<CompanyFiscalYear> years = fiscalYearRepository
+                        .findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
+                fy = years.stream()
+                        .filter(y -> y.isActive() && !y.isLocked())
+                        .findFirst()
+                        .orElseGet(() -> years.stream().filter(CompanyFiscalYear::isActive).findFirst().orElse(null));
+            }
+            if (fy == null) {
+                throw FiscalYearOperationException.missingContext();
+            }
+            if (fy.isLocked()) {
+                throw FiscalYearOperationException.locked(
+                        "Cannot process POS return in locked fiscal year: " + fy.getCode() + " (" + fy.getName() + ")");
+            }
+            if (!fy.isDateWithinFiscalPeriod(txDate)) {
+                throw new FiscalYearOperationException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "FISCAL_YEAR_OUT_OF_RANGE",
+                        "Return date " + txDate + " falls outside the active fiscal year "
+                                + fy.getCode() + " [" + fy.getStartDateAd() + " .. " + fy.getEndDateAd() + "]."
+                );
+            }
+        }
+        Long effectiveId = fy != null ? fy.getId() : activeFiscalYearId;
+        if (context != null && effectiveId != null && effectiveId > 0) {
+            context.assertFiscalYearWritable(effectiveId, txDate);
+        }
+        return fy;
+    }
+
+    private String resolveCreditNoteFiscalYearCode(CompanyFiscalYear fy, LocalDate returnDate) {
+        if (fy != null && fy.getCode() != null && !fy.getCode().isBlank()) {
+            return FiscalYearCodeFormatter.format(fy.getCode().replace("-", "/"));
+        }
+        NepaliDate bs = NepaliDateConverter.fromAd(returnDate);
+        int startYear = bs.month() >= 4 ? bs.year() : bs.year() - 1;
+        return FiscalYearCodeFormatter.format(startYear + "/" + String.format("%02d", (startYear + 1) % 100));
     }
 }

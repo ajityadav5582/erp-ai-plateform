@@ -12,6 +12,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Set;
 
 /**
@@ -64,6 +65,21 @@ public class BusinessContextAccessor {
         return resolveFiscalYearId(requested, true);
     }
 
+    public Long findReadFiscalYearId() {
+        Long requested = BusinessContext.getFiscalYearId();
+        return resolveFiscalYearId(requested, false);
+    }
+
+    public Long resolveReadFiscalYearId(Long requestedFiscalYearId) {
+        if (requestedFiscalYearId != null) {
+            if (requestedFiscalYearId <= 0) {
+                throw FiscalYearOperationException.invalidId(String.valueOf(requestedFiscalYearId));
+            }
+            return resolveFiscalYearId(requestedFiscalYearId, false);
+        }
+        return findReadFiscalYearId();
+    }
+
     /**
      * Verifies that the selected/resolved fiscal year and optional transaction date
      * are not inside a locked fiscal year. Reads the request-scoped {@link FiscalYearContext}
@@ -81,6 +97,15 @@ public class BusinessContextAccessor {
             if (locked != null) {
                 throw FiscalYearOperationException.locked(
                         "Cannot post into locked fiscal year: " + locked.code() + " (" + locked.name() + ")");
+            }
+            LocalDate effectiveDate = transactionDate != null
+                    ? transactionDate
+                    : LocalDate.now(ZoneId.of("Asia/Kathmandu"));
+            FiscalYearContext.FiscalYearPeriod outOfRange = snapshot.findOutOfRangePeriod(fiscalYearId, effectiveDate);
+            if (outOfRange != null) {
+                throw FiscalYearOperationException.outOfRange(
+                        "Transaction date " + effectiveDate + " (Asia/Kathmandu) is outside fiscal year "
+                                + outOfRange.code() + " [" + outOfRange.startDateAd() + " to " + outOfRange.endDateAd() + "].");
             }
             return;
         }
@@ -122,7 +147,16 @@ public class BusinessContextAccessor {
         FiscalYearContext.FiscalYearSnapshot snapshot = FiscalYearContext.getSnapshot();
         if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
             if (!snapshot.companyHasFiscalYears()) {
-                return requestedFiscalYearId;
+                if (requestedFiscalYearId != null) {
+                    throw FiscalYearOperationException.unauthorizedAccess(
+                            "Fiscal year " + requestedFiscalYearId + " does not belong to company " + companyId
+                                    + " (no fiscal years configured).");
+                }
+                return null;
+            }
+            if (requestedFiscalYearId != null && !snapshot.requestedOwned()) {
+                throw FiscalYearOperationException.unauthorizedAccess(
+                        "Fiscal year " + requestedFiscalYearId + " does not belong to company " + companyId + ".");
             }
             if (!requireActive && snapshot.requestedOwned() && snapshot.requestedFiscalYearId() != null) {
                 return snapshot.requestedFiscalYearId();

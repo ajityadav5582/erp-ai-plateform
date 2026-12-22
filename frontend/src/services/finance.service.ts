@@ -370,9 +370,9 @@ export interface BalanceSheetSection {
     accountCode: string;
     accountName: string;
     accountNameNepali?: string | null;
-    amount: number;
+    balance: number;
   }[];
-  sectionTotal: number;
+  groupTotal: number;
 }
 
 export interface BalanceSheetReport {
@@ -462,6 +462,8 @@ export interface CompanyFinanceConfig {
   defaultRetainedEarningsAccountName?: string | null;
   defaultTdsPayableAccountId?: number | null;
   defaultTdsPayableAccountName?: string | null;
+  defaultCustomerAdvanceAccountId?: number | null;
+  defaultCustomerAdvanceAccountName?: string | null;
   autoPostSalesInvoices: boolean;
   autoPostCustomerReceipts: boolean;
   autoPostSupplierPayments: boolean;
@@ -482,6 +484,7 @@ export interface UpdateFinanceConfigRequest {
   defaultVatInputAccountId?: number | null;
   defaultRetainedEarningsAccountId?: number | null;
   defaultTdsPayableAccountId?: number | null;
+  defaultCustomerAdvanceAccountId?: number | null;
   autoPostSalesInvoices?: boolean;
   autoPostCustomerReceipts?: boolean;
   autoPostSupplierPayments?: boolean;
@@ -659,45 +662,29 @@ export const financeApi = api.injectEndpoints({
     }),
 
     // Financial Reports
-    getTrialBalance: build.query<TrialBalanceReport, { asOfDate?: string; branchId?: number } | void>({
-      query: (params) => ({
-        url: "/finance/reports/trial-balance",
-        method: "GET",
-        params: params ?? {},
-      }),
+    getTrialBalance: build.query<TrialBalanceReport, { companyId: number; fiscalYearId: number; asOfDate: string; branchId?: number; consolidated?: boolean }>({
+      query: (params) => ({ url: "/finance/reports/trial-balance", method: "GET", params }),
       providesTags: ["FinancialReports"],
     }),
 
     getProfitLoss: build.query<
       ProfitLossReport,
-      { fromDate: string; toDate: string; branchId?: number }
+      { companyId: number; fiscalYearId: number; fromDate: string; toDate: string; branchId?: number; consolidated?: boolean }
     >({
-      query: (params) => ({
-        url: "/finance/reports/profit-loss",
-        method: "GET",
-        params,
-      }),
+      query: (params) => ({ url: "/finance/reports/profit-loss", method: "GET", params }),
       providesTags: ["FinancialReports"],
     }),
 
-    getBalanceSheet: build.query<BalanceSheetReport, { asOfDate?: string; branchId?: number } | void>({
-      query: (params) => ({
-        url: "/finance/reports/balance-sheet",
-        method: "GET",
-        params: params ?? {},
-      }),
+    getBalanceSheet: build.query<BalanceSheetReport, { companyId: number; fiscalYearId: number; asOfDate: string; branchId?: number; consolidated?: boolean }>({
+      query: (params) => ({ url: "/finance/reports/balance-sheet", method: "GET", params }),
       providesTags: ["FinancialReports"],
     }),
 
     getCashFlowStatement: build.query<
       CashFlowStatementReport,
-      { fromDate?: string; toDate?: string; branchId?: number } | void
+      { companyId: number; fiscalYearId: number; fromDate: string; toDate: string; branchId?: number; consolidated?: boolean }
     >({
-      query: (params) => ({
-        url: "/finance/reports/cash-flow",
-        method: "GET",
-        params: params ?? {},
-      }),
+      query: (params) => ({ url: "/finance/reports/cash-flow", method: "GET", params }),
       providesTags: ["FinancialReports"],
     }),
 

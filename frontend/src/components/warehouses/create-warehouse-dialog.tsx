@@ -53,6 +53,8 @@ import {
  * state representable in the form and converts cleanly on submit, instead of
  * treating `undefined` as "never set" the way a plain number field would.
  */
+const COMPANY_WIDE_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER"]);
+
 const createWarehouseSchema = z.object({
   code: z
     .string()
@@ -65,12 +67,10 @@ const createWarehouseSchema = z.object({
     .min(1, "Warehouse name is required")
     .max(255, "Warehouse name must not exceed 255 characters"),
   type: z.enum(WAREHOUSE_TYPES),
-  /** Empty string means company-wide; a digits-only string is a branch id. */
+  /** Digits-only branch id bound from modal selector or active BranchContext. */
   branchId: z
     .string()
-    .regex(/^$|^\d+$/, "Select a branch from the list")
-    .optional()
-    .or(z.literal("")),
+    .regex(/^\d+$/, "Select a branch from the list"),
   address: z
     .string()
     .max(500, "Warehouse address must not exceed 500 characters")
@@ -97,6 +97,10 @@ export function CreateWarehouseDialog({
   const [createWarehouse, { isLoading }] = useCreateWarehouseMutation();
   const selectedCompany = useSelectedCompany();
   const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const userRoles = useAppSelector((state) => state.auth.user?.roles ?? []);
+  const canPickAnyBranch = userRoles.some((r) =>
+    COMPANY_WIDE_ROLES.has(r.replace(/^ROLE_/, "").toUpperCase())
+  );
 
   const form = useForm<CreateWarehouseFormValues>({
     resolver: zodResolver(createWarehouseSchema),
@@ -136,7 +140,7 @@ export function CreateWarehouseDialog({
         code: values.code,
         name: values.name,
         type: values.type,
-        branchId: values.branchId ? Number(values.branchId) : null,
+        branchId: Number(values.branchId),
         address: values.address || undefined,
         phone: values.phone || undefined,
       };
@@ -264,7 +268,7 @@ export function CreateWarehouseDialog({
               name="branchId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Branch</FormLabel>
+                  <FormLabel>Branch *</FormLabel>
                   <FormControl>
                     <BranchSelect
                       value={
@@ -273,14 +277,14 @@ export function CreateWarehouseDialog({
                       onChange={(value) =>
                         field.onChange(value ? String(value) : "")
                       }
-                      placeholder="Company-wide (no branch)"
-                      disabled={isLoading}
+                      placeholder="Select branch"
+                      disabled={isLoading || (!canPickAnyBranch && activeBranchId != null)}
                     />
                   </FormControl>
                   <p className="text-xs text-muted-foreground">
-                    The branch whose approval chain governs documents raised
-                    against this warehouse. Leave unset for a site shared across
-                    the whole company.
+                    {canPickAnyBranch
+                      ? "The branch that owns this warehouse and its stock balances."
+                      : "Warehouses created here are scoped strictly to your active branch."}
                   </p>
                   <FormMessage />
                 </FormItem>

@@ -22,11 +22,13 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 };
 
 /** Mirrors the backend `ReceiptStatus` enum. */
-export const RECEIPT_STATUSES = ["POSTED", "CANCELLED"] as const;
+export const RECEIPT_STATUSES = ["POSTED", "PENDING_CLEARANCE", "BOUNCED", "CANCELLED"] as const;
 export type ReceiptStatus = (typeof RECEIPT_STATUSES)[number];
 
 export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
   POSTED: "Posted",
+  PENDING_CLEARANCE: "Pending Clearance",
+  BOUNCED: "Bounced",
   CANCELLED: "Cancelled",
 };
 
@@ -59,6 +61,8 @@ export interface CustomerReceipt {
   reference: string | null;
   notes: string | null;
   status: ReceiptStatus;
+  chequeDate?: string | null;
+  bounceReason?: string | null;
   version: number;
 }
 
@@ -71,14 +75,18 @@ export interface CreateReceiptRequest {
   reference?: string;
   notes?: string;
   allocations?: ReceiptAllocation[];
+  autoAllocate?: boolean;
+  chequeDate?: string;
+  isPostDated?: boolean;
 }
 
 export interface ApplyCustomerAdvanceRequest {
   advanceReceiptId: number;
-  salesInvoiceId: number;
+  salesInvoiceId?: number;
   amountToApply: number;
   discountAmount?: number;
   notes?: string;
+  autoAllocate?: boolean;
 }
 
 export interface ReceiptDecisionRequest {
@@ -89,14 +97,37 @@ export interface GetReceiptsParams {
   page?: number;
   size?: number;
   sort?: string;
+  customerId?: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 const BASE_URL = "/sales/receipts";
+
+function normalizeReceiptPage(payload: unknown): PageResponse<CustomerReceipt> {
+  const outer = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+  const value = outer.data ?? payload;
+  if (Array.isArray(value)) {
+    return { content: value as CustomerReceipt[], totalElements: value.length, totalPages: value.length ? 1 : 0,
+      size: value.length, number: 0, first: true, last: true, empty: value.length === 0 };
+  }
+  const page = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const content = Array.isArray(page.content) ? page.content as CustomerReceipt[] : [];
+  const totalElements = typeof page.totalElements === "number" ? page.totalElements : content.length;
+  return { content, totalElements,
+    totalPages: typeof page.totalPages === "number" ? page.totalPages : (content.length ? 1 : 0),
+    size: typeof page.size === "number" ? page.size : content.length,
+    number: typeof page.number === "number" ? page.number : 0,
+    first: typeof page.first === "boolean" ? page.first : true,
+    last: typeof page.last === "boolean" ? page.last : true,
+    empty: typeof page.empty === "boolean" ? page.empty : content.length === 0 };
+}
 
 export const customerReceiptApi = api.injectEndpoints({
   endpoints: (build) => ({
     getReceipts: build.query<PageResponse<CustomerReceipt>, GetReceiptsParams | void>({
       query: (params) => ({ url: BASE_URL, method: "GET", params: params ?? {} }),
+      transformResponse: (response: unknown) => normalizeReceiptPage(response),
       providesTags: (result) => [
         ...(result?.content.map((r) => ({ type: "CustomerReceipt" as const, id: r.id })) ?? []),
         "CustomerReceipt",
@@ -125,7 +156,7 @@ export const customerReceiptApi = api.injectEndpoints({
 
     createReceipt: build.mutation<CustomerReceipt, CreateReceiptRequest>({
       query: (body) => ({ url: BASE_URL, method: "POST", data: body }),
-      invalidatesTags: ["CustomerReceipt", "SalesInvoice"],
+      invalidatesTags: ["CustomerReceipt", "SalesInvoice", "CustomerStatement", "Aging"],
     }),
 
     cancelReceipt: build.mutation<
@@ -137,12 +168,30 @@ export const customerReceiptApi = api.injectEndpoints({
         { type: "CustomerReceipt", id },
         "CustomerReceipt",
         "SalesInvoice",
+        "CustomerStatement",
+        "Aging",
+      ],
+    }),
+
+    clearCheque: build.mutation<CustomerReceipt, number>({
+      query: (id) => ({ url: `${BASE_URL}/${id}/clear-cheque`, method: "POST" }),
+      invalidatesTags: (_r, _e, id) => [
+        { type: "CustomerReceipt", id }, "CustomerReceipt", "SalesInvoice", "CustomerStatement", "Aging",
+      ],
+    }),
+
+    bounceCheque: build.mutation<CustomerReceipt, { id: number; bounceReason: string }>({
+      query: ({ id, bounceReason }) => ({
+        url: `${BASE_URL}/${id}/bounce-cheque`, method: "POST", data: { reason: bounceReason },
+      }),
+      invalidatesTags: (_r, _e, { id }) => [
+        { type: "CustomerReceipt", id }, "CustomerReceipt", "SalesInvoice", "CustomerStatement", "Aging",
       ],
     }),
 
     applyAdvance: build.mutation<CustomerReceipt, ApplyCustomerAdvanceRequest>({
       query: (body) => ({ url: `${BASE_URL}/apply-advance`, method: "POST", data: body }),
-      invalidatesTags: ["CustomerReceipt", "SalesInvoice"],
+      invalidatesTags: ["CustomerReceipt", "SalesInvoice", "CustomerStatement", "Aging"],
     }),
   }),
 });
@@ -153,5 +202,7 @@ export const {
   useGetReceiptQuery,
   useCreateReceiptMutation,
   useCancelReceiptMutation,
+  useClearChequeMutation,
+  useBounceChequeMutation,
   useApplyAdvanceMutation,
 } = customerReceiptApi;

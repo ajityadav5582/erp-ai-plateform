@@ -6,7 +6,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -26,9 +25,19 @@ public interface WarehouseRepository extends JpaRepository<Warehouse, Long> {
 
     Page<Warehouse> findByTenantIdAndCompanyId(Long tenantId, Long companyId, Pageable pageable);
 
+    Page<Warehouse> findByTenantIdAndCompanyIdAndBranchId(Long tenantId, Long companyId, Long branchId, Pageable pageable);
+
     List<Warehouse> findByTenantIdAndCompanyIdAndIsActiveTrueOrderByCodeAsc(Long tenantId, Long companyId);
 
+    List<Warehouse> findByTenantIdAndCompanyIdAndBranchIdAndIsActiveTrueOrderByCodeAsc(Long tenantId, Long companyId, Long branchId);
+
     List<Warehouse> findByTenantIdAndCompanyIdAndBranchIdOrderByCodeAsc(Long tenantId, Long companyId, Long branchId);
+
+    @Query("SELECT w.id FROM Warehouse w WHERE w.tenantId = :tenantId AND w.companyId = :companyId "
+            + "AND w.branchId = :branchId")
+    List<Long> findWarehouseIdsByTenantIdAndCompanyIdAndBranchId(@Param("tenantId") Long tenantId,
+                                                                 @Param("companyId") Long companyId,
+                                                                 @Param("branchId") Long branchId);
 
     @Query("SELECT w FROM Warehouse w WHERE w.tenantId = :tenantId AND w.companyId = :companyId "
             + "AND (w.branchId IS NULL OR w.branchId = :branchId)")

@@ -27,6 +27,17 @@ public record CreateBranchRequest(
 
     Short provinceId,
     Short districtId,
-    Short localLevelId
+    Short localLevelId,
+    Boolean autoProvisionWarehouse
 ) {
+    public CreateBranchRequest(
+            String branchCode,
+            String branchName,
+            String address,
+            String wardNo,
+            Short provinceId,
+            Short districtId,
+            Short localLevelId) {
+        this(branchCode, branchName, address, wardNo, provinceId, districtId, localLevelId, null);
+    }
 }

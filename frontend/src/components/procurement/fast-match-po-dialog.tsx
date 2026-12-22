@@ -19,6 +19,7 @@ import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { formatDate, formatMoney } from "@/lib/procurement-format";
 import { SupplierBalanceBadge } from "@/components/procurement/supplier-balance-badge";
+import { useSelectedCompany } from "@/config/company-context";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -52,6 +53,8 @@ export function FastMatchPoDialog({
   onOpenChange,
   onCreated,
 }: FastMatchPoDialogProps) {
+  const activeCompany = useSelectedCompany();
+  const companyVatRegistered = activeCompany?.vatRegistered === true;
   const { data: poPage, isLoading: isLoadingPos } =
     useGetOutstandingPurchaseOrdersQuery(undefined, { skip: !open });
   const outstandingPos = useMemo(() => poPage?.content ?? [], [poPage?.content]);
@@ -87,7 +90,7 @@ export function FastMatchPoDialog({
       setWarehouseId(String(po.warehouseId));
     }
     if (po) {
-      setApplyVat(Number(po.taxAmount ?? 0) > 0);
+      setApplyVat(companyVatRegistered && Number(po.taxAmount ?? 0) > 0);
     }
   };
 
@@ -105,7 +108,9 @@ export function FastMatchPoDialog({
     }
 
     try {
-      const resolvedApplyVat = vatTouched
+      const resolvedApplyVat = !companyVatRegistered
+        ? false
+        : vatTouched
         ? applyVat
         : applyVat
         ? undefined
@@ -323,7 +328,7 @@ export function FastMatchPoDialog({
                       setVatTouched(true);
                       setApplyVat(e.target.checked);
                     }}
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || !companyVatRegistered}
                     className="size-4 rounded border-gray-300 text-primary focus:ring-primary"
                   />
                   <span>Supplier charged Nepal VAT (13% Tax Invoice)</span>
@@ -334,6 +339,11 @@ export function FastMatchPoDialog({
                   </span>
                 )}
               </div>
+              {!companyVatRegistered && (
+                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                  This company is not VAT-registered. Fast-match records no Input VAT claim. Include any supplier-charged VAT in the PO line prices before matching so the gross cost is capitalized.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">

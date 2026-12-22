@@ -21,5 +21,7 @@ public interface VatReportExportService {
 
     byte[] exportAnnex10Excel(VatReturnResponse data, String companyName, String companyPan, String fiscalYearCode);
     byte[] exportAnnex10Pdf(VatReturnResponse data, String companyName, String companyPan, String fiscalYearCode);
+
+    byte[] exportToCsv(String[] headers, String[][] rows);
 }
 

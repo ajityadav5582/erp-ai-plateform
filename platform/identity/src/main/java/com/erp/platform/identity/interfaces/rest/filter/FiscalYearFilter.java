@@ -74,12 +74,13 @@ public class FiscalYearFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         try {
+            boolean bootstrapRead = isBootstrapReadRequest(request);
             String header = request.getHeader(HEADER_FISCAL_YEAR_ID);
             Long requestedFiscalYearId = null;
 
             if (header != null && !header.isBlank()) {
                 requestedFiscalYearId = parseFiscalYearId(header);
-                if (requestedFiscalYearId == null) {
+                if (requestedFiscalYearId == null && !bootstrapRead) {
                     throw FiscalYearOperationException.invalidId(header);
                 }
             }
@@ -93,7 +94,18 @@ public class FiscalYearFilter extends OncePerRequestFilter {
                 if (tenantId != null && companyId != null) {
                     FiscalYearContext.FiscalYearSnapshot snapshot =
                             fiscalYearContextResolver.loadSnapshot(tenantId, companyId, requestedFiscalYearId);
+                    if (bootstrapRead && requestedFiscalYearId != null && !snapshot.requestedOwned()) {
+                        snapshot = fiscalYearContextResolver.loadSnapshot(tenantId, companyId, null);
+                    }
                     FiscalYearContext.setSnapshot(snapshot);
+
+                    if (requestedFiscalYearId != null
+                            && !bootstrapRead
+                            && !isFiscalYearLifecycleRequest(request)
+                            && !snapshot.requestedOwned()) {
+                        throw FiscalYearOperationException.unauthorizedAccess(
+                                "Fiscal year " + requestedFiscalYearId + " does not belong to company " + companyId + ".");
+                    }
 
                     if (!isReadRequest(request) && !isFiscalYearLifecycleRequest(request)) {
                         enforceUnlockedForWrite(snapshot);
@@ -117,17 +129,14 @@ public class FiscalYearFilter extends OncePerRequestFilter {
         if (!snapshot.companyHasFiscalYears()) {
             return;
         }
-        if (snapshot.activeFiscalYearId() != null) {
-            if (snapshot.activeLocked()) {
-                throw FiscalYearOperationException.locked(
-                        "Cannot write into locked active fiscal year: "
-                                + snapshot.activeCode() + " (" + snapshot.activeName() + ")");
-            }
-            return;
-        }
         if (snapshot.requestedOwned() && snapshot.requestedLocked()) {
             throw FiscalYearOperationException.locked(
                     "Cannot write into locked fiscal year ID " + snapshot.requestedFiscalYearId());
+        }
+        if (snapshot.activeFiscalYearId() != null && snapshot.activeLocked()) {
+            throw FiscalYearOperationException.locked(
+                    "Cannot write into locked active fiscal year: "
+                            + snapshot.activeCode() + " (" + snapshot.activeName() + ")");
         }
     }
 
@@ -136,14 +145,47 @@ public class FiscalYearFilter extends OncePerRequestFilter {
         return method != null && READ_METHODS.contains(method.toUpperCase());
     }
 
-    private boolean isFiscalYearLifecycleRequest(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        if (uri == null) {
+    private boolean isBootstrapReadRequest(HttpServletRequest request) {
+        if (!isReadRequest(request)) {
             return false;
         }
-        return uri.startsWith("/api/v1/identity/")
-                || uri.startsWith("/api/v1/auth/")
-                || uri.startsWith("/api/v1/finance/year-end-closing");
+        String path = resolveNormalizedPath(request);
+        return path.equals("/api/v1/identity/companies")
+                || path.startsWith("/api/v1/identity/companies/")
+                || path.equals("/api/v1/identity/auth")
+                || path.startsWith("/api/v1/identity/auth/")
+                || path.equals("/api/v1/auth")
+                || path.startsWith("/api/v1/auth/")
+                || path.equals("/api/v1/identity/fiscal-years")
+                || path.startsWith("/api/v1/identity/fiscal-years/")
+                || path.equals("/api/v1/identity/master-fiscal-years")
+                || path.startsWith("/api/v1/identity/master-fiscal-years/")
+                || path.equals("/api/v1/identity/branches")
+                || path.startsWith("/api/v1/identity/branches/")
+                || path.equals("/api/v1/identity/users/me")
+                || path.equals("/api/v1/identity/user-permissions/me")
+                || path.equals("/api/v1/pos/menu")
+                || path.equals("/api/v1/procurement/menu")
+                || path.equals("/api/v1/sales/menu");
+    }
+
+    private boolean isFiscalYearLifecycleRequest(HttpServletRequest request) {
+        String path = resolveNormalizedPath(request);
+        return path.startsWith("/api/v1/identity/")
+                || path.startsWith("/api/v1/auth/")
+                || path.startsWith("/api/v1/finance/year-end-closing");
+    }
+
+    private String resolveNormalizedPath(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        if (uri != null && contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+            uri = uri.substring(contextPath.length());
+        }
+        if ((uri == null || uri.isBlank()) && request.getServletPath() != null) {
+            uri = request.getServletPath();
+        }
+        return uri != null ? uri : "";
     }
 
     private Long resolveTenantId() {

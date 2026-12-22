@@ -30,7 +30,7 @@ public class ReprintService {
         tx.setLastPrintedBy(userId);
         transactionRepository.save(tx);
 
-        auditService.logAction(tx.getTenantId(), tx.getCompanyId(), "INVOICE_REPRINTED",
+        auditService.logAction(tx.getTenantId(), tx.getCompanyId(), tx.getBranchId(), "INVOICE_REPRINTED",
                 "PosTransaction", String.valueOf(tx.getId()), userId, userName, null, null);
 
         boolean isCopy = newCount > 1;

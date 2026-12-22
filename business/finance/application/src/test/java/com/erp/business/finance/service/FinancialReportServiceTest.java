@@ -43,6 +43,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class FinancialReportServiceTest {
@@ -494,5 +495,69 @@ class FinancialReportServiceTest {
         assertEquals(1, pl.cogsLines().size());
         assertEquals(701L, pl.cogsLines().get(0).accountId());
     }
+    @Test
+    @DisplayName("consolidated Trial Balance, P&L, and Balance Sheet aggregate all company branches")
+    void statements_consolidatedScopeRemainsBalanced() {
+        LocalDate fromDate = LocalDate.of(2024, 8, 1);
+        LocalDate toDate = LocalDate.of(2024, 8, 31);
+        when(accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId))
+                .thenReturn(List.of(cashAccount, salesAccount, rentExpenseAccount));
+        when(voucherLineRepository.sumTotalsByAccount(eq(tenantId), eq(companyId), isNull(), any(), any()))
+                .thenReturn(List.<Object[]>of(
+                        new Object[]{101L, new BigDecimal("300.00"), BigDecimal.ZERO},
+                        new Object[]{401L, BigDecimal.ZERO, new BigDecimal("500.00")},
+                        new Object[]{601L, new BigDecimal("200.00"), BigDecimal.ZERO}
+                ));
+
+        TrialBalanceResponse trialBalance = reportService.generateTrialBalance(
+                tenantId, companyId, null, null, toDate, true);
+        ProfitLossResponse profitLoss = reportService.generateProfitAndLoss(
+                tenantId, companyId, null, null, fromDate, toDate, true);
+        BalanceSheetResponse balanceSheet = reportService.generateBalanceSheet(
+                tenantId, companyId, null, null, toDate, true);
+
+        assertEquals(trialBalance.totalDebit(), trialBalance.totalCredit());
+        assertTrue(trialBalance.isBalanced());
+        assertEquals(new BigDecimal("500.0000"), profitLoss.totalRevenue());
+        assertEquals(new BigDecimal("200.0000"), profitLoss.totalOperatingExpenses());
+        assertEquals(new BigDecimal("300.0000"), profitLoss.netProfitOrLoss());
+        assertEquals(balanceSheet.totalAssets(), balanceSheet.totalLiabilitiesAndEquity());
+        assertEquals(profitLoss.netProfitOrLoss(), balanceSheet.currentPeriodProfit());
+        assertTrue(balanceSheet.isBalanced());
+        assertEquals(null, trialBalance.branchId());
+        assertEquals(null, profitLoss.branchId());
+        assertEquals(null, balanceSheet.branchId());
+    }
+
+    @Test
+    @DisplayName("cash flow reconciles for a selected branch and consolidated company scope")
+    void cashFlow_reconcilesForBranchAndConsolidatedScopes() {
+        LocalDate fromDate = LocalDate.of(2024, 8, 1);
+        LocalDate toDate = LocalDate.of(2024, 8, 31);
+        Long branchId = 1L;
+        when(accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId))
+                .thenReturn(List.of(cashAccount));
+        when(voucherLineRepository.sumTotalsByAccount(eq(tenantId), eq(companyId), eq(branchId), any(), any()))
+                .thenReturn(List.of());
+        when(voucherLineRepository.sumTotalsByAccount(eq(tenantId), eq(companyId), isNull(), any(), any()))
+                .thenReturn(List.of());
+        when(voucherLineRepository.findVoucherIdsWithCashOrBank(eq(tenantId), eq(companyId), eq(branchId), eq(fromDate), eq(toDate)))
+                .thenReturn(List.of());
+        when(voucherLineRepository.findVoucherIdsWithCashOrBank(eq(tenantId), eq(companyId), isNull(), eq(fromDate), eq(toDate)))
+                .thenReturn(List.of());
+
+        CashFlowStatementResponse branch = reportService.generateCashFlowStatement(
+                tenantId, companyId, branchId, null, fromDate, toDate, false);
+        CashFlowStatementResponse consolidated = reportService.generateCashFlowStatement(
+                tenantId, companyId, null, null, fromDate, toDate, true);
+
+        assertEquals(branchId, branch.branchId());
+        assertTrue(branch.isReconciled());
+        assertEquals(null, consolidated.branchId());
+        assertTrue(consolidated.isReconciled());
+        verify(voucherLineRepository).findVoucherIdsWithCashOrBank(tenantId, companyId, branchId, fromDate, toDate);
+        verify(voucherLineRepository).findVoucherIdsWithCashOrBank(tenantId, companyId, null, fromDate, toDate);
+    }
+
 }
 

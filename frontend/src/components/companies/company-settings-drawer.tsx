@@ -8,7 +8,16 @@ import { z } from "zod";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { toast } from "sonner";
 import { Loader2, Save } from "lucide-react";
-import { useUpdateCompanyMutation, type Company, type CompanyType, type BusinessType, type FiscalYearType } from "@/services/company.service";
+import {
+  useUpdateCompanyMutation,
+  BUSINESS_TYPE_GROUP_ORDER,
+  BUSINESS_TYPE_OPTIONS,
+  getBusinessTypeOption,
+  type Company,
+  type CompanyType,
+  type BusinessType,
+  type FiscalYearType,
+} from "@/services/company.service";
 import { useGetProvincesQuery, useGetDistrictsByProvinceQuery, useGetLocalLevelsByDistrictQuery } from "@/services/geography.service";
 import {
   useGetIrdCompanyConfigQuery,
@@ -47,21 +56,6 @@ const COMPANY_TYPES: { value: CompanyType; label: string }[] = [
   { value: "TRUST", label: "Trust" },
   { value: "COOPERATIVE", label: "Cooperative" },
   { value: "GOVERNMENT_ENTITY", label: "Government entity" },
-];
-
-const BUSINESS_TYPES: { value: BusinessType; label: string }[] = [
-  { value: "RESTAURANT", label: "Restaurant" },
-  { value: "CAFE", label: "Cafe" },
-  { value: "HOTEL", label: "Hotel" },
-  { value: "SWEETS_RETAIL", label: "Sweets retail" },
-  { value: "GENERAL_RETAIL", label: "General retail" },
-  { value: "GROCERY", label: "Grocery" },
-  { value: "HARDWARE", label: "Hardware" },
-  { value: "SANITARY", label: "Sanitary" },
-  { value: "PHARMACY", label: "Pharmacy" },
-  { value: "CLOTHING", label: "Clothing" },
-  { value: "SERVICES", label: "Services" },
-  { value: "OTHER", label: "Other" },
 ];
 
 interface Props {
@@ -471,11 +465,32 @@ export default memo(function CompanySettingsDrawer({ company, open, onOpenChange
                           <select className={inputCls} {...field}><option value="">Select</option>{COMPANY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
                         </FormControl><FormMessage /></FormItem>
                       )} />
-                      <FormField control={generalForm.control} name="businessType" render={({ field }) => (
-                        <FormItem><FormLabel>Business Type</FormLabel><FormControl>
-                          <select className={inputCls} {...field}><option value="">Select</option>{BUSINESS_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
-                        </FormControl><FormMessage /></FormItem>
-                      )} />
+                      <FormField control={generalForm.control} name="businessType" render={({ field }) => {
+                        const selectedMeta = getBusinessTypeOption(field.value);
+                        return (
+                          <FormItem>
+                            <FormLabel>Business Type (व्यवसायको प्रकार)</FormLabel>
+                            <FormControl>
+                              <select className={inputCls} {...field}>
+                                <option value="">Select</option>
+                                {BUSINESS_TYPE_GROUP_ORDER.map((group) => (
+                                  <optgroup key={group} label={group}>
+                                    {BUSINESS_TYPE_OPTIONS.filter((opt) => opt.group === group).map((opt) => (
+                                      <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                ))}
+                              </select>
+                            </FormControl>
+                            {selectedMeta && (
+                              <p className="text-[11px] text-muted-foreground">{selectedMeta.description}</p>
+                            )}
+                            <FormMessage />
+                          </FormItem>
+                        );
+                      }} />
                       <FormField control={generalForm.control} name="fiscalYearType" render={({ field }) => (
                         <FormItem><FormLabel>Calendar System</FormLabel><FormControl>
                           <select className={inputCls} {...field}><option value="NEPALI_BS">Nepali BS</option><option value="ENGLISH_AD">English AD</option></select>

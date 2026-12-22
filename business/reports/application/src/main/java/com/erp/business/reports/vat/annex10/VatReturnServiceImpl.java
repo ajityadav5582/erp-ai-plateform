@@ -1,5 +1,6 @@
 package com.erp.business.reports.vat.annex10;
 
+import com.erp.platform.common.exception.FiscalYearOperationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,6 +31,9 @@ public class VatReturnServiceImpl implements VatReturnService {
 
     @Override
     public VatReturnResponse compute(Long tenantId, Long companyId, Long fiscalYearId, int nepaliMonth, Long branchId) {
+        if (fiscalYearId == null || fiscalYearId <= 0) {
+            throw FiscalYearOperationException.missingContext();
+        }
         BigDecimal totalSales = BigDecimal.ZERO;
         BigDecimal taxExemptSales = BigDecimal.ZERO;
         BigDecimal zeroRatedExports = BigDecimal.ZERO;
@@ -70,10 +74,12 @@ public class VatReturnServiceImpl implements VatReturnService {
                     "SELECT pt.total_amount, pt.taxable_amount, pt.exempt_amount, pt.zero_rated_amount, pt.vat_amount, pt.transaction_date, pt.status " +
                             "FROM pos_transactions pt " +
                             "WHERE pt.tenant_id = ? AND pt.company_id = ? AND pt.status = 'COMPLETED' " +
+                            "  AND pt.fiscal_year_id = ? " +
                             "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id)");
             List<Object> posParams = new ArrayList<>();
             posParams.add(tenantId);
             posParams.add(companyId);
+            posParams.add(fiscalYearId);
             if (branchId != null) {
                 posSql.append(" AND pt.branch_id = ?");
                 posParams.add(branchId);
@@ -155,7 +161,7 @@ public class VatReturnServiceImpl implements VatReturnService {
 
         try {
             StringBuilder pretSql = new StringBuilder(
-                    "SELECT tax_amount, return_date FROM purchase_returns WHERE tenant_id = ? AND company_id = ? AND status = 'POSTED' AND (fiscal_year_id = ? OR fiscal_year_id IS NULL)");
+                    "SELECT tax_amount, return_date FROM purchase_returns WHERE tenant_id = ? AND company_id = ? AND status = 'POSTED' AND fiscal_year_id = ?");
             List<Object> pretParams = new ArrayList<>();
             pretParams.add(tenantId);
             pretParams.add(companyId);

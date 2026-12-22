@@ -464,6 +464,9 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
                     "Invoice " + invoiceNumber + " cannot be cancelled because "
                             + paidAmount.toPlainString() + " has already been paid against it");
         }
+        // Zero the balance so cancelled invoices never leave an open receivable
+        // in customer aging / statements under Nepal IRD rules.
+        this.balanceAmount = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.status = SalesInvoiceStatus.CANCELLED;
         this.cancelledAt = Instant.now();
         this.cancelledBy = actor;

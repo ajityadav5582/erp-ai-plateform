@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 
 import { useAppSelector } from "@/store/hooks";
+import { useSelectedCompany, useSelectedFiscalYear } from "@/config/company-context";
+import { useGetCompanyFiscalYearsQuery } from "@/services/company.service";
 import {
   useHasAnyPermission,
   useHasPermission,
@@ -130,7 +132,8 @@ function addDaysISO(adISO: string, deltaDays: number): string {
 }
 
 function computePresetRange(
-  preset: Exclude<ProcurementPeriodPreset, "custom">
+  preset: Exclude<ProcurementPeriodPreset, "custom">,
+  activeFy?: { startDateAd: string | null; endDateAd: string | null } | null
 ): { from: string; to: string; granularity: AnalyticsGranularity } {
   const to = todayISO();
   const bsToday = safeAdToBs(to);
@@ -159,6 +162,15 @@ function computePresetRange(
   }
 
   if (preset === "fy") {
+    if (activeFy?.startDateAd) {
+      const boundedTo =
+        activeFy.endDateAd && to > activeFy.endDateAd ? activeFy.endDateAd : to;
+      return {
+        from: activeFy.startDateAd,
+        to: boundedTo,
+        granularity: bsToday ? "BS_MONTH" : "AD_MONTH",
+      };
+    }
     if (bsToday) {
       const fyStartYear = bsToday.month >= 4 ? bsToday.year : bsToday.year - 1;
       return {
@@ -167,11 +179,8 @@ function computePresetRange(
         granularity: "BS_MONTH",
       };
     }
-    const now = new Date(`${to}T00:00:00Z`);
-    const fyYear =
-      now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
     return {
-      from: `${fyYear}-07-16`,
+      from: `${to.slice(0, 8)}01`,
       to,
       granularity: "AD_MONTH",
     };
@@ -206,6 +215,19 @@ function computePresetRange(
 }
 
 export default function ProcurementDashboardPage() {
+  const selectedCompany = useSelectedCompany();
+  const selectedFiscalYear = useSelectedFiscalYear();
+  const { data: fiscalYears = [] } = useGetCompanyFiscalYearsQuery(selectedCompany?.id ?? 0, {
+    skip: !selectedCompany?.id,
+  });
+  const activeFiscalYear = useMemo(
+    () =>
+      fiscalYears.find((fy) => fy.id === selectedFiscalYear?.id) ??
+      fiscalYears.find((fy) => fy.active) ??
+      fiscalYears[0] ??
+      null,
+    [fiscalYears, selectedFiscalYear?.id]
+  );
   const { activeBranchId, activeBranchName, availableBranches } = useAppSelector(
     (state) => state.branch
   );
@@ -270,7 +292,7 @@ export default function ProcurementDashboardPage() {
   const handlePresetSelect = (
     nextPreset: Exclude<ProcurementPeriodPreset, "custom">
   ) => {
-    const range = computePresetRange(nextPreset);
+    const range = computePresetRange(nextPreset, activeFiscalYear);
     setPreset(nextPreset);
     setFromDate(range.from);
     setToDate(range.to);

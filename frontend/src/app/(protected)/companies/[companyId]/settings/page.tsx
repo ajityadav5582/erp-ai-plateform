@@ -32,12 +32,19 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
+import {
+  ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
+  dispatchActiveFiscalSelectionChanged,
+} from "@/config/company-context";
+import { api } from "@/services/api";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
   useGetCompanyQuery,
   useUpdateCompanyMutation,
   useLazyGetCompanyFiscalYearsQuery,
+  BUSINESS_TYPE_GROUP_ORDER,
+  BUSINESS_TYPE_OPTIONS,
+  getBusinessTypeOption,
   type BusinessType,
   type CompanyType,
   type FiscalYearType,
@@ -51,7 +58,8 @@ import {
   type DistrictListResponse,
   type LocalLevelListResponse,
 } from "@/services/geography.service";
-import { useAppSelector } from "@/store/hooks";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { setActiveCompanyContext } from "@/store/slices/auth.slice";
 import PosRestaurantSettingsTab from "@/components/companies/pos-restaurant-settings-tab";
 import { CompanyFiscalYearsPanel } from "@/components/companies/company-fiscal-years-panel";
 
@@ -68,6 +76,7 @@ const COMPANY_TYPES: { value: CompanyType; label: string }[] = [
 export default function CompanySettingsPage() {
   const params = useParams();
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const companyId = Number(params?.companyId);
   const tenantId = useAppSelector((s) => s.auth.tenantId);
 
@@ -126,9 +135,18 @@ export default function CompanySettingsPage() {
             companyName: company.companyName,
             fiscalYearName: activeYear.name,
             businessType: company.businessType ?? null,
+            enabledModules: company.enabledModules,
+            vatRegistered: company.vatRegistered,
           })
         );
-        window.dispatchEvent(new Event("storage"));
+        dispatch(
+          setActiveCompanyContext({
+            companyId: company.id,
+            businessType: company.businessType ?? null,
+          })
+        );
+        dispatch(api.util.resetApiState());
+        dispatchActiveFiscalSelectionChanged();
         toast.success(`Active company set to ${company.companyName}. Proceeding to dashboard...`);
         router.push("/");
         return;
@@ -304,7 +322,7 @@ export default function CompanySettingsPage() {
     }
 
     try {
-      await updateCompany({
+      const updated = await updateCompany({
         id: companyId,
         data: {
           companyName: companyName.trim(),
@@ -334,6 +352,35 @@ export default function CompanySettingsPage() {
           qrCodeUrl: qrCodeUrl.trim() || undefined,
         },
       }).unwrap();
+
+      try {
+        const stored = window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed?.companyId === companyId) {
+            window.localStorage.setItem(
+              ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
+              JSON.stringify({
+                ...parsed,
+                companyName: updated.companyName,
+                businessType: updated.businessType ?? null,
+                enabledModules: updated.enabledModules ?? parsed.enabledModules,
+                vatRegistered: updated.vatRegistered ?? parsed.vatRegistered,
+              })
+            );
+            dispatch(
+              setActiveCompanyContext({
+                companyId,
+                businessType: updated.businessType ?? null,
+              })
+            );
+            dispatch(api.util.resetApiState());
+            dispatchActiveFiscalSelectionChanged();
+          }
+        }
+      } catch {
+        // Ignore storage sync failure
+      }
 
       toast.success("Company settings updated successfully!");
     } catch (cause) {
@@ -633,7 +680,7 @@ export default function CompanySettingsPage() {
 
                     <div className="space-y-1.5 sm:col-span-2">
                       <Label htmlFor="businessType">
-                        Business & Industry Type <span className="text-destructive">*</span>
+                        Business Type (व्यवसायको प्रकार) <span className="text-destructive">*</span>
                       </Label>
                       <select
                         id="businessType"
@@ -644,31 +691,25 @@ export default function CompanySettingsPage() {
                         <option value="" disabled>
                           Select business industry
                         </option>
-                        <optgroup label="Food & Hospitality">
-                          <option value="RESTAURANT">Restaurant</option>
-                          <option value="CAFE">Cafe</option>
-                          <option value="HOTEL">Hotel & Hospitality</option>
-                          <option value="SWEETS_RETAIL">Sweets Retail</option>
-                        </optgroup>
-                        <optgroup label="Retail & Wholesale">
-                          <option value="GENERAL_RETAIL">General Retail</option>
-                          <option value="GROCERY">Grocery / Supermarket</option>
-                          <option value="HARDWARE">Hardware</option>
-                          <option value="SANITARY">Sanitary</option>
-                          <option value="CLOTHING">Clothing & Apparel</option>
-                        </optgroup>
-                        <optgroup label="Healthcare">
-                          <option value="PHARMACY">Pharmacy</option>
-                        </optgroup>
-                        <optgroup label="Services & Other">
-                          <option value="SERVICES">Professional Services</option>
-                          <option value="OTHER">Other</option>
-                        </optgroup>
+                        {BUSINESS_TYPE_GROUP_ORDER.map((group) => (
+                          <optgroup key={group} label={group}>
+                            {BUSINESS_TYPE_OPTIONS.filter((opt) => opt.group === group).map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
                       </select>
+                      {getBusinessTypeOption(businessType) && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {getBusinessTypeOption(businessType)?.description}
+                        </p>
+                      )}
                       {isRestaurantOrHospitality && (
                         <p className="text-xs text-primary font-medium flex items-center gap-1.5 mt-1.5">
                           <Utensils className="size-3.5" />
-                          Enables POS, Table Management, KOT & KDS features in the sidebar navigation.
+                          Enables POS, Floor View, Table Management, KOT & KDS, Kitchen Wastage &amp; Batch Prep in navigation.
                         </p>
                       )}
                     </div>

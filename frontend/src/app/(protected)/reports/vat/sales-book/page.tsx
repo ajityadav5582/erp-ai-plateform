@@ -18,6 +18,7 @@ import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { useGetSalesBookQuery } from "@/services/report.service";
 import { useAppSelector } from "@/store/hooks";
+import { exportRowsToCsv } from "@/lib/export-utils";
 import { ReportErrorBanner } from "@/components/common/branch-scope-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -46,7 +47,7 @@ function SalesBookContent() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
   const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
-  const companyId = selectedCompany?.id ?? 1;
+  const companyId = selectedCompany?.id;
 
   // Determine if the active company is officially VAT registered
   const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered ?? fiscalSelection?.vatRegistered);
@@ -76,7 +77,10 @@ function SalesBookContent() {
 
   // Fetch sales book data
   const { data: rows = [], isLoading, isFetching, isError, error, refetch } = useGetSalesBookQuery(
-    { companyId },
+    {
+      companyId: companyId ?? 0,
+      fiscalYearId: fiscalSelection?.fiscalYearId ?? undefined,
+    },
     { skip: !companyId }
   );
 
@@ -99,8 +103,14 @@ function SalesBookContent() {
 
       const matchesStatus =
         statusFilter === "ALL" ||
-        (statusFilter === "COMPLETED" && (r.status === "COMPLETED" || !r.status)) ||
-        (statusFilter === "VOID" && (r.status === "VOID" || r.status === "CANCELLED"));
+        (statusFilter === "COMPLETED" &&
+          (!r.status ||
+            r.status === "COMPLETED" ||
+            r.status === "ISSUED" ||
+            r.status === "PAID" ||
+            r.status === "PARTIALLY_PAID")) ||
+        (statusFilter === "VOID" &&
+          (r.status === "VOID" || r.status === "VOIDED" || r.status === "CANCELLED"));
 
       return matchesSearch && matchesStatus;
     });
@@ -139,31 +149,23 @@ function SalesBookContent() {
         "Status",
       ];
 
-      const csvData = filteredRows.map((r) => [
-        `"${r.dateBs ?? ""}"`,
-        `"${r.dateAd ?? ""}"`,
-        `"${r.billNumber ?? ""}"`,
-        `"${(r.buyerName ?? "Walk-in Customer").replace(/"/g, '""')}"`,
-        `"${r.buyerPan ?? "—"}"`,
+      const rows = filteredRows.map((r) => [
+        r.dateBs ?? "",
+        r.dateAd ?? "",
+        r.billNumber ?? "",
+        r.buyerName ?? "Walk-in Customer",
+        r.buyerPan ?? "—",
         Number(r.totalSales || 0).toFixed(2),
         Number(r.exemptSales || 0).toFixed(2),
-        `"${r.status ?? "COMPLETED"}"`,
+        r.status ?? "COMPLETED",
       ]);
 
-      const csvContent =
-        "data:text/csv;charset=utf-8," +
-        [headers.join(","), ...csvData.map((e) => e.join(","))].join("\n");
+      exportRowsToCsv({
+        headers,
+        rows,
+        filename: `General_Sales_Register_PAN_${new Date().toISOString().slice(0, 10)}`,
+      });
 
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute(
-        "download",
-        `General_Sales_Register_PAN_${new Date().toISOString().slice(0, 10)}.csv`
-      );
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
       toast.success("General Sales Register CSV exported successfully");
     } else {
       // Statutory VAT Sales Book (Annex 5) format
@@ -181,34 +183,26 @@ function SalesBookContent() {
         "Status",
       ];
 
-      const csvData = filteredRows.map((r) => [
-        `"${r.dateBs ?? ""}"`,
-        `"${r.dateAd ?? ""}"`,
-        `"${r.billNumber ?? ""}"`,
-        `"${(r.buyerName ?? "Walk-in Customer").replace(/"/g, '""')}"`,
-        `"${r.buyerPan ?? "—"}"`,
+      const rows = filteredRows.map((r) => [
+        r.dateBs ?? "",
+        r.dateAd ?? "",
+        r.billNumber ?? "",
+        r.buyerName ?? "Walk-in Customer",
+        r.buyerPan ?? "—",
         Number(r.totalSales || 0).toFixed(2),
         Number(r.exemptSales || 0).toFixed(2),
         Number(r.zeroRatedSales || 0).toFixed(2),
         Number(r.taxableSales || 0).toFixed(2),
         Number(r.vatAmount || 0).toFixed(2),
-        `"${r.status ?? "COMPLETED"}"`,
+        r.status ?? "COMPLETED",
       ]);
 
-      const csvContent =
-        "data:text/csv;charset=utf-8," +
-        [headers.join(","), ...csvData.map((e) => e.join(","))].join("\n");
+      exportRowsToCsv({
+        headers,
+        rows,
+        filename: `VAT_Sales_Book_Annex5_${new Date().toISOString().slice(0, 10)}`,
+      });
 
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute(
-        "download",
-        `VAT_Sales_Book_Annex5_${new Date().toISOString().slice(0, 10)}.csv`
-      );
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
       toast.success("VAT Sales Book (Annex 5) CSV exported successfully");
     }
   };

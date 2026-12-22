@@ -140,6 +140,8 @@ export const api = createApi({
     "SalesDelivery",
     "SalesInvoice",
     "CustomerReceipt",
+    "CustomerStatement",
+    "Aging",
     "SalesReturn",
     "SalesRegister",
     "SalesMenu",

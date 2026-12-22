@@ -21,6 +21,11 @@ import {
   ROOT_TYPE_LABELS,
 } from "@/services/finance.service";
 import { NepaliDatePicker } from "@/components/ui/nepali-date-picker";
+import { useSelectedCompany, useSelectedFiscalYear } from "@/config/company-context";
+import { useGetCompanyFiscalYearsQuery } from "@/services/company.service";
+import { useAppSelector } from "@/store/hooks";
+import { ReportErrorBanner } from "@/components/common/branch-scope-status";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { safeAdToBs, todayISO, formatBs } from "@/lib/nepali-date";
 import { ListPageHeader } from "@/components/common/list-page-header";
 import { Button } from "@/components/ui/button";
@@ -37,8 +42,32 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+function ReportLoadingSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={"Loading " + label} className="space-y-3 animate-pulse">
+      <div className="h-16 rounded-lg bg-muted" />
+      <div className="h-72 rounded-lg bg-muted" />
+    </div>
+  );
+}
+
 export default function FinancialReportsPage() {
   const [activeTab, setActiveTab] = React.useState("trial-balance");
+  const selectedCompany = useSelectedCompany();
+  const selectedFiscalYear = useSelectedFiscalYear();
+  const companyId = selectedCompany?.id ?? null;
+  const { data: fiscalYears = [], isLoading: fiscalYearsLoading } = useGetCompanyFiscalYearsQuery(companyId ?? 0, { skip: !companyId });
+  const fiscalYear = fiscalYears.find((year) => year.id === selectedFiscalYear?.id)
+    ?? fiscalYears.find((year) => year.active)
+    ?? null;
+  const fiscalYearId = fiscalYear?.id ?? null;
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
+  const [branchScope, setBranchScope] = React.useState<"active" | "consolidated">(activeBranchId ? "active" : "consolidated");
+  const effectiveBranchScope = activeBranchId ? branchScope : "consolidated";
+
+  React.useEffect(() => {
+    setBranchScope(activeBranchId ? "active" : "consolidated");
+  }, [activeBranchId]);
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {
@@ -50,38 +79,58 @@ export default function FinancialReportsPage() {
     }
   }, []);
 
-  // Filter dates
+  // Date fields are AD strings; NepaliDatePicker presents the BS equivalent.
   const [asOfDate, setAsOfDate] = React.useState<string>(() => todayISO());
-  const [fromDate, setFromDate] = React.useState<string>(() => {
-    const d = new Date();
-    d.setDate(1); // 1st of month
-    return d.toISOString().slice(0, 10);
-  });
+  const [fromDate, setFromDate] = React.useState<string>(() => todayISO());
   const [toDate, setToDate] = React.useState<string>(() => todayISO());
+  const dateDefaultsForFiscalYear = React.useRef<number | null>(null);
 
+  React.useEffect(() => {
+    if (!fiscalYearId || !fiscalYear?.startDateAd || !fiscalYear.endDateAd || dateDefaultsForFiscalYear.current === fiscalYearId) return;
+    const today = todayISO();
+    const defaultEnd = today < fiscalYear.startDateAd ? fiscalYear.startDateAd : today > fiscalYear.endDateAd ? fiscalYear.endDateAd : today;
+    setFromDate(fiscalYear.startDateAd);
+    setAsOfDate(defaultEnd);
+    setToDate(defaultEnd);
+    dateDefaultsForFiscalYear.current = fiscalYearId;
+  }, [fiscalYearId, fiscalYear?.startDateAd, fiscalYear?.endDateAd]);
+
+  const branchParams = effectiveBranchScope === "consolidated"
+    ? { consolidated: true as const }
+    : { branchId: activeBranchId ?? undefined, consolidated: false as const };
+  const reportScopeReady = Boolean(companyId && fiscalYearId && fiscalYear?.startDateAd && fiscalYear.endDateAd);
+
+  const isAsOfDateOutsideFiscalYear = Boolean(fiscalYear?.startDateAd && fiscalYear.endDateAd && (
+    asOfDate < fiscalYear.startDateAd || asOfDate > fiscalYear.endDateAd
+  ));
+  const isRangeOutsideFiscalYear = Boolean(fiscalYear?.startDateAd && fiscalYear.endDateAd && (
+    fromDate < fiscalYear.startDateAd || fromDate > fiscalYear.endDateAd ||
+    toDate < fiscalYear.startDateAd || toDate > fiscalYear.endDateAd
+  ));
   const isDateRangeInvalid = React.useMemo(() => {
-    return Boolean(fromDate && toDate && fromDate > toDate);
-  }, [fromDate, toDate]);
+    return Boolean(fromDate && toDate && (fromDate > toDate || isRangeOutsideFiscalYear));
+  }, [fromDate, toDate, isRangeOutsideFiscalYear]);
 
   // Queries
-  const { data: tb, isLoading: isTbLoading } = useGetTrialBalanceQuery(
-    { asOfDate },
-    { skip: activeTab !== "trial-balance" }
+  const reportParams = { companyId: companyId ?? 0, fiscalYearId: fiscalYearId ?? 0, ...branchParams };
+  const { data: tb, isLoading: isTbLoading, isError: isTbError, error: tbError, refetch: refetchTb } = useGetTrialBalanceQuery(
+    { ...reportParams, asOfDate },
+    { skip: activeTab !== "trial-balance" || !reportScopeReady || !asOfDate || isAsOfDateOutsideFiscalYear }
   );
 
-  const { data: pl, isLoading: isPlLoading } = useGetProfitLossQuery(
-    { fromDate, toDate },
-    { skip: activeTab !== "profit-loss" || isDateRangeInvalid }
+  const { data: pl, isLoading: isPlLoading, isError: isPlError, error: plError, refetch: refetchPl } = useGetProfitLossQuery(
+    { ...reportParams, fromDate, toDate },
+    { skip: activeTab !== "profit-loss" || !reportScopeReady || isDateRangeInvalid || !fromDate || !toDate }
   );
 
-  const { data: bs, isLoading: isBsLoading } = useGetBalanceSheetQuery(
-    { asOfDate },
-    { skip: activeTab !== "balance-sheet" }
+  const { data: bs, isLoading: isBsLoading, isError: isBsError, error: bsError, refetch: refetchBs } = useGetBalanceSheetQuery(
+    { ...reportParams, asOfDate },
+    { skip: activeTab !== "balance-sheet" || !reportScopeReady || !asOfDate || isAsOfDateOutsideFiscalYear }
   );
 
-  const { data: cf, isLoading: isCfLoading } = useGetCashFlowStatementQuery(
-    { fromDate, toDate },
-    { skip: activeTab !== "cash-flow" || isDateRangeInvalid }
+  const { data: cf, isLoading: isCfLoading, isError: isCfError, error: cfError, refetch: refetchCf } = useGetCashFlowStatementQuery(
+    { ...reportParams, fromDate, toDate },
+    { skip: activeTab !== "cash-flow" || !reportScopeReady || isDateRangeInvalid || !fromDate || !toDate }
   );
 
   const asOfDateBs = React.useMemo(() => {
@@ -98,6 +147,44 @@ export default function FinancialReportsPage() {
     const b = safeAdToBs(toDate);
     return b ? formatBs(b) : "";
   }, [toDate]);
+
+  const setReportPeriod = (start: string, end: string) => {
+    setFromDate(start);
+    setToDate(end);
+    setAsOfDate(end);
+  };
+
+  const setQuarter = (quarter: number) => {
+    if (!fiscalYear?.startDateAd || !fiscalYear.endDateAd) return;
+    const start = new Date(fiscalYear.startDateAd + "T00:00:00Z");
+    start.setUTCMonth(start.getUTCMonth() + (quarter - 1) * 3);
+    const next = new Date(start);
+    next.setUTCMonth(next.getUTCMonth() + 3);
+    next.setUTCDate(next.getUTCDate() - 1);
+    const startIso = start.toISOString().slice(0, 10);
+    const nextIso = next.toISOString().slice(0, 10);
+    setReportPeriod(startIso, nextIso > fiscalYear.endDateAd ? fiscalYear.endDateAd : nextIso);
+  };
+
+  const setCurrentBsMonth = () => {
+    if (!fiscalYear?.startDateAd || !fiscalYear.endDateAd) return;
+    const target = safeAdToBs(toDate) ?? safeAdToBs(todayISO());
+    if (!target) return;
+    let first: string | null = null;
+    let last: string | null = null;
+    const cursor = new Date(fiscalYear.startDateAd + "T00:00:00Z");
+    const end = new Date(fiscalYear.endDateAd + "T00:00:00Z");
+    while (cursor <= end) {
+      const iso = cursor.toISOString().slice(0, 10);
+      const bsDate = safeAdToBs(iso);
+      if (bsDate?.year === target.year && bsDate.month === target.month) {
+        first ??= iso;
+        last = iso;
+      }
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+    if (first && last) setReportPeriod(first, last);
+  };
 
   const handlePrint = () => {
     window.print();
@@ -190,6 +277,11 @@ export default function FinancialReportsPage() {
           }
         />
       </div>
+      <div className="hidden print:block border-b pb-2 text-sm">
+        <strong>{selectedCompany?.name ?? "Company"}</strong>
+        {" · "}{fiscalYear?.name ?? selectedFiscalYear?.name ?? "Fiscal Year"}
+        {" · "}{effectiveBranchScope === "consolidated" ? "All Branches (Consolidated)" : activeBranchName ?? "Active Branch"}
+      </div>
 
       {/* Responsive Tabs Navigation */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
@@ -209,6 +301,30 @@ export default function FinancialReportsPage() {
             </TabsTrigger>
           </TabsList>
         </div>
+
+        <Card className="print:hidden shadow-sm">
+          <CardContent className="flex flex-col gap-3 p-4">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Badge variant="outline">Company: {selectedCompany?.name ?? "Select a company"}</Badge>
+              <Badge variant="outline">Fiscal Year: {fiscalYear?.name ?? selectedFiscalYear?.name ?? "Select a fiscal year"}</Badge>
+              <Select value={effectiveBranchScope} onValueChange={(value) => setBranchScope(value as "active" | "consolidated")}>
+                <SelectTrigger className="w-full sm:w-[290px]" aria-label="Branch scope"><SelectValue placeholder="Branch scope" /></SelectTrigger>
+                <SelectContent>
+                  {activeBranchId && <SelectItem value="active">Active Branch: {activeBranchName || "#" + activeBranchId}</SelectItem>}
+                  <SelectItem value="consolidated">All Branches (Consolidated)</SelectItem>
+                </SelectContent>
+              </Select>
+              <span className="hidden print:inline text-xs">{selectedCompany?.name ?? ""} · {fiscalYear?.name ?? selectedFiscalYear?.name ?? ""} · {effectiveBranchScope === "consolidated" ? "All Branches (Consolidated)" : activeBranchName ?? "Active Branch"}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={!reportScopeReady} onClick={() => fiscalYear?.startDateAd && fiscalYear.endDateAd && setReportPeriod(fiscalYear.startDateAd, fiscalYear.endDateAd)}>Full Fiscal Year</Button>
+              <Button type="button" size="sm" variant="outline" disabled={!reportScopeReady} onClick={setCurrentBsMonth}>This Month (BS)</Button>
+              {[1, 2, 3, 4].map((quarter) => <Button key={quarter} type="button" size="sm" variant="outline" disabled={!reportScopeReady} onClick={() => setQuarter(quarter)}>Q{quarter} (BS)</Button>)}
+            </div>
+            {!reportScopeReady && !fiscalYearsLoading && <p className="text-sm text-muted-foreground">Select a company and an active fiscal year with AD date bounds to load these statements.</p>}
+            {reportScopeReady && ((activeTab === "trial-balance" || activeTab === "balance-sheet") ? isAsOfDateOutsideFiscalYear : isRangeOutsideFiscalYear) && <p className="text-sm text-destructive">Report dates must stay within the selected fiscal year ({fiscalYear?.startDateBs}–{fiscalYear?.endDateBs} BS).</p>}
+          </CardContent>
+        </Card>
 
         {/* -------------------- 1. TRIAL BALANCE TAB -------------------- */}
         <TabsContent value="trial-balance" className="space-y-4 mt-0">
@@ -230,10 +346,10 @@ export default function FinancialReportsPage() {
             </CardContent>
           </Card>
 
-          {isTbLoading && (
-            <div className="py-12 text-center text-sm text-muted-foreground animate-pulse">
-              सन्तुलन परीक्षण लोड हुँदैछ (Loading Trial Balance)...
-            </div>
+          {isTbLoading && <ReportLoadingSkeleton label="Trial Balance" />}
+          { tbError && <ReportErrorBanner error={tbError} onRetry={refetchTb} fallbackMessage="Unable to load Trial Balance for this scope." />}
+          { !isTbLoading && !tbError && !tb && reportScopeReady && (
+            <Card><CardContent className="p-6 text-sm text-muted-foreground">No Trial Balance response was returned for this company, fiscal year, and branch scope.</CardContent></Card>
           )}
 
           {tb && (
@@ -270,6 +386,9 @@ export default function FinancialReportsPage() {
 
               {/* Table with responsive horizontal scroll */}
               <div className="overflow-x-auto rounded-md border bg-card shadow-sm">
+                {tb.lines.length === 0 && (
+                  <p className="p-4 text-center text-sm text-muted-foreground">No posted journal activity in this fiscal year and branch scope.</p>
+                )}
                 <Table className="min-w-[650px]">
                   <TableHeader>
                     <TableRow className="bg-muted/40 text-xs">
@@ -379,16 +498,16 @@ export default function FinancialReportsPage() {
             </CardContent>
           </Card>
 
-          {isPlLoading && (
-            <div className="py-12 text-center text-sm text-muted-foreground animate-pulse">
-              नाफा नोक्सान विवरण लोड हुँदैछ (Loading Profit & Loss)...
-            </div>
+          {isPlLoading && <ReportLoadingSkeleton label="Profit & Loss" />}
+          { plError && <ReportErrorBanner error={plError} onRetry={refetchPl} fallbackMessage="Unable to load Profit & Loss for this scope." />}
+          { !isPlLoading && !plError && !pl && reportScopeReady && (
+            <Card><CardContent className="p-6 text-sm text-muted-foreground">No Profit & Loss response was returned for this company, fiscal year, and branch scope.</CardContent></Card>
           )}
 
           {pl && (
             <div className="space-y-4 sm:space-y-6">
               {/* Net Profit Summary Banner */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4">
                 <Card className="border-l-4 border-l-emerald-500 shadow-sm">
                   <CardHeader className="p-4 pb-2">
                     <CardDescription className="text-xs text-emerald-800 dark:text-emerald-400 font-semibold">
@@ -408,6 +527,19 @@ export default function FinancialReportsPage() {
                     <CardTitle className="text-lg sm:text-xl font-mono text-rose-700 dark:text-rose-300">
                       रु. {pl.totalOperatingExpenses.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </CardTitle>
+                  </CardHeader>
+                </Card>
+
+                <Card className="border-l-4 border-l-orange-500 shadow-sm">
+                  <CardHeader className="p-4 pb-2">
+                    <CardDescription className="text-xs font-semibold">बिक्री लागत (Cost of Goods Sold)</CardDescription>
+                    <CardTitle className="text-lg sm:text-xl font-mono text-orange-700 dark:text-orange-300">रु. {pl.totalCogs.toLocaleString("en-US", { minimumFractionDigits: 2 })}</CardTitle>
+                  </CardHeader>
+                </Card>
+                <Card className="border-l-4 border-l-violet-500 shadow-sm">
+                  <CardHeader className="p-4 pb-2">
+                    <CardDescription className="text-xs font-semibold">कुल नाफा (Gross Profit)</CardDescription>
+                    <CardTitle className="text-lg sm:text-xl font-mono text-violet-700 dark:text-violet-300">रु. {pl.grossProfit.toLocaleString("en-US", { minimumFractionDigits: 2 })}</CardTitle>
                   </CardHeader>
                 </Card>
 
@@ -486,11 +618,40 @@ export default function FinancialReportsPage() {
                 </CardContent>
               </Card>
 
+              {/* Cost of Goods Sold Section */}
+              <Card className="shadow-sm border">
+                <CardHeader className="bg-orange-50/50 dark:bg-orange-950/30 border-b p-4 pb-3">
+                  <CardTitle className="text-sm font-bold text-orange-900 dark:text-orange-200 flex items-center justify-between">
+                    <span>२. बिक्री लागत (Cost of Goods Sold)</span>
+                    <span className="font-mono">रु. {pl.totalCogs.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <div className="overflow-x-auto">
+                    <Table className="min-w-[500px]">
+                      <TableHeader><TableRow className="bg-muted/40 text-xs">
+                        <TableHead className="w-[120px]">खाता कोड</TableHead><TableHead>खाता नाम (Account Particulars)</TableHead>
+                        <TableHead className="w-[200px]">समूह (Group)</TableHead><TableHead className="w-[160px] text-right">रकम रु. (Amount)</TableHead>
+                      </TableRow></TableHeader>
+                      <TableBody>
+                        {pl.cogsLines.length === 0 ? <TableRow><TableCell colSpan={4} className="h-16 text-center text-muted-foreground text-xs">यस अवधिमा बिक्री लागत छैन (No cost of goods sold recorded).</TableCell></TableRow> : pl.cogsLines.map((line, i) => (
+                          <TableRow key={i} className="text-xs hover:bg-muted/20"><TableCell className="font-mono">{line.accountCode}</TableCell>
+                            <TableCell className="font-semibold">{line.accountName}{line.accountNameNepali && <span className="ml-1 text-muted-foreground font-normal">({line.accountNameNepali})</span>}</TableCell>
+                            <TableCell className="text-muted-foreground">{line.groupName}</TableCell>
+                            <TableCell className="text-right font-mono font-medium text-orange-700 dark:text-orange-400">{line.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </CardContent>
+              </Card>
+
               {/* Expenses Section */}
               <Card className="shadow-sm border">
                 <CardHeader className="bg-rose-50/50 dark:bg-rose-950/30 border-b p-4 pb-3">
                   <CardTitle className="text-sm font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between">
-                    <span>२. खर्च खाताहरू (Expenses)</span>
+                    <span>३. सञ्चालन खर्च खाताहरू (Operating Expenses)</span>
                     <span className="font-mono">
                       रु. {pl.totalOperatingExpenses.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </span>
@@ -560,14 +721,17 @@ export default function FinancialReportsPage() {
             </CardContent>
           </Card>
 
-          {isBsLoading && (
-            <div className="py-12 text-center text-sm text-muted-foreground animate-pulse">
-              वासलात लोड हुँदैछ (Loading Balance Sheet)...
-            </div>
+          {isBsLoading && <ReportLoadingSkeleton label="Balance Sheet" />}
+          { bsError && <ReportErrorBanner error={bsError} onRetry={refetchBs} fallbackMessage="Unable to load Balance Sheet for this scope." />}
+          { !isBsLoading && !bsError && !bs && reportScopeReady && (
+            <Card><CardContent className="p-6 text-sm text-muted-foreground">No Balance Sheet response was returned for this company, fiscal year, and branch scope.</CardContent></Card>
           )}
 
           {bs && (
             <div className="space-y-4 sm:space-y-6">
+              {bs.assetSections.length === 0 && bs.liabilitySections.length === 0 && bs.equitySections.length === 0 && (
+                <Card><CardContent className="p-6 text-sm text-muted-foreground">No posted balances exist in this fiscal year and branch scope.</CardContent></Card>
+              )}
               {/* Balance Sheet Verification Banner */}
               <div
                 className={`p-3.5 sm:p-4 rounded-lg border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs sm:text-sm ${
@@ -577,13 +741,17 @@ export default function FinancialReportsPage() {
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                  {bs.isBalanced ? (
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                  ) : (
+                    <AlertTriangle className="h-5 w-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
+                  )}
                   <div>
                     <span className="font-semibold block sm:inline">
                       सम्पत्ति = दायित्व + पूँजी (Assets = Liabilities + Equity)
                     </span>
                     <span className="block text-xs text-muted-foreground mt-0.5">
-                      Fundamental Accounting Equation Verified
+                      {bs.isBalanced ? "Balanced" : "Difference"}: रु. {(bs.totalAssets - bs.totalLiabilitiesAndEquity).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>
@@ -610,7 +778,7 @@ export default function FinancialReportsPage() {
                         <div className="flex items-center justify-between font-semibold text-xs border-b pb-1 text-foreground">
                           <span>{sec.groupName}</span>
                           <span className="font-mono">
-                            रु. {sec.sectionTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            रु. {sec.groupTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                           </span>
                         </div>
                         {sec.accounts.map((a, i) => (
@@ -620,7 +788,7 @@ export default function FinancialReportsPage() {
                               {a.accountName}
                             </span>
                             <span className="font-mono font-medium flex-shrink-0">
-                              {a.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                              {a.balance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                             </span>
                           </div>
                         ))}
@@ -646,7 +814,7 @@ export default function FinancialReportsPage() {
                         <div className="flex items-center justify-between font-semibold text-xs border-b pb-1 text-foreground">
                           <span>दायित्व: {sec.groupName}</span>
                           <span className="font-mono">
-                            रु. {sec.sectionTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            रु. {sec.groupTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                           </span>
                         </div>
                         {sec.accounts.map((a, i) => (
@@ -656,7 +824,7 @@ export default function FinancialReportsPage() {
                               {a.accountName}
                             </span>
                             <span className="font-mono font-medium flex-shrink-0">
-                              {a.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                              {a.balance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                             </span>
                           </div>
                         ))}
@@ -669,7 +837,7 @@ export default function FinancialReportsPage() {
                         <div className="flex items-center justify-between font-semibold text-xs border-b pb-1 text-foreground">
                           <span>पूँजी: {sec.groupName}</span>
                           <span className="font-mono">
-                            रु. {sec.sectionTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            रु. {sec.groupTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                           </span>
                         </div>
                         {sec.accounts.map((a, i) => (
@@ -679,7 +847,7 @@ export default function FinancialReportsPage() {
                               {a.accountName}
                             </span>
                             <span className="font-mono font-medium flex-shrink-0">
-                              {a.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                              {a.balance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                             </span>
                           </div>
                         ))}
@@ -753,10 +921,10 @@ export default function FinancialReportsPage() {
             </CardContent>
           </Card>
 
-          {isCfLoading && (
-            <div className="p-8 text-center text-sm text-muted-foreground animate-pulse">
-              नगद प्रवाह विवरण लोड हुँदैछ (Loading Cash Flow Statement)...
-            </div>
+          {isCfLoading && <ReportLoadingSkeleton label="Cash Flow" />}
+          { cfError && <ReportErrorBanner error={cfError} onRetry={refetchCf} fallbackMessage="Unable to load Cash Flow for this scope." />}
+          { !isCfLoading && !cfError && !cf && reportScopeReady && (
+            <Card><CardContent className="p-6 text-sm text-muted-foreground">No Cash Flow response was returned for this company, fiscal year, and branch scope.</CardContent></Card>
           )}
 
           {cf && (

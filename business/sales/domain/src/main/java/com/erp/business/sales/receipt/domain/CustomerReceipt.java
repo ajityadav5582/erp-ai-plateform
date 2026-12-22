@@ -135,6 +135,12 @@ public class CustomerReceipt extends TenantScopedEntity<Long> implements BranchS
     @Column(name = "reference", length = 100)
     private String reference;
 
+    @Column(name = "cheque_date")
+    private LocalDate chequeDate;
+
+    @Column(name = "bounce_reason", length = 500)
+    private String bounceReason;
+
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 
@@ -261,10 +267,37 @@ public class CustomerReceipt extends TenantScopedEntity<Long> implements BranchS
                 .build();
     }
 
+    public void markPendingClearance(LocalDate chequeDate) {
+        this.status = ReceiptStatus.PENDING_CLEARANCE;
+        this.chequeDate = chequeDate;
+        this.postedAt = null;
+        this.postedBy = null;
+    }
+
+    public void clearCheque(String actor) {
+        if (status != ReceiptStatus.PENDING_CLEARANCE) {
+            throw new IllegalStateException("Only a pending cheque can be cleared");
+        }
+        this.status = ReceiptStatus.POSTED;
+        this.postedAt = Instant.now();
+        this.postedBy = actor;
+    }
+
+    public void bounceCheque(String reason) {
+        if (status != ReceiptStatus.PENDING_CLEARANCE && status != ReceiptStatus.POSTED) {
+            throw new IllegalStateException("Only a pending or posted cheque can be bounced");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("A bounce reason is required");
+        }
+        this.status = ReceiptStatus.BOUNCED;
+        this.bounceReason = reason.trim();
+    }
+
     /** Reverses a posted receipt. A reason is required. */
     public void cancel(String actor, String reason) {
-        if (status != ReceiptStatus.POSTED) {
-            throw new IllegalStateException("Only a posted receipt can be cancelled");
+        if (status != ReceiptStatus.POSTED && status != ReceiptStatus.PENDING_CLEARANCE) {
+            throw new IllegalStateException("Only a posted or pending-clearance receipt can be cancelled");
         }
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("A reason is required to cancel a receipt");

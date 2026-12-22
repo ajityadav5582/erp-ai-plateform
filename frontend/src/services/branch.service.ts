@@ -54,6 +54,7 @@ export interface CreateBranchRequest {
   provinceId?: number | null;
   districtId?: number | null;
   localLevelId?: number | null;
+  autoProvisionWarehouse?: boolean;
 }
 
 export interface UpdateBranchRequest {
@@ -102,7 +103,7 @@ export const branchApi = api.injectEndpoints({
         method: "POST",
         data: body,
       }),
-      invalidatesTags: ["Branch"],
+      invalidatesTags: ["Branch", "Warehouse"],
     }),
 
     updateBranch: build.mutation<Branch, { branchId: number; data: UpdateBranchRequest }>({

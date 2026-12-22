@@ -53,6 +53,8 @@ export interface GetTdsRegisterParams {
   fromDate?: string;
   toDate?: string;
   supplierId?: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 const BASE_URL = "/reports/tax/tds-register";

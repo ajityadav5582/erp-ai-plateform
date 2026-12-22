@@ -13,6 +13,7 @@ public record SalesInvoiceIssuedEvent(
         Long tenantId,
         Long companyId,
         Long branchId,
+        Long fiscalYearId,
         Long invoiceId,
         String invoiceNumber,
         Long customerId,
@@ -30,6 +31,32 @@ public record SalesInvoiceIssuedEvent(
         String issuedBy,
         List<SalesInvoiceItemLine> lines
 ) {
+    public SalesInvoiceIssuedEvent(
+            Long tenantId,
+            Long companyId,
+            Long branchId,
+            Long invoiceId,
+            String invoiceNumber,
+            Long customerId,
+            String customerName,
+            String customerPan,
+            LocalDate invoiceDate,
+            BigDecimal subtotal,
+            BigDecimal discountAmount,
+            BigDecimal taxableAmount,
+            BigDecimal nonTaxableAmount,
+            BigDecimal vatAmount,
+            BigDecimal totalAmount,
+            String invoiceType,
+            Instant issuedAt,
+            String issuedBy,
+            List<SalesInvoiceItemLine> lines
+    ) {
+        this(tenantId, companyId, branchId, null, invoiceId, invoiceNumber, customerId, customerName, customerPan,
+                invoiceDate, subtotal, discountAmount, taxableAmount, nonTaxableAmount, vatAmount,
+                totalAmount, invoiceType, issuedAt, issuedBy, lines);
+    }
+
     /**
      * Backwards-compatible constructor for callers without branchId.
      */
@@ -53,7 +80,7 @@ public record SalesInvoiceIssuedEvent(
             String issuedBy,
             List<SalesInvoiceItemLine> lines
     ) {
-        this(tenantId, companyId, null, invoiceId, invoiceNumber, customerId, customerName, customerPan,
+        this(tenantId, companyId, null, null, invoiceId, invoiceNumber, customerId, customerName, customerPan,
                 invoiceDate, subtotal, discountAmount, taxableAmount, nonTaxableAmount, vatAmount,
                 totalAmount, invoiceType, issuedAt, issuedBy, lines);
     }

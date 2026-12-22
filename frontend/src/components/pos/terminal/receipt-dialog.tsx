@@ -16,7 +16,7 @@ import {
   POS_PAYMENT_METHOD_LABELS,
   type PosReceipt,
 } from "@/services/pos-transaction.service";
-import { useSelectedCompany } from "@/config/company-context";
+import { useSelectedCompany, useSelectedFiscalYear } from "@/config/company-context";
 import { useGetCompanyQuery } from "@/services/company.service";
 import { formatPosCurrency as currency } from "@/lib/pos-format";
 
@@ -35,6 +35,7 @@ interface ReceiptDialogProps {
  */
 export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProps) {
   const selectedCompany = useSelectedCompany();
+  const selectedFiscalYear = useSelectedFiscalYear();
   const { data: fullCompany } = useGetCompanyQuery(selectedCompany?.id ?? 0, {
     skip: !selectedCompany?.id,
   });
@@ -53,6 +54,10 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
 
   if (!receipt) return null;
   const { transaction, sessionNumber, registerCode, registerName } = receipt;
+  const fyQueryValue =
+    transaction.fiscalYearId != null
+      ? String(transaction.fiscalYearId)
+      : selectedFiscalYear?.name ?? "";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -187,7 +192,7 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
               <QRCodeSVG
                 value={
                   fullCompany?.panNumber
-                    ? `https://taxpayer.ird.gov.np/verify?pan=${fullCompany.panNumber}&bill=${transaction.transactionNumber}&fy=${transaction.fiscalYearId || "2081/82"}`
+                    ? `https://taxpayer.ird.gov.np/verify?pan=${fullCompany.panNumber}&bill=${transaction.transactionNumber}${fyQueryValue ? `&fy=${fyQueryValue}` : ""}`
                     : `${fullCompany?.companyName || "ERP"}|${transaction.transactionNumber}|${transaction.totalAmount}|${transaction.transactionDateNp}`
                 }
                 size={72}

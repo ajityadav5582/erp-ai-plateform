@@ -85,6 +85,8 @@ export interface AgedPayablesResponse {
 export interface GetAgingParams {
   companyId?: number;
   asOfDate?: string;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 export const agingReportsApi = api.injectEndpoints({
@@ -95,7 +97,7 @@ export const agingReportsApi = api.injectEndpoints({
         method: "GET",
         params: params ?? {},
       }),
-      providesTags: ["FinancialReports"],
+      providesTags: ["FinancialReports", "Aging"],
     }),
 
     getAgedPayables: build.query<AgedPayablesResponse, GetAgingParams | void>({

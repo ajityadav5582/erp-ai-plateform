@@ -52,6 +52,7 @@ public class AuditorSecurityConfig {
                     FiscalAuditLog log = new FiscalAuditLog();
                     log.setTenantId(resolveTenantId(authentication));
                     log.setCompanyId(resolveCompanyId(request));
+                    log.setBranchId(resolveBranchId(request));
                     log.setActionType("AUDITOR_PAGE_VIEW");
                     log.setEntityName("AUDITOR_PORTAL");
                     log.setEntityId(request.getRequestURI());
@@ -83,6 +84,22 @@ public class AuditorSecurityConfig {
             }
             try {
                 return Long.parseLong(header);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        private Long resolveBranchId(HttpServletRequest request) {
+            Long contextBranch = com.erp.platform.common.tenancy.BranchContext.getBranchId();
+            if (contextBranch != null) {
+                return contextBranch;
+            }
+            String header = request.getHeader("X-Branch-Id");
+            if (header == null || header.isBlank()) {
+                return null;
+            }
+            try {
+                return Long.parseLong(header.trim());
             } catch (NumberFormatException e) {
                 return null;
             }

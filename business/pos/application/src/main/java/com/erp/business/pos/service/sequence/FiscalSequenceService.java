@@ -1,5 +1,7 @@
 package com.erp.business.pos.service.sequence;
 
+import com.erp.platform.common.exception.FiscalYearOperationException;
+import com.erp.platform.common.tenancy.BranchContext;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Service;
@@ -22,21 +24,32 @@ public class FiscalSequenceService {
     @Transactional
     public String nextNumber(Long tenantId, Long companyId, Long fiscalYearId,
                              String documentType, String prefix) {
-        Long effectiveFyId = fiscalYearId != null ? fiscalYearId : 0L;
+        return nextNumber(tenantId, companyId, BranchContext.getBranchId(), fiscalYearId, documentType, prefix);
+    }
+
+    @Transactional
+    public String nextNumber(Long tenantId, Long companyId, Long branchId, Long fiscalYearId,
+                             String documentType, String prefix) {
+        if (fiscalYearId == null || fiscalYearId <= 0) {
+            throw FiscalYearOperationException.missingContext();
+        }
+        long effectiveBranch = (branchId != null && branchId > 0) ? branchId : 0L;
         if (isPostgreSQL()) {
             try {
-                return repository.allocateNext(tenantId, companyId, effectiveFyId, documentType, prefix);
+                return repository.allocateNext(tenantId, companyId, effectiveBranch, fiscalYearId, documentType, prefix);
             } catch (Exception ignored) {
                 // Fall back to JPA sequence row lock
             }
         }
-        FiscalBillSequenceEntity seq = repository
-                .findForUpdate(tenantId, companyId, effectiveFyId, documentType)
+        FiscalBillSequenceEntity seq = (effectiveBranch > 0
+                ? repository.findForUpdate(tenantId, companyId, effectiveBranch, fiscalYearId, documentType)
+                : repository.findForUpdate(tenantId, companyId, fiscalYearId, documentType))
                 .orElseGet(() -> {
                     FiscalBillSequenceEntity created = new FiscalBillSequenceEntity();
                     created.setTenantId(tenantId);
                     created.setCompanyId(companyId);
-                    created.setFiscalYearId(effectiveFyId);
+                    created.setBranchId(effectiveBranch);
+                    created.setFiscalYearId(fiscalYearId);
                     created.setDocumentType(documentType);
                     created.setPrefix(prefix);
                     created.setCurrentValue(0L);

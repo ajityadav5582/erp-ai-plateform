@@ -101,6 +101,14 @@ test {
     useJUnitPlatform()
 }
 
+// Keep this tree isolated from the inventory module's db/migration resources.
+tasks.named('processResources') {
+    from(rootProject.file("infrastructure/postgres/flyway/platform")) {
+        include "V*.sql", "R__*.sql"
+        into "db/migration/platform"
+    }
+}
+
 tasks.named('bootJar') {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }

@@ -8,6 +8,55 @@ import type { BusinessType } from "@/services/company.service";
  * persisted so it survives page reloads and is restored by the app shell.
  */
 export const ACTIVE_FISCAL_SELECTION_STORAGE_KEY = "erpai.activeFiscalSelection";
+export const ACTIVE_FISCAL_SELECTION_CHANGED_EVENT = "erpai:activeFiscalSelectionChanged";
+
+/** Notify same-tab listeners when `ACTIVE_FISCAL_SELECTION_STORAGE_KEY` changes. */
+export function dispatchActiveFiscalSelectionChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(ACTIVE_FISCAL_SELECTION_CHANGED_EVENT));
+  }
+}
+
+/** Clear the persisted company + fiscal year selection and notify same-tab listeners. */
+export function clearActiveFiscalSelection(): void {
+  if (typeof window !== "undefined") {
+    window.localStorage.removeItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
+    dispatchActiveFiscalSelectionChanged();
+  }
+}
+
+export interface ActiveFiscalSelection {
+  companyId: number;
+  fiscalYearId: number;
+  companyName: string;
+  fiscalYearName: string;
+  businessType: BusinessType | null;
+  enabledModules?: string[];
+  vatRegistered?: boolean | null;
+}
+
+export function readActiveFiscalSelection(): ActiveFiscalSelection | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveFiscalSelection>;
+    if (!parsed || typeof parsed !== "object" || !parsed.companyId || !parsed.fiscalYearId) {
+      return null;
+    }
+    return {
+      companyId: parsed.companyId,
+      fiscalYearId: parsed.fiscalYearId,
+      companyName: parsed.companyName ?? "Selected company",
+      fiscalYearName: parsed.fiscalYearName ?? "Active fiscal year",
+      businessType: parsed.businessType ?? null,
+      enabledModules: parsed.enabledModules,
+      vatRegistered: parsed.vatRegistered,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Shape of the active company selection carried by the app shell header.

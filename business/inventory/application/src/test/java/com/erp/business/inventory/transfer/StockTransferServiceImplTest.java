@@ -65,14 +65,14 @@ class StockTransferServiceImplTest {
     }
 
     @Test
-    void createTransferValidatesBothBranches() {
+    void createTransferAllowsCrossBranchDestinationOwnedBySameCompany() {
         transferService.setBranchScopeGuard(branchScopeGuard);
         when(warehouseRepository.findByTenantIdAndCompanyIdAndId(1L, 2L, 1L))
                 .thenReturn(Optional.of(warehouse(1L, 5L)));
         when(warehouseRepository.findByTenantIdAndCompanyIdAndId(1L, 2L, 2L))
                 .thenReturn(Optional.of(warehouse(2L, 6L)));
         when(context.findFiscalYearId()).thenReturn(null);
-        when(documentNumberService.nextNumber(eq(1L), eq(2L), eq("STOCK_TRANSFER"), anyString(), eq("TRF-")))
+        when(documentNumberService.nextNumber(eq(1L), eq(2L), eq(5L), eq("STOCK_TRANSFER"), anyString(), anyString()))
                 .thenReturn("TRF-1");
         when(transferRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -81,19 +81,19 @@ class StockTransferServiceImplTest {
 
         transferService.createTransfer(1L, 2L, request);
 
-        verify(branchScopeGuard).assertBranchAccess(5L);
-        verify(branchScopeGuard).assertBranchAccess(6L);
+        verify(branchScopeGuard).assertEntityBranchAccess(5L);
+        verify(branchScopeGuard).verifyBranchOwnership(1L, 2L, 6L);
     }
 
     @Test
-    void createTransferRejectsUnauthorizedDestinationBranch() {
+    void createTransferRejectsUnauthorizedSourceBranch() {
         transferService.setBranchScopeGuard(branchScopeGuard);
         when(warehouseRepository.findByTenantIdAndCompanyIdAndId(1L, 2L, 1L))
                 .thenReturn(Optional.of(warehouse(1L, 5L)));
         when(warehouseRepository.findByTenantIdAndCompanyIdAndId(1L, 2L, 2L))
                 .thenReturn(Optional.of(warehouse(2L, 6L)));
         lenient().doThrow(new UnauthorizedBranchAccessException("denied"))
-                .when(branchScopeGuard).assertBranchAccess(6L);
+                .when(branchScopeGuard).assertEntityBranchAccess(5L);
 
         CreateStockTransferRequest request = new CreateStockTransferRequest(
                 null, 1L, 2L, null, null, null, null, List.of());

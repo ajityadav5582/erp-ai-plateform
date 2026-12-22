@@ -31,12 +31,13 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export default function IrdSyncMonitorPage() {
   const selection = readActiveFiscalSelection();
-  const companyId = selection?.companyId ?? 1;
+  const companyId = selection?.companyId;
   const companyName = selection?.companyName ?? "Active Company";
 
   const [retryAllFailed, { isLoading: isRetrying }] = useRetryAllFailedMutation();
 
   const handleRetry = async () => {
+    if (!companyId) return;
     try {
       await retryAllFailed(companyId).unwrap();
       toast.success("All failed sync records have been re-queued." );
@@ -50,17 +51,29 @@ export default function IrdSyncMonitorPage() {
       <div className="border-b bg-card p-4">
         <div className="flex items-center justify-between mb-4">
           <h1 className="text-lg font-semibold">IRD CBMS Sync Monitor</h1>
-          <Button onClick={handleRetry} disabled={isRetrying}>
+          <Button onClick={handleRetry} disabled={!companyId || isRetrying}>
             {isRetrying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
             Re-queue Failed
           </Button>
         </div>
-        <p className="text-sm text-muted-foreground">Company: {companyName} (ID: {companyId})</p>
+        <p className="text-sm text-muted-foreground">
+          {companyId ? `Company: ${companyName} (ID: ${companyId})` : "No active company selected"}
+        </p>
       </div>
 
       <div className="p-4 space-y-4">
-        <SyncStatusCard companyId={companyId} />
-        <FailuresTable companyId={companyId} />
+        {companyId ? (
+          <>
+            <SyncStatusCard companyId={companyId} />
+            <FailuresTable companyId={companyId} />
+          </>
+        ) : (
+          <Card>
+            <CardContent className="py-8 text-center text-sm text-muted-foreground">
+              Please select an active company first to inspect IRD CBMS sync status.
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );

@@ -16,6 +16,8 @@ import {
   UtensilsCrossed,
   RefreshCw,
   Edit,
+  Loader2,
+  UserPlus,
   Printer,
   SlidersHorizontal,
   Flame,
@@ -40,6 +42,8 @@ import {
   ChevronRight,
   Volume2,
   VolumeX,
+  AlertTriangle,
+  ExternalLink,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -80,7 +84,10 @@ import { useAppSelector } from "@/store/hooks";
 import { axiosInstance } from "@/services/http-client";
 import {
   useGetMyOpenPosSessionsQuery,
+  useGetOpenPosSessionForRegisterQuery,
   useOpenPosSessionMutation,
+  useClosePosSessionMutation,
+  type PosSession,
 } from "@/services/pos-session.service";
 import { SessionCloseModal } from "@/components/pos/session-close-modal";
 import { useGetPosRegistersQuery } from "@/services/pos-register.service";
@@ -89,7 +96,14 @@ import {
   type PosPaymentMethod,
   type CheckoutRequest,
 } from "@/services/pos-transaction.service";
-import { useGetActiveCustomersQuery } from "@/services/customer.service";
+import {
+  useGetActiveCustomersQuery,
+  useGetCustomerStatementQuery,
+  useCreateCustomerMutation,
+  type Customer,
+  type CreateCustomerRequest,
+} from "@/services/customer.service";
+import { getApiErrorMessage } from "@/services/error-handler";
 import { useGetSellableItemsQuery } from "@/services/item.service";
 import { useGetCompanyQuery } from "@/services/company.service";
 import { toast } from "sonner";
@@ -144,6 +158,7 @@ type CompletedReceiptState = {
   splitPaymentDetails?: string | null;
   splitCashAmount?: number | null;
   splitDigitalAmount?: number | null;
+  splitCreditRemainder?: number | null;
   orderType?: string | null;
   tokenNumber?: string | null;
   deliveryPartner?: string | null;
@@ -546,17 +561,131 @@ export default function RestaurantPosTerminalPage() {
   const [idempotencyKey, setIdempotencyKey] = React.useState<string | null>(null);
   const [checkingOut, setCheckingOut] = React.useState(false);
   const { data: openSessions, refetch: refetchSessions } = useGetMyOpenPosSessionsQuery();
-  const session = openSessions?.[0] ?? null;
+  const [adoptedSession, setAdoptedSession] = React.useState<PosSession | null>(null);
+  const session = adoptedSession ?? openSessions?.[0] ?? null;
   const [isSessionModalOpen, setIsSessionModalOpen] = React.useState(false);
   const [isCloseSessionOpen, setIsCloseSessionOpen] = React.useState(false);
   const [sessionRegisterId, setSessionRegisterId] = React.useState<string>("");
   const [openingCashAmount, setOpeningCashAmount] = React.useState<string>("0");
-  const { data: registersData } = useGetPosRegistersQuery({ status: "ACTIVE", size: 50 });
+  const branchStateId = useAppSelector((state) => state.branch.activeBranchId);
+  const authRoles = useAppSelector((state) => state.auth.user?.roles ?? []);
+  const authPermissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const canManageExistingSessions = React.useMemo(() => {
+    const hasManagerRole = authRoles.some((r) => {
+      const normalized = r.replace(/^ROLE_/, "").toUpperCase();
+      return (
+        normalized === "SUPER_ADMIN" ||
+        normalized === "TENANT_ADMIN" ||
+        normalized === "OWNER" ||
+        normalized === "ADMIN" ||
+        normalized === "BRANCH_MANAGER"
+      );
+    });
+    const hasManagePerm = authPermissions.some((p) => {
+      const normalized = p.toUpperCase();
+      return normalized === "POS_SESSION_MANAGE" || normalized === "POS:SESSION:MANAGE";
+    });
+    return hasManagerRole || hasManagePerm;
+  }, [authRoles, authPermissions]);
+
+  const { data: registersData, refetch: refetchRegisters } = useGetPosRegistersQuery({
+    status: "ACTIVE",
+    size: 50,
+  });
+  const selectedShiftRegister = React.useMemo(
+    () => registersData?.content.find((r) => String(r.id) === sessionRegisterId) ?? null,
+    [registersData, sessionRegisterId]
+  );
+  const {
+    data: openSessionForRegister,
+    isFetching: isCheckingRegisterSession,
+    refetch: refetchOpenSessionForRegister,
+  } = useGetOpenPosSessionForRegisterQuery(Number(sessionRegisterId), {
+    skip: !isSessionModalOpen || !sessionRegisterId,
+  });
+
+  const conflictSessionId =
+    openSessionForRegister?.status === "OPEN"
+      ? openSessionForRegister.id
+      : selectedShiftRegister?.activeSessionId ??
+        selectedShiftRegister?.currentSessionId ??
+        null;
+  const conflictSessionNumber =
+    openSessionForRegister?.status === "OPEN"
+      ? openSessionForRegister.sessionNumber
+      : selectedShiftRegister?.activeSessionNumber ?? null;
+  const conflictOpenedByName =
+    openSessionForRegister?.status === "OPEN"
+      ? openSessionForRegister.cashierName
+      : selectedShiftRegister?.openedByName ?? null;
+  const hasRegisterSessionConflict = Boolean(selectedShiftRegister && conflictSessionId !== null);
+
+  React.useEffect(() => {
+    setAdoptedSession(null);
+    setSessionRegisterId("");
+    void refetchSessions();
+    void refetchRegisters();
+  }, [branchStateId, refetchSessions, refetchRegisters]);
+
+  React.useEffect(() => {
+    if (isSessionModalOpen) {
+      void refetchRegisters();
+      if (sessionRegisterId) {
+        void refetchOpenSessionForRegister();
+      }
+    }
+  }, [isSessionModalOpen, sessionRegisterId, refetchRegisters, refetchOpenSessionForRegister]);
+
   const activeBranchId = React.useMemo(() => {
     const reg = registersData?.content.find((r) => r.id === session?.registerId);
-    return session?.branchId ?? reg?.branchId ?? null;
-  }, [registersData, session]);
+    return session?.branchId ?? reg?.branchId ?? branchStateId ?? null;
+  }, [registersData, session, branchStateId]);
   const [openPosSession, { isLoading: isOpeningSession }] = useOpenPosSessionMutation();
+  const [closePosSession, { isLoading: isClosingExistingSession }] = useClosePosSessionMutation();
+
+  const handleCloseExistingAndOpenNew = async () => {
+    if (!selectedShiftRegister || !conflictSessionId) return;
+    try {
+      const expectedCash = openSessionForRegister
+        ? Number(openSessionForRegister.openingCashAmount ?? 0) +
+          Number(openSessionForRegister.totalCashSales ?? 0)
+        : 0;
+      await closePosSession({
+        id: conflictSessionId,
+        body: {
+          closingCashAmount: expectedCash,
+          closeNotes: "Closed by manager before opening new shift",
+        },
+      }).unwrap();
+      const created = await openPosSession({
+        registerId: selectedShiftRegister.id,
+        openingCashAmount: Number(openingCashAmount) || 0,
+      }).unwrap();
+      setAdoptedSession(created);
+      toast.success(
+        `Closed previous shift and opened Session #${created.id} on ${selectedShiftRegister.registerCode}.`
+      );
+      setIsSessionModalOpen(false);
+      void refetchSessions();
+      void refetchRegisters();
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, "Failed to close existing session and open a new shift"));
+    }
+  };
+
+  const handleUseExistingSession = () => {
+    if (!selectedShiftRegister || !conflictSessionId) return;
+    if (!openSessionForRegister) {
+      void refetchOpenSessionForRegister();
+      toast.info("Loading open session details, please click again.");
+      return;
+    }
+    setAdoptedSession(openSessionForRegister);
+    toast.success(
+      `Using existing Session #${openSessionForRegister.id} on ${selectedShiftRegister.registerCode}.`
+    );
+    setIsSessionModalOpen(false);
+  };
 
   const handleOpenSessionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -564,18 +693,19 @@ export default function RestaurantPosTerminalPage() {
       toast.error("Please select a POS register");
       return;
     }
+    if (hasRegisterSessionConflict) {
+      return;
+    }
     try {
-      await openPosSession({
+      const opened = await openPosSession({
         registerId: Number(sessionRegisterId),
         openingCashAmount: Number(openingCashAmount) || 0,
       }).unwrap();
+      setAdoptedSession(opened);
       toast.success("POS Register session opened! Billing is now enabled.");
       setIsSessionModalOpen(false);
     } catch (err: unknown) {
-      const msg =
-        (err as { data?: { message?: string }; message?: string })?.data?.message ||
-        "Failed to open session";
-      toast.error(msg);
+      toast.error(getApiErrorMessage(err, "Failed to open session"));
     }
   };
   const [checkout] = useCheckoutMutation();
@@ -614,6 +744,7 @@ export default function RestaurantPosTerminalPage() {
 
   // Customers Query for Hospitality Billing
   const { data: customerList } = useGetActiveCustomersQuery();
+  const [createCustomer, { isLoading: isCreatingCustomer }] = useCreateCustomerMutation();
 
   // Hospitality Settlement & Bill State
   const [discountType, setDiscountType] = React.useState<"NONE" | "5%" | "10%" | "15%" | "CUSTOM">(
@@ -625,6 +756,7 @@ export default function RestaurantPosTerminalPage() {
   const [applyVat, setApplyVat] = React.useState<boolean>(false);
 
   const [posConfig, setPosConfig] = React.useState<{
+    id?: number | null;
     serviceChargePercent?: number;
     enabledPaymentMethods?: string | null;
     cashRounding?: boolean;
@@ -643,6 +775,7 @@ export default function RestaurantPosTerminalPage() {
       { id: "DIGITAL_WALLET" as const, label: "Fonepay / QR", icon: Wallet },
       { id: "CARD" as const, label: "Card", icon: CreditCard },
       { id: "ROOM_CHARGE" as const, label: "Room Charge", icon: Building2 },
+      { id: "CREDIT" as const, label: "Credit / Due", icon: User },
       { id: "SPLIT" as const, label: "Split", icon: Split },
     ];
     if (!posConfig?.enabledPaymentMethods) {
@@ -652,10 +785,11 @@ export default function RestaurantPosTerminalPage() {
     const filtered = rawList.filter(
       (m) =>
         enabled.includes(m.id) ||
+        (m.id === "CREDIT" && posConfig.id == null) ||
         (enabled.includes("OTHER") && (m.id === "ROOM_CHARGE" || m.id === "SPLIT")),
     );
     return filtered.length > 0 ? filtered : rawList;
-  }, [posConfig?.enabledPaymentMethods]);
+  }, [posConfig?.enabledPaymentMethods, posConfig?.id]);
 
   React.useEffect(() => {
     const firstMethod = availablePaymentMethods[0];
@@ -668,9 +802,32 @@ export default function RestaurantPosTerminalPage() {
   const [roomNumber, setRoomNumber] = React.useState<string>("");
   const [guestName, setGuestName] = React.useState<string>("");
   const [splitCash, setSplitCash] = React.useState<string>("");
-  const [splitDigital, setSplitDigital] = React.useState<string>("");
+  const [splitQr, setSplitQr] = React.useState<string>("");
+  const [splitCard, setSplitCard] = React.useState<string>("");
   const [settlementCustomerId, setSettlementCustomerId] = React.useState<string>("walk-in");
   const [customerPan, setCustomerPan] = React.useState<string>("");
+  const [quickAddOpen, setQuickAddOpen] = React.useState(false);
+  const [quickAddName, setQuickAddName] = React.useState("");
+  const [quickAddPhone, setQuickAddPhone] = React.useState("");
+  const [quickAddPan, setQuickAddPan] = React.useState("");
+  const [quickAddCreditLimit, setQuickAddCreditLimit] = React.useState("");
+  const [quickAddError, setQuickAddError] = React.useState<string | null>(null);
+  const [quickAddedCustomer, setQuickAddedCustomer] = React.useState<Customer | null>(null);
+  const visibleCustomers = React.useMemo(() => {
+    const list = [...(customerList ?? [])];
+    if (quickAddedCustomer && !list.some((customer) => customer.id === quickAddedCustomer.id)) {
+      list.push(quickAddedCustomer);
+    }
+    return list;
+  }, [customerList, quickAddedCustomer]);
+  const selectedCustomer = React.useMemo(
+    () => visibleCustomers.find((customer) => String(customer.id) === settlementCustomerId),
+    [visibleCustomers, settlementCustomerId],
+  );
+  const { data: selectedCustomerStatement, isLoading: isCustomerStatementLoading } = useGetCustomerStatementQuery(
+    { id: selectedCustomer?.id ?? 0 },
+    { skip: !selectedCustomer || selectedPaymentMethod !== "CREDIT" && selectedPaymentMethod !== "SPLIT" },
+  );
 
   // Customer Receipt Print State
   const [completedTx, setCompletedTx] = React.useState<CompletedReceiptState | null>(null);
@@ -895,6 +1052,7 @@ export default function RestaurantPosTerminalPage() {
       .then((res) => {
         if (res.data) {
           setPosConfig({
+            id: res.data.id ?? null,
             serviceChargePercent: res.data.serviceChargePercent,
             enabledPaymentMethods: res.data.enabledPaymentMethods,
             cashRounding: res.data.cashRounding,
@@ -1329,6 +1487,22 @@ export default function RestaurantPosTerminalPage() {
   const cashChange = hasTendered ? Math.max(0, tenderedVal - finalPayableTotal) : 0;
   const isCashShort =
     selectedPaymentMethod === "CASH" && hasTendered && tenderedVal < finalPayableTotal;
+  const splitCashNum = Number(splitCash) || 0;
+  const splitQrNum = Number(splitQr) || 0;
+  const splitCardNum = Number(splitCard) || 0;
+  const splitDigitalNum = splitQrNum + splitCardNum;
+  const splitTenderTotal = splitCashNum + splitDigitalNum;
+  const splitCreditRemainder = Math.max(0, finalPayableTotal - splitTenderTotal);
+  const splitTenderExceedsTotal = splitTenderTotal > finalPayableTotal + 0.00001;
+  const splitTenderNegative = splitCashNum < 0 || splitQrNum < 0 || splitCardNum < 0;
+  const splitRequiresCustomer = selectedPaymentMethod === "SPLIT" && splitCreditRemainder > 0.00001;
+  const requiresRegisteredCustomer = selectedPaymentMethod === "CREDIT" || splitRequiresCustomer;
+  const hasRegisteredCustomer = !!selectedCustomer && settlementCustomerId !== "walk-in";
+  const customerCreditLimit = selectedCustomer?.creditLimit;
+  const currentReceivable = Math.max(0, Number(selectedCustomerStatement?.closingBalance ?? 0));
+  const availableCredit = customerCreditLimit == null
+    ? null
+    : Math.max(0, Number(customerCreditLimit) - currentReceivable);
 
   const pendingLines = orderLines.filter((l) => !l.isExistingKot);
 
@@ -1693,6 +1867,58 @@ export default function RestaurantPosTerminalPage() {
     }
   };
 
+  const handleQuickAddCustomer = async () => {
+    setQuickAddError(null);
+    const name = quickAddName.trim();
+    const phone = quickAddPhone.trim();
+    const pan = quickAddPan.trim();
+    const creditLimit = quickAddCreditLimit.trim();
+
+    if (!name) {
+      setQuickAddError("Customer name is required.");
+      return;
+    }
+    if (!phone) {
+      setQuickAddError("Phone number is required.");
+      return;
+    }
+    if (pan && !/^\d{9}$/.test(pan)) {
+      setQuickAddError("PAN / VAT number must contain exactly 9 digits.");
+      return;
+    }
+    if (creditLimit && (!Number.isFinite(Number(creditLimit)) || Number(creditLimit) < 0)) {
+      setQuickAddError("Credit limit must be zero or greater.");
+      return;
+    }
+
+    const payload: CreateCustomerRequest = {
+      name,
+      code: `POS-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      type: "RETAIL",
+      phone,
+      panNumber: pan || undefined,
+      vatRegistered: Boolean(pan),
+      creditLimit: creditLimit ? Number(creditLimit) : undefined,
+      currency: "NPR",
+    };
+
+    try {
+      const created = await createCustomer(payload).unwrap();
+      setQuickAddedCustomer(created);
+      setSettlementCustomerId(String(created.id));
+      setCustomerPan(created.panNumber ?? "");
+      setQuickAddOpen(false);
+      setQuickAddName("");
+      setQuickAddPhone("");
+      setQuickAddPan("");
+      setQuickAddCreditLimit("");
+      setQuickAddError(null);
+      toast.success(`Customer ${created.name} added and selected`);
+    } catch (error: unknown) {
+      setQuickAddError(getApiErrorMessage(error));
+    }
+  };
+
   const handleOpenSettlement = () => {
     if (orderLines.length === 0) {
       toast.error("Add at least one item before checkout");
@@ -1709,7 +1935,8 @@ export default function RestaurantPosTerminalPage() {
     setRoomNumber("");
     setGuestName("");
     setSplitCash("");
-    setSplitDigital("");
+    setSplitQr("");
+    setSplitCard("");
     setSettlementCustomerId("walk-in");
     setCustomerPan("");
     setIdempotencyKey(crypto.randomUUID());
@@ -1740,10 +1967,28 @@ export default function RestaurantPosTerminalPage() {
     const selectedCust = (customerList ?? []).find((c) => String(c.id) === settlementCustomerId);
     const splitDetails =
       selectedPaymentMethod === "SPLIT"
-        ? `Cash: Rs. ${splitCash || 0}, Digital/QR: Rs. ${splitDigital || 0}`
+        ? `Cash: Rs. ${splitCashNum.toFixed(2)}, Fonepay/QR: Rs. ${splitQrNum.toFixed(2)}, Card: Rs. ${splitCardNum.toFixed(2)}, Credit/Due: Rs. ${splitCreditRemainder.toFixed(2)}`
         : undefined;
-    const splitCashNum = parseFloat(splitCash) || 0;
-    const splitDigitalNum = parseFloat(splitDigital) || 0;
+    if (selectedPaymentMethod === "CREDIT" && !hasRegisteredCustomer) {
+      toast.error("Select a registered customer for Credit / Due billing");
+      setCheckingOut(false);
+      return;
+    }
+    if (selectedPaymentMethod === "SPLIT" && splitTenderNegative) {
+      toast.error("Split tender amounts cannot be negative");
+      setCheckingOut(false);
+      return;
+    }
+    if (selectedPaymentMethod === "SPLIT" && splitTenderExceedsTotal) {
+      toast.error("Split tender amounts cannot exceed the bill total");
+      setCheckingOut(false);
+      return;
+    }
+    if (splitRequiresCustomer && !hasRegisteredCustomer) {
+      toast.error("Select a registered customer for the Credit / Due remainder");
+      setCheckingOut(false);
+      return;
+    }
 
     try {
       const payload: CheckoutRequest = {
@@ -1769,7 +2014,9 @@ export default function RestaurantPosTerminalPage() {
           settlementRef.trim() ||
           (selectedPaymentMethod === "ROOM_CHARGE"
             ? `Room ${roomNumber.trim()}${guestName.trim() ? ` (${guestName.trim()})` : ""}`
-            : undefined),
+            : selectedPaymentMethod === "CREDIT"
+              ? "CREDIT / DUE"
+              : undefined),
         notes: orderNotes.trim() || undefined,
         discountAmount: computedDiscount > 0 ? computedDiscount : undefined,
         discountReason:
@@ -1780,6 +2027,7 @@ export default function RestaurantPosTerminalPage() {
         splitPaymentDetails: splitDetails,
         splitCashAmount:
           selectedPaymentMethod === "SPLIT" && splitCashNum > 0 ? splitCashNum : undefined,
+        // The checkout API groups QR and card legs into its existing digital split field.
         splitDigitalAmount:
           selectedPaymentMethod === "SPLIT" && splitDigitalNum > 0 ? splitDigitalNum : undefined,
         orderType:
@@ -1825,6 +2073,7 @@ export default function RestaurantPosTerminalPage() {
           selectedPaymentMethod === "SPLIT" && splitCashNum > 0 ? splitCashNum : undefined,
         splitDigitalAmount:
           selectedPaymentMethod === "SPLIT" && splitDigitalNum > 0 ? splitDigitalNum : undefined,
+        splitCreditRemainder: selectedPaymentMethod === "SPLIT" ? splitCreditRemainder : undefined,
         customerName: payload.customerName,
         customerPanNumber: payload.customerPanNumber,
         orderType:
@@ -3398,8 +3647,13 @@ export default function RestaurantPosTerminalPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg">
               <Receipt className="h-5 w-5 text-emerald-400" />
-              Settle Bill{" "}
-              {selectedTable ? `- Table ${selectedTable.tableNumber}` : "(Takeaway / Quick Order)"}
+              Settle Bill ({selectedTable
+                ? `Table ${selectedTable.tableNumber}`
+                : orderMode === "dine-in"
+                  ? "Dine-in"
+                  : orderMode === "takeaway"
+                    ? "Takeaway"
+                    : "Delivery"})
             </DialogTitle>
             <DialogDescription className="text-slate-400">
               {!isCompanyVatRegistered
@@ -3411,30 +3665,62 @@ export default function RestaurantPosTerminalPage() {
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-sm">
+            <div className="grid grid-cols-2 gap-3">
             {/* Customer & PAN Selection */}
-            <div className="border-slate-750 grid grid-cols-1 gap-3 rounded-lg border bg-slate-800/60 p-3 sm:grid-cols-2">
+            <div className="border-slate-750 col-span-2 grid grid-cols-2 gap-3 rounded-lg border bg-slate-800/60 p-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-slate-300">Customer</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label className={cn("text-xs", requiresRegisteredCustomer && !hasRegisteredCustomer ? "font-semibold text-amber-300" : "text-slate-300")}>Customer</Label>
+                  <Button type="button" size="sm" variant="outline"
+                    className="h-auto rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-xs text-emerald-400 hover:bg-slate-700 hover:text-emerald-300"
+                    onClick={() => { setQuickAddOpen((open) => !open); setQuickAddError(null); }}>
+                    <UserPlus className="mr-1 size-3.5" />New Customer
+                  </Button>
+                </div>
                 <Select
                   value={settlementCustomerId}
                   onValueChange={(val) => {
                     setSettlementCustomerId(val);
-                    const cust = (customerList ?? []).find((c) => String(c.id) === val);
+                    const cust = visibleCustomers.find((c) => String(c.id) === val);
                     setCustomerPan(cust?.panNumber ?? "");
                   }}
                 >
-                  <SelectTrigger className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100">
+                  <SelectTrigger className={cn("h-9 bg-slate-900 text-xs text-slate-100",
+                    requiresRegisteredCustomer && !hasRegisteredCustomer
+                      ? "border-amber-400 ring-1 ring-amber-400"
+                      : "border-slate-700")}>
                     <SelectValue placeholder="Walk-in Customer" />
                   </SelectTrigger>
                   <SelectContent className="border-slate-700 bg-slate-900 text-slate-100">
                     <SelectItem value="walk-in">Walk-in Customer</SelectItem>
-                    {(customerList ?? []).map((c) => (
+                    {visibleCustomers.map((c) => (
                       <SelectItem key={c.id} value={String(c.id)}>
                         {c.name} {c.panNumber ? `(${c.panNumber})` : ""}
                       </SelectItem>
                     ))}
+                    <div className="border-t border-slate-700 p-1">
+                      <button type="button" className="flex w-full items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-xs text-emerald-400 hover:bg-slate-700"
+                        onPointerDown={(event) => event.preventDefault()}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setQuickAddOpen(true);
+                          setQuickAddError(null);
+                        }}>
+                        <UserPlus className="mr-2 size-3.5" />+ New Customer
+                      </button>
+                    </div>
                   </SelectContent>
                 </Select>
+                {requiresRegisteredCustomer && !hasRegisteredCustomer && (
+                  <p className="text-[11px] font-medium text-amber-300">Select a registered customer for Credit / Due billing</p>
+                )}
+                {requiresRegisteredCustomer && hasRegisteredCustomer && (
+                  <div className="rounded border border-blue-500/30 bg-blue-500/10 p-2 text-[11px] text-blue-200">
+                    Credit Limit: {customerCreditLimit == null ? "Not configured" : `Rs. ${Number(customerCreditLimit).toFixed(2)}`}
+                    {customerCreditLimit != null && <> · Available Credit: {isCustomerStatementLoading ? "Checking…" : `Rs. ${availableCredit?.toFixed(2)}`}</>}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -3450,6 +3736,53 @@ export default function RestaurantPosTerminalPage() {
                   className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
                 />
               </div>
+            </div>
+
+            {quickAddOpen && (
+              <div className="col-span-2 space-y-2 rounded-md border border-emerald-500/40 bg-slate-900/90 p-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-emerald-300">Quick Add Customer</p>
+                  <button type="button" onClick={() => { setQuickAddOpen(false); setQuickAddError(null); }}
+                    className="text-[11px] text-slate-400 hover:text-white">Close</button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="pos-quick-customer-name" className="text-[11px] text-slate-300">Name *</Label>
+                    <Input id="pos-quick-customer-name" value={quickAddName} maxLength={255}
+                      onChange={(event) => setQuickAddName(event.target.value)} placeholder="Customer name"
+                      className="h-8 border-slate-700 bg-slate-950 text-xs" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="pos-quick-customer-phone" className="text-[11px] text-slate-300">Phone *</Label>
+                    <Input id="pos-quick-customer-phone" value={quickAddPhone} maxLength={32}
+                      onChange={(event) => setQuickAddPhone(event.target.value)} placeholder="Phone number"
+                      className="h-8 border-slate-700 bg-slate-950 text-xs" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="pos-quick-customer-pan" className="text-[11px] text-slate-300">PAN / VAT Number</Label>
+                    <Input id="pos-quick-customer-pan" value={quickAddPan} maxLength={9} inputMode="numeric"
+                      onChange={(event) => setQuickAddPan(event.target.value.replace(/\D/g, "").slice(0, 9))}
+                      placeholder="9 digits, optional" className="h-8 border-slate-700 bg-slate-950 text-xs" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="pos-quick-customer-credit" className="text-[11px] text-slate-300">Credit Limit</Label>
+                    <Input id="pos-quick-customer-credit" type="number" min="0" step="0.01"
+                      value={quickAddCreditLimit} onChange={(event) => setQuickAddCreditLimit(event.target.value)}
+                      placeholder="Optional" className="h-8 border-slate-700 bg-slate-950 text-xs" />
+                  </div>
+                </div>
+                {quickAddPan && quickAddPan.length === 9 && (
+                  <p className="text-[10px] text-slate-400">PAN will be copied to Buyer PAN on this bill.</p>
+                )}
+                {quickAddError && <p className="text-[11px] text-red-300" role="alert">{quickAddError}</p>}
+                <div className="flex justify-end">
+                  <Button type="button" size="sm" disabled={isCreatingCustomer || !quickAddName.trim() || !quickAddPhone.trim()}
+                    onClick={handleQuickAddCustomer} className="h-8 bg-emerald-600 text-xs hover:bg-emerald-700">
+                    {isCreatingCustomer ? <><Loader2 className="mr-1.5 size-3.5 animate-spin" />Saving…</> : "Save & Select"}
+                  </Button>
+                </div>
+              </div>
+            )}
             </div>
 
             {/* Bill Calculation Breakdown Card */}
@@ -3600,7 +3933,7 @@ export default function RestaurantPosTerminalPage() {
               <Label className="text-xs font-semibold tracking-wider text-slate-300 uppercase">
                 Select Payment Mode
               </Label>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                 {availablePaymentMethods.map((m) => {
                   const Icon = m.icon;
                   const isSelected = selectedPaymentMethod === m.id;
@@ -3760,6 +4093,12 @@ export default function RestaurantPosTerminalPage() {
               </div>
             )}
 
+            {selectedPaymentMethod === "CREDIT" && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+                This sale will be recorded as an open customer due. Select a registered customer above.
+              </div>
+            )}
+
             {/* Split Payment Mode */}
             {selectedPaymentMethod === "SPLIT" && (
               <div className="border-slate-750 space-y-3 rounded-lg border bg-slate-800/60 p-3 text-xs">
@@ -3767,7 +4106,7 @@ export default function RestaurantPosTerminalPage() {
                   <Split className="h-4 w-4" />
                   <span>Split Tender Payment</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div className="space-y-1">
                     <Label htmlFor="split-cash" className="text-xs text-slate-300">
                       Cash Amount (Rs.)
@@ -3778,32 +4117,51 @@ export default function RestaurantPosTerminalPage() {
                       step="0.01"
                       min={0}
                       value={splitCash}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSplitCash(val);
-                        const num = Number(val) || 0;
-                        setSplitDigital(Math.max(0, finalPayableTotal - num).toFixed(2));
-                      }}
+                      onChange={(e) => setSplitCash(e.target.value)}
                       placeholder="e.g. 500"
                       className="h-9 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="split-digital" className="text-xs text-slate-300">
-                      Digital / Card (Rs.)
+                    <Label htmlFor="split-qr" className="text-xs text-slate-300">
+                      Fonepay / QR (Rs.)
                     </Label>
                     <Input
-                      id="split-digital"
+                      id="split-qr"
                       type="number"
                       step="0.01"
                       min={0}
-                      value={splitDigital}
-                      onChange={(e) => setSplitDigital(e.target.value)}
-                      placeholder="e.g. 500"
+                      value={splitQr}
+                      onChange={(e) => setSplitQr(e.target.value)}
+                      placeholder="e.g. 300"
+                      className="h-9 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="split-card" className="text-xs text-slate-300">
+                      Card (Rs.)
+                    </Label>
+                    <Input
+                      id="split-card"
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      value={splitCard}
+                      onChange={(e) => setSplitCard(e.target.value)}
+                      placeholder="e.g. 200"
                       className="h-9 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                     />
                   </div>
                 </div>
+                <div className="flex items-center justify-between rounded border border-slate-700 bg-slate-900/70 p-2">
+                  <span className="text-slate-300">Credit / Due remainder</span>
+                  <span className={cn("font-mono font-semibold", splitCreditRemainder > 0 ? "text-amber-300" : "text-emerald-300")}>
+                    Rs. {splitCreditRemainder.toFixed(2)}
+                  </span>
+                </div>
+                {splitTenderExceedsTotal && <p className="text-[11px] text-red-300">Cash and QR/card amounts exceed the bill total.</p>}
+                {splitTenderNegative && <p className="text-[11px] text-red-300">Tender amounts cannot be negative.</p>}
+                {splitRequiresCustomer && !hasRegisteredCustomer && <p className="text-[11px] font-medium text-amber-300">Select a registered customer for Credit / Due billing.</p>}
               </div>
             )}
           </div>
@@ -3822,16 +4180,20 @@ export default function RestaurantPosTerminalPage() {
               disabled={
                 checkingOut ||
                 isCashShort ||
-                (selectedPaymentMethod === "ROOM_CHARGE" && !roomNumber.trim())
+                (selectedPaymentMethod === "ROOM_CHARGE" && !roomNumber.trim()) ||
+                (requiresRegisteredCustomer && !hasRegisteredCustomer) ||
+                (selectedPaymentMethod === "SPLIT" && (splitTenderExceedsTotal || splitTenderNegative))
               }
               onClick={handleExecuteCheckout}
               className="bg-emerald-600 font-semibold text-white hover:bg-emerald-700"
             >
               {checkingOut
                 ? "Settling Bill…"
-                : isCompanyVatRegistered
-                  ? "Settle & Print Tax Invoice"
-                  : "Settle & Print Cash Bill"}
+                : selectedPaymentMethod === "CREDIT"
+                  ? "Record Credit Bill"
+                  : isCompanyVatRegistered
+                    ? "Settle & Print Tax Invoice"
+                    : "Settle & Print Cash Bill"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3861,9 +4223,15 @@ export default function RestaurantPosTerminalPage() {
                   Hospitality POS · Nepal IRD Compliant
                 </p>
                 <p className="mt-1 text-[11px] font-bold text-slate-800">
-                  {completedTx.isTaxInvoice
-                    ? "*** TAX INVOICE (कर बिजक) ***"
-                    : "*** CASH BILL (नगद बिल) ***"}
+                  {isCompanyVatRegistered
+                    ? completedTx.paymentMethod === "CREDIT"
+                      ? "*** CREDIT TAX INVOICE (उधारो कर विजक) ***"
+                      : "*** TAX INVOICE (कर विजक) ***"
+                    : completedTx.paymentMethod === "CREDIT"
+                      ? "*** CREDIT BILL (उधारो बिल) ***"
+                      : completedTx.paymentMethod === "SPLIT" && (completedTx.splitCreditRemainder ?? 0) > 0
+                        ? "*** SPLIT BILL (आंशिक नगद / उधारो बिल) ***"
+                        : "*** CASH BILL (नगद बिल) ***"}
                 </p>
                 {completedTx.printCount && completedTx.printCount > 1 && (
                   <p className="mt-0.5 text-[10px] font-bold tracking-wider text-red-600 uppercase print:text-black">
@@ -4455,14 +4823,85 @@ export default function RestaurantPosTerminalPage() {
                     <SelectValue placeholder="Choose counter register…" />
                   </SelectTrigger>
                   <SelectContent className="border-slate-700 bg-slate-900 text-slate-100">
-                    {(registersData?.content ?? []).map((r) => (
-                      <SelectItem key={r.id} value={String(r.id)}>
-                        {r.registerName} ({r.registerCode})
-                      </SelectItem>
-                    ))}
+                    {(registersData?.content ?? []).map((r) => {
+                      const existingId = r.activeSessionId ?? r.currentSessionId;
+                      return (
+                        <SelectItem key={r.id} value={String(r.id)}>
+                          {r.registerName} ({r.registerCode})
+                          {existingId ? ` — Open: Session #${existingId}` : ""}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
               </div>
+
+              {selectedShiftRegister && hasRegisterSessionConflict && (
+                <div className="space-y-3 rounded-lg border border-amber-500/50 bg-amber-950/40 p-3 text-xs text-amber-100">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                    <div className="space-y-1">
+                      <p className="font-semibold text-amber-200">
+                        Register{" "}
+                        <span className="font-mono">{selectedShiftRegister.registerCode}</span> already
+                        has Session #{conflictSessionId}
+                        {conflictSessionNumber ? ` (${conflictSessionNumber})` : ""} open (opened by{" "}
+                        <span className="font-semibold">
+                          {conflictOpenedByName || "another cashier"}
+                        </span>
+                        ).
+                      </p>
+                      {!canManageExistingSessions && (
+                        <p className="text-[11px] leading-relaxed text-amber-200/80">
+                          Please select another free register or ask a manager to close the open
+                          shift.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {canManageExistingSessions && (
+                    <div className="flex flex-col gap-2 pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isClosingExistingSession || isOpeningSession}
+                        onClick={handleCloseExistingAndOpenNew}
+                        className="h-8 w-full justify-center bg-amber-600 text-xs font-semibold text-white hover:bg-amber-700"
+                      >
+                        {isClosingExistingSession
+                          ? "Closing Existing & Opening New…"
+                          : "Close Existing Session & Open New"}
+                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isClosingExistingSession || isOpeningSession}
+                          onClick={handleUseExistingSession}
+                          className="h-8 flex-1 border-emerald-500/50 bg-emerald-950/40 text-xs font-medium text-emerald-200 hover:bg-emerald-900/50 hover:text-white"
+                        >
+                          Use Existing Session
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          asChild
+                          className="h-8 border-slate-700 bg-slate-800 text-xs text-slate-200 hover:bg-slate-700 hover:text-white"
+                        >
+                          <Link href="/pos/sessions" onClick={() => setIsSessionModalOpen(false)}>
+                            POS → Sessions
+                            <ExternalLink className="ml-1.5 h-3 w-3" />
+                          </Link>
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-2">
                 <Label htmlFor="openingCash">Opening Cash Drawer Float (Rs.)</Label>
                 <Input
@@ -4487,7 +4926,13 @@ export default function RestaurantPosTerminalPage() {
               </Button>
               <Button
                 type="submit"
-                disabled={!sessionRegisterId || isOpeningSession}
+                disabled={
+                  !sessionRegisterId ||
+                  isOpeningSession ||
+                  isClosingExistingSession ||
+                  isCheckingRegisterSession ||
+                  hasRegisterSessionConflict
+                }
                 className="bg-emerald-600 hover:bg-emerald-700"
               >
                 {isOpeningSession ? "Opening…" : "Start Shift & Enable Billing"}
@@ -4503,8 +4948,10 @@ export default function RestaurantPosTerminalPage() {
         onOpenChange={setIsCloseSessionOpen}
         session={session}
         onClosed={() => {
+          setAdoptedSession(null);
           setIsCloseSessionOpen(false);
           void refetchSessions();
+          void refetchRegisters();
         }}
       />
     </div>

@@ -47,7 +47,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/services/error-handler";
+import { useAppSelector } from "@/store/hooks";
+import { BranchScopeBadge } from "@/components/common/branch-scope-status";
+import { Checkbox } from "@/components/ui/checkbox";
 import dynamic from "next/dynamic";
+
+const COMPANY_WIDE_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER"]);
 
 /**
  * Code-split modals. These components stay closed for the whole time this
@@ -91,6 +96,24 @@ export default function WarehousesPage() {
   const [pageSize, setPageSize] = useState(10);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<boolean | undefined>(undefined);
+  const [includeAllBranches, setIncludeAllBranches] = useState(false);
+
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const activeBranchName = useAppSelector((state) => state.branch.activeBranchName);
+  const availableBranches = useAppSelector((state) => state.branch.availableBranches);
+  const userRoles = useAppSelector((state) => state.auth.user?.roles ?? []);
+  const isCompanyWideAdmin = userRoles.some((r) =>
+    COMPANY_WIDE_ROLES.has(r.replace(/^ROLE_/, "").toUpperCase())
+  );
+  const effectiveIncludeAllBranches = isCompanyWideAdmin && includeAllBranches;
+
+  const branchLabelById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const b of availableBranches) {
+      map.set(b.id, `${b.branchName} (${b.branchCode})`);
+    }
+    return map;
+  }, [availableBranches]);
 
   // Modals state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -100,11 +123,15 @@ export default function WarehousesPage() {
     useState<number | null>(null);
 
   // Query warehouses list
-  const { data, isLoading, isFetching, refetch } = useGetWarehousesQuery({
-    page,
-    size: pageSize,
-    sort: "name,asc",
-  });
+  const { data, isLoading, isFetching, refetch } = useGetWarehousesQuery(
+    {
+      page,
+      size: pageSize,
+      sort: "name,asc",
+      includeAllBranches: effectiveIncludeAllBranches || undefined,
+    },
+    { skip: !effectiveIncludeAllBranches && !activeBranchId }
+  );
 
   // Fetch full warehouse for edit modal
   const { data: warehouseToEdit } = useGetWarehouseQuery(
@@ -195,13 +222,18 @@ export default function WarehousesPage() {
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               Warehouse Management
             </h1>
             <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
               {totalElements} Warehouses
             </span>
+            <BranchScopeBadge
+              activeBranchId={effectiveIncludeAllBranches ? null : activeBranchId}
+              activeBranchName={activeBranchName}
+              fallbackLabel={effectiveIncludeAllBranches ? "All Branches" : "No Branch Selected"}
+            />
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Physical storage locations, and where goods land when no
@@ -248,6 +280,19 @@ export default function WarehousesPage() {
               <option value="false">Inactive</option>
             </select>
           </div>
+
+          {isCompanyWideAdmin && (
+            <label className="flex items-center gap-2 text-xs sm:text-sm text-foreground cursor-pointer">
+              <Checkbox
+                checked={includeAllBranches}
+                onCheckedChange={(checked) => {
+                  setIncludeAllBranches(Boolean(checked));
+                  setPage(0);
+                }}
+              />
+              <span>All branches</span>
+            </label>
+          )}
         </div>
 
         <Button
@@ -391,8 +436,8 @@ export default function WarehousesPage() {
 
                       <TableCell className="text-sm text-muted-foreground">
                         {warehouse.branchId != null
-                          ? `#${warehouse.branchId}`
-                          : "Company-wide"}
+                          ? (branchLabelById.get(warehouse.branchId) ?? `Branch #${warehouse.branchId}`)
+                          : "Unassigned"}
                       </TableCell>
 
                       <TableCell>

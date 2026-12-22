@@ -4,7 +4,9 @@ import com.erp.business.reports.shared.ReportBranchSupport;
 import com.erp.platform.security.annotation.RequiresModule;
 
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.exception.FiscalYearOperationException;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.application.FiscalYearScopeGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -35,6 +37,37 @@ public class TdsRegisterController {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private FiscalYearScopeGuard fiscalYearScopeGuard;
+
+    @Autowired(required = false)
+    public void setFiscalYearScopeGuard(FiscalYearScopeGuard fiscalYearScopeGuard) {
+        this.fiscalYearScopeGuard = fiscalYearScopeGuard;
+    }
+
+    private Long resolveFiscalYearFilter(Long requestedFiscalYearId) {
+        if (fiscalYearScopeGuard != null) {
+            return fiscalYearScopeGuard.resolveReadFiscalYearId(requestedFiscalYearId);
+        }
+        if (requestedFiscalYearId != null) {
+            if (requestedFiscalYearId <= 0) {
+                throw FiscalYearOperationException.invalidId(String.valueOf(requestedFiscalYearId));
+            }
+            Long resolved = context.resolveReadFiscalYearId(requestedFiscalYearId);
+            return (resolved != null && resolved > 0) ? resolved : requestedFiscalYearId;
+        }
+        Long resolved = context.findReadFiscalYearId();
+        if (resolved != null && resolved > 0) {
+            return resolved;
+        }
+        return context.getFiscalYearId();
+    }
+
+    public ResponseEntity<TdsRegisterResponse> getTdsRegister(
+            Long companyId, Long fiscalYearId, Integer nepaliMonth,
+            LocalDate fromDate, LocalDate toDate, Long supplierId, Long branchId) {
+        return getTdsRegister(companyId, fiscalYearId, nepaliMonth, fromDate, toDate, supplierId, branchId, false);
+    }
+
     @GetMapping
     public ResponseEntity<TdsRegisterResponse> getTdsRegister(
             @RequestParam(name = "companyId", required = false) Long companyId,
@@ -45,12 +78,13 @@ public class TdsRegisterController {
             @RequestParam(name = "toDate", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(name = "supplierId", required = false) Long supplierId,
-            @RequestParam(name = "branchId", required = false) Long branchId) {
+            @RequestParam(name = "branchId", required = false) Long branchId,
+            @RequestParam(name = "includeAllBranches", defaultValue = "false") boolean includeAllBranches) {
 
         Long tenantId = context.getTenantId();
         Long cid = context.getCompanyId();
-        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
-        Long fy = context.getFiscalYearId();
+        Long resolvedBranchId = ReportBranchSupport.resolveBranch(branchScopeGuard, branchId, includeAllBranches);
+        Long fy = resolveFiscalYearFilter(fiscalYearId);
 
         return ResponseEntity.ok(service.generateReport(tenantId, cid, fy, nepaliMonth, fromDate, toDate, supplierId, resolvedBranchId));
     }

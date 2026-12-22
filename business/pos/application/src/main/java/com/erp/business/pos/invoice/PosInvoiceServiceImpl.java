@@ -10,7 +10,11 @@ import com.erp.business.inventory.interfaces.tax.TaxRateService;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.identity.domain.Company;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.domain.CompanyFiscalYear;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.shared.util.FiscalYearCodeFormatter;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +32,18 @@ public class PosInvoiceServiceImpl implements PosInvoiceService {
     private final CompanyRepository companyRepository;
     private final TaxRateService taxRateService;
     private final ItemService itemService;
+    private BusinessContextAccessor businessContextAccessor;
+    private CompanyFiscalYearRepository fiscalYearRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBusinessContextAccessor(BusinessContextAccessor businessContextAccessor) {
+        this.businessContextAccessor = businessContextAccessor;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFiscalYearRepository(CompanyFiscalYearRepository fiscalYearRepository) {
+        this.fiscalYearRepository = fiscalYearRepository;
+    }
 
     public PosInvoiceServiceImpl(PosInvoiceRepository invoiceRepository,
                                 PosInvoiceSequenceRepository sequenceRepository,
@@ -57,8 +73,21 @@ public class PosInvoiceServiceImpl implements PosInvoiceService {
     }
 
     private PosInvoice generateInvoice(Long tenantId, Long companyId, CreatePosInvoiceRequest request) {
-        LocalDate invoiceDate = LocalDate.now();
-        String fiscalYear = resolveFiscalYear(invoiceDate);
+        LocalDate invoiceDate = LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu"));
+        Long fiscalYearId = businessContextAccessor != null ? businessContextAccessor.findFiscalYearId() : null;
+        if (fiscalYearId != null && fiscalYearId > 0 && businessContextAccessor != null) {
+            businessContextAccessor.assertFiscalYearWritable(fiscalYearId, invoiceDate);
+        } else if (fiscalYearRepository != null) {
+            CompanyFiscalYear activeFy = fiscalYearRepository
+                    .findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId).stream()
+                    .filter(fy -> fy.isActive() && !fy.isLocked())
+                    .findFirst()
+                    .orElse(null);
+            if (activeFy != null) {
+                fiscalYearId = activeFy.getId();
+            }
+        }
+        String fiscalYear = resolveFiscalYear(tenantId, companyId, fiscalYearId, invoiceDate);
         String defaultPrefix = "POS";
 
         PosInvoiceSequence seq = sequenceRepository.findForUpdate(tenantId, companyId, fiscalYear)
@@ -164,6 +193,7 @@ public class PosInvoiceServiceImpl implements PosInvoiceService {
                 .invoiceNumber(invoiceNumber)
                 .registerId(request.registerId())
                 .sessionId(request.sessionId())
+                .fiscalYearId(fiscalYearId)
                 .customerId(request.customerId())
                 .customerPan(request.customerPan())
                 .paymentMethod(request.paymentMethod())
@@ -185,7 +215,14 @@ public class PosInvoiceServiceImpl implements PosInvoiceService {
         return invoiceRepository.save(invoice);
     }
 
-    private String resolveFiscalYear(LocalDate invoiceDate) {
+    private String resolveFiscalYear(Long tenantId, Long companyId, Long fiscalYearId, LocalDate invoiceDate) {
+        if (fiscalYearRepository != null && fiscalYearId != null && fiscalYearId > 0) {
+            CompanyFiscalYear fy = fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId)
+                    .orElse(null);
+            if (fy != null && fy.getCode() != null && !fy.getCode().isBlank()) {
+                return FiscalYearCodeFormatter.format(fy.getCode().replace("-", "/"));
+            }
+        }
         try {
             NepaliDate bs = NepaliDateConverter.fromAd(invoiceDate);
             int startYear = bs.month() >= 4 ? bs.year() : bs.year() - 1;

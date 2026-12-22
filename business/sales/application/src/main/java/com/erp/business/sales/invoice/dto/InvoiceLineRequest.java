@@ -47,6 +47,20 @@ public record InvoiceLineRequest(
         BigDecimal vatRate,
 
         @Size(max = 500, message = "Description must not exceed 500 characters")
-        String description
+        String description,
+
+        Boolean priceIncludesVat
 ) {
+    public InvoiceLineRequest(
+            Long itemId,
+            String uomCode,
+            BigDecimal quantity,
+            BigDecimal unitPrice,
+            BigDecimal discountPercentage,
+            VatType vatType,
+            BigDecimal vatRate,
+            String description
+    ) {
+        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate, description, null);
+    }
 }

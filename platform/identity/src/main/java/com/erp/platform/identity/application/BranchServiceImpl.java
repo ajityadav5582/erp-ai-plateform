@@ -1,5 +1,6 @@
 package com.erp.platform.identity.application;
 
+import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.platform.identity.application.dto.BranchListResponse;
 import com.erp.platform.identity.application.dto.BranchResponse;
 import com.erp.platform.identity.application.dto.CreateBranchRequest;
@@ -16,6 +17,7 @@ import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.UserBranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.DepartmentRepository;
 import com.erp.platform.security.authentication.AuthenticatedUser;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -35,6 +37,7 @@ import java.util.UUID;
  */
 @Service
 @Transactional
+@Slf4j
 public class BranchServiceImpl implements BranchService {
 
     private final BranchRepository branchRepository;
@@ -42,10 +45,16 @@ public class BranchServiceImpl implements BranchService {
     private final BranchMapper branchMapper;
     private final UserBranchRepository userBranchRepository;
     private BranchAccessEvaluator branchAccessEvaluator;
+    private WarehouseService warehouseService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchAccessEvaluator(BranchAccessEvaluator branchAccessEvaluator) {
         this.branchAccessEvaluator = branchAccessEvaluator;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWarehouseService(WarehouseService warehouseService) {
+        this.warehouseService = warehouseService;
     }
 
     public BranchServiceImpl(BranchRepository branchRepository,
@@ -88,7 +97,61 @@ public class BranchServiceImpl implements BranchService {
         Branch branch = branchMapper.toEntity(request, tenantId, companyId);
         Branch savedBranch = branchRepository.save(branch);
         assignCreatorIfAuthenticated(tenantId, companyId, savedBranch.getId());
+        if (!Boolean.FALSE.equals(request.autoProvisionWarehouse()) && savedBranch.getDefaultWarehouseId() == null) {
+            provisionDefaultBranchWarehouse(tenantId, companyId, savedBranch);
+        }
         return branchMapper.toResponse(savedBranch);
+    }
+
+    private void provisionDefaultBranchWarehouse(Long tenantId, Long companyId, Branch branch) {
+        if (warehouseService == null || branch == null || branch.getId() == null) {
+            return;
+        }
+        String baseCode = ("WH-" + branch.getBranchCode()).toUpperCase();
+        if (baseCode.length() > 64) {
+            baseCode = baseCode.substring(0, 64);
+        }
+        String warehouseName = branch.getBranchName() + " Store";
+        try {
+            WarehouseService.WarehouseResponse warehouse = createBranchStore(tenantId, companyId, branch, baseCode, warehouseName);
+            if (warehouse != null && warehouse.getId() != null) {
+                branch.assignDefaultWarehouse(warehouse.getId());
+                branchRepository.save(branch);
+            }
+        } catch (Exception ex) {
+            String fallbackCode = baseCode + "-" + branch.getId();
+            if (fallbackCode.length() > 64) {
+                fallbackCode = fallbackCode.substring(0, 64);
+            }
+            try {
+                WarehouseService.WarehouseResponse warehouse = createBranchStore(
+                        tenantId, companyId, branch, fallbackCode, warehouseName + " (" + branch.getBranchCode() + ")");
+                if (warehouse != null && warehouse.getId() != null) {
+                    branch.assignDefaultWarehouse(warehouse.getId());
+                    branchRepository.save(branch);
+                }
+            } catch (Exception fallbackEx) {
+                log.warn("Failed to auto-provision default store warehouse for branch {} (id={}): {}",
+                        branch.getBranchCode(), branch.getId(), fallbackEx.getMessage());
+            }
+        }
+    }
+
+    private WarehouseService.WarehouseResponse createBranchStore(
+            Long tenantId, Long companyId, Branch branch, String code, String name) {
+        return warehouseService.createWarehouse(
+                tenantId, companyId,
+                new WarehouseService.WarehouseCreateRequest() {
+                    @Override public String getCode() { return code; }
+                    @Override public String getName() { return name; }
+                    @Override public String getDescription() { return branch.getAddress(); }
+                    @Override public String getAddress() { return branch.getAddress(); }
+                    @Override public String getWarehouseType() { return "GENERAL"; }
+                    @Override public Boolean getIsActive() { return true; }
+                    @Override public Boolean getIsDefault() { return false; }
+                    @Override public Long getBranchId() { return branch.getId(); }
+                    @Override public Boolean getAllowNegativeStock() { return false; }
+                });
     }
 
     @Override

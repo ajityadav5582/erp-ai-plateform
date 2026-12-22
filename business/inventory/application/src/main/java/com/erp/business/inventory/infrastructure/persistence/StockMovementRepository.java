@@ -61,13 +61,15 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                     END
                 ), 0) AS sumOnHandBefore
                 FROM stock_movements sm
+                JOIN warehouses w ON w.id = sm.warehouse_id AND w.tenant_id = sm.tenant_id AND w.company_id = sm.company_id
                 WHERE sm.tenant_id = :tenantId
                   AND sm.company_id = :companyId
                   AND (:itemId IS NULL OR sm.item_id = :itemId)
                   AND (:warehouseId IS NULL OR sm.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sm.movement_date < :before
                 """)
-    BigDecimal sumOnHandBefore(Long tenantId, Long companyId, Long itemId, Long warehouseId, Instant before);
+    BigDecimal sumOnHandBefore(Long tenantId, Long companyId, Long itemId, Long warehouseId, Long branchId, Instant before);
 
     @Query(nativeQuery = true,
             value = """
@@ -91,13 +93,14 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                   AND sm.company_id = :companyId
                   AND (:itemId IS NULL OR sm.item_id = :itemId)
                   AND (:warehouseId IS NULL OR sm.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND (:type IS NULL OR sm.movement_type = :type)
                   AND sm.movement_date >= :from
                   AND sm.movement_date <= :to
                 ORDER BY sm.movement_date ASC, sm.id ASC
                 """)
     List<StockLedgerProjection> findLedger(
-            Long tenantId, Long companyId, Long itemId, Long warehouseId, String type, Instant from, Instant to);
+            Long tenantId, Long companyId, Long itemId, Long warehouseId, Long branchId, String type, Instant from, Instant to);
 
     @Query(nativeQuery = true,
             value = """
@@ -180,12 +183,13 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                 WHERE sm.tenant_id = :tenantId
                   AND sm.company_id = :companyId
                   AND (:warehouseId IS NULL OR sm.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sm.movement_date <= :to
                 GROUP BY sm.item_id, i.sku, i.name_en, sm.warehouse_id, w.code, w.name, sm.unit_id, u.code
                 ORDER BY i.sku, w.code, u.code
                 """)
     List<StockPeriodSummaryProjection> summarizePeriod(
-            Long tenantId, Long companyId, Long warehouseId, Instant from, Instant to);
+            Long tenantId, Long companyId, Long warehouseId, Long branchId, Instant from, Instant to);
 
     @Query(nativeQuery = true,
             value = """
@@ -203,12 +207,14 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                            END
                        ), 0) AS onHand
                 FROM stock_movements sm
+                JOIN warehouses w ON w.id = sm.warehouse_id AND w.tenant_id = sm.tenant_id AND w.company_id = sm.company_id
                 WHERE sm.tenant_id = :tenantId
                   AND sm.company_id = :companyId
                   AND (:warehouseId IS NULL OR sm.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sm.movement_date < :before
                 GROUP BY sm.item_id, sm.warehouse_id, sm.unit_id
                 """)
     List<OpeningBalanceProjection> sumOnHandBeforeGrouped(
-            Long tenantId, Long companyId, Long warehouseId, Instant before);
+            Long tenantId, Long companyId, Long warehouseId, Long branchId, Instant before);
 }

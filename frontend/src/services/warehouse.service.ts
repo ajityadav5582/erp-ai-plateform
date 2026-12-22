@@ -118,6 +118,25 @@ export interface GetWarehousesParams {
   page?: number;
   size?: number;
   sort?: string;
+  includeAllBranches?: boolean;
+}
+
+export interface GetActiveWarehousesParams {
+  includeAllBranches?: boolean;
+}
+
+export interface TransferDestinationWarehouse {
+  id: number;
+  tenantId: number;
+  companyId: number;
+  code: string;
+  name: string;
+  type: WarehouseType | null;
+  branchId: number | null;
+  branchCode: string | null;
+  branchName: string | null;
+  isActive: boolean;
+  isDefault: boolean;
 }
 
 export interface GetDefaultWarehouseParams {
@@ -151,9 +170,19 @@ export const warehouseApi = api.injectEndpoints({
     }),
 
     /** Every active warehouse, unpaginated - the shape pickers want. */
-    getActiveWarehouses: build.query<Warehouse[], void>({
-      query: () => ({
+    getActiveWarehouses: build.query<Warehouse[], GetActiveWarehousesParams | void>({
+      query: (params) => ({
         url: "/inventory/warehouses/active",
+        method: "GET",
+        params: params ?? {},
+      }),
+      providesTags: ["Warehouse"],
+    }),
+
+    /** Active warehouses across the active company enriched with branch metadata for cross-branch transfers. */
+    getTransferDestinations: build.query<TransferDestinationWarehouse[], void>({
+      query: () => ({
+        url: "/inventory/warehouses/transfer-destinations",
         method: "GET",
       }),
       providesTags: ["Warehouse"],
@@ -299,6 +328,7 @@ export const warehouseApi = api.injectEndpoints({
 export const {
   useGetWarehousesQuery,
   useGetActiveWarehousesQuery,
+  useGetTransferDestinationsQuery,
   useGetWarehousesByBranchQuery,
   useGetWarehouseQuery,
   useGetWarehouseByCodeQuery,

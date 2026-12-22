@@ -26,13 +26,23 @@ public record CreatePosInvoiceRequest(
         BigDecimal serviceChargeAmount,
         @DecimalMin(value = "0.00", message = "Delivery charge must not be negative")
         BigDecimal deliveryCharge,
-        Long branchId
+        Long branchId,
+        String paymentMethod,
+        BigDecimal splitCashAmount,
+        BigDecimal splitDigitalAmount
 ) {
+    public CreatePosInvoiceRequest(Long posTransactionId, Long customerId, String customerCode, String customerName,
+                                  String customerPanNumber, LocalDate invoiceDate, String notes,
+                                  List<InvoiceLineRequest> lines, BigDecimal discountAmount,
+                                  BigDecimal serviceChargeAmount, BigDecimal deliveryCharge, Long branchId) {
+        this(posTransactionId, customerId, customerCode, customerName, customerPanNumber, invoiceDate, notes,
+                lines, discountAmount, serviceChargeAmount, deliveryCharge, branchId, "CASH", BigDecimal.ZERO, BigDecimal.ZERO);
+    }
     public CreatePosInvoiceRequest(Long posTransactionId, Long customerId, String customerName,
                                   String customerPanNumber, LocalDate invoiceDate, String notes,
                                   List<InvoiceLineRequest> lines) {
         this(posTransactionId, customerId, null, customerName, customerPanNumber, invoiceDate, notes, lines,
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null);
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, "CASH", BigDecimal.ZERO, BigDecimal.ZERO);
     }
 
     public CreatePosInvoiceRequest(Long posTransactionId, Long customerId, String customerName,
@@ -40,6 +50,6 @@ public record CreatePosInvoiceRequest(
                                   List<InvoiceLineRequest> lines,
                                   BigDecimal discountAmount, BigDecimal serviceChargeAmount, BigDecimal deliveryCharge) {
         this(posTransactionId, customerId, null, customerName, customerPanNumber, invoiceDate, notes, lines,
-                discountAmount, serviceChargeAmount, deliveryCharge, null);
+                discountAmount, serviceChargeAmount, deliveryCharge, null, "CASH", BigDecimal.ZERO, BigDecimal.ZERO);
     }
 }

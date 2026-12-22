@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +43,16 @@ class PosSalesJobProcessorBranchTest {
         TenantContext.clear();
         RequestContext.clear();
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void recordFailurePersistsRootSqlCauseWithinColumnLimit() {
+        PosSalesJobProcessor processor = new PosSalesJobProcessor(posIntegrationPort, salesInvoiceService);
+        Exception failure = new IllegalStateException("JDBC exception executing SQL", new SQLException("column last_allocated_at does not exist"));
+
+        processor.recordFailure(99L, failure);
+
+        verify(posIntegrationPort).markJobFailedForRetry(eq(99L), eq("column last_allocated_at does not exist"), any());
     }
 
     @Test

@@ -6,23 +6,91 @@ import { getApiErrorMessage } from "@/services/error-handler";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useAppSelector } from "@/store/hooks";
+
+const COMPANY_WIDE_BRANCH_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER"]);
+
+/**
+ * Shared branch-scope state hook for Auditor and Statutory Report pages.
+ * Non-admin users remain strictly locked to the active branch, while Head Office /
+ * company-wide admins can opt into consolidated all-branch viewing.
+ */
+export function useReportBranchScope() {
+  const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
+  const userRoles = useAppSelector((state) => state.auth.user?.roles ?? []);
+  const [includeAllBranches, setIncludeAllBranches] = React.useState(false);
+
+  const isCompanyWideAdmin = React.useMemo(
+    () =>
+      userRoles.some((r) =>
+        COMPANY_WIDE_BRANCH_ROLES.has(r.replace(/^ROLE_/, "").toUpperCase())
+      ),
+    [userRoles]
+  );
+
+  const effectiveIncludeAllBranches = isCompanyWideAdmin && includeAllBranches;
+  const effectiveBranchId = effectiveIncludeAllBranches
+    ? undefined
+    : activeBranchId ?? undefined;
+
+  return {
+    activeBranchId,
+    activeBranchName,
+    isCompanyWideAdmin,
+    includeAllBranches,
+    setIncludeAllBranches,
+    effectiveIncludeAllBranches,
+    effectiveBranchId,
+  };
+}
+
+interface ConsolidatedBranchToggleProps {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  id?: string;
+}
+
+export function ConsolidatedBranchToggle({
+  checked,
+  onCheckedChange,
+  id = "report-consolidated-branches",
+}: ConsolidatedBranchToggleProps) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium cursor-pointer select-none print:hidden"
+    >
+      <Checkbox
+        id={id}
+        checked={checked}
+        onCheckedChange={(v) => onCheckedChange(Boolean(v))}
+      />
+      <span>All Branches (Consolidated)</span>
+    </label>
+  );
+}
 
 interface BranchScopeBadgeProps {
   activeBranchId: number | null;
   activeBranchName?: string | null;
   fallbackLabel?: string;
+  isConsolidated?: boolean;
 }
 
 export function BranchScopeBadge({
   activeBranchId,
   activeBranchName,
   fallbackLabel = "All Branches / No Branch Selected",
+  isConsolidated = false,
 }: BranchScopeBadgeProps) {
   return (
     <Badge variant="outline" className="w-fit gap-1.5 text-xs font-medium print:hidden">
       <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
       <span>
-        {activeBranchId
+        {isConsolidated
+          ? "Consolidated (All Branches)"
+          : activeBranchId
           ? `Branch: ${activeBranchName || `#${activeBranchId}`}`
           : fallbackLabel}
       </span>

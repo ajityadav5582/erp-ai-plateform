@@ -58,8 +58,8 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
         if (fiscalYearId != null) {
             try {
                 List<Map<String, Object>> fy = jdbc.queryForList(
-                        "SELECT code FROM company_fiscal_years WHERE id = ? AND tenant_id = ?",
-                        fiscalYearId, tenantId);
+                        "SELECT code FROM company_fiscal_years WHERE id = ? AND company_id = ? AND tenant_id = ?",
+                        fiscalYearId, companyId, tenantId);
                 if (!fy.isEmpty()) {
                     fiscalYearCode = str(fy.get(0).get("code"));
                 }
@@ -67,34 +67,6 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
         }
 
         // 1. Fetch Wholesale Sales Returns (B2B Credit Notes)
-        StringBuilder sql = new StringBuilder("""
-            SELECT sr.id, sr.credit_note_number, sr.return_date, sr.return_date_np,
-                   sr.invoice_number, sr.customer_name, sr.customer_pan_number,
-                   sr.subtotal_amount, sr.vat_amount, sr.total_amount, sr.reason, sr.status,
-                   srl.item_name, srl.quantity, srl.uom_code, srl.vat_type, srl.unit_price, srl.line_amount
-            FROM sales_returns sr
-            LEFT JOIN sales_return_lines srl ON sr.id = srl.sales_return_id
-            WHERE sr.tenant_id = ? AND sr.company_id = ? AND sr.status != 'CANCELLED'
-        """);
-
-        List<Object> params = new ArrayList<>();
-        params.add(tenantId);
-        params.add(companyId);
-
-        if (fiscalYearId != null) {
-            sql.append(" AND sr.fiscal_year_id = ?");
-            params.add(fiscalYearId);
-        }
-
-        if (branchId != null) {
-            sql.append(" AND sr.branch_id = ?");
-            params.add(branchId);
-        }
-
-        sql.append(" ORDER BY sr.return_date ASC, sr.id ASC, srl.line_number ASC");
-
-        List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), params.toArray());
-
         BigDecimal totalTaxable = ZERO;
         BigDecimal totalExempt = ZERO;
         BigDecimal totalVat = ZERO;
@@ -102,65 +74,95 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
 
         List<Annex9CreditNoteResponse.CreditNoteRow> entries = new ArrayList<>();
 
-        for (Map<String, Object> r : rows) {
-            LocalDate returnDate = toLocalDate(r.get("return_date"));
-            String returnDateNp = str(r.get("return_date_np"));
+        try {
+            StringBuilder sql = new StringBuilder("""
+                SELECT sr.id, sr.credit_note_number, sr.return_date, sr.return_date_np,
+                       sr.invoice_number, sr.customer_name, sr.customer_pan_number,
+                       sr.subtotal_amount, sr.vat_amount, sr.total_amount, sr.reason, sr.status,
+                       srl.item_name, srl.quantity, srl.uom_code, srl.vat_type, srl.unit_price, srl.line_amount
+                FROM sales_returns sr
+                LEFT JOIN sales_return_lines srl ON sr.id = srl.sales_return_id
+                WHERE sr.tenant_id = ? AND sr.company_id = ? AND sr.status != 'CANCELLED'
+            """);
 
-            if (returnDate != null && (returnDateNp == null || returnDateNp.isBlank())) {
-                try {
-                    returnDateNp = NepaliDateConverter.format(returnDate);
-                } catch (Exception ignored) {}
+            List<Object> params = new ArrayList<>();
+            params.add(tenantId);
+            params.add(companyId);
+
+            if (fiscalYearId != null) {
+                sql.append(" AND sr.fiscal_year_id = ?");
+                params.add(fiscalYearId);
             }
 
-            // Month filtering if specified
-            if (nepaliMonth != null && nepaliMonth >= 1 && nepaliMonth <= 12 && returnDate != null) {
-                try {
-                    NepaliDate nd = NepaliDateConverter.fromAd(returnDate);
-                    if (nd.month() != nepaliMonth) {
+            if (branchId != null) {
+                sql.append(" AND sr.branch_id = ?");
+                params.add(branchId);
+            }
+
+            sql.append(" ORDER BY sr.return_date ASC, sr.id ASC, srl.line_number ASC");
+
+            List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), params.toArray());
+
+            for (Map<String, Object> r : rows) {
+                LocalDate returnDate = toLocalDate(r.get("return_date"));
+                String returnDateNp = str(r.get("return_date_np"));
+
+                if (returnDate != null && (returnDateNp == null || returnDateNp.isBlank())) {
+                    try {
+                        returnDateNp = NepaliDateConverter.format(returnDate);
+                    } catch (Exception ignored) {}
+                }
+
+                // Month filtering if specified
+                if (nepaliMonth != null && nepaliMonth >= 1 && nepaliMonth <= 12 && returnDate != null) {
+                    try {
+                        NepaliDate nd = NepaliDateConverter.fromAd(returnDate);
+                        if (nd.month() != nepaliMonth) {
+                            continue;
+                        }
+                    } catch (Exception e) {
                         continue;
                     }
-                } catch (Exception e) {
-                    continue;
                 }
-            }
 
-            BigDecimal lineQty = bd(r.get("quantity"));
-            BigDecimal linePrice = bd(r.get("unit_price"));
-            String vatType = str(r.get("vat_type"));
+                BigDecimal lineQty = bd(r.get("quantity"));
+                BigDecimal linePrice = bd(r.get("unit_price"));
+                String vatType = str(r.get("vat_type"));
 
-            BigDecimal lineTaxable = ZERO;
-            BigDecimal lineExempt = ZERO;
-            BigDecimal lineVat = ZERO;
-            BigDecimal lineTotal = ZERO;
+                BigDecimal lineTaxable = ZERO;
+                BigDecimal lineExempt = ZERO;
+                BigDecimal lineVat = ZERO;
+                BigDecimal lineTotal = ZERO;
 
-            BigDecimal docVat = bd(r.get("vat_amount"));
-            boolean isTaxable = "TAXABLE".equalsIgnoreCase(vatType) || (vatType == null && docVat.signum() > 0);
-            if (!isTaxable) {
-                lineExempt = lineQty.multiply(linePrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineTotal = lineExempt;
-            } else {
-                lineTaxable = lineQty.multiply(linePrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineVat = lineTaxable.multiply(new BigDecimal("0.13")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineTotal = lineTaxable.add(lineVat);
-            }
-
-            // Fallback to aggregate document amounts if line items are empty
-            if (lineTotal.signum() == 0) {
-                lineTaxable = bd(r.get("subtotal_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineVat = bd(r.get("vat_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                lineTotal = bd(r.get("total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                if (lineTotal.signum() == 0) {
+                BigDecimal docVat = bd(r.get("vat_amount"));
+                boolean isTaxable = "TAXABLE".equalsIgnoreCase(vatType) || (vatType == null && docVat.signum() > 0);
+                if (!isTaxable) {
+                    lineExempt = lineQty.multiply(linePrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineTotal = lineExempt;
+                } else {
+                    lineTaxable = lineQty.multiply(linePrice).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineVat = lineTaxable.multiply(new BigDecimal("0.13")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
                     lineTotal = lineTaxable.add(lineVat);
                 }
-            }
 
-            totalTaxable = totalTaxable.add(lineTaxable);
-            totalExempt = totalExempt.add(lineExempt);
-            totalVat = totalVat.add(lineVat);
-            grandTotal = grandTotal.add(lineTotal);
+                // Fallback to aggregate document amounts if line items are empty
+                if (lineTotal.signum() == 0) {
+                    lineTaxable = bd(r.get("subtotal_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineVat = bd(r.get("vat_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    lineTotal = bd(r.get("total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    if (lineTotal.signum() == 0) {
+                        lineTotal = lineTaxable.add(lineVat);
+                    }
+                }
 
-            entries.add(new Annex9CreditNoteResponse.CreditNoteRow(
-                    ((Number) r.get("id")).longValue(),
+                totalTaxable = totalTaxable.add(lineTaxable);
+                totalExempt = totalExempt.add(lineExempt);
+                totalVat = totalVat.add(lineVat);
+                grandTotal = grandTotal.add(lineTotal);
+
+                Number rowId = r.get("id") instanceof Number n ? n : null;
+                entries.add(new Annex9CreditNoteResponse.CreditNoteRow(
+                        rowId != null ? rowId.longValue() : null,
                     str(r.get("credit_note_number")),
                     returnDate,
                     returnDateNp,
@@ -179,6 +181,9 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
                     "WHOLESALE"
             ));
         }
+    } catch (Exception e) {
+        log.error("Failed to query sales returns for Annex 9: {}", e.getMessage(), e);
+    }
 
         // 2. Fetch POS Retail Returns
         try {
@@ -243,8 +248,9 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
                     docNo = str(pr.get("transaction_number"));
                 }
 
+                Number posRowId = pr.get("id") instanceof Number n ? n : null;
                 entries.add(new Annex9CreditNoteResponse.CreditNoteRow(
-                        ((Number) pr.get("id")).longValue(),
+                        posRowId != null ? posRowId.longValue() : null,
                         "CN-POS-" + docNo,
                         txDate,
                         txDateNp,

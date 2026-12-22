@@ -37,6 +37,13 @@ public class SessionCloseService {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private com.erp.platform.business.context.BusinessContextAccessor context;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setContext(com.erp.platform.business.context.BusinessContextAccessor context) {
+        this.context = context;
+    }
+
     @Autowired
     public SessionCloseService(PosSessionRepository sessionRepository,
                                PosTransactionRepository transactionRepository,
@@ -70,6 +77,19 @@ public class SessionCloseService {
                 if (branchScopeGuard != null && register.getBranchId() != null) {
                     branchScopeGuard.assertBranchAccess(register.getBranchId());
                 }
+            }
+        }
+
+        if (context != null && context.findCompanyId() != null) {
+            java.time.ZoneId nepal = java.time.ZoneId.of("Asia/Kathmandu");
+            java.time.LocalDate sessionDate = session.getOpenedAt() != null
+                    ? session.getOpenedAt().atZone(nepal).toLocalDate()
+                    : java.time.LocalDate.now(nepal);
+            if (session.getFiscalYearId() != null && session.getFiscalYearId() > 0) {
+                context.assertFiscalYearWritable(session.getFiscalYearId(), sessionDate);
+            } else {
+                com.erp.platform.business.context.BusinessContextAccessor.resolveWritableFiscalYear(
+                        context, java.time.LocalDate.now(nepal));
             }
         }
 
@@ -110,16 +130,22 @@ public class SessionCloseService {
         }
 
         if (eventPublisher != null && variance.signum() != 0) {
+            java.time.ZoneId nepal = java.time.ZoneId.of("Asia/Kathmandu");
+            java.time.LocalDate sessionDate = session.getClosedAt() != null
+                    ? session.getClosedAt().atZone(nepal).toLocalDate()
+                    : java.time.LocalDate.now(nepal);
             eventPublisher.publishEvent(new PosSessionClosedEvent(
                     session.getTenantId(),
                     session.getCompanyId(),
                     branchId,
+                    session.getFiscalYearId(),
                     session.getId(),
                     session.getZReportNumber(),
                     session.getOpeningCashAmount(),
                     closingCash,
                     expectedCash,
                     variance,
+                    sessionDate,
                     session.getClosedAt()
             ));
         }

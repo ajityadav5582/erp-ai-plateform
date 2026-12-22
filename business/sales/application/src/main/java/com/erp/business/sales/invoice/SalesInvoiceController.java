@@ -89,10 +89,13 @@ public class SalesInvoiceController {
 
     @GetMapping
     public ResponseEntity<Page<SalesInvoiceResponse>> listInvoices(
+            @RequestParam(value = "customerId", required = false) Long customerId,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", defaultValue = "false") boolean includeAllBranches,
             @PageableDefault(size = 20, sort = {"createdAt", "id"}, direction = Sort.Direction.DESC)
             Pageable pageable) {
         return ResponseEntity.ok(salesInvoiceService.listInvoices(
-                context.getTenantId(), context.getCompanyId(), pageable));
+                context.getTenantId(), context.getCompanyId(), customerId, branchId, includeAllBranches, pageable));
     }
 
     @GetMapping("/search")

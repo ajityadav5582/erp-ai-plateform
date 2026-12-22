@@ -1,6 +1,7 @@
 package com.erp.business.inventory.warehouse.service;
 
 import com.erp.business.inventory.warehouse.dto.CreateWarehouseRequest;
+import com.erp.business.inventory.warehouse.dto.TransferDestinationWarehouseResponse;
 import com.erp.business.inventory.warehouse.dto.UpdateWarehouseRequest;
 import com.erp.business.inventory.warehouse.dto.WarehouseResponse;
 import org.springframework.data.domain.Page;
@@ -71,10 +72,23 @@ public interface WarehouseService {
 
     WarehouseResponse getWarehouseByCode(Long tenantId, Long companyId, String code);
 
-    Page<WarehouseResponse> listWarehouses(Long tenantId, Long companyId, Pageable pageable);
+    default Page<WarehouseResponse> listWarehouses(Long tenantId, Long companyId, Pageable pageable) {
+        return listWarehouses(tenantId, companyId, false, pageable);
+    }
+
+    Page<WarehouseResponse> listWarehouses(Long tenantId, Long companyId, boolean includeAllBranches, Pageable pageable);
 
     /** Active warehouses only, ordered by code. This is what pickers should offer. */
-    List<WarehouseResponse> listActiveWarehouses(Long tenantId, Long companyId);
+    default List<WarehouseResponse> listActiveWarehouses(Long tenantId, Long companyId) {
+        return listActiveWarehouses(tenantId, companyId, false);
+    }
+
+    List<WarehouseResponse> listActiveWarehouses(Long tenantId, Long companyId, boolean includeAllBranches);
+
+    /** Active warehouses across the active company enriched with branch metadata for transfer destinations. */
+    default List<TransferDestinationWarehouseResponse> listTransferDestinations(Long tenantId, Long companyId) {
+        return List.of();
+    }
 
     List<WarehouseResponse> listWarehousesByBranch(Long tenantId, Long companyId, Long branchId);
 

@@ -13,6 +13,7 @@ public record StockAdjustmentPostedEvent(
         Long tenantId,
         Long companyId,
         Long branchId,
+        Long fiscalYearId,
         Long adjustmentId,
         String adjustmentNumber,
         LocalDate adjustmentDate,
@@ -28,6 +29,7 @@ public record StockAdjustmentPostedEvent(
     public StockAdjustmentPostedEvent(
             Long tenantId,
             Long companyId,
+            Long branchId,
             Long adjustmentId,
             String adjustmentNumber,
             LocalDate adjustmentDate,
@@ -40,7 +42,26 @@ public record StockAdjustmentPostedEvent(
             String postedBy,
             List<StockAdjustmentLineDetail> lines
     ) {
-        this(tenantId, companyId, null, adjustmentId, adjustmentNumber, adjustmentDate,
+        this(tenantId, companyId, branchId, null, adjustmentId, adjustmentNumber, adjustmentDate,
+                warehouseId, warehouseName, adjustmentType, totalCost, reason, postedAt, postedBy, lines);
+    }
+
+    public StockAdjustmentPostedEvent(
+            Long tenantId,
+            Long companyId,
+            Long adjustmentId,
+            String adjustmentNumber,
+            LocalDate adjustmentDate,
+            Long warehouseId,
+            String warehouseName,
+            String adjustmentType,
+            BigDecimal totalCost,
+            String reason,
+            Instant postedAt,
+            String postedBy,
+            List<StockAdjustmentLineDetail> lines
+    ) {
+        this(tenantId, companyId, null, null, adjustmentId, adjustmentNumber, adjustmentDate,
                 warehouseId, warehouseName, adjustmentType, totalCost, reason, postedAt, postedBy, lines);
     }
 

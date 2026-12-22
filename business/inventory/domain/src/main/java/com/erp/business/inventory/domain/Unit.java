@@ -48,7 +48,7 @@ import lombok.ToString;
         uniqueConstraints = {
                 @UniqueConstraint(
                         name = "uk_company_unit_code",
-                        columnNames = {"company_id", "code"}
+                        columnNames = {"tenant_id", "company_id", "code"}
                 )
         },
         indexes = {

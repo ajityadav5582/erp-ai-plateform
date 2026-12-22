@@ -37,17 +37,26 @@ public class AgedReportController {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    public ResponseEntity<AgedReceivablesResponse> getAgedReceivables(Long companyId, LocalDate asOfDate, Long branchId) {
+        return getAgedReceivables(companyId, asOfDate, branchId, false);
+    }
+
     @GetMapping("/receivables")
     @RequiresPermission("REPORT_VIEW")
     public ResponseEntity<AgedReceivablesResponse> getAgedReceivables(
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
-            @RequestParam(required = false) Long branchId
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(defaultValue = "false") boolean includeAllBranches
     ) {
         Long effectiveCompanyId = context.getCompanyId();
-        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long resolvedBranchId = ReportBranchSupport.resolveBranch(branchScopeGuard, branchId, includeAllBranches);
         return ResponseEntity.ok(agedReportService.generateAgedReceivables(
                 context.getTenantId(), effectiveCompanyId, asOfDate, resolvedBranchId));
+    }
+
+    public ResponseEntity<AgedPayablesResponse> getAgedPayables(Long companyId, LocalDate asOfDate, Long branchId) {
+        return getAgedPayables(companyId, asOfDate, branchId, false);
     }
 
     @GetMapping("/payables")
@@ -55,10 +64,11 @@ public class AgedReportController {
     public ResponseEntity<AgedPayablesResponse> getAgedPayables(
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
-            @RequestParam(required = false) Long branchId
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(defaultValue = "false") boolean includeAllBranches
     ) {
         Long effectiveCompanyId = context.getCompanyId();
-        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long resolvedBranchId = ReportBranchSupport.resolveBranch(branchScopeGuard, branchId, includeAllBranches);
         return ResponseEntity.ok(agedReportService.generateAgedPayables(
                 context.getTenantId(), effectiveCompanyId, asOfDate, resolvedBranchId));
     }

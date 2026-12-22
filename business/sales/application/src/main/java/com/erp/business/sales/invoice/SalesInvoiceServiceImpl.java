@@ -26,10 +26,17 @@ import com.erp.business.sales.invoice.mapper.TaxInvoiceMapper;
 import com.erp.business.inventory.interfaces.tax.TaxRateService;
 import com.erp.platform.identity.application.BranchService;
 import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.domain.District;
+import com.erp.platform.identity.domain.LocalLevel;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.identity.infrastructure.persistence.DistrictRepository;
+import com.erp.platform.identity.infrastructure.persistence.LocalLevelRepository;
 import com.erp.business.sales.salesorder.SalesOrderService;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
+import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.nepali.date.NepaliDate;
+import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
@@ -75,6 +82,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     private final TaxInvoiceMapper taxInvoiceMapper;
     private final SalesDocumentNumberService documentNumberService;
     private final BusinessContextAccessor context;
+    private final SalesReturnRepository salesReturnRepository;
 
     private BranchScopeGuard branchScopeGuard;
 
@@ -96,6 +104,12 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @Autowired(required = false)
     private DocumentNumberConfigRepository documentNumberConfigRepository;
 
+    @Autowired(required = false)
+    private DistrictRepository districtRepository;
+
+    @Autowired(required = false)
+    private LocalLevelRepository localLevelRepository;
+
     public SalesInvoiceServiceImpl(SalesInvoiceRepository invoiceRepository,
                                    SalesOrderService salesOrderService,
                                    ItemService itemService,
@@ -111,7 +125,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                                    CustomerCreditService customerCreditService) {
         this(invoiceRepository, salesOrderService, itemService, customerRepository, invoiceMapper, taxInvoiceMapper,
                 documentNumberService, context, companyRepository, taxRateService, irdOutboxService, stockMovementService,
-                customerCreditService, null, null);
+                customerCreditService, null, null, null);
     }
 
     public SalesInvoiceServiceImpl(SalesInvoiceRepository invoiceRepository,
@@ -130,7 +144,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                                    ApplicationEventPublisher eventPublisher) {
         this(invoiceRepository, salesOrderService, itemService, customerRepository, invoiceMapper, taxInvoiceMapper,
                 documentNumberService, context, companyRepository, taxRateService, irdOutboxService, stockMovementService,
-                customerCreditService, eventPublisher, null);
+                customerCreditService, eventPublisher, null, null);
     }
 
     @Autowired
@@ -148,7 +162,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                                    StockMovementService stockMovementService,
                                    CustomerCreditService customerCreditService,
                                    ApplicationEventPublisher eventPublisher,
-                                   @Autowired(required = false) JdbcTemplate jdbcTemplate) {
+                                   @Autowired(required = false) JdbcTemplate jdbcTemplate,
+                                   @Autowired(required = false) SalesReturnRepository salesReturnRepository) {
         this.invoiceRepository = invoiceRepository;
         this.salesOrderService = salesOrderService;
         this.itemService = itemService;
@@ -164,6 +179,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         this.customerCreditService = customerCreditService;
         this.eventPublisher = eventPublisher;
         this.jdbcTemplate = jdbcTemplate;
+        this.salesReturnRepository = salesReturnRepository;
     }
 
     @Override
@@ -203,13 +219,11 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
         String branchCode = resolveBranchCode(tenantId, companyId, branchId);
         String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
-        String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
-        if (periodKey.length() > 20) {
-            periodKey = periodKey.substring(0, 20);
-        }
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.invoiceDate().getYear();
         String[] fmt = resolveInvoiceNumberFormat(tenantId, companyId, branchId);
         String invoiceNumber = documentNumberService.nextFormattedNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
 
         // A tax invoice requires a VAT-registered seller (company) and a buyer PAN.
         // PAN-only companies issue simplified (non-tax) invoices.
@@ -272,19 +286,19 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             customerName = request.customerName().trim();
         }
 
-        Long fiscalYearId = context.findFiscalYearId();
+        Long fiscalYearId = (request.fiscalYearId() != null && request.fiscalYearId() > 0)
+                ? request.fiscalYearId()
+                : context.findFiscalYearId();
         if (fiscalYearId != null && fiscalYearId > 0) {
             context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
         }
         String branchCode = resolveBranchCode(tenantId, companyId, branchId);
         String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
-        String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
-        if (periodKey.length() > 20) {
-            periodKey = periodKey.substring(0, 20);
-        }
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.invoiceDate().getYear();
         String[] fmt = resolveInvoiceNumberFormat(tenantId, companyId, branchId);
         String invoiceNumber = documentNumberService.nextFormattedNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
 
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
@@ -331,7 +345,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             if (!stockLines.isEmpty()) {
                 StockReceiptRequest stockRequest = new StockReceiptRequest(
                         "SALES_INVOICE", saved.getId(), saved.getInvoiceNumber(),
-                        Instant.now(), currentUser(), "Direct Sales Tax Invoice Outbound Issue", stockLines, invoice.getBranchId()
+                        Instant.now(), currentUser(), "Direct Sales Tax Invoice Outbound Issue", stockLines, invoice.getBranchId(),
+                        saved.getFiscalYearId()
                 );
                 stockMovementService.postIssue(stockRequest);
             }
@@ -363,7 +378,9 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
 
         SalesInvoice committed = invoiceRepository.save(saved);
-        publishInvoiceIssuedEvent(committed);
+        if (!Boolean.TRUE.equals(request.suppressAccountingEvent())) {
+            publishInvoiceIssuedEvent(committed);
+        }
         return invoiceMapper.toResponse(committed);
     }
 
@@ -423,13 +440,11 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
         String branchCode = resolveBranchCode(tenantId, companyId, branchId);
         String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
-        String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
-        if (periodKey.length() > 20) {
-            periodKey = periodKey.substring(0, 20);
-        }
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.invoiceDate().getYear();
         String[] fmt = resolveInvoiceNumberFormat(tenantId, companyId, branchId);
         String invoiceNumber = documentNumberService.nextFormattedNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
 
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
@@ -459,8 +474,9 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         SalesInvoice saved = invoiceRepository.save(invoice);
         saved.issue(currentUser());
-        if (saved.getTotalAmount().compareTo(BigDecimal.ZERO) > 0) {
-            saved.recordPayment(saved.getTotalAmount());
+        BigDecimal immediatePayment = resolvePosImmediatePayment(request, saved.getTotalAmount());
+        if (immediatePayment.signum() > 0) {
+            saved.recordPayment(immediatePayment);
         }
         saved = invoiceRepository.save(saved);
 
@@ -562,6 +578,27 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
+    public Page<SalesInvoiceResponse> listInvoices(Long tenantId, Long companyId,
+                                                   Long customerId, Long branchId,
+                                                   boolean includeAllBranches, Pageable pageable) {
+        if (customerId == null && branchId == null && !includeAllBranches) {
+            return listInvoices(tenantId, companyId, pageable);
+        }
+        Long resolvedBranch;
+        if (branchScopeGuard != null) {
+            resolvedBranch = branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(branchId, includeAllBranches);
+        } else if (includeAllBranches) {
+            resolvedBranch = null;
+        } else {
+            resolvedBranch = branchId != null ? branchId : requireReadBranch();
+        }
+        return invoiceRepository.findByFiltersStrict(tenantId, companyId, customerId, resolvedBranch, pageable)
+                .map(invoiceMapper::toResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public Page<SalesInvoiceResponse> listInvoicesByStatus(Long tenantId, Long companyId,
                                                            SalesInvoiceStatus status, Pageable pageable) {
         Long selectedBranch = requireReadBranch();
@@ -609,10 +646,22 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         return invoiceRepository.findInvoicedSalesOrderIdsByBranch(tenantId, companyId, selectedBranch);
     }
 
+    private void assertInvoiceFiscalYearWritable(SalesInvoice invoice) {
+        if (context == null || invoice == null) {
+            return;
+        }
+        if (invoice.getFiscalYearId() != null && invoice.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(invoice.getFiscalYearId(), invoice.getInvoiceDate());
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, invoice.getInvoiceDate());
+        }
+    }
+
     @Override
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_ISSUE)
     public SalesInvoiceResponse issueInvoice(Long tenantId, Long companyId, Long id) {
         SalesInvoice invoice = loadInvoice(tenantId, companyId, id);
+        assertInvoiceFiscalYearWritable(invoice);
 
         if (invoice.getStatus() != SalesInvoiceStatus.DRAFT) {
             throw new IllegalStateException("Invoice " + invoice.getInvoiceNumber()
@@ -660,6 +709,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     public SalesInvoiceResponse cancelInvoice(Long tenantId, Long companyId, Long id,
                                               InvoiceDecisionRequest request) {
         SalesInvoice invoice = loadInvoice(tenantId, companyId, id);
+        assertInvoiceFiscalYearWritable(invoice);
 
         if (invoice.getStatus() == SalesInvoiceStatus.CANCELLED) {
             throw new IllegalStateException("Invoice " + invoice.getInvoiceNumber() + " is already cancelled.");
@@ -673,8 +723,59 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             throw new IllegalArgumentException("A cancellation reason is required to cancel Invoice " + invoice.getInvoiceNumber() + ".");
         }
 
+        // Cancelling a posted (ISSUED / PARTIALLY_PAID) invoice is only allowed within
+        // the same Bikram Sambat month and only when no posted credit note exists against it.
+        if (invoice.getStatus() == SalesInvoiceStatus.ISSUED || invoice.getStatus() == SalesInvoiceStatus.PARTIALLY_PAID) {
+            NepaliDate invoiceBs = NepaliDateConverter.fromAd(invoice.getInvoiceDate());
+            NepaliDate todayBs = NepaliDateConverter.fromAd(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu")));
+            if (invoiceBs.year() != todayBs.year() || invoiceBs.month() != todayBs.month()) {
+                throw new IllegalStateException("Cannot cancel Tax Invoice " + invoice.getInvoiceNumber()
+                        + ": Invoice date (" + invoiceBs + ") is not in the current Bikram Sambat month ("
+                        + todayBs + "). Under Nepal IRD rules, posted invoices from prior BS months "
+                        + "must be reversed via a Sales Return / Credit Note (अनुसूची ७) instead.");
+            }
+            if (salesReturnRepository != null) {
+                boolean hasPostedReturn = salesReturnRepository.findByTenantIdAndCompanyIdAndInvoiceId(
+                        tenantId, companyId, id,
+                        org.springframework.data.domain.PageRequest.of(0, 1))
+                        .getContent().stream()
+                        .anyMatch(r -> r.getStatus() == com.erp.business.sales.salesreturn.domain.ReturnStatus.POSTED);
+                if (hasPostedReturn) {
+                    throw new IllegalStateException("Cannot cancel Tax Invoice " + invoice.getInvoiceNumber()
+                            + ": A posted Sales Return / Credit Note already exists against it.");
+                }
+            }
+        } else if (invoice.getStatus() != SalesInvoiceStatus.DRAFT) {
+            throw new IllegalStateException("Cannot cancel Tax Invoice " + invoice.getInvoiceNumber()
+                    + " in status " + invoice.getStatus() + ".");
+        }
+
         invoice.cancel(currentUser(), request.reason());
-        return invoiceMapper.toResponse(invoiceRepository.save(invoice));
+        SalesInvoice saved = invoiceRepository.save(invoice);
+
+        // Enqueue a void/cancel event to the IRD CBMS outbox referencing the original invoice.
+        if (irdOutboxService != null) {
+            Company company = companyRepository.findById(companyId).orElse(null);
+            String sellerPan = company != null && company.getPanNumber() != null ? company.getPanNumber() : "";
+            String fiscalYear = resolveFiscalYearCode(companyId, invoice.getFiscalYearId());
+            String buyerPan = invoice.getCustomerPanNumber() != null ? invoice.getCustomerPanNumber() : "";
+            String buyerName = invoice.getCustomerName() != null ? invoice.getCustomerName() : "Cash Customer";
+            com.erpai.integration.ird.port.FiscalBillCommand cmd = new com.erpai.integration.ird.port.FiscalBillCommand(
+                    tenantId, companyId, invoice.getInvoiceNumber(),
+                    fiscalYear,
+                    sellerPan,
+                    buyerPan,
+                    buyerName,
+                    invoice.getTotalAmount(),
+                    invoice.getTaxableAmount(),
+                    invoice.getVatAmount(),
+                    invoice.getExemptAmount(),
+                    false,
+                    invoice.getInvoiceDate());
+            irdOutboxService.enqueueSalesBill(tenantId, companyId, id, cmd);
+        }
+
+        return invoiceMapper.toResponse(saved);
     }
 
     @Override
@@ -705,9 +806,55 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         Company company = companyRepository.findById(companyId).orElse(null);
         String sellerName = company != null ? (company.getLegalName() != null && !company.getLegalName().isBlank() ? company.getLegalName() : company.getCompanyName()) : "";
         String sellerPan = company != null ? company.getPanNumber() : "";
-        String sellerAddress = company != null ? company.getAddress() : "";
+        String sellerAddress = resolveCompanyAddress(company);
         String fiscalYear = resolveFiscalYearCode(companyId, invoice.getFiscalYearId());
         return taxInvoiceMapper.toView(invoice, sellerName, sellerPan, sellerAddress, buyerAddress, fiscalYear, null);
+    }
+
+    private String resolveCompanyAddress(Company company) {
+        if (company == null) {
+            return "";
+        }
+        String localLevelName = null;
+        if (localLevelRepository != null && company.getLocalLevelId() != null) {
+            localLevelName = localLevelRepository.findById(company.getLocalLevelId())
+                    .map(LocalLevel::getName)
+                    .orElse(null);
+        }
+        String districtName = null;
+        if (districtRepository != null && company.getDistrictId() != null) {
+            districtName = districtRepository.findById(company.getDistrictId())
+                    .map(District::getName)
+                    .orElse(null);
+        }
+
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (company.getAddress() != null && !company.getAddress().isBlank()) {
+            parts.add(company.getAddress().trim());
+        } else {
+            if (company.getToleStreet() != null && !company.getToleStreet().isBlank()) {
+                parts.add(company.getToleStreet().trim());
+            }
+            if (company.getWardNo() != null && !company.getWardNo().isBlank()) {
+                String ward = company.getWardNo().trim();
+                parts.add(ward.toLowerCase(java.util.Locale.ROOT).startsWith("ward") ? ward : "Ward " + ward);
+            }
+        }
+
+        String municipalityOrCity = (localLevelName != null && !localLevelName.isBlank())
+                ? localLevelName.trim()
+                : (company.getCity() != null && !company.getCity().isBlank() ? company.getCity().trim() : null);
+
+        String existingLower = String.join(", ", parts).toLowerCase(java.util.Locale.ROOT);
+        if (municipalityOrCity != null && !existingLower.contains(municipalityOrCity.toLowerCase(java.util.Locale.ROOT))) {
+            parts.add(municipalityOrCity);
+            existingLower = String.join(", ", parts).toLowerCase(java.util.Locale.ROOT);
+        }
+        if (districtName != null && !districtName.isBlank()
+                && !existingLower.contains(districtName.toLowerCase(java.util.Locale.ROOT))) {
+            parts.add(districtName.trim());
+        }
+        return String.join(", ", parts);
     }
 
     // -----------------------------------------------------------------------
@@ -775,7 +922,9 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             }
             vatRate = tr.rate();
         }
-        if (unitPrice != null && Boolean.TRUE.equals(item.getIsVatInclusive())
+        boolean vatInclusivePrice = Boolean.TRUE.equals(request.priceIncludesVat())
+                || Boolean.TRUE.equals(item.getIsVatInclusive());
+        if (unitPrice != null && vatInclusivePrice
                 && vatType == VatType.TAXABLE && vatRate != null && vatRate.compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal divisor = BigDecimal.ONE.add(vatRate.divide(new BigDecimal("100"), 10, RoundingMode.HALF_UP));
             unitPrice = unitPrice.divide(divisor, 4, RoundingMode.HALF_UP);
@@ -809,7 +958,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 .add(invoice.getZeroRatedAmount() != null ? invoice.getZeroRatedAmount() : BigDecimal.ZERO);
 
         eventPublisher.publishEvent(new SalesInvoiceIssuedEvent(
-                invoice.getTenantId(), invoice.getCompanyId(), invoice.getId(),
+                invoice.getTenantId(), invoice.getCompanyId(), invoice.getBranchId(), invoice.getFiscalYearId(), invoice.getId(),
                 invoice.getInvoiceNumber(), invoice.getCustomerId(),
                 invoice.getCustomerName(), invoice.getCustomerPanNumber(),
                 invoice.getInvoiceDate(), invoice.getSubtotalAmount(),
@@ -819,6 +968,29 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 invoice.getIssuedAt() != null ? invoice.getIssuedAt() : Instant.now(),
                 invoice.getIssuedBy(), lines
         ));
+    }
+
+    private BigDecimal resolvePosImmediatePayment(CreatePosInvoiceRequest request, BigDecimal invoiceTotal) {
+        String paymentMethod = request.paymentMethod() != null
+                ? request.paymentMethod().trim().toUpperCase(java.util.Locale.ROOT) : "CASH";
+        if ("CREDIT".equals(paymentMethod) || "ROOM_CHARGE".equals(paymentMethod)) {
+            if (request.customerId() == null) {
+                throw new IllegalArgumentException("A registered customer is required for POS credit sales");
+            }
+            return BigDecimal.ZERO;
+        }
+        if (!"SPLIT".equals(paymentMethod)) return invoiceTotal;
+        BigDecimal cash = request.splitCashAmount() != null ? request.splitCashAmount() : BigDecimal.ZERO;
+        BigDecimal digital = request.splitDigitalAmount() != null ? request.splitDigitalAmount() : BigDecimal.ZERO;
+        BigDecimal settled = cash.add(digital);
+        if (settled.signum() == 0) return invoiceTotal;
+        if (settled.compareTo(invoiceTotal) > 0) {
+            throw new IllegalArgumentException("POS split settled amount cannot exceed the invoice total");
+        }
+        if (settled.compareTo(invoiceTotal) < 0 && request.customerId() == null) {
+            throw new IllegalArgumentException("A registered customer is required for the credit portion of a split POS sale");
+        }
+        return settled;
     }
 
     private String[] resolveInvoiceNumberFormat(Long tenantId, Long companyId, Long branchId) {
@@ -880,12 +1052,12 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
     private String resolveFiscalYearCode(Long companyId, Long fiscalYearId) {
         if (jdbcTemplate != null) {
-            if (fiscalYearId != null) {
+            if (fiscalYearId != null && fiscalYearId > 0) {
                 try {
                     List<String> codes = jdbcTemplate.query(
-                            "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.id = ?",
+                            "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.id = ? AND cfy.company_id = ?",
                             (rs, rowNum) -> rs.getString("code"),
-                            fiscalYearId
+                            fiscalYearId, companyId
                     );
                     if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
                         return formatFiscalYearForInvoice(codes.get(0));
@@ -895,7 +1067,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             }
             try {
                 List<String> codes = jdbcTemplate.query(
-                        "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.company_id = ? AND cfy.is_active = true LIMIT 1",
+                        "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.company_id = ? AND cfy.is_active = true ORDER BY cfy.start_date_ad DESC LIMIT 1",
                         (rs, rowNum) -> rs.getString("code"),
                         companyId
                 );
@@ -904,23 +1076,19 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 }
             } catch (Exception ignored) {
             }
-            try {
-                List<String> codes = jdbcTemplate.query(
-                        "SELECT code FROM master_fiscal_years WHERE is_active = true ORDER BY display_order DESC LIMIT 1",
-                        (rs, rowNum) -> rs.getString("code")
-                );
-                if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
-                    return formatFiscalYearForInvoice(codes.get(0));
-                }
-            } catch (Exception ignored) {
-            }
         }
-        return "081/82";
+        return currentNepaliFiscalYearCode();
+    }
+
+    private String currentNepaliFiscalYearCode() {
+        NepaliDate bs = NepaliDateConverter.fromAd(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu")));
+        int startYear = bs.month() >= 4 ? bs.year() : bs.year() - 1;
+        return formatFiscalYearForInvoice(startYear + "/" + String.format("%02d", (startYear + 1) % 100));
     }
 
     private String formatFiscalYearForInvoice(String raw) {
         if (raw == null || raw.isBlank()) {
-            return "081/82";
+            return currentNepaliFiscalYearCode();
         }
         String cleaned = raw.trim().replace("-", "/");
         if (cleaned.startsWith("20") && cleaned.length() == 7 && cleaned.charAt(4) == '/') {

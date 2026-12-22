@@ -18,7 +18,10 @@ import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.shared.event.CompanyCreatedEvent;
 import com.erp.platform.shared.event.CustomerReceiptPostedEvent;
+import com.erp.platform.shared.event.CustomerReceiptCancelledEvent;
+import com.erp.platform.shared.event.CustomerAdvanceAppliedEvent;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
+import com.erp.platform.shared.event.PosRecipeCogsPostedEvent;
 import com.erp.platform.shared.event.PosSessionClosedEvent;
 import com.erp.platform.shared.event.GoodsReceiptLandedCostAllocatedEvent;
 import com.erp.platform.shared.event.PurchaseInvoicePostedEvent;
@@ -45,6 +48,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -188,12 +192,36 @@ public class FinanceEventListener {
                 config.getDefaultQrAccount() != null ? config.getDefaultQrAccount() : config.getDefaultBankAccount();
             case "CARD", "CREDIT_CARD", "DEBIT_CARD", "POS_CARD", "VISA", "MASTERCARD" ->
                 config.getDefaultCardAccount() != null ? config.getDefaultCardAccount() : config.getDefaultBankAccount();
-            case "BANK", "BANK_TRANSFER", "CHEQUE", "NEFT", "RTGS", "ONLINE_BANKING" ->
+            case "BANK", "BANK_TRANSFER", "CHEQUE", "PDC_CHEQUE", "NEFT", "RTGS", "ONLINE_BANKING" ->
                 config.getDefaultBankAccount();
             case "CREDIT", "ON_ACCOUNT", "UDHARO", "ROOM", "ROOM_CHARGE" ->
                 config.getDefaultReceivableAccount();
             default ->
                 resolveCashAccount(tenantId, companyId, branchId, config);
+        };
+    }
+
+    /**
+     * Converts a raw payment method value into a human-readable tender label
+     * for use in voucher narrations, so clearing-account entries are
+     * unambiguous in reconciliation (Cash vs Fonepay QR vs Card/POS).
+     */
+    private String tenderLabel(String paymentMethod) {
+        if (paymentMethod == null) {
+            return "Cash";
+        }
+        String method = paymentMethod.trim().toUpperCase();
+        return switch (method) {
+            case "CASH", "PHYSICAL_CASH" -> "Cash";
+            case "QR", "FONEPAY", "DIGITAL_WALLET", "ESEWA", "KHALTI", "CONNECT_IPS" ->
+                "Fonepay QR";
+            case "CARD", "CREDIT_CARD", "DEBIT_CARD", "POS_CARD", "VISA", "MASTERCARD" ->
+                "Card/POS";
+            case "BANK", "BANK_TRANSFER", "CHEQUE", "PDC_CHEQUE", "NEFT", "RTGS", "ONLINE_BANKING" ->
+                "Bank Transfer";
+            case "CREDIT", "ON_ACCOUNT", "UDHARO", "ROOM", "ROOM_CHARGE" ->
+                "Customer Credit";
+            default -> paymentMethod.trim();
         };
     }
 
@@ -213,7 +241,7 @@ public class FinanceEventListener {
             if (!Boolean.TRUE.equals(config.getAutoPostSalesInvoices())) {
                 return;
             }
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.invoiceDate())) {
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.invoiceDate())) {
                 log.warn("Cannot auto-post sales invoice {}: Fiscal year is locked", event.invoiceNumber());
                 return;
             }
@@ -227,7 +255,7 @@ public class FinanceEventListener {
                 return;
             }
 
-            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.invoiceDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.invoiceDate());
             String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.invoiceDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "SV-" + periodKey + "-");
@@ -290,7 +318,7 @@ public class FinanceEventListener {
             if (!Boolean.TRUE.equals(config.getAutoPostCustomerReceipts())) {
                 return;
             }
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.receiptDate())) {
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.receiptDate())) {
                 log.warn("Cannot auto-post customer receipt {}: Fiscal year is locked", event.receiptNumber());
                 return;
             }
@@ -303,7 +331,7 @@ public class FinanceEventListener {
                 return;
             }
 
-            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.receiptDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.receiptDate());
             String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.receiptDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "RV-" + periodKey + "-");
@@ -321,19 +349,127 @@ public class FinanceEventListener {
             voucher.addLine(JournalVoucherLine.ofDebit(
                     lineNo++, cashOrBank, event.receiptAmount(),
                     SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
-                    "Receipt via " + event.paymentMethod() + ": " + event.receiptNumber(), event.reference()));
+                    "Receipt via " + tenderLabel(event.paymentMethod()) + ": " + event.receiptNumber(), event.reference()));
 
-            // Cr. Accounts Receivable
-            voucher.addLine(JournalVoucherLine.ofCredit(
-                    lineNo++, receivable, event.receiptAmount(),
-                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
-                    "Settlement against Customer account", event.receiptNumber()));
+            BigDecimal unallocated = event.unallocatedAdvanceAmount() != null
+                    ? event.unallocatedAdvanceAmount().max(BigDecimal.ZERO).min(event.receiptAmount())
+                    : BigDecimal.ZERO;
+            BigDecimal allocated = event.receiptAmount().subtract(unallocated);
+            if (allocated.signum() > 0) {
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, receivable, allocated,
+                        SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                        "Settlement against Accounts Receivable", event.receiptNumber()));
+            }
+            if (unallocated.signum() > 0) {
+                Account advance = resolveCustomerAdvanceAccount(event.tenantId(), event.companyId(), config, receivable);
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, advance, unallocated,
+                        SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                        "Unallocated customer advance", event.receiptNumber()));
+            }
 
             voucher.post("receipt-integration");
             voucherRepository.save(voucher);
             log.info("Auto-posted receipt voucher {} for receipt {}", voucherNumber, event.receiptNumber());
         } catch (Exception ex) {
             log.error("Failed to auto-post customer receipt {} to finance ledger", event.receiptNumber(), ex);
+        }
+    }
+
+    private Account resolveCustomerAdvanceAccount(Long tenantId, Long companyId,
+                                                  CompanyFinanceConfig config, Account fallback) {
+        if (config.getDefaultCustomerAdvanceAccount() != null) return config.getDefaultCustomerAdvanceAccount();
+        return accountRepository.findFirstByTenantIdAndCompanyIdAndClassificationAndIsActiveTrue(
+                tenantId, companyId, AccountClassification.CUSTOMER_ADVANCE).orElse(fallback);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onCustomerReceiptCancelled(CustomerReceiptCancelledEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) return;
+            validateEventBranch(event);
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.receiptDate())) {
+                log.warn("Skipping finance auto-post for cancelled receipt {}: fiscal year is locked for date {}",
+                        event.receiptNumber(), event.receiptDate());
+                return;
+            }
+            String source = event.receiptNumber() + "-CANCEL";
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "SALES", source)) return;
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostCustomerReceipts())) return;
+            Account receivable = config.getDefaultReceivableAccount();
+            Account cash = event.depositAccountId() != null
+                    ? accountRepository.findByTenantIdAndCompanyIdAndId(event.tenantId(), event.companyId(), event.depositAccountId())
+                        .orElse(null)
+                    : resolvePaymentAccount(event.paymentMethod(), event.tenantId(), event.companyId(), event.branchId(), config);
+            if (receivable == null || cash == null) {
+                log.warn("Cannot reverse receipt {}: cash/bank or receivable account not mapped", event.receiptNumber());
+                return;
+            }
+            BigDecimal allocated = event.allocatedAmount() != null ? event.allocatedAmount() : BigDecimal.ZERO;
+            BigDecimal unallocated = event.unallocatedAmount() != null ? event.unallocatedAmount() : BigDecimal.ZERO;
+            Account advance = resolveCustomerAdvanceAccount(event.tenantId(), event.companyId(), config, receivable);
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.receiptDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.receiptDate());
+            String number = documentNumberService.nextNumber(event.tenantId(), event.companyId(),
+                    "JOURNAL_VOUCHER", periodKey, "RV-" + periodKey + "-");
+            JournalVoucher voucher = JournalVoucher.createDraft(event.tenantId(), event.companyId(), number,
+                    JournalVoucherType.JOURNAL, event.receiptDate(), fiscalYearId, event.branchId(),
+                    "Reverse customer receipt: " + event.receiptNumber() + " (" + event.reason() + ")",
+                    "SALES", source);
+            int line = 1;
+            if (allocated.signum() > 0) voucher.addLine(JournalVoucherLine.ofDebit(line++, receivable, allocated,
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(), "Reverse receipt AR settlement", event.receiptNumber()));
+            if (unallocated.signum() > 0) voucher.addLine(JournalVoucherLine.ofDebit(line++, advance, unallocated,
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(), "Reverse customer advance", event.receiptNumber()));
+            voucher.addLine(JournalVoucherLine.ofCredit(line, cash, event.amount(),
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(), "Receipt cash/bank reversal", event.receiptNumber()));
+            voucher.post("receipt-cancellation-integration");
+            voucherRepository.save(voucher);
+        } catch (Exception ex) {
+            log.error("Failed to reverse customer receipt {} in finance ledger", event.receiptNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onCustomerAdvanceApplied(CustomerAdvanceAppliedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) return;
+            validateEventBranch(event);
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.applicationDate())) {
+                log.warn("Skipping finance auto-post for customer advance application {}: fiscal year is locked for date {}",
+                        event.receiptNumber(), event.applicationDate());
+                return;
+            }
+            String source = event.receiptNumber() + "-ADV-" + event.allocationId();
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "SALES", source)) return;
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostCustomerReceipts())) return;
+            Account receivable = config.getDefaultReceivableAccount();
+            if (receivable == null) return;
+            Account advance = resolveCustomerAdvanceAccount(event.tenantId(), event.companyId(), config, receivable);
+            if (advance == receivable) {
+                log.debug("Customer advance account not configured; advance was initially posted to AR, skipping reclassification.");
+                return;
+            }
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.applicationDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.applicationDate());
+            String number = documentNumberService.nextNumber(event.tenantId(), event.companyId(),
+                    "JOURNAL_VOUCHER", periodKey, "JV-" + periodKey + "-");
+            JournalVoucher voucher = JournalVoucher.createDraft(event.tenantId(), event.companyId(), number,
+                    JournalVoucherType.JOURNAL, event.applicationDate(), fiscalYearId, event.branchId(),
+                    "Apply customer advance: " + event.receiptNumber(), "SALES", source);
+            voucher.addLine(JournalVoucherLine.ofDebit(1, advance, event.amount(),
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(), "Apply customer advance", event.receiptNumber()));
+            voucher.addLine(JournalVoucherLine.ofCredit(2, receivable, event.amount(),
+                    SubledgerType.CUSTOMER, event.customerId(), event.customerName(), "Settle accounts receivable", event.receiptNumber()));
+            voucher.post("customer-advance-application");
+            voucherRepository.save(voucher);
+        } catch (Exception ex) {
+            log.error("Failed to reclassify customer advance {} in finance ledger", event.receiptNumber(), ex);
         }
     }
 
@@ -398,10 +534,15 @@ public class FinanceEventListener {
                     "Payable reduction for " + event.supplierName(), event.paymentNumber()));
 
             // Cr. Cash / Bank
+            String paymentMethod = event.paymentMethod() != null && !event.paymentMethod().isBlank()
+                    ? event.paymentMethod().trim() : "UNKNOWN";
+            String reference = event.chequeNumber() != null ? event.chequeNumber().trim() : "";
+            String paymentNarration = "Payment via " + paymentMethod
+                    + (reference.isBlank() ? "" : " (" + reference + ")");
             voucher.addLine(JournalVoucherLine.ofCredit(
                     lineNo++, cashOrBank, event.paymentAmount(),
                     SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
-                    "Payment via " + event.paymentMethod() + " (" + event.chequeNumber() + ")", event.paymentNumber()));
+                    paymentNarration, event.paymentNumber()));
 
             voucher.post("payment-integration");
             voucherRepository.save(voucher);
@@ -427,8 +568,8 @@ public class FinanceEventListener {
             if (!Boolean.TRUE.equals(config.getAutoPostPosSales())) {
                 return;
             }
-            LocalDate txDate = LocalDate.now();
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), txDate)) {
+            LocalDate txDate = event.effectiveTransactionDate();
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), txDate)) {
                 log.warn("Cannot auto-post POS sale {}: Fiscal year is locked", event.invoiceNumber());
                 return;
             }
@@ -441,7 +582,7 @@ public class FinanceEventListener {
                 return;
             }
 
-            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, txDate);
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), txDate);
             String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, txDate);
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "POS-" + periodKey + "-");
@@ -462,6 +603,18 @@ public class FinanceEventListener {
                 BigDecimal digitalAmt = event.splitDigitalAmount() != null ? event.splitDigitalAmount() : BigDecimal.ZERO;
                 if (cashAmt.signum() == 0 && digitalAmt.signum() == 0 && event.totalAmount() != null) {
                     cashAmt = event.totalAmount();
+                }
+                BigDecimal splitTotal = cashAmt.add(digitalAmt);
+                BigDecimal creditAmount = (event.totalAmount() != null ? event.totalAmount() : BigDecimal.ZERO)
+                        .subtract(splitTotal);
+                if (creditAmount.signum() < 0) {
+                    throw new IllegalStateException("POS split tender exceeds transaction total for " + event.invoiceNumber());
+                }
+                if (creditAmount.signum() > 0
+                        && (event.customerId() == null || config.getDefaultReceivableAccount() == null)) {
+                    log.warn("Cannot post split POS credit {} for {}: customer or receivable account is missing",
+                            creditAmount, event.invoiceNumber());
+                    return;
                 }
 
                 if (cashAmt.signum() > 0) {
@@ -484,8 +637,15 @@ public class FinanceEventListener {
                                 lineNo++, digitalAcc, digitalAmt,
                                 event.customerId() != null ? SubledgerType.CUSTOMER : SubledgerType.NONE,
                                 event.customerId(), event.customerName(),
-                                "POS split tender (Digital/Card) " + event.invoiceNumber(), event.invoiceNumber()));
+                                "POS split tender (" + tenderLabel(event.paymentMethod()) + ") " + event.invoiceNumber(), event.invoiceNumber()));
                     }
+                }
+
+                if (creditAmount.signum() > 0) {
+                    voucher.addLine(JournalVoucherLine.ofDebit(
+                            lineNo++, config.getDefaultReceivableAccount(), creditAmount,
+                            SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                            "POS split tender (Customer Credit) " + event.invoiceNumber(), event.invoiceNumber()));
                 }
             } else {
                 Account debitAccount = resolvePaymentAccount(event.paymentMethod(), event.tenantId(), event.companyId(), event.branchId(), config);
@@ -498,7 +658,7 @@ public class FinanceEventListener {
                         lineNo++, debitAccount, event.totalAmount(),
                         (isCredit || event.customerId() != null) ? SubledgerType.CUSTOMER : SubledgerType.NONE,
                         event.customerId(), event.customerName(),
-                        "POS receipt " + event.invoiceNumber() + " via " + event.paymentMethod(), event.invoiceNumber()));
+                        "POS receipt " + event.invoiceNumber() + " via " + tenderLabel(event.paymentMethod()), event.invoiceNumber()));
             }
 
             // Cr. Sales Revenue
@@ -525,6 +685,45 @@ public class FinanceEventListener {
             log.info("Auto-posted POS voucher {} for receipt {}", voucherNumber, event.invoiceNumber());
         } catch (Exception ex) {
             log.error("Failed to auto-post POS sale {} to finance ledger", event.invoiceNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPosRecipeCogsPosted(PosRecipeCogsPostedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) return;
+            validateEventBranch(event);
+            if (event.totalCogsCost() == null || event.totalCogsCost().signum() <= 0) return;
+            String source = event.transactionNumber() + "-RECIPE-COGS";
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "POS_RECIPE_COGS", source)) return;
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.transactionDate())) {
+                log.warn("Cannot auto-post POS recipe COGS {}: fiscal year is locked", event.transactionNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostPosSales())) return;
+            Account cogs = config.getDefaultCogsAccount();
+            Account inventory = config.getDefaultInventoryAccount();
+            if (cogs == null || inventory == null) {
+                log.warn("Cannot auto-post POS recipe COGS {}: COGS or inventory account is not mapped", event.transactionNumber());
+                return;
+            }
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.transactionDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.transactionDate());
+            String number = documentNumberService.nextNumber(event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "POS-COGS-" + periodKey + "-");
+            JournalVoucher voucher = JournalVoucher.createDraft(event.tenantId(), event.companyId(), number,
+                    JournalVoucherType.JOURNAL, event.transactionDate(), fiscalYearId, event.branchId(),
+                    "POS recipe ingredient consumption: " + event.transactionNumber(), "POS_RECIPE_COGS", source);
+            voucher.addLine(JournalVoucherLine.ofDebit(1, cogs, event.totalCogsCost(),
+                    SubledgerType.NONE, null, null, "Recipe ingredient COGS for " + event.transactionNumber(), event.transactionNumber()));
+            voucher.addLine(JournalVoucherLine.ofCredit(2, inventory, event.totalCogsCost(),
+                    SubledgerType.NONE, null, null, "Inventory consumed by POS recipe " + event.transactionNumber(), event.transactionNumber()));
+            voucher.post("pos-recipe-cogs-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted POS recipe COGS voucher {} for transaction {}", number, event.transactionNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post POS recipe COGS for transaction {}", event.transactionNumber(), ex);
         }
     }
 
@@ -668,7 +867,7 @@ public class FinanceEventListener {
             if (event.totalCost() == null || event.totalCost().signum() <= 0) {
                 return;
             }
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.adjustmentDate())) {
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.adjustmentDate())) {
                 log.warn("Cannot auto-post stock adjustment {}: Fiscal year is locked", event.adjustmentNumber());
                 return;
             }
@@ -681,7 +880,7 @@ public class FinanceEventListener {
                 return;
             }
 
-            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.adjustmentDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.adjustmentDate());
             String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.adjustmentDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "STK-" + periodKey + "-");
@@ -981,8 +1180,8 @@ public class FinanceEventListener {
             if (!Boolean.TRUE.equals(config.getAutoPostPosSales())) {
                 return;
             }
-            LocalDate sessionDate = LocalDate.now();
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), sessionDate)) {
+            LocalDate sessionDate = event.effectiveSessionDate();
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), sessionDate)) {
                 log.warn("Cannot auto-post POS session variance {}: Fiscal year is locked", event.zReportNumber());
                 return;
             }
@@ -995,7 +1194,7 @@ public class FinanceEventListener {
                 return;
             }
 
-            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, sessionDate);
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), sessionDate);
             String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, sessionDate);
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "VAR-" + periodKey + "-");
@@ -1161,7 +1360,7 @@ public class FinanceEventListener {
             if (event.totalTransferCost() == null || event.totalTransferCost().signum() <= 0) {
                 return;
             }
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.transferDate())) {
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.transferDate())) {
                 log.warn("Cannot auto-post stock transfer dispatch {}: Fiscal year is locked", event.transferNumber());
                 return;
             }
@@ -1187,7 +1386,7 @@ public class FinanceEventListener {
                         return accountRepository.save(acc);
                     });
 
-            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.transferDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.transferDate());
             String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.transferDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "TRF-DISP-" + periodKey + "-");
@@ -1239,7 +1438,7 @@ public class FinanceEventListener {
             if (event.totalTransferCost() == null || event.totalTransferCost().signum() <= 0) {
                 return;
             }
-            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.receiptDate())) {
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.receiptDate())) {
                 log.warn("Cannot auto-post stock transfer receipt {}: Fiscal year is locked", event.transferNumber());
                 return;
             }
@@ -1265,7 +1464,7 @@ public class FinanceEventListener {
                         return accountRepository.save(acc);
                     });
 
-            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), null, event.receiptDate());
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.receiptDate());
             String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.receiptDate());
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "TRF-REC-" + periodKey + "-");
@@ -1303,6 +1502,15 @@ public class FinanceEventListener {
 
     private Long resolveFiscalYearId(Long tenantId, Long companyId, Long explicitFiscalYearId, LocalDate date) {
         if (explicitFiscalYearId != null) {
+            if (explicitFiscalYearId <= 0) {
+                throw new IllegalArgumentException(
+                        "Fiscal year ID must be a positive company fiscal year ID: " + explicitFiscalYearId);
+            }
+            if (fiscalYearRepository != null) {
+                fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, explicitFiscalYearId)
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Fiscal year " + explicitFiscalYearId + " does not belong to company " + companyId));
+            }
             return explicitFiscalYearId;
         }
         if (fiscalYearRepository == null) {
@@ -1337,7 +1545,7 @@ public class FinanceEventListener {
     }
 
     private String resolveFiscalPeriodKey(Long tenantId, Long companyId, Long explicitFiscalYearId, LocalDate date) {
-        if (date == null) date = LocalDate.now();
+        if (date == null) date = LocalDate.now(ZoneId.of("Asia/Kathmandu"));
         if (fiscalYearRepository != null) {
             try {
                 List<CompanyFiscalYear> fiscalYears = fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);

@@ -183,10 +183,13 @@ export interface GetPosTransactionsParams {
   page?: number;
   size?: number;
   sort?: string;
+  customerId?: number;
   status?: PosTransactionStatus;
   sessionId?: number;
   registerId?: number;
   term?: string;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 const BASE_URL = "/pos/transactions";
@@ -224,7 +227,7 @@ export const posTransactionApi = api.injectEndpoints({
         data: request,
         headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       }),
-      invalidatesTags: ["PosTransaction", "PosSession"],
+      invalidatesTags: ["PosTransaction", "PosSession", "SalesInvoice", "CustomerReceipt", "CustomerStatement"],
     }),
 
     parkTransaction: build.mutation<PosTransaction, ParkTransactionRequest>({

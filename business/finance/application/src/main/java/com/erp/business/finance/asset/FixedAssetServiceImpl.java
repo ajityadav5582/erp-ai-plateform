@@ -45,6 +45,13 @@ public class FixedAssetServiceImpl implements FixedAssetService {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private com.erp.platform.business.context.BusinessContextAccessor context;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setContext(com.erp.platform.business.context.BusinessContextAccessor context) {
+        this.context = context;
+    }
+
     private static final BigDecimal FACTOR_ONE = BigDecimal.ONE;
     private static final BigDecimal FACTOR_TWO_THIRDS = new BigDecimal("2").divide(new BigDecimal("3"), 6, RoundingMode.HALF_UP);
     private static final BigDecimal FACTOR_ONE_THIRD = new BigDecimal("1").divide(new BigDecimal("3"), 6, RoundingMode.HALF_UP);
@@ -287,6 +294,19 @@ public class FixedAssetServiceImpl implements FixedAssetService {
         }
 
         CompanyFiscalYear fiscalYear = resolveFiscalYear(tenantId, companyId, fiscalYearCode);
+        if (fiscalYear != null) {
+            if (fiscalYear.isLocked()) {
+                throw com.erp.platform.common.exception.FiscalYearOperationException.locked(
+                        "Cannot post depreciation into locked fiscal year: "
+                                + fiscalYear.getCode() + " (" + fiscalYear.getName() + ")");
+            }
+            LocalDate depCheckDate = fiscalYear.getEndDateAd() != null
+                    ? fiscalYear.getEndDateAd()
+                    : LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu"));
+            if (context != null && context.findCompanyId() != null) {
+                context.assertFiscalYearWritable(fiscalYear.getId(), depCheckDate);
+            }
+        }
         LocalDate voucherDate = (fiscalYear != null && fiscalYear.getEndDateAd() != null)
                 ? fiscalYear.getEndDateAd()
                 : LocalDate.now();

@@ -18,8 +18,21 @@ public final class ReportBranchSupport {
     }
 
     public static Long resolveStrictBranch(BranchScopeGuard branchScopeGuard, Long requestedBranchId) {
+        return resolveBranch(branchScopeGuard, requestedBranchId, false);
+    }
+
+    public static Long resolveBranch(BranchScopeGuard branchScopeGuard,
+                                     Long requestedBranchId,
+                                     boolean includeAllBranches) {
         if (branchScopeGuard != null) {
-            return branchScopeGuard.resolveAuthorizedReadBranch(requestedBranchId, false);
+            return branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(requestedBranchId, includeAllBranches);
+        }
+        if (includeAllBranches) {
+            if (!(BranchReadScope.resolveReadPolicy() instanceof BranchReadScope.BranchReadPolicy.CompanyWide)) {
+                throw new UnauthorizedBranchAccessException(
+                        "Company-wide consolidated view requires Head Office / company-wide admin privileges");
+            }
+            return null;
         }
         Long selectedBranch = BranchReadScope.resolveReadBranchId();
         if (selectedBranch == null) {

@@ -2,6 +2,7 @@ package com.erp.business.sales.customer;
 
 import com.erp.business.sales.customer.domain.CustomerType;
 import com.erp.business.sales.customer.dto.CreateCustomerRequest;
+import com.erp.business.sales.customer.dto.CustomerOverviewResponse;
 import com.erp.business.sales.customer.dto.CustomerResponse;
 import com.erp.business.sales.customer.dto.CustomerStatementResponse;
 import com.erp.business.sales.customer.dto.UpdateCustomerRequest;
@@ -122,13 +123,26 @@ public class CustomerController {
                 context.getTenantId(), context.getCompanyId(), id));
     }
 
+    @GetMapping("/{id}/overview")
+    public ResponseEntity<CustomerOverviewResponse> getCustomerOverview(
+            @PathVariable Long id,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", defaultValue = "false") boolean includeAllBranches,
+            @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return ResponseEntity.ok(customerStatementService.getCustomerOverview(
+                context.getTenantId(), context.getCompanyId(), id, branchId, includeAllBranches, fromDate, toDate));
+    }
+
     @GetMapping("/{id}/statement")
     public ResponseEntity<CustomerStatementResponse> getCustomerStatement(
             @PathVariable Long id,
             @RequestParam(value = "fromDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+            @RequestParam(value = "toDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", defaultValue = "false") boolean includeAllBranches) {
         return ResponseEntity.ok(customerStatementService.getCustomerStatement(
-                context.getTenantId(), context.getCompanyId(), id, fromDate, toDate));
+                context.getTenantId(), context.getCompanyId(), id, fromDate, toDate, branchId, includeAllBranches));
     }
 
     @DeleteMapping("/{id}")

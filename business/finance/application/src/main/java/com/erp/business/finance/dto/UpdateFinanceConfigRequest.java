@@ -14,6 +14,7 @@ public record UpdateFinanceConfigRequest(
         Long defaultTdsPayableAccountId,
         Long defaultQrAccountId,
         Long defaultCardAccountId,
+        Long defaultCustomerAdvanceAccountId,
         Boolean autoPostSalesInvoices,
         Boolean autoPostCustomerReceipts,
         Boolean autoPostSupplierPayments,
@@ -21,6 +22,21 @@ public record UpdateFinanceConfigRequest(
         Boolean autoPostStockAdjustments,
         Boolean autoPostPurchaseInvoices
 ) {
+    public UpdateFinanceConfigRequest(Long defaultCashAccountId, Long defaultBankAccountId,
+            Long defaultReceivableAccountId, Long defaultPayableAccountId, Long defaultSalesAccountId,
+            Long defaultCogsAccountId, Long defaultInventoryAccountId, Long defaultVatOutputAccountId,
+            Long defaultVatInputAccountId, Long defaultRetainedEarningsAccountId, Long defaultTdsPayableAccountId,
+            Long defaultQrAccountId, Long defaultCardAccountId, Boolean autoPostSalesInvoices,
+            Boolean autoPostCustomerReceipts, Boolean autoPostSupplierPayments, Boolean autoPostPosSales,
+            Boolean autoPostStockAdjustments, Boolean autoPostPurchaseInvoices) {
+        this(defaultCashAccountId, defaultBankAccountId, defaultReceivableAccountId, defaultPayableAccountId,
+                defaultSalesAccountId, defaultCogsAccountId, defaultInventoryAccountId, defaultVatOutputAccountId,
+                defaultVatInputAccountId, defaultRetainedEarningsAccountId, defaultTdsPayableAccountId,
+                defaultQrAccountId, defaultCardAccountId, null, autoPostSalesInvoices,
+                autoPostCustomerReceipts, autoPostSupplierPayments, autoPostPosSales,
+                autoPostStockAdjustments, autoPostPurchaseInvoices);
+    }
+
     public UpdateFinanceConfigRequest(
             Long defaultCashAccountId,
             Long defaultBankAccountId,
@@ -43,8 +59,8 @@ public record UpdateFinanceConfigRequest(
         this(defaultCashAccountId, defaultBankAccountId, defaultReceivableAccountId, defaultPayableAccountId,
                 defaultSalesAccountId, defaultCogsAccountId, defaultInventoryAccountId, defaultVatOutputAccountId,
                 defaultVatInputAccountId, defaultRetainedEarningsAccountId, defaultTdsPayableAccountId,
-                null, null, autoPostSalesInvoices, autoPostCustomerReceipts, autoPostSupplierPayments,
-                autoPostPosSales, autoPostStockAdjustments, autoPostPurchaseInvoices);
+                null, null, null, autoPostSalesInvoices, autoPostCustomerReceipts,
+                autoPostSupplierPayments, autoPostPosSales, autoPostStockAdjustments, autoPostPurchaseInvoices);
     }
 
     public UpdateFinanceConfigRequest(
@@ -68,7 +84,7 @@ public record UpdateFinanceConfigRequest(
         this(defaultCashAccountId, defaultBankAccountId, defaultReceivableAccountId, defaultPayableAccountId,
                 defaultSalesAccountId, defaultCogsAccountId, defaultInventoryAccountId, defaultVatOutputAccountId,
                 defaultVatInputAccountId, defaultRetainedEarningsAccountId, null,
-                null, null, autoPostSalesInvoices, autoPostCustomerReceipts, autoPostSupplierPayments,
-                autoPostPosSales, autoPostStockAdjustments, autoPostPurchaseInvoices);
+                null, null, null, autoPostSalesInvoices, autoPostCustomerReceipts,
+                autoPostSupplierPayments, autoPostPosSales, autoPostStockAdjustments, autoPostPurchaseInvoices);
     }
 }

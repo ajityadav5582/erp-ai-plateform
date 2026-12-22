@@ -124,4 +124,16 @@ public interface CustomerReceiptRepository extends JpaRepository<CustomerReceipt
     java.math.BigDecimal sumUnallocatedAdvancesByCustomer(@Param("tenantId") Long tenantId,
                                                           @Param("companyId") Long companyId,
                                                           @Param("customerId") Long customerId);
+
+    List<CustomerReceipt> findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(
+            Long tenantId, Long companyId, Long customerId, Long branchId);
+
+    @Query("SELECT r FROM CustomerReceipt r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
+            + "AND (:customerId IS NULL OR r.customerId = :customerId) "
+            + "AND (:branchId IS NULL OR r.branchId = :branchId)")
+    Page<CustomerReceipt> findByFiltersStrict(@Param("tenantId") Long tenantId,
+                                              @Param("companyId") Long companyId,
+                                              @Param("customerId") Long customerId,
+                                              @Param("branchId") Long branchId,
+                                              Pageable pageable);
 }

@@ -1,13 +1,16 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
+import { useAppSelector } from "@/store/hooks";
 
 /**
  * Labeled warehouse select shared by the stock reports.
  *
  * Bound to a `number | ""` value so a page can send `warehouseId` only when one
- * is chosen — the backend treats a missing filter as "all warehouses". The list
- * is the active-warehouses endpoint (unpaginated), the shape a filter wants.
+ * is chosen — the backend treats a missing filter as "all warehouses" (scoped
+ * strictly to the active branch). Clears any stale warehouse selection when the
+ * active branch changes.
  */
 export function WarehouseFilter({
   value,
@@ -18,7 +21,20 @@ export function WarehouseFilter({
   onChange: (value: number | "") => void;
   id?: string;
 }) {
-  const { data: warehouses } = useGetActiveWarehousesQuery();
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const prevBranchRef = useRef<number | null>(activeBranchId);
+  const { data: warehouses } = useGetActiveWarehousesQuery(undefined, {
+    skip: !activeBranchId,
+  });
+
+  useEffect(() => {
+    if (prevBranchRef.current !== activeBranchId) {
+      prevBranchRef.current = activeBranchId;
+      if (value !== "") {
+        onChange("");
+      }
+    }
+  }, [activeBranchId, value, onChange]);
 
   return (
     <div className="grid gap-1">

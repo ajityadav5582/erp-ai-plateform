@@ -2,9 +2,11 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Eye, MoreVertical, Plus, Search, Wallet } from "lucide-react";
+import { ArrowRight, CheckCircle2, Eye, MoreVertical, Plus, Search, Wallet, XCircle } from "lucide-react";
 import {
   useGetSupplierPaymentsQuery,
+  useClearSupplierPaymentChequeMutation,
+  useBounceSupplierPaymentChequeMutation,
   type SupplierPayment,
 } from "@/services/supplier-payment.service";
 import {
@@ -27,6 +29,8 @@ import {
 } from "@/lib/procurement-format";
 
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
+import { getApiErrorMessage } from "@/services/error-handler";
 import {
   Table,
   TableBody,
@@ -78,6 +82,8 @@ export default function SupplierPaymentsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [detailsId, setDetailsId] = useState<number | null>(null);
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
+  const [clearCheque] = useClearSupplierPaymentChequeMutation();
+  const [bounceCheque] = useBounceSupplierPaymentChequeMutation();
 
   const listParams = useMemo(
     () => ({ page, size: pageSize, sort: "paymentDate,desc" }),
@@ -131,6 +137,15 @@ export default function SupplierPaymentsPage() {
       ),
     [visiblePayments]
   );
+
+  const handleClearCheque = async (id: number) => {
+    try { await clearCheque(id).unwrap(); toast.success("Cheque cleared and payment posted."); refetch(); } catch (error) { toast.error(getApiErrorMessage(error, "Could not clear supplier cheque.")); }
+  };
+  const handleBounceCheque = async (id: number) => {
+    const reason = window.prompt("Enter the reason this cheque bounced:");
+    if (!reason?.trim()) return;
+    try { await bounceCheque({ id, reason: reason.trim() }).unwrap(); toast.success("Cheque bounced and invoice balances restored."); refetch(); } catch (error) { toast.error(getApiErrorMessage(error, "Could not bounce supplier cheque.")); }
+  };
 
   const handlePageSizeChange = (size: number) => {
     setPageSize(size);
@@ -299,6 +314,16 @@ export default function SupplierPaymentsPage() {
                           <Eye className="mr-2 size-4 text-muted-foreground" />
                           View details
                         </DropdownMenuItem>
+                        {payment.status === "PENDING_CLEARANCE" && (
+                          <>
+                            <DropdownMenuItem onClick={() => void handleClearCheque(payment.id)}>
+                              <CheckCircle2 className="mr-2 size-4 text-emerald-600" /> Clear cheque
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void handleBounceCheque(payment.id)}>
+                              <XCircle className="mr-2 size-4 text-destructive" /> Bounce cheque
+                            </DropdownMenuItem>
+                          </>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </TableCell>

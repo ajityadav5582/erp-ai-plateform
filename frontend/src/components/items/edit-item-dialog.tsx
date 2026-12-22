@@ -147,7 +147,7 @@ export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps
               isEdit={true}
             />
 
-            <DialogFooter className="sticky bottom-0 z-10 -mx-4 -mb-4 sm:-mx-6 sm:-mb-6 bg-background/95 backdrop-blur-xs border-t border-border/80 p-3 sm:p-4 gap-2 sm:gap-3 flex-row justify-end">
+            <DialogFooter className="sticky bottom-0 z-10 -mb-4 sm:-mb-6 w-full bg-background/95 backdrop-blur-xs border-t border-border/80 p-3 sm:p-4 gap-2 sm:gap-3 flex-row justify-end">
               <Button
                 type="button"
                 variant="outline"

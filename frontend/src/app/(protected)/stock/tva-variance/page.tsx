@@ -444,9 +444,9 @@ export default function TvaVariancePage() {
                           )}
                         >
                           <TableCell className="font-medium">
-                            <div>{line.itemCode} - {line.itemName}</div>
+                            <div>{line.itemName} ({line.itemCode})</div>
                           </TableCell>
-                          <TableCell>{line.categoryName ?? "—"}</TableCell>
+                          <TableCell>{line.categoryName || "—"}</TableCell>
                           <TableCell className="font-mono">{line.baseUomCode}</TableCell>
                           <TableCell className="text-right font-mono">{formatNumber(line.openingQty)}</TableCell>
                           <TableCell className="text-right font-mono">{formatNumber(line.purchasesInQty)}</TableCell>

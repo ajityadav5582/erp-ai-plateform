@@ -23,7 +23,8 @@ import {
 } from "@/components/common/branch-scope-status";
 import { ScopeTabs, type ScopeTab } from "@/components/common/scope-tabs";
 import { useAppSelector } from "@/store/hooks";
-import { useSelectedCompany } from "@/config/company-context";
+import { useSelectedCompany, useSelectedFiscalYear } from "@/config/company-context";
+import { useGetCompanyFiscalYearsQuery } from "@/services/company.service";
 import { useHasAnyPermission } from "@/hooks/use-permission";
 import { useIsHospitalityPos } from "@/config/pos-capabilities";
 import { usePosOfflineSync } from "@/hooks/use-pos-offline-sync";
@@ -75,7 +76,8 @@ const MODE_TABS: ScopeTab[] = [
 ];
 
 function computePosPresetRange(
-  preset: Exclude<PosPeriodPreset, "custom">
+  preset: Exclude<PosPeriodPreset, "custom">,
+  activeFy?: { startDateAd: string | null; endDateAd: string | null } | null
 ): { from: string; to: string; granularity: PosAnalyticsGranularity } {
   const to = todayISO();
   const bsToday = safeAdToBs(to);
@@ -108,6 +110,15 @@ function computePosPresetRange(
   }
 
   if (preset === "fy") {
+    if (activeFy?.startDateAd) {
+      const boundedTo =
+        activeFy.endDateAd && to > activeFy.endDateAd ? activeFy.endDateAd : to;
+      return {
+        from: activeFy.startDateAd,
+        to: boundedTo,
+        granularity: bsToday ? "BS_MONTH" : "AD_MONTH",
+      };
+    }
     if (bsToday) {
       const fyStartYear = bsToday.month >= 4 ? bsToday.year : bsToday.year - 1;
       return {
@@ -116,10 +127,7 @@ function computePosPresetRange(
         granularity: "BS_MONTH",
       };
     }
-    const now = new Date(`${to}T00:00:00Z`);
-    const fyYear =
-      now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-    return { from: `${fyYear}-07-16`, to, granularity: "AD_MONTH" };
+    return { from: `${to.slice(0, 8)}01`, to, granularity: "AD_MONTH" };
   }
 
   // last-6-months
@@ -164,6 +172,18 @@ function formatBusinessTypeBadge(businessType: string | null | undefined): strin
 export default function PosDashboardPage() {
   const isHospitality = useIsHospitalityPos();
   const selectedCompany = useSelectedCompany();
+  const selectedFiscalYear = useSelectedFiscalYear();
+  const { data: fiscalYears = [] } = useGetCompanyFiscalYearsQuery(selectedCompany?.id ?? 0, {
+    skip: !selectedCompany?.id,
+  });
+  const activeFiscalYear = React.useMemo(
+    () =>
+      fiscalYears.find((fy) => fy.id === selectedFiscalYear?.id) ??
+      fiscalYears.find((fy) => fy.active) ??
+      fiscalYears[0] ??
+      null,
+    [fiscalYears, selectedFiscalYear?.id]
+  );
   const { activeBranchId, activeBranchName, availableBranches } = useAppSelector(
     (state) => state.branch
   );
@@ -206,7 +226,7 @@ export default function PosDashboardPage() {
   const invalidDateOrder = Boolean(fromDate && toDate && fromDate > toDate);
 
   const handlePresetSelect = (next: Exclude<PosPeriodPreset, "custom">) => {
-    const computed = computePosPresetRange(next);
+    const computed = computePosPresetRange(next, activeFiscalYear);
     setPreset(next);
     setFromDate(computed.from);
     setToDate(computed.to);

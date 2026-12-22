@@ -13,4 +13,14 @@ import java.time.LocalDate;
 public interface SalesRegisterService {
 
     SalesRegisterResponse getRegister(Long tenantId, Long companyId, LocalDate from, LocalDate to);
+
+    default SalesRegisterResponse getRegister(Long tenantId, Long companyId, Long fiscalYearId, LocalDate from, LocalDate to) {
+        return getRegister(tenantId, companyId, from, to);
+    }
+
+    default SalesRegisterResponse getRegister(Long tenantId, Long companyId, Long fiscalYearId,
+                                              LocalDate from, LocalDate to,
+                                              Long branchId, boolean includeAllBranches) {
+        return getRegister(tenantId, companyId, fiscalYearId, from, to);
+    }
 }

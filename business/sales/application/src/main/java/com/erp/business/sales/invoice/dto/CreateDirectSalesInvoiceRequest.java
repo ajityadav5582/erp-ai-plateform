@@ -43,14 +43,34 @@ public record CreateDirectSalesInvoiceRequest(
 
         @NotEmpty(message = "At least one invoice line is required")
         @Valid
-        List<InvoiceLineRequest> lines
+        List<InvoiceLineRequest> lines,
+
+        Long fiscalYearId,
+
+        Boolean suppressAccountingEvent
 ) {
+    public CreateDirectSalesInvoiceRequest(Long customerId, String customerName, String customerPanNumber,
+                                           Long branchId, Long warehouseId, LocalDate invoiceDate, LocalDate dueDate,
+                                           Boolean isSettled, String paymentMethod, String paymentReference,
+                                           String notes, List<InvoiceLineRequest> lines, Long fiscalYearId) {
+        this(customerId, customerName, customerPanNumber, branchId, warehouseId, invoiceDate, dueDate, isSettled,
+                paymentMethod, paymentReference, notes, lines, fiscalYearId, null);
+    }
+
+    public CreateDirectSalesInvoiceRequest(Long customerId, String customerName, String customerPanNumber,
+                                           Long branchId, Long warehouseId, LocalDate invoiceDate, LocalDate dueDate,
+                                           Boolean isSettled, String paymentMethod, String paymentReference,
+                                           String notes, List<InvoiceLineRequest> lines) {
+        this(customerId, customerName, customerPanNumber, branchId, warehouseId, invoiceDate, dueDate, isSettled,
+                paymentMethod, paymentReference, notes, lines, null, null);
+    }
+
     public CreateDirectSalesInvoiceRequest(Long customerId, String customerName, String customerPanNumber,
                                            Long warehouseId, LocalDate invoiceDate, LocalDate dueDate,
                                            Boolean isSettled, String paymentMethod, String paymentReference,
                                            String notes, List<InvoiceLineRequest> lines) {
         this(customerId, customerName, customerPanNumber, null, warehouseId, invoiceDate, dueDate, isSettled,
-                paymentMethod, paymentReference, notes, lines);
+                paymentMethod, paymentReference, notes, lines, null, null);
     }
 }
 

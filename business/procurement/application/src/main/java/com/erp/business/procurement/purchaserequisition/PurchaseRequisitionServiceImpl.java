@@ -27,6 +27,8 @@ import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.PurchaseRequisitionPermissions;
 import com.erp.business.procurement.workflow.WorkflowConfigurationService;
@@ -150,6 +152,13 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private BranchRepository branchRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchRepository(BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
+    }
+
     /**
      * Tells submission whether this company requires approval at all.
      *
@@ -193,7 +202,7 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
         rejectContradictoryNepaliDate(requestDate, request.requestDateNp());
 
         PurchaseRequisition requisition = PurchaseRequisition.draft(
-                allocateNumber(tenantId, companyId, requestDate),
+                allocateNumber(tenantId, companyId, branchId, requestDate),
                 branchId,
                 requestedBy,
                 requestDate,
@@ -1468,18 +1477,31 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
      * <p>The counter is taken under the repository's pessimistic write lock, so two
      * concurrent creations serialise rather than both reading the same value.
      */
-    private String allocateNumber(Long tenantId, Long companyId, LocalDate requestDate) {
+    private String allocateNumber(Long tenantId, Long companyId, Long branchId, LocalDate requestDate) {
         String periodKey = fiscalPeriodKey(requestDate);
-
-        DocumentSequence sequence = sequenceRepository
-                .findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey)
+        long effectiveBranch = (branchId != null && branchId > 0) ? branchId : 0L;
+        DocumentSequence sequence = (effectiveBranch > 0
+                ? sequenceRepository.findForUpdate(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey)
+                : sequenceRepository.findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey))
                 .orElseGet(() -> sequenceRepository.save(
-                        DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
+                        DocumentSequence.startAt(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
         long allocated = sequence.allocate();
         String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
-        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
+        String branchCode = resolveBranchCodeForSequence(tenantId, companyId, branchId);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-%s-%s", PREFIX.replace("-", ""), allocated, branchCode, fyCode);
+    }
+
+    private String resolveBranchCodeForSequence(Long tenantId, Long companyId, Long branchId) {
+        if (branchId != null && branchRepository != null) {
+            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+                    .map(Branch::getBranchCode)
+                    .filter(c -> c != null && !c.isBlank())
+                    .map(c -> c.trim().toUpperCase())
+                    .orElse("HO");
+        }
+        return "HO";
     }
 
     /**

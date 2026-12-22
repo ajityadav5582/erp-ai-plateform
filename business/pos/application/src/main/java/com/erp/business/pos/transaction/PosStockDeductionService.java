@@ -183,6 +183,7 @@ public class PosStockDeductionService {
         }
 
         StockReceiptRequest standardReq = null;
+        BigDecimal recipeCogsCost = BigDecimal.ZERO;
         if (!standardLines.isEmpty()) {
             standardReq = new StockReceiptRequest(
                     REF_POS_TRANSACTION, tx.getId(), referenceNumber,
@@ -201,10 +202,12 @@ public class PosStockDeductionService {
                     REF_POS_RECIPE, tx.getId(), referenceNumber,
                     when, actor, "Recipe BOM deduction for " + referenceNumber,
                     recipeLines, branchId, fiscalYearId);
-            stockMovementService.postIssue(recipeReq);
+            var recipeIssue = stockMovementService.postIssue(recipeReq);
+            recipeCogsCost = recipeIssue != null && recipeIssue.totalCost() != null
+                    ? recipeIssue.totalCost() : BigDecimal.ZERO;
         }
 
-        return new DeductionOutcome(standardReq, recipeReq);
+        return new DeductionOutcome(standardReq, recipeReq, recipeCogsCost);
     }
 
     /**
@@ -496,9 +499,12 @@ public class PosStockDeductionService {
         return resolved;
     }
 
-    public record DeductionOutcome(StockReceiptRequest standardRequest, StockReceiptRequest recipeRequest) {
+    public record DeductionOutcome(StockReceiptRequest standardRequest, StockReceiptRequest recipeRequest, BigDecimal recipeCogsCost) {
+        public DeductionOutcome(StockReceiptRequest standardRequest, StockReceiptRequest recipeRequest) {
+            this(standardRequest, recipeRequest, BigDecimal.ZERO);
+        }
         public static DeductionOutcome empty() {
-            return new DeductionOutcome(null, null);
+            return new DeductionOutcome(null, null, BigDecimal.ZERO);
         }
     }
 

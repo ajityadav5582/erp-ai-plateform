@@ -12,6 +12,7 @@ import java.util.List;
 public record StockTransferReceivedEvent(
         Long tenantId,
         Long companyId,
+        Long fiscalYearId,
         Long transferId,
         String transferNumber,
         LocalDate receiptDate,
@@ -22,6 +23,23 @@ public record StockTransferReceivedEvent(
         BigDecimal totalTransferCost,
         List<StockTransferLineDetail> lines
 ) {
+    public StockTransferReceivedEvent(
+            Long tenantId,
+            Long companyId,
+            Long transferId,
+            String transferNumber,
+            LocalDate receiptDate,
+            Long sourceWarehouseId,
+            Long sourceBranchId,
+            Long destinationWarehouseId,
+            Long destinationBranchId,
+            BigDecimal totalTransferCost,
+            List<StockTransferLineDetail> lines
+    ) {
+        this(tenantId, companyId, null, transferId, transferNumber, receiptDate,
+                sourceWarehouseId, sourceBranchId, destinationWarehouseId, destinationBranchId,
+                totalTransferCost, lines);
+    }
     public record StockTransferLineDetail(
             Long itemId,
             String itemCode,

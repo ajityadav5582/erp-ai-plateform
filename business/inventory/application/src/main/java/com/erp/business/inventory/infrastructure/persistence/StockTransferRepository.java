@@ -24,29 +24,53 @@ public interface StockTransferRepository extends JpaRepository<StockTransfer, Lo
     @Query("SELECT t FROM StockTransfer t WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
             + "AND (:sourceWarehouseId IS NULL OR t.sourceWarehouseId = :sourceWarehouseId) "
             + "AND (:destinationWarehouseId IS NULL OR t.destinationWarehouseId = :destinationWarehouseId) "
-            + "AND (:status IS NULL OR t.status = :status) "
-            + "AND (:term IS NULL OR LOWER(t.transferNumber) LIKE LOWER(CONCAT('%', :term, '%')))")
-    Page<StockTransfer> findWithFilters(@Param("tenantId") Long tenantId,
-                                        @Param("companyId") Long companyId,
-                                        @Param("sourceWarehouseId") Long sourceWarehouseId,
-                                        @Param("destinationWarehouseId") Long destinationWarehouseId,
-                                        @Param("status") StockTransferStatus status,
-                                        @Param("term") String term,
-                                        Pageable pageable);
+            + "AND (:status IS NULL OR t.status = :status)")
+    Page<StockTransfer> findWithFiltersNoTerm(@Param("tenantId") Long tenantId,
+                                              @Param("companyId") Long companyId,
+                                              @Param("sourceWarehouseId") Long sourceWarehouseId,
+                                              @Param("destinationWarehouseId") Long destinationWarehouseId,
+                                              @Param("status") StockTransferStatus status,
+                                              Pageable pageable);
 
     @Query("SELECT t FROM StockTransfer t WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
             + "AND (:sourceWarehouseId IS NULL OR t.sourceWarehouseId = :sourceWarehouseId) "
             + "AND (:destinationWarehouseId IS NULL OR t.destinationWarehouseId = :destinationWarehouseId) "
             + "AND (:status IS NULL OR t.status = :status) "
-            + "AND (:term IS NULL OR LOWER(t.transferNumber) LIKE LOWER(CONCAT('%', :term, '%'))) "
+            + "AND LOWER(t.transferNumber) LIKE :pattern")
+    Page<StockTransfer> findWithFiltersWithPattern(@Param("tenantId") Long tenantId,
+                                                   @Param("companyId") Long companyId,
+                                                   @Param("sourceWarehouseId") Long sourceWarehouseId,
+                                                   @Param("destinationWarehouseId") Long destinationWarehouseId,
+                                                   @Param("status") StockTransferStatus status,
+                                                   @Param("pattern") String pattern,
+                                                   Pageable pageable);
+
+    @Query("SELECT t FROM StockTransfer t WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
+            + "AND (:sourceWarehouseId IS NULL OR t.sourceWarehouseId = :sourceWarehouseId) "
+            + "AND (:destinationWarehouseId IS NULL OR t.destinationWarehouseId = :destinationWarehouseId) "
+            + "AND (:status IS NULL OR t.status = :status) "
             + "AND (t.sourceWarehouseId IN :warehouseIds OR t.destinationWarehouseId IN :warehouseIds)")
-    Page<StockTransfer> findWithFiltersAndWarehouseIdIn(@Param("tenantId") Long tenantId,
-                                                        @Param("companyId") Long companyId,
-                                                        @Param("sourceWarehouseId") Long sourceWarehouseId,
-                                                        @Param("destinationWarehouseId") Long destinationWarehouseId,
-                                                        @Param("status") StockTransferStatus status,
-                                                        @Param("term") String term,
-                                                        @Param("warehouseIds") Collection<Long> warehouseIds,
-                                                        Pageable pageable);
+    Page<StockTransfer> findWithFiltersNoTermAndWarehouseIdIn(@Param("tenantId") Long tenantId,
+                                                                @Param("companyId") Long companyId,
+                                                                @Param("sourceWarehouseId") Long sourceWarehouseId,
+                                                                @Param("destinationWarehouseId") Long destinationWarehouseId,
+                                                                @Param("status") StockTransferStatus status,
+                                                                @Param("warehouseIds") Collection<Long> warehouseIds,
+                                                                Pageable pageable);
+
+    @Query("SELECT t FROM StockTransfer t WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
+            + "AND (:sourceWarehouseId IS NULL OR t.sourceWarehouseId = :sourceWarehouseId) "
+            + "AND (:destinationWarehouseId IS NULL OR t.destinationWarehouseId = :destinationWarehouseId) "
+            + "AND (:status IS NULL OR t.status = :status) "
+            + "AND LOWER(t.transferNumber) LIKE :pattern "
+            + "AND (t.sourceWarehouseId IN :warehouseIds OR t.destinationWarehouseId IN :warehouseIds)")
+    Page<StockTransfer> findWithFiltersWithPatternAndWarehouseIdIn(@Param("tenantId") Long tenantId,
+                                                                     @Param("companyId") Long companyId,
+                                                                     @Param("sourceWarehouseId") Long sourceWarehouseId,
+                                                                     @Param("destinationWarehouseId") Long destinationWarehouseId,
+                                                                     @Param("status") StockTransferStatus status,
+                                                                     @Param("pattern") String pattern,
+                                                                     @Param("warehouseIds") Collection<Long> warehouseIds,
+                                                                     Pageable pageable);
 }
 

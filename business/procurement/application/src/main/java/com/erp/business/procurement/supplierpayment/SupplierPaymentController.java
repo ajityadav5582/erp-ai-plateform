@@ -62,6 +62,17 @@ public class SupplierPaymentController {
                 .body(response);
     }
 
+    @PostMapping("/{paymentId}/clear")
+    public ResponseEntity<SupplierPaymentResponse> clearCheque(@PathVariable Long paymentId) {
+        return ResponseEntity.ok(paymentService.clearCheque(context.getTenantId(), context.getCompanyId(), paymentId, currentUser()));
+    }
+
+    @PostMapping("/{paymentId}/bounce")
+    public ResponseEntity<SupplierPaymentResponse> bounceCheque(@PathVariable Long paymentId, @RequestBody java.util.Map<String, String> body) {
+        return ResponseEntity.ok(paymentService.bounceCheque(context.getTenantId(), context.getCompanyId(), paymentId,
+                body != null ? body.get("reason") : null));
+    }
+
     @GetMapping("/{paymentId}")
     public ResponseEntity<SupplierPaymentResponse> getById(@PathVariable Long paymentId) {
         return ResponseEntity.ok(paymentService.getById(
@@ -102,6 +113,12 @@ public class SupplierPaymentController {
             @Valid @RequestBody ApplyAdvanceRequest request) {
         return ResponseEntity.ok(paymentService.applyAdvance(
                 context.getTenantId(), context.getCompanyId(), request, currentUser()));
+    }
+
+    @PostMapping("/apply-advance/fifo")
+    public ResponseEntity<com.erp.business.procurement.supplierpayment.dto.SupplierAdvanceApplicationResponse> applyAdvanceFifo(
+            @Valid @RequestBody com.erp.business.procurement.supplierpayment.dto.ApplyAdvanceFifoRequest request) {
+        return ResponseEntity.ok(paymentService.applyAdvanceFifo(context.getTenantId(), context.getCompanyId(), request, currentUser()));
     }
 
     /** Live balance summary (total outstanding payable & available advance credit) for a supplier. */

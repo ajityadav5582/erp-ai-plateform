@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatMoney } from "@/lib/format";
+import { exportRowsToCsv } from "@/lib/export-utils";
 
 const NEPALI_MONTHS = [
   { id: 0, name: "All Months / सम्पूर्ण आर्थिक वर्ष" },
@@ -58,7 +59,7 @@ export default function SalesReturnAnnex9Page() {
   const selectedCompany = useSelectedCompany();
   const fiscalSelection = readActiveFiscalSelection();
   const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
-  const companyId = selectedCompany?.id ?? 1;
+  const companyId = selectedCompany?.id;
   const fiscalYearId = fiscalSelection?.fiscalYearId;
 
   const [selectedMonth, setSelectedMonth] = React.useState<number>(0);
@@ -105,37 +106,29 @@ export default function SalesReturnAnnex9Page() {
     ];
 
     const rows = data.entries.map((e) => [
-      `"${e.returnDateNp || ""}"`,
-      `"${e.returnDate || ""}"`,
-      `"${e.creditNoteNumber || ""}"`,
-      `"${e.originalInvoiceNumber || ""}"`,
-      `"${(e.customerName || "").replace(/"/g, '""')}"`,
-      `"${e.customerPan || ""}"`,
-      `"${(e.itemDescription || "").replace(/"/g, '""')}"`,
-      e.returnQuantity || 0,
-      `"${e.uomCode || ""}"`,
-      e.taxableAmount || 0,
-      e.exemptAmount || 0,
-      e.vatAmount || 0,
-      e.totalAmount || 0,
-      `"${e.source || ""}"`,
-      `"${(e.reason || "").replace(/"/g, '""')}"`,
+      e.returnDateNp || "",
+      e.returnDate || "",
+      e.creditNoteNumber || "",
+      e.originalInvoiceNumber || "",
+      e.customerName || "",
+      e.customerPan || "",
+      e.itemDescription || "",
+      String(e.returnQuantity || 0),
+      e.uomCode || "",
+      String(e.taxableAmount || 0),
+      String(e.exemptAmount || 0),
+      String(e.vatAmount || 0),
+      String(e.totalAmount || 0),
+      e.source || "",
+      e.reason || "",
     ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    exportRowsToCsv({
+      headers,
+      rows,
+      filename: `Annex_9_Credit_Notes_${data.fiscalYearCode || "FY"}_Month_${selectedMonth}`,
+    });
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `Annex_9_Credit_Notes_${data.fiscalYearCode || "FY"}_Month_${selectedMonth}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
     toast.success("Annex 9 Credit Notes CSV exported successfully");
   };
 

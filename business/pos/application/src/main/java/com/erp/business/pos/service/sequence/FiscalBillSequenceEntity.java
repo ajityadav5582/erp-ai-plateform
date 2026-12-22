@@ -16,7 +16,7 @@ import java.time.OffsetDateTime;
 @Table(name = "fiscal_bill_sequences",
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_fiscal_bill_sequences_scope",
-                columnNames = {"tenant_id", "company_id", "fiscal_year_id", "document_type"}))
+                columnNames = {"tenant_id", "company_id", "branch_id", "fiscal_year_id", "document_type"}))
 @Getter
 @Setter
 public class FiscalBillSequenceEntity {
@@ -31,6 +31,9 @@ public class FiscalBillSequenceEntity {
 
     @Column(name = "company_id", nullable = false)
     private Long companyId;
+
+    @Column(name = "branch_id", nullable = false)
+    private Long branchId = 0L;
 
     @Column(name = "fiscal_year_id", nullable = false)
     private Long fiscalYearId;

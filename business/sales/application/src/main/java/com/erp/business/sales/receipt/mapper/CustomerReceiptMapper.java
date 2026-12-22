@@ -47,6 +47,8 @@ public class CustomerReceiptMapper {
                 receipt.getReceiptDate(),
                 receipt.getReference(),
                 receipt.getNotes(),
+                receipt.getChequeDate(),
+                receipt.getBounceReason(),
                 receipt.getStatus(),
                 receipt.getVersion()
         );

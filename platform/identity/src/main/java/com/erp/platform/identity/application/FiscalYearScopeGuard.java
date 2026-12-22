@@ -52,10 +52,25 @@ public class FiscalYearScopeGuard {
      * or locked periods that belong to the active company).
      */
     public Long resolveReadFiscalYearId() {
+        return resolveReadFiscalYearId(null);
+    }
+
+    /**
+     * Resolves and validates an explicit read {@code fiscalYearId} query parameter against
+     * {@code (tenantId, companyId)}, rejecting {@code <= 0} as invalid and defaulting to the
+     * header/active fiscal year when {@code requestedFiscalYearId} is {@code null}.
+     */
+    public Long resolveReadFiscalYearId(Long requestedFiscalYearId) {
         Long tenantId = findTenantId();
         Long companyId = BusinessContext.getCompanyId();
-        Long requested = BusinessContext.getFiscalYearId();
-        return fiscalYearContextResolver.resolveFiscalYearId(tenantId, companyId, requested, false);
+        if (requestedFiscalYearId != null) {
+            if (requestedFiscalYearId <= 0) {
+                throw FiscalYearOperationException.invalidId(String.valueOf(requestedFiscalYearId));
+            }
+            return fiscalYearContextResolver.resolveFiscalYearId(tenantId, companyId, requestedFiscalYearId, false);
+        }
+        Long headerRequested = BusinessContext.getFiscalYearId();
+        return fiscalYearContextResolver.resolveFiscalYearId(tenantId, companyId, headerRequested, false);
     }
 
     /**

@@ -301,7 +301,6 @@ export function ItemFormFields({
           <div className="flex items-start gap-2">
             <AlertTriangle className="size-4 shrink-0 text-amber-600 mt-0.5" />
             <div className="text-xs text-amber-800">
-              <span className="font-medium">Type change detected: </span>
               {(() => {
                 const typeLabels: Record<string, string> = {
                   GOODS: "Product",
@@ -311,7 +310,6 @@ export function ItemFormFields({
                 };
                 return (
                   <>
-                    <span className="font-medium">Type change detected: </span>
                     <strong>{typeLabels[initialType] || initialType}</strong> to <strong>{typeLabels[currentType] || currentType}</strong>.
                   </>
                 );

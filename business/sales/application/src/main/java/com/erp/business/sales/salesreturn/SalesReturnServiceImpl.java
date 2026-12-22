@@ -18,6 +18,8 @@ import com.erp.business.sales.salesreturn.exception.SalesReturnNotFoundException
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.business.sales.salesreturn.mapper.SalesReturnMapper;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.nepali.date.NepaliDate;
+import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
@@ -196,12 +198,10 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         }
         String branchCode = resolveBranchCode(tenantId, companyId, branchId);
         String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
-        String periodKey = "FY" + (fiscalYearId != null ? fiscalYearId : 0) + "_B" + (branchId != null ? branchId : 0);
-        if (periodKey.length() > 20) {
-            periodKey = periodKey.substring(0, 20);
-        }
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.returnDate().getYear();
         String creditNoteNumber = documentNumberService.nextFormattedNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, "SR", branchCode, fiscalYearCode, 6);
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, "SR", branchCode, fiscalYearCode, 6);
 
         SalesReturn salesReturn = SalesReturn.draft(
                 creditNoteNumber, invoice.id(), invoice.invoiceNumber(),
@@ -309,10 +309,22 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 .map(returnMapper::toResponse);
     }
 
+    private void assertReturnFiscalYearWritable(SalesReturn salesReturn) {
+        if (context == null || salesReturn == null) {
+            return;
+        }
+        if (salesReturn.getFiscalYearId() != null && salesReturn.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(salesReturn.getFiscalYearId(), salesReturn.getReturnDate());
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, salesReturn.getReturnDate());
+        }
+    }
+
     @Override
     @RequiresPermission(SalesReturnPermissions.SALES_RETURN_POST)
     public SalesReturnResponse postReturn(Long tenantId, Long companyId, Long id) {
         SalesReturn salesReturn = loadReturn(tenantId, companyId, id);
+        assertReturnFiscalYearWritable(salesReturn);
         salesReturn.post(currentUser());
         SalesReturn saved = returnRepository.save(salesReturn);
 
@@ -394,6 +406,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     public SalesReturnResponse cancelReturn(Long tenantId, Long companyId, Long id,
                                             ReturnDecisionRequest request) {
         SalesReturn salesReturn = loadReturn(tenantId, companyId, id);
+        assertReturnFiscalYearWritable(salesReturn);
         boolean wasPosted = salesReturn.getStatus() == ReturnStatus.POSTED;
         salesReturn.cancel(currentUser(), request.reason());
         SalesReturn saved = returnRepository.save(salesReturn);
@@ -478,7 +491,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 .toList();
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, salesReturn.getId(), salesReturn.getCreditNoteNumber(),
-                Instant.now(), currentUser(), null, stockLines, salesReturn.getBranchId());
+                Instant.now(), currentUser(), null, stockLines, salesReturn.getBranchId(), salesReturn.getFiscalYearId());
     }
 
     private String currentUser() {
@@ -510,6 +523,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             eventPublisher.publishEvent(new SalesReturnPostedEvent(
                     sr.getTenantId(),
                     sr.getCompanyId(),
+                    sr.getBranchId(),
                     sr.getId(),
                     sr.getCreditNoteNumber(),
                     sr.getInvoiceId(),
@@ -551,12 +565,12 @@ public class SalesReturnServiceImpl implements SalesReturnService {
 
     private String resolveFiscalYearCode(Long companyId, Long fiscalYearId) {
         if (jdbcTemplate != null) {
-            if (fiscalYearId != null) {
+            if (fiscalYearId != null && fiscalYearId > 0) {
                 try {
                     List<String> codes = jdbcTemplate.query(
-                            "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.id = ?",
+                            "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.id = ? AND cfy.company_id = ?",
                             (rs, rowNum) -> rs.getString("code"),
-                            fiscalYearId
+                            fiscalYearId, companyId
                     );
                     if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
                         return formatFiscalYearForInvoice(codes.get(0));
@@ -566,7 +580,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             }
             try {
                 List<String> codes = jdbcTemplate.query(
-                        "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.company_id = ? AND cfy.is_active = true LIMIT 1",
+                        "SELECT cfy.code FROM company_fiscal_years cfy WHERE cfy.company_id = ? AND cfy.is_active = true ORDER BY cfy.start_date_ad DESC LIMIT 1",
                         (rs, rowNum) -> rs.getString("code"),
                         companyId
                 );
@@ -575,23 +589,19 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 }
             } catch (Exception ignored) {
             }
-            try {
-                List<String> codes = jdbcTemplate.query(
-                        "SELECT code FROM master_fiscal_years WHERE is_active = true ORDER BY display_order DESC LIMIT 1",
-                        (rs, rowNum) -> rs.getString("code")
-                );
-                if (!codes.isEmpty() && codes.get(0) != null && !codes.get(0).isBlank()) {
-                    return formatFiscalYearForInvoice(codes.get(0));
-                }
-            } catch (Exception ignored) {
-            }
         }
-        return "081/82";
+        return currentNepaliFiscalYearCode();
+    }
+
+    private String currentNepaliFiscalYearCode() {
+        NepaliDate bs = NepaliDateConverter.fromAd(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu")));
+        int startYear = bs.month() >= 4 ? bs.year() : bs.year() - 1;
+        return formatFiscalYearForInvoice(startYear + "/" + String.format("%02d", (startYear + 1) % 100));
     }
 
     private String formatFiscalYearForInvoice(String raw) {
         if (raw == null || raw.isBlank()) {
-            return "081/82";
+            return currentNepaliFiscalYearCode();
         }
         String cleaned = raw.trim().replace("-", "/");
         if (cleaned.startsWith("20") && cleaned.length() == 7 && cleaned.charAt(4) == '/') {

@@ -105,4 +105,16 @@ public interface PosTransactionService {
                                                     Long sessionId,
                                                     String term,
                                                     Pageable pageable);
+
+    default Page<PosTransactionResponse> filterTransactions(Long tenantId, Long companyId,
+                                                            Long customerId,
+                                                            PosTransactionStatus status,
+                                                            Long registerId,
+                                                            Long sessionId,
+                                                            String term,
+                                                            Long branchId,
+                                                            boolean includeAllBranches,
+                                                            Pageable pageable) {
+        return filterTransactions(tenantId, companyId, status, registerId, sessionId, term, pageable);
+    }
 }

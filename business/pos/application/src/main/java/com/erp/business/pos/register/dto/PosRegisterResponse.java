@@ -23,6 +23,9 @@ public record PosRegisterResponse(
         String notes,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        Integer version
+        Integer version,
+        Long activeSessionId,
+        String activeSessionNumber,
+        String openedByName
 ) {
 }

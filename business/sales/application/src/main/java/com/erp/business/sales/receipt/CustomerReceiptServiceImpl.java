@@ -25,6 +25,9 @@ import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.shared.event.CustomerReceiptPostedEvent;
+import com.erp.platform.shared.event.CustomerReceiptCancelledEvent;
+import com.erp.platform.shared.event.CustomerAdvanceAppliedEvent;
+import com.erp.business.sales.receipt.domain.PaymentMethod;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -114,6 +117,17 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         String receiptNumber = documentNumberService.nextNumber(
                 tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
+        if (request.paymentMethod() == PaymentMethod.CHEQUE && request.isPostDated() && request.chequeDate() == null) {
+            throw new IllegalArgumentException("Cheque date is required for a post-dated cheque.");
+        }
+        if (request.paymentMethod() == PaymentMethod.CHEQUE && request.chequeDate() != null
+                && request.chequeDate().isAfter(request.receiptDate())) {
+            request = withAllocations(request, request.allocations(), false);
+        }
+        if (request.autoAllocate() && (request.allocations() == null || request.allocations().isEmpty())) {
+            request = buildFifoAllocationRequest(tenantId, companyId, request);
+        }
+
         // Case 1: Multi-invoice allocation provided
         if (request.allocations() != null && !request.allocations().isEmpty()) {
             return processMultiInvoiceReceipt(tenantId, companyId, request, receiptNumber);
@@ -189,11 +203,14 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
             allocation.assignScope(tenantId, companyId);
             receipt.addAllocation(allocation);
 
-            salesInvoiceService.recordPayment(tenantId, companyId, alloc.invoiceId(), alloc.allocatedAmount());
+            if (!isPendingCheque(request)) {
+                salesInvoiceService.recordPayment(tenantId, companyId, alloc.invoiceId(), alloc.allocatedAmount());
+            }
         }
 
+        markPendingIfNeeded(receipt, request);
         CustomerReceipt saved = receiptRepository.save(receipt);
-        publishCustomerReceiptEvent(saved);
+        if (!isPendingCheque(request)) publishCustomerReceiptEvent(saved);
         return receiptMapper.toResponse(saved);
     }
 
@@ -217,8 +234,9 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                 currentUser());
         receipt.assignScope(tenantId, companyId);
 
+        markPendingIfNeeded(receipt, request);
         CustomerReceipt saved = receiptRepository.save(receipt);
-        publishCustomerReceiptEvent(saved);
+        if (!isPendingCheque(request)) publishCustomerReceiptEvent(saved);
         return receiptMapper.toResponse(saved);
     }
 
@@ -260,11 +278,14 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
             allocation.assignScope(tenantId, companyId);
             receipt.addAllocation(allocation);
 
-            salesInvoiceService.recordPayment(tenantId, companyId, invoice.id(), allocatedAmount);
+            if (!isPendingCheque(request)) {
+                salesInvoiceService.recordPayment(tenantId, companyId, invoice.id(), allocatedAmount);
+            }
         }
 
+        markPendingIfNeeded(receipt, request);
         CustomerReceipt saved = receiptRepository.save(receipt);
-        publishCustomerReceiptEvent(saved);
+        if (!isPendingCheque(request)) publishCustomerReceiptEvent(saved);
         return receiptMapper.toResponse(saved);
     }
 
@@ -288,7 +309,7 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         if (branchScopeGuard != null && receipt.getBranchId() != null) {
             branchScopeGuard.assertBranchAccess(receipt.getBranchId());
         }
-        resolveWritableFiscalYearId(receipt.getFiscalYearId(), null);
+        resolveWritableFiscalYearId(receipt.getFiscalYearId(), java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu")));
 
         if (receipt.getStatus() != ReceiptStatus.POSTED) {
             throw new IllegalStateException("Cannot apply advance from a " + receipt.getStatus() + " receipt.");
@@ -299,6 +320,47 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                     request.amountToApply(), receipt.getUnallocatedAmount(), receipt.getReceiptNumber()));
         }
 
+        if (request.autoAllocate()) {
+            BigDecimal remaining = request.amountToApply().min(receipt.getUnallocatedAmount());
+            List<SalesInvoiceResponse> open = salesInvoiceService.listOutstandingInvoices(tenantId, companyId).stream()
+                    .filter(i -> receipt.getCustomerId().equals(i.customerId()))
+                    .sorted(java.util.Comparator.comparing(SalesInvoiceResponse::dueDate,
+                                    java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                            .thenComparing(SalesInvoiceResponse::invoiceDate,
+                                    java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                            .thenComparing(SalesInvoiceResponse::id,
+                                    java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                    .toList();
+            BigDecimal applied = BigDecimal.ZERO;
+            java.util.ArrayList<CustomerReceiptAllocation> newAllocations = new java.util.ArrayList<>();
+            for (SalesInvoiceResponse openInvoice : open) {
+                if (remaining.signum() <= 0) break;
+                BigDecimal amount = remaining.min(openInvoice.balanceAmount());
+                if (amount.signum() <= 0) continue;
+                CustomerReceiptAllocation allocation = CustomerReceiptAllocation.of(
+                        openInvoice.id(), openInvoice.invoiceNumber(), amount, BigDecimal.ZERO,
+                        request.notes() != null ? request.notes() : "FIFO advance application");
+                allocation.assignScope(tenantId, companyId);
+                receipt.addAllocation(allocation);
+                newAllocations.add(allocation);
+                salesInvoiceService.recordPayment(tenantId, companyId, openInvoice.id(), amount);
+                remaining = remaining.subtract(amount);
+                applied = applied.add(amount);
+            }
+            if (applied.signum() == 0) throw new IllegalStateException("No open invoice balances are available for this customer.");
+            receipt.reduceUnallocatedAmount(applied);
+            CustomerReceipt saved = receiptRepository.save(receipt);
+            if (eventPublisher != null) {
+                for (CustomerReceiptAllocation allocation : newAllocations) {
+                    eventPublisher.publishEvent(new CustomerAdvanceAppliedEvent(
+                            saved.getTenantId(), saved.getCompanyId(), saved.getBranchId(), saved.getId(),
+                            allocation.getId(), saved.getReceiptNumber(), saved.getCustomerId(),
+                            saved.getCustomerName(), allocation.getAllocatedAmount(), java.time.LocalDate.now()));
+                }
+            }
+            return receiptMapper.toResponse(saved);
+        }
+        if (request.salesInvoiceId() == null) throw new IllegalArgumentException("Sales invoice ID is required.");
         SalesInvoiceResponse invoice = salesInvoiceService.getInvoiceById(tenantId, companyId, request.salesInvoiceId());
         validateInvoiceForPayment(invoice);
 
@@ -324,7 +386,119 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
 
         CustomerReceipt saved = receiptRepository.save(receipt);
         publishCustomerReceiptEvent(saved);
+        if (eventPublisher != null) eventPublisher.publishEvent(new CustomerAdvanceAppliedEvent(
+                saved.getTenantId(), saved.getCompanyId(), saved.getBranchId(), saved.getId(),
+                allocation.getId(), saved.getReceiptNumber(), saved.getCustomerId(), saved.getCustomerName(),
+                request.amountToApply(), java.time.LocalDate.now()));
         return receiptMapper.toResponse(saved);
+    }
+
+    private boolean isPendingCheque(CreateReceiptRequest request) {
+        return request.paymentMethod() == PaymentMethod.CHEQUE
+                && (request.isPostDated() || (request.chequeDate() != null
+                && request.chequeDate().isAfter(request.receiptDate())));
+    }
+
+    private void markPendingIfNeeded(CustomerReceipt receipt, CreateReceiptRequest request) {
+        if (isPendingCheque(request)) receipt.markPendingClearance(request.chequeDate());
+    }
+
+    private CreateReceiptRequest withAllocations(CreateReceiptRequest r,
+                                                  List<ReceiptAllocationRequest> allocations,
+                                                  boolean autoAllocate) {
+        return new CreateReceiptRequest(r.invoiceId(), r.customerId(), r.amount(), r.paymentMethod(),
+                r.receiptDate(), r.reference(), r.notes(), allocations, autoAllocate, r.isPostDated(), r.chequeDate());
+    }
+
+    private CreateReceiptRequest buildFifoAllocationRequest(Long tenantId, Long companyId, CreateReceiptRequest request) {
+        Long customerId = request.customerId();
+        if (customerId == null && request.invoiceId() != null) {
+            customerId = salesInvoiceService.getInvoiceById(tenantId, companyId, request.invoiceId()).customerId();
+        }
+        if (customerId == null) throw new IllegalArgumentException("Customer ID is required for FIFO allocation.");
+        final Long targetCustomerId = customerId;
+        List<SalesInvoiceResponse> open = salesInvoiceService.listOutstandingInvoices(tenantId, companyId).stream()
+                .filter(i -> targetCustomerId.equals(i.customerId()))
+                .sorted(java.util.Comparator.comparing(SalesInvoiceResponse::dueDate,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                        .thenComparing(SalesInvoiceResponse::invoiceDate,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                        .thenComparing(SalesInvoiceResponse::id,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .toList();
+        BigDecimal remaining = request.amount();
+        java.util.ArrayList<ReceiptAllocationRequest> allocations = new java.util.ArrayList<>();
+        for (SalesInvoiceResponse invoice : open) {
+            if (remaining.signum() <= 0) break;
+            BigDecimal amount = remaining.min(invoice.balanceAmount());
+            if (amount.signum() > 0) {
+                allocations.add(new ReceiptAllocationRequest(invoice.id(), amount, BigDecimal.ZERO, "FIFO auto-allocation"));
+                remaining = remaining.subtract(amount);
+            }
+        }
+        return new CreateReceiptRequest(null, customerId, request.amount(), request.paymentMethod(),
+                request.receiptDate(), request.reference(), request.notes(), allocations, false,
+                request.isPostDated(), request.chequeDate());
+    }
+
+    private CustomerReceiptCancelledEvent cancelledEvent(CustomerReceipt receipt, String reason) {
+        BigDecimal allocated = receipt.getAllocations() == null ? BigDecimal.ZERO
+                : receipt.getAllocations().stream().map(CustomerReceiptAllocation::getAllocatedAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new CustomerReceiptCancelledEvent(receipt.getTenantId(), receipt.getCompanyId(), receipt.getBranchId(),
+                receipt.getId(), receipt.getReceiptNumber(), receipt.getCustomerId(), receipt.getCustomerName(),
+                receipt.getAmount(), allocated, receipt.getUnallocatedAmount(), null,
+                receipt.getPaymentMethod().name(), receipt.getReceiptDate(), reason);
+    }
+
+    @Override
+    @RequiresPermission(CustomerReceiptPermissions.CUSTOMER_RECEIPT_CANCEL)
+    public CustomerReceiptResponse clearCheque(Long tenantId, Long companyId, Long receiptId) {
+        CustomerReceipt receipt = receiptRepository.findByTenantIdAndCompanyIdAndIdForUpdate(tenantId, companyId, receiptId)
+                .orElseThrow(() -> new CustomerReceiptNotFoundException("Customer receipt not found with ID: " + receiptId));
+        assertReceiptBranchAccess(receipt);
+        assertReceiptFiscalYearWritable(receipt);
+        if (receipt.getStatus() != ReceiptStatus.PENDING_CLEARANCE) {
+            throw new IllegalStateException("Only a pending-clearance cheque can be cleared.");
+        }
+        receipt.clearCheque(currentUser());
+        for (CustomerReceiptAllocation allocation : receipt.getAllocations()) {
+            salesInvoiceService.recordPayment(tenantId, companyId, allocation.getSalesInvoiceId(), allocation.getAllocatedAmount());
+        }
+        CustomerReceipt saved = receiptRepository.save(receipt);
+        publishCustomerReceiptEvent(saved);
+        return receiptMapper.toResponse(saved);
+    }
+
+    @Override
+    @RequiresPermission(CustomerReceiptPermissions.CUSTOMER_RECEIPT_CANCEL)
+    public CustomerReceiptResponse bounceCheque(Long tenantId, Long companyId, Long receiptId, String reason) {
+        CustomerReceipt receipt = receiptRepository.findByTenantIdAndCompanyIdAndIdForUpdate(tenantId, companyId, receiptId)
+                .orElseThrow(() -> new CustomerReceiptNotFoundException("Customer receipt not found with ID: " + receiptId));
+        assertReceiptBranchAccess(receipt);
+        assertReceiptFiscalYearWritable(receipt);
+        boolean wasPosted = receipt.getStatus() == ReceiptStatus.POSTED;
+        receipt.bounceCheque(reason);
+        if (wasPosted) {
+            for (CustomerReceiptAllocation allocation : receipt.getAllocations()) {
+                salesInvoiceService.reversePayment(tenantId, companyId, allocation.getSalesInvoiceId(), allocation.getAllocatedAmount());
+            }
+        }
+        CustomerReceipt saved = receiptRepository.save(receipt);
+        if (wasPosted && eventPublisher != null) eventPublisher.publishEvent(cancelledEvent(saved, reason));
+        return receiptMapper.toResponse(saved);
+    }
+
+    private void assertReceiptFiscalYearWritable(CustomerReceipt receipt) {
+        if (receipt == null) {
+            return;
+        }
+        java.time.LocalDate effectiveDate = receipt.getReceiptDate();
+        if (receipt.getFiscalYearId() != null && receipt.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(receipt.getFiscalYearId(), effectiveDate);
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, effectiveDate);
+        }
     }
 
     private Long resolveWritableFiscalYearId(Long fallbackFiscalYearId, java.time.LocalDate receiptDate) {
@@ -379,7 +553,6 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         if (branchScopeGuard != null && receipt.getBranchId() != null) {
             branchScopeGuard.assertBranchAccess(receipt.getBranchId());
         }
-        resolveWritableFiscalYearId(receipt.getFiscalYearId(), null);
 
         return receiptMapper.toResponse(receipt);
     }
@@ -400,6 +573,27 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                     .map(receiptMapper::toResponse);
         }
         return receiptRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
+                .map(receiptMapper::toResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @RequiresPermission(CustomerReceiptPermissions.CUSTOMER_RECEIPT_VIEW)
+    public Page<CustomerReceiptResponse> listReceipts(Long tenantId, Long companyId,
+                                                      Long customerId, Long branchId,
+                                                      boolean includeAllBranches, Pageable pageable) {
+        if (customerId == null && branchId == null && !includeAllBranches) {
+            return listReceipts(tenantId, companyId, pageable);
+        }
+        Long resolvedBranch;
+        if (branchScopeGuard != null) {
+            resolvedBranch = branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(branchId, includeAllBranches);
+        } else if (includeAllBranches) {
+            resolvedBranch = null;
+        } else {
+            resolvedBranch = branchId != null ? branchId : resolveReadBranch();
+        }
+        return receiptRepository.findByFiltersStrict(tenantId, companyId, customerId, resolvedBranch, pageable)
                 .map(receiptMapper::toResponse);
     }
 
@@ -463,28 +657,43 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
     public CustomerReceiptResponse cancelReceipt(Long tenantId, Long companyId, Long id,
                                                  ReceiptDecisionRequest request) {
         CustomerReceipt receipt = loadReceipt(tenantId, companyId, id);
+        assertReceiptFiscalYearWritable(receipt);
         if (receipt.getStatus() == ReceiptStatus.CANCELLED) {
             throw new IllegalStateException("Customer receipt " + receipt.getReceiptNumber() + " is already cancelled.");
         }
         if (request == null || request.reason() == null || request.reason().isBlank()) {
             throw new IllegalArgumentException("A cancellation reason is required to cancel Customer receipt " + receipt.getReceiptNumber() + ".");
         }
+        boolean wasPosted = receipt.getStatus() == ReceiptStatus.POSTED;
         receipt.cancel(currentUser(), request.reason());
         CustomerReceipt saved = receiptRepository.save(receipt);
 
-        // Reverse payments on allocated invoices
-        if (saved.getAllocations() != null && !saved.getAllocations().isEmpty()) {
+        // Only a posted receipt changed AR; a pending cheque never settled invoices.
+        if (wasPosted && saved.getAllocations() != null && !saved.getAllocations().isEmpty()) {
             for (CustomerReceiptAllocation alloc : saved.getAllocations()) {
                 salesInvoiceService.reversePayment(tenantId, companyId, alloc.getSalesInvoiceId(), alloc.getAllocatedAmount());
             }
-        } else if (saved.getInvoiceId() != null) {
+        } else if (wasPosted && saved.getInvoiceId() != null) {
             BigDecimal amountToReverse = saved.getAmount().subtract(saved.getUnallocatedAmount());
             if (amountToReverse.compareTo(BigDecimal.ZERO) > 0) {
                 salesInvoiceService.reversePayment(tenantId, companyId, saved.getInvoiceId(), amountToReverse);
             }
         }
 
+        if (wasPosted && eventPublisher != null) eventPublisher.publishEvent(cancelledEvent(saved, request.reason()));
         return receiptMapper.toResponse(saved);
+    }
+
+    private void assertReceiptBranchAccess(CustomerReceipt receipt) {
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && receipt.getBranchId() != null
+                && !selectedBranch.equals(receipt.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Customer receipt " + receipt.getId() + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && receipt.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(receipt.getBranchId());
+        }
     }
 
     private CustomerReceipt loadReceipt(Long tenantId, Long companyId, Long id) {
@@ -501,7 +710,6 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         if (branchScopeGuard != null && receipt.getBranchId() != null) {
             branchScopeGuard.assertBranchAccess(receipt.getBranchId());
         }
-        resolveWritableFiscalYearId(receipt.getFiscalYearId(), null);
 
         return receipt;
     }
@@ -520,7 +728,7 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                 : java.util.Collections.emptyList();
 
         eventPublisher.publishEvent(new CustomerReceiptPostedEvent(
-                saved.getTenantId(), saved.getCompanyId(), saved.getBranchId(), saved.getId(),
+                saved.getTenantId(), saved.getCompanyId(), saved.getBranchId(), saved.getFiscalYearId(), saved.getId(),
                 saved.getReceiptNumber(), saved.getCustomerId(),
                 saved.getCustomerName(), null,
                 saved.getPaymentMethod() != null ? saved.getPaymentMethod().name() : "CASH",

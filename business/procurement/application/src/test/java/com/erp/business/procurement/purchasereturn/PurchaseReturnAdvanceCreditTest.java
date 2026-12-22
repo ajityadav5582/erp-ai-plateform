@@ -198,7 +198,7 @@ class PurchaseReturnAdvanceCreditTest {
         when(wh.getName()).thenReturn("Main WH");
         when(wh.getIsActive()).thenReturn(true);
         when(warehouseService.findById(11L)).thenReturn(Optional.of(wh));
-        when(sequenceRepository.findForUpdate(eq(tenantId), eq(companyId), eq("PURCHASE_RETURN"), any()))
+        when(sequenceRepository.findForUpdate(eq(tenantId), eq(companyId), eq(7L), eq("PURCHASE_RETURN"), any()))
                 .thenReturn(Optional.of(DocumentSequence.startAt(tenantId, companyId, "PURCHASE_RETURN", "2082/83", 0L)));
         when(returnLineRepository.sumReturnedQuantitiesByInvoiceId(tenantId, companyId, 200L))
                 .thenReturn(List.of());

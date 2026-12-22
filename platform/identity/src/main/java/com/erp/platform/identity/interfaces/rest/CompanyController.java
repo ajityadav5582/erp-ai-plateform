@@ -1,5 +1,6 @@
 package com.erp.platform.identity.interfaces.rest;
 
+import com.erp.platform.common.context.RequestContext;
 import com.erp.platform.identity.application.CompanyService;
 import com.erp.platform.identity.application.CurrentTenantProvider;
 import com.erp.platform.identity.application.dto.CompanyResponse;
@@ -7,6 +8,7 @@ import com.erp.platform.identity.application.dto.CreateCompanyRequest;
 import com.erp.platform.identity.application.dto.UpdateCompanyRequest;
 import com.erp.platform.identity.application.security.IdentityPermissions;
 import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.domain.CompanyStatus;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
@@ -28,6 +30,34 @@ public class CompanyController {
     private final CompanyRepository companyRepository;
     private final CompanyService companyService;
     private final CurrentTenantProvider currentTenantProvider;
+
+    @GetMapping("/current")
+    @RequiresPermission(IdentityPermissions.COMPANY_VIEW)
+    public ResponseEntity<CompanyResponse> getCurrentCompany() {
+        Long tenantId = currentTenantProvider.getCurrentTenantId();
+        String requestedCompanyId = RequestContext.getCompanyId();
+        if (requestedCompanyId != null && !requestedCompanyId.isBlank()) {
+            try {
+                Long id = Long.valueOf(requestedCompanyId.trim());
+                Company company = companyRepository.findById(id)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company not found"));
+                if (!tenantId.equals(company.getTenantId())) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Company does not belong to this tenant");
+                }
+                return ResponseEntity.ok(CompanyResponse.from(company));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        List<Company> companies = companyRepository.findByTenantId(tenantId);
+        if (companies.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No company found for this tenant");
+        }
+        Company resolved = companies.stream()
+                .filter(c -> c.getStatus() == CompanyStatus.ACTIVE)
+                .findFirst()
+                .orElse(companies.get(0));
+        return ResponseEntity.ok(CompanyResponse.from(resolved));
+    }
 
     @GetMapping("/{id}")
     @RequiresPermission(IdentityPermissions.COMPANY_VIEW)

@@ -207,7 +207,7 @@ public class AgedReportServiceImpl implements AgedReportService {
             FROM purchase_invoices pi
             WHERE pi.tenant_id = ?
               AND pi.company_id = ?
-              AND pi.status NOT IN ('CANCELLED', 'DRAFT')
+              AND pi.status != 'CANCELLED'
               AND pi.balance_amount > 0
               AND pi.invoice_date <= ?
         """);

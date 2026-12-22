@@ -12,10 +12,14 @@ import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
 import { api } from "@/services/api";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useAppDispatch } from "@/store/hooks";
+import { setActiveCompanyContext } from "@/store/slices/auth.slice";
 import {
   useCreateCompanyMutation,
   useGetCompaniesQuery,
   useLazyGetCompanyFiscalYearsQuery,
+  BUSINESS_TYPE_GROUP_ORDER,
+  BUSINESS_TYPE_OPTIONS,
+  getBusinessTypeOption,
   type Company,
   type BusinessType,
   type CompanyType,
@@ -141,6 +145,15 @@ export default function CompaniesPage() {
               companyName: createdCompany.companyName,
               fiscalYearName: activeYear.name,
               businessType: createdCompany.businessType ?? null,
+              enabledModules: createdCompany.enabledModules,
+              vatRegistered: createdCompany.vatRegistered,
+            })
+          );
+          window.dispatchEvent(new Event("storage"));
+          dispatch(
+            setActiveCompanyContext({
+              companyId: createdCompany.id,
+              businessType: createdCompany.businessType ?? null,
             })
           );
           dispatch(api.util.resetApiState());
@@ -169,6 +182,15 @@ export default function CompaniesPage() {
             fiscalYearId: activeYear.id,
             companyName: targetCompany.companyName,
             fiscalYearName: activeYear.name,
+            businessType: targetCompany.businessType ?? null,
+            enabledModules: targetCompany.enabledModules,
+            vatRegistered: targetCompany.vatRegistered,
+          })
+        );
+        window.dispatchEvent(new Event("storage"));
+        dispatch(
+          setActiveCompanyContext({
+            companyId: targetCompany.id,
             businessType: targetCompany.businessType ?? null,
           })
         );
@@ -338,7 +360,7 @@ export default function CompaniesPage() {
 
                     <div className="space-y-1.5">
                       <Label htmlFor="businessType">
-                        Business Type <span className="text-destructive">*</span>
+                        Business Type (व्यवसायको प्रकार) <span className="text-destructive">*</span>
                       </Label>
                       <select
                         id="businessType"
@@ -348,27 +370,21 @@ export default function CompaniesPage() {
                         required
                       >
                         <option value="" disabled>Select business type</option>
-                        <optgroup label="Food & Hospitality">
-                          <option value="RESTAURANT">Restaurant</option>
-                          <option value="CAFE">Cafe</option>
-                          <option value="HOTEL">Hotel</option>
-                          <option value="SWEETS_RETAIL">Sweets Retail</option>
-                        </optgroup>
-                        <optgroup label="Retail & Wholesale">
-                          <option value="GENERAL_RETAIL">General Retail</option>
-                          <option value="GROCERY">Grocery</option>
-                          <option value="HARDWARE">Hardware</option>
-                          <option value="SANITARY">Sanitary</option>
-                          <option value="CLOTHING">Clothing</option>
-                        </optgroup>
-                        <optgroup label="Healthcare">
-                          <option value="PHARMACY">Pharmacy</option>
-                        </optgroup>
-                        <optgroup label="Services & Other">
-                          <option value="SERVICES">Services</option>
-                          <option value="OTHER">Other</option>
-                        </optgroup>
+                        {BUSINESS_TYPE_GROUP_ORDER.map((group) => (
+                          <optgroup key={group} label={group}>
+                            {BUSINESS_TYPE_OPTIONS.filter((opt) => opt.group === group).map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
                       </select>
+                      {getBusinessTypeOption(businessType) && (
+                        <p className="text-[11px] leading-snug text-muted-foreground">
+                          {getBusinessTypeOption(businessType)?.description}
+                        </p>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">

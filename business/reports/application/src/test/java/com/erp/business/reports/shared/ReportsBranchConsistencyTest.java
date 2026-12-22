@@ -25,8 +25,12 @@ import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.identity.application.BranchAccessEvaluator;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.application.CurrentBranchProvider;
+import com.erp.platform.identity.application.FiscalYearScopeGuard;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +43,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -50,6 +55,10 @@ class ReportsBranchConsistencyTest {
     @Mock private BusinessContextAccessor context;
     @Mock private VatReportExportService exportService;
     @Mock private BranchAccessEvaluator branchAccessEvaluator;
+    @Mock private FiscalYearScopeGuard fiscalYearScopeGuard;
+    @Mock private CompanyRepository companyRepository;
+    @Mock private CompanyFiscalYearRepository fiscalYearRepository;
+    @Mock private ObjectMapper objectMapper;
 
     @Mock private SalesBookService salesBookService;
     @Mock private PurchaseBookService purchaseBookService;
@@ -79,8 +88,9 @@ class ReportsBranchConsistencyTest {
         creditNoteRegisterController = new CreditNoteRegisterController(creditNoteRegisterService, exportService, context);
         creditNoteRegisterController.setBranchScopeGuard(branchScopeGuard);
 
-        vatReturnController = new VatReturnController(vatReturnService, exportService, context);
-        vatReturnController.setBranchScopeGuard(branchScopeGuard);
+        vatReturnController = new VatReturnController(vatReturnService, exportService, context,
+                fiscalYearScopeGuard, branchScopeGuard, companyRepository, fiscalYearRepository, objectMapper);
+        lenient().when(fiscalYearScopeGuard.resolveReadFiscalYearId(any())).thenReturn(100L);
 
         tdsRegisterController = new TdsRegisterController(tdsRegisterService, context);
         tdsRegisterController.setBranchScopeGuard(branchScopeGuard);
@@ -184,5 +194,32 @@ class ReportsBranchConsistencyTest {
         BranchContext.clear();
         assertThatThrownBy(() -> ReportBranchSupport.resolveStrictBranch(null, null))
                 .isInstanceOf(MissingBranchContextException.class);
+    }
+
+    @Test
+    void consolidatedViewRejectedForBranchRestrictedUserAndAllowedForAdmin() {
+        BranchContext.setScope(new BranchContext.BranchScope(5L, Set.of(5L), false));
+        assertThatThrownBy(() -> salesBookController.getAnnex5(null, 100L, 1, null, true))
+                .isInstanceOf(UnauthorizedBranchAccessException.class);
+        assertThatThrownBy(() -> purchaseBookController.getAnnex8(null, 100L, 1, null, true))
+                .isInstanceOf(UnauthorizedBranchAccessException.class);
+        assertThatThrownBy(() -> tdsRegisterController.getTdsRegister(null, 100L, 1, null, null, null, null, true))
+                .isInstanceOf(UnauthorizedBranchAccessException.class);
+        assertThatThrownBy(() -> agedReportController.getAgedReceivables(null, LocalDate.of(2026, 4, 1), null, true))
+                .isInstanceOf(UnauthorizedBranchAccessException.class);
+        assertThatThrownBy(() -> agedReportController.getAgedPayables(null, LocalDate.of(2026, 4, 1), null, true))
+                .isInstanceOf(UnauthorizedBranchAccessException.class);
+
+        BranchContext.setScope(new BranchContext.BranchScope(5L, Set.of(5L, 9L), true));
+        Annex5SalesBookResponse allAnnex5 = mock(Annex5SalesBookResponse.class);
+        when(salesBookService.generateReport(1L, 10L, 100L, 2, null)).thenReturn(allAnnex5);
+        assertThat(salesBookController.getAnnex5(null, 100L, 2, null, true).getBody()).isSameAs(allAnnex5);
+        verify(salesBookService).generateReport(1L, 10L, 100L, 2, null);
+
+        AgedReceivablesResponse allAr = mock(AgedReceivablesResponse.class);
+        LocalDate asOf = LocalDate.of(2026, 4, 1);
+        when(agedReportService.generateAgedReceivables(1L, 10L, asOf, null)).thenReturn(allAr);
+        assertThat(agedReportController.getAgedReceivables(null, asOf, null, true).getBody()).isSameAs(allAr);
+        verify(agedReportService).generateAgedReceivables(1L, 10L, asOf, null);
     }
 }

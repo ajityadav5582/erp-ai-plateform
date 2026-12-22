@@ -263,10 +263,22 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                 .map(deliveryMapper::toResponse);
     }
 
+    private void assertDeliveryFiscalYearWritable(SalesDelivery delivery) {
+        if (context == null || delivery == null) {
+            return;
+        }
+        if (delivery.getFiscalYearId() != null && delivery.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(delivery.getFiscalYearId(), delivery.getDeliveryDate());
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, delivery.getDeliveryDate());
+        }
+    }
+
     @Override
     @RequiresPermission(SalesDeliveryPermissions.SALES_DELIVERY_POST)
     public SalesDeliveryResponse postDelivery(Long tenantId, Long companyId, Long id) {
         SalesDelivery delivery = loadDelivery(tenantId, companyId, id);
+        assertDeliveryFiscalYearWritable(delivery);
 
         if (delivery.getWarehouseId() != null && warehouseService != null) {
             com.erp.business.inventory.interfaces.warehouse.WarehouseService.WarehouseResponse warehouse =
@@ -321,6 +333,7 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     public SalesDeliveryResponse cancelDelivery(Long tenantId, Long companyId, Long id,
                                                 DeliveryDecisionRequest request) {
         SalesDelivery delivery = loadDelivery(tenantId, companyId, id);
+        assertDeliveryFiscalYearWritable(delivery);
         boolean wasPosted = delivery.getStatus() == DeliveryStatus.POSTED;
         delivery.cancel(currentUser(), request.reason());
         SalesDelivery saved = deliveryRepository.save(delivery);
@@ -383,7 +396,7 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                 .toList();
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, delivery.getId(), delivery.getDeliveryNumber(),
-                Instant.now(), currentUser(), null, stockLines, delivery.getBranchId());
+                Instant.now(), currentUser(), null, stockLines, delivery.getBranchId(), delivery.getFiscalYearId());
     }
 
     private String currentUser() {

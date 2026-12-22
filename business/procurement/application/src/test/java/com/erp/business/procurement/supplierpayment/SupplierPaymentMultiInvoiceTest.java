@@ -9,6 +9,9 @@ import com.erp.business.procurement.shared.infrastructure.persistence.Procuremen
 import com.erp.business.procurement.supplierpayment.domain.PaymentMethod;
 import com.erp.business.procurement.supplierpayment.domain.SupplierPayment;
 import com.erp.business.procurement.supplierpayment.dto.ApplyAdvanceRequest;
+import com.erp.business.procurement.supplierpayment.dto.ApplyAdvanceFifoRequest;
+import com.erp.business.procurement.supplierpayment.domain.SupplierPaymentStatus;
+import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.business.procurement.supplierpayment.dto.CreatePaymentRequest;
 import com.erp.business.procurement.supplierpayment.dto.PaymentAllocationRequest;
 import com.erp.business.procurement.supplierpayment.dto.SupplierPaymentResponse;
@@ -25,6 +28,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -80,7 +84,11 @@ class SupplierPaymentMultiInvoiceTest {
 
     private void mockDocumentSequence() {
         DocumentSequence sequence = DocumentSequence.startAt(tenantId, companyId, "SUPPLIER_PAYMENT", "2081/82", 0);
-        when(sequenceRepository.findForUpdate(eq(tenantId), eq(companyId), anyString(), anyString()))
+        org.mockito.Mockito.lenient()
+                .when(sequenceRepository.findForUpdate(eq(tenantId), eq(companyId), eq(10L), anyString(), anyString()))
+                .thenReturn(Optional.of(sequence));
+        org.mockito.Mockito.lenient()
+                .when(sequenceRepository.findForUpdate(eq(tenantId), eq(companyId), anyString(), anyString()))
                 .thenReturn(Optional.of(sequence));
     }
 
@@ -102,6 +110,40 @@ class SupplierPaymentMultiInvoiceTest {
         invoice.assignScope(tenantId, companyId);
         invoice.setId(id);
         return invoice;
+    }
+
+    @Test
+    void applyAdvanceFifo_usesOldestCreditsAndPartiallyPaysInvoiceWithoutNewOutflow() {
+        BranchContext.setScope(new BranchContext.BranchScope(10L, Set.of(10L), false));
+        PurchaseInvoice invoice = createMockInvoice(77L, "sup1-inv-001", new BigDecimal("3000.0000"), BigDecimal.ZERO);
+        when(invoiceRepository.findByIdForUpdate(tenantId, companyId, 77L)).thenReturn(Optional.of(invoice));
+        SupplierPayment first = SupplierPayment.postMultiInvoice("PAY000001", LocalDate.of(2026, 1, 1),
+                new BigDecimal("1000.0000"), new BigDecimal("1000.0000"), PaymentMethod.BANK_TRANSFER,
+                null, "Bank", supplierId, "SUP-50", "ABC Suppliers Ltd", "NPR", 10L, 2026L, null, actor);
+        first.assignScope(tenantId, companyId);
+        first.setId(101L);
+        SupplierPayment second = SupplierPayment.postMultiInvoice("PAY000002", LocalDate.of(2026, 1, 2),
+                new BigDecimal("500.0000"), new BigDecimal("500.0000"), PaymentMethod.CASH,
+                null, "Cash", supplierId, "SUP-50", "ABC Suppliers Ltd", "NPR", 10L, 2026L, null, actor);
+        second.assignScope(tenantId, companyId);
+        second.setId(102L);
+        when(paymentRepository.findAvailableAdvancesForUpdate(tenantId, companyId, supplierId, 10L))
+                .thenReturn(List.of(first, second));
+        when(paymentRepository.saveAndFlush(any(SupplierPayment.class))).thenAnswer(i -> i.getArgument(0));
+        when(invoiceRepository.saveAndFlush(any(PurchaseInvoice.class))).thenAnswer(i -> i.getArgument(0));
+
+        var result = paymentService.applyAdvanceFifo(tenantId, companyId,
+                new ApplyAdvanceFifoRequest(supplierId, 77L), actor);
+
+        assertEquals(new BigDecimal("1500.0000"), result.appliedAmount());
+        assertEquals(new BigDecimal("1500.0000"), invoice.getPaidAmount());
+        assertEquals(new BigDecimal("1500.0000"), invoice.getBalanceAmount());
+        assertEquals(PurchaseInvoiceStatus.PARTIALLY_PAID, invoice.getStatus());
+        assertEquals(new BigDecimal("0.0000"), first.getUnallocatedAmount());
+        assertEquals(new BigDecimal("0.0000"), second.getUnallocatedAmount());
+        assertEquals(SupplierPaymentStatus.POSTED, first.getStatus());
+        verify(invoiceRepository).saveAndFlush(invoice);
+        BranchContext.clear();
     }
 
     @Test

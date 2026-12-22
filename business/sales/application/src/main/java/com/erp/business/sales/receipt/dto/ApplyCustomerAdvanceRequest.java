@@ -15,7 +15,6 @@ public record ApplyCustomerAdvanceRequest(
         @Positive(message = "Advance receipt ID must be positive")
         Long advanceReceiptId,
 
-        @NotNull(message = "Sales invoice ID is required")
         @Positive(message = "Sales invoice ID must be positive")
         Long salesInvoiceId,
 
@@ -25,7 +24,13 @@ public record ApplyCustomerAdvanceRequest(
 
         BigDecimal discountAmount,
 
-        String notes
+        String notes,
+
+        boolean autoAllocate
 ) {
+    public ApplyCustomerAdvanceRequest(Long advanceReceiptId, Long salesInvoiceId, BigDecimal amountToApply,
+                                       BigDecimal discountAmount, String notes) {
+        this(advanceReceiptId, salesInvoiceId, amountToApply, discountAmount, notes, false);
+    }
 }
 

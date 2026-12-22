@@ -146,6 +146,16 @@ public interface UserBranchRepository extends JpaRepository<UserBranch, Long> {
     long countByTenantIdAndUserId(Long tenantId, Long userId);
 
     /**
+     * Returns the distinct company IDs a user has branch assignments for within a tenant.
+     * Used to derive the set of companies a general user can switch to.
+     *
+     * @param tenantId the tenant ID
+     * @param userId the user ID
+     * @return list of distinct company IDs
+     */
+    List<Long> findDistinctCompanyIdByTenantIdAndUserId(Long tenantId, Long userId);
+
+    /**
      * Counts the number of users assigned to a branch in a tenant.
      *
      * @param tenantId the tenant ID

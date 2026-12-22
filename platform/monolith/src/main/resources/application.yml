@@ -29,7 +29,13 @@ spring:
         jdbc:
           batch_size: 25
   flyway:
-    enabled: false
+    enabled: true
+    # Platform migrations use flyway_schema_history. The identity and inventory
+    # trees keep their own histories and are applied by migrate-all.sh.
+    locations: classpath:db/migration/platform
+    table: flyway_schema_history
+    baseline-on-migrate: true
+    baseline-version: 0
   main:
     allow-bean-definition-overriding: true
 

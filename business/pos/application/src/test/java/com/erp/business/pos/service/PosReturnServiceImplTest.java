@@ -9,7 +9,11 @@ import com.erp.business.pos.domain.PosTransactionStatus;
 import com.erp.business.pos.domain.PosVatType;
 import com.erp.business.pos.service.sequence.FiscalSequenceService;
 import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.identity.domain.CompanyFiscalYear;
+import com.erp.platform.identity.domain.FiscalYearType;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erpai.integration.ird.outbox.service.IrdOutboxService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +52,10 @@ class PosReturnServiceImplTest {
     private StockMovementService stockMovementService;
     @Mock
     private ItemService itemService;
+    @Mock
+    private BusinessContextAccessor businessContextAccessor;
+    @Mock
+    private CompanyFiscalYearRepository fiscalYearRepository;
 
     private PosReturnServiceImpl service;
 
@@ -61,6 +69,8 @@ class PosReturnServiceImplTest {
                 stockMovementService,
                 itemService
         );
+        service.setBusinessContextAccessor(businessContextAccessor);
+        service.setFiscalYearRepository(fiscalYearRepository);
     }
 
     @AfterEach
@@ -102,9 +112,21 @@ class PosReturnServiceImplTest {
                 .build();
         original.assignScope(1L, 4L);
 
+        LocalDate nepalToday = LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu"));
+        CompanyFiscalYear activeFy = CompanyFiscalYear.create(
+                1L, 4L, (short) 1, "FY 2083/84", "2083-84",
+                "2083-04-01", "2084-03-31",
+                nepalToday.minusDays(30), nepalToday.plusDays(30),
+                FiscalYearType.NEPALI_BS);
+        activeFy.activate();
+        org.springframework.test.util.ReflectionTestUtils.setField(activeFy, "id", 2L);
+
+        when(businessContextAccessor.findFiscalYearId()).thenReturn(2L);
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdAndId(1L, 4L, 2L))
+                .thenReturn(Optional.of(activeFy));
         when(transactionRepository.findById(99L)).thenReturn(Optional.of(original));
-        when(fiscalSequenceService.nextNumber(1L, 4L, null, "CREDIT_NOTE", "CN-83/84-"))
-                .thenReturn("CN-83/84-0001");
+        when(fiscalSequenceService.nextNumber(1L, 4L, 2L, "CREDIT_NOTE", "CN-083/84-"))
+                .thenReturn("CN-083/84-0001");
 
         AtomicLong idSeq = new AtomicLong(500L);
         when(transactionRepository.save(any(PosTransaction.class))).thenAnswer(inv -> {
@@ -122,7 +144,8 @@ class PosReturnServiceImplTest {
 
         PosReturnResponse res = service.processSalesReturn(99L, new ReturnRequestDto("Defective pack"));
 
-        assertThat(res.creditNoteNumber()).isEqualTo("CN-83/84-0001");
+        assertThat(res.creditNoteNumber()).isEqualTo("CN-083/84-0001");
+        assertThat(original.getFiscalYearId()).isEqualTo(2L);
         assertThat(original.getStatus()).isEqualTo(PosTransactionStatus.VOIDED);
 
         ArgumentCaptor<PosTransaction> captor = ArgumentCaptor.forClass(PosTransaction.class);

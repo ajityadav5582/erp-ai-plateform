@@ -9,6 +9,8 @@ import com.erp.business.inventory.domain.WarehouseType;
 import com.erp.business.inventory.infrastructure.persistence.ItemRepository;
 import com.erp.business.inventory.infrastructure.persistence.StockBalanceRepository;
 import com.erp.business.inventory.infrastructure.persistence.StockOnHandProjection;
+import com.erp.business.inventory.infrastructure.persistence.StockValuationProjection;
+import com.erp.business.inventory.infrastructure.persistence.StockValuationTotalsProjection;
 import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
 import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository;
 import jakarta.persistence.EntityManager;
@@ -96,18 +98,20 @@ class StockReportRepositoryTest {
 
     private Long warehouseA;
     private Long warehouseB;
+    private static final Long BRANCH_HO = 101L;
+    private static final Long BRANCH_JNK = 102L;
 
     @BeforeEach
     void seed() {
         Unit unit = unitRepository.save(
-                Unit.create(TENANT, COMPANY, "Piece", "PCS", UnitDimension.COUNT, "pc", 0));
+                Unit.create(TENANT, COMPANY, "Piece", "PCS", UnitDimension.COUNT, "pc", 0, null, null, false));
 
         Warehouse a = warehouseRepository.save(
-                Warehouse.create(TENANT, COMPANY, "WH-A", "Warehouse A",
-                        WarehouseType.GENERAL, null, null, null));
+                Warehouse.create(TENANT, COMPANY, "WH-MAIN", "Main Store",
+                        WarehouseType.GENERAL, BRANCH_HO, null, null));
         Warehouse b = warehouseRepository.save(
-                Warehouse.create(TENANT, COMPANY, "WH-B", "Warehouse B",
-                        WarehouseType.GENERAL, null, null, null));
+                Warehouse.create(TENANT, COMPANY, "WH-JNK", "Janakpur Store",
+                        WarehouseType.GENERAL, BRANCH_JNK, null, null));
         warehouseA = a.getId();
         warehouseB = b.getId();
 
@@ -144,7 +148,7 @@ class StockReportRepositoryTest {
     @Test
     void onHand_withoutWarehouseFilter_returnsEveryBalance() {
         Page<StockOnHandProjection> page = balanceRepository.findOnHand(
-                TENANT, COMPANY, null, null, false, PageRequest.of(0, 20));
+                TENANT, COMPANY, null, null, false, null, PageRequest.of(0, 20));
 
         assertThat(page.getContent()).hasSize(2);
         assertThat(page.getTotalElements()).isEqualTo(2);
@@ -156,21 +160,43 @@ class StockReportRepositoryTest {
     @Test
     void onHand_withWarehouseFilter_returnsOnlyThatWarehouse() {
         Page<StockOnHandProjection> page = balanceRepository.findOnHand(
-                TENANT, COMPANY, warehouseA, null, false, PageRequest.of(0, 20));
+                TENANT, COMPANY, warehouseA, null, false, BRANCH_HO, PageRequest.of(0, 20));
 
         assertThat(page.getContent()).hasSize(1);
         StockOnHandProjection row = page.getContent().get(0);
         assertThat(row.getWarehouseId()).isEqualTo(warehouseA);
         assertThat(row.getSku()).isEqualTo("SKU-001");
-        assertThat(row.getWarehouseCode()).isEqualTo("WH-A");
+        assertThat(row.getWarehouseCode()).isEqualTo("WH-MAIN");
         // available = on_hand - reserved = 10 - 0
         assertThat(row.getAvailable()).isEqualByComparingTo("10");
     }
 
     @Test
+    void onHand_withBranchFilter_isolatesBranchWarehouses() {
+        Page<StockOnHandProjection> page = balanceRepository.findOnHand(
+                TENANT, COMPANY, null, null, false, BRANCH_JNK, PageRequest.of(0, 20));
+
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getContent().get(0).getWarehouseId()).isEqualTo(warehouseB);
+    }
+
+    @Test
+    void valuation_withBranchFilter_returnsZeroRowsAndNullTotalsWhenStockOnlyInOtherBranch() {
+        Long emptyBranch = 999L;
+        Page<StockValuationProjection> page = balanceRepository.findValuation(
+                TENANT, COMPANY, null, emptyBranch, PageRequest.of(0, 20));
+        StockValuationTotalsProjection totals = balanceRepository.sumValuation(
+                TENANT, COMPANY, null, emptyBranch);
+
+        assertThat(page.getContent()).isEmpty();
+        assertThat(totals.getItemsValued()).isZero();
+        assertThat(totals.getTotalOnHandValue()).isNull();
+    }
+
+    @Test
     void onHand_withUnknownWarehouseFilter_returnsNothing() {
         Page<StockOnHandProjection> page = balanceRepository.findOnHand(
-                TENANT, COMPANY, 9999L, null, false, PageRequest.of(0, 20));
+                TENANT, COMPANY, 9999L, null, false, null, PageRequest.of(0, 20));
 
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getTotalElements()).isZero();

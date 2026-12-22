@@ -68,6 +68,12 @@ public interface SupplierPaymentRepository extends JpaRepository<SupplierPayment
     /**
      * Payments with unallocated funds (advance credits) available for a supplier.
      */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM SupplierPayment p WHERE p.tenantId = :tenantId AND p.companyId = :companyId "
+         + "AND p.supplierId = :supplierId AND p.status = com.erp.business.procurement.supplierpayment.domain.SupplierPaymentStatus.POSTED "
+         + "AND p.unallocatedAmount > 0 AND (p.branchId IS NULL OR p.branchId = :branchId) ORDER BY p.paymentDate ASC, p.id ASC")
+    java.util.List<SupplierPayment> findAvailableAdvancesForUpdate(Long tenantId, Long companyId, Long supplierId, Long branchId);
+
     @Query("SELECT p FROM SupplierPayment p WHERE p.tenantId = :tenantId "
          + "AND p.companyId = :companyId AND p.supplierId = :supplierId "
          + "AND p.status = com.erp.business.procurement.supplierpayment.domain.SupplierPaymentStatus.POSTED "

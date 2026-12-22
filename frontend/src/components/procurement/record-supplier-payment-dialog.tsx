@@ -16,6 +16,8 @@ import {
   PAYMENT_METHOD_LABELS,
   REFERENCE_METHODS,
   usePaySupplierMutation,
+  useGetAvailableAdvancesQuery,
+  useApplySupplierAdvancesFifoMutation,
   type PaymentMethod,
   type SupplierPayment,
 } from "@/services/supplier-payment.service";
@@ -78,6 +80,7 @@ export function RecordSupplierPaymentDialog({
   const [selectedSupplier, setSelectedSupplier] =
     useState<SupplierListResponse | null>(null);
 
+  const [chequeDate, setChequeDate] = useState("");
   const [paymentDate, setPaymentDate] = useState(() =>
     new Date().toISOString().split("T")[0]
   );
@@ -86,12 +89,15 @@ export function RecordSupplierPaymentDialog({
   const [paidFrom, setPaidFrom] = useState("");
   const [totalPaymentAmount, setTotalPaymentAmount] = useState("");
   const [notes, setNotes] = useState("");
+  const [applyAdvanceMode, setApplyAdvanceMode] = useState(false);
 
   const [allocationRows, setAllocationRows] = useState<InvoiceAllocationRow[]>(
     []
   );
 
   const [pay, { isLoading: isPosting }] = usePaySupplierMutation();
+  const [applyAdvancesFifo, { isLoading: isApplyingAdvances }] = useApplySupplierAdvancesFifoMutation();
+  const { data: availableAdvances = [] } = useGetAvailableAdvancesQuery(Number(selectedSupplier?.id ?? 0), { skip: !open || !selectedSupplier });
 
   const { data: accounts } = useGetAccountsQuery({ activeOnly: true });
   const bankAndCashAccounts = useMemo(() => {
@@ -198,11 +204,13 @@ export function RecordSupplierPaymentDialog({
     if (open) {
       setSelectedSupplier(null);
       setPaymentDate(new Date().toISOString().split("T")[0]);
+      setChequeDate("");
       setMethod("BANK_TRANSFER");
       setReferenceNo("");
       setPaidFrom("");
       setTotalPaymentAmount("");
       setNotes("");
+      setApplyAdvanceMode(false);
       setAllocationRows([]);
     }
   }, [open]);
@@ -357,6 +365,32 @@ export function RecordSupplierPaymentDialog({
     });
   };
 
+  const handleApplyAdvancesFifo = async () => {
+    if (!selectedSupplier) return;
+    const invoices = allocationRows.map((row) => row.invoice)
+      .filter((invoice) => Number(invoice.balanceAmount) > 0)
+      .sort((a, b) => (a.dueDate || a.invoiceDate).localeCompare(b.dueDate || b.invoiceDate));
+    let creditRemaining = availableAdvances.reduce((sum, advance) => sum + Number(advance.unallocatedAmount || 0), 0);
+    if (creditRemaining <= 0 || invoices.length === 0) {
+      toast.error("No open invoices or available supplier advances were found.");
+      return;
+    }
+    let totalApplied = 0;
+    try {
+      for (const invoice of invoices) {
+        if (creditRemaining <= 0) break;
+        const result = await applyAdvancesFifo({ supplierId: Number(selectedSupplier.id), purchaseInvoiceId: invoice.id }).unwrap();
+        totalApplied += Number(result.appliedAmount || 0);
+        creditRemaining -= Number(result.appliedAmount || 0);
+      }
+      toast.success(`Applied ${formatMoney(totalApplied, "NPR")} of supplier advances to open invoices in FIFO order.`);
+      setApplyAdvanceMode(false);
+      onPaid?.(availableAdvances[0]!);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Could not apply supplier advances."));
+    }
+  };
+
   // Form submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -407,6 +441,7 @@ export function RecordSupplierPaymentDialog({
         amount: paymentAmountNum,
         paymentMethod: method,
         paymentDate: paymentDate || undefined,
+        chequeDate: method === "PDC_CHEQUE" ? chequeDate || undefined : undefined,
         referenceNo: referenceNo.trim() || undefined,
         paidFrom: paidFrom.trim() || undefined,
         notes: notes.trim() || undefined,
@@ -451,6 +486,12 @@ export function RecordSupplierPaymentDialog({
                 placeholder="Search supplier by name, code or PAN…"
               />
               <SupplierBalanceBadge supplierId={selectedSupplier?.id} className="mt-1" />
+              {selectedSupplier && availableAdvances.length > 0 && (
+                <Button type="button" size="sm" variant={applyAdvanceMode ? "default" : "outline"} className="mt-2 h-8 text-xs"
+                  onClick={() => setApplyAdvanceMode((current) => !current)}>
+                  {applyAdvanceMode ? "Return to Record Payment" : "Apply Advance Credit"}
+                </Button>
+              )}
             </div>
 
             {/* Payment Date with Nepali BS support */}
@@ -541,7 +582,15 @@ export function RecordSupplierPaymentDialog({
               </div>
             </div>
 
-            {/* Cheque / Reference No */}
+            {method === "PDC_CHEQUE" && (
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold uppercase text-muted-foreground">Cheque Date <span className="text-destructive">*</span></Label>
+              <Input type="date" required value={chequeDate} onChange={(event) => setChequeDate(event.target.value)} className="h-10 bg-background" />
+              <p className="text-[10px] text-amber-700 dark:text-amber-300">This payment remains pending and does not credit the bank until cleared.</p>
+            </div>
+          )}
+
+          {/* Cheque / Reference No */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-semibold uppercase text-muted-foreground">
@@ -637,6 +686,15 @@ export function RecordSupplierPaymentDialog({
               />
             </div>
           </div>
+
+          {applyAdvanceMode && (
+            <div className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+              <span>Existing unallocated advance credits will be applied oldest first to outstanding bills ordered by due date. No new bank or cash payment will be recorded.</span>
+              <Button type="button" size="sm" disabled={isApplyingAdvances || !allocationRows.length} onClick={handleApplyAdvancesFifo}>
+                {isApplyingAdvances ? "Applying advances…" : "Apply Available Credits FIFO"}
+              </Button>
+            </div>
+          )}
 
           {/* Outstanding Invoices Section */}
           <div className="space-y-3">

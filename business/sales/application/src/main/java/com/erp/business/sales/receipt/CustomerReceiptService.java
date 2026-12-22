@@ -25,6 +25,12 @@ public interface CustomerReceiptService {
 
     Page<CustomerReceiptResponse> listReceipts(Long tenantId, Long companyId, Pageable pageable);
 
+    default Page<CustomerReceiptResponse> listReceipts(Long tenantId, Long companyId,
+                                                       Long customerId, Long branchId,
+                                                       boolean includeAllBranches, Pageable pageable) {
+        return listReceipts(tenantId, companyId, pageable);
+    }
+
     Page<CustomerReceiptResponse> listReceiptsByStatus(Long tenantId, Long companyId,
                                                        ReceiptStatus status, Pageable pageable);
 
@@ -48,4 +54,8 @@ public interface CustomerReceiptService {
      */
     CustomerReceiptResponse cancelReceipt(Long tenantId, Long companyId, Long id,
                                           ReceiptDecisionRequest request);
+
+    CustomerReceiptResponse clearCheque(Long tenantId, Long companyId, Long receiptId);
+
+    CustomerReceiptResponse bounceCheque(Long tenantId, Long companyId, Long receiptId, String reason);
 }

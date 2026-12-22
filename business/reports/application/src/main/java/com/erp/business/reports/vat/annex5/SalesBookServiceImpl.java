@@ -58,8 +58,8 @@ public class SalesBookServiceImpl implements SalesBookService {
         if (fiscalYearId != null) {
             try {
                 List<Map<String, Object>> fy = jdbc.queryForList(
-                        "SELECT code FROM company_fiscal_years WHERE id = ? AND tenant_id = ?",
-                        fiscalYearId, tenantId);
+                        "SELECT code FROM company_fiscal_years WHERE id = ? AND company_id = ? AND tenant_id = ?",
+                        fiscalYearId, companyId, tenantId);
                 if (!fy.isEmpty()) {
                     fiscalYearCode = str(fy.get(0).get("code"));
                 }
@@ -81,7 +81,7 @@ public class SalesBookServiceImpl implements SalesBookService {
                        si.taxable_amount, si.exempt_amount, si.zero_rated_amount,
                        si.vat_amount, si.total_amount, si.status, si.branch_id
                 FROM sales_invoices si
-                WHERE si.tenant_id = ? AND si.company_id = ? AND si.status != 'CANCELLED'
+                WHERE si.tenant_id = ? AND si.company_id = ? AND si.status NOT IN ('CANCELLED', 'DRAFT')
             """);
 
             List<Object> params = new ArrayList<>();

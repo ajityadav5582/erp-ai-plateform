@@ -4,6 +4,7 @@ import com.erp.business.inventory.domain.Warehouse;
 import com.erp.business.inventory.domain.WarehouseType;
 import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository;
 import com.erp.business.inventory.warehouse.dto.CreateWarehouseRequest;
+import com.erp.business.inventory.warehouse.dto.TransferDestinationWarehouseResponse;
 import com.erp.business.inventory.warehouse.dto.UpdateWarehouseRequest;
 import com.erp.business.inventory.warehouse.dto.WarehouseResponse;
 import com.erp.business.inventory.warehouse.exception.DuplicateWarehouseCodeException;
@@ -12,9 +13,12 @@ import com.erp.business.inventory.warehouse.exception.WarehouseNotFoundException
 import com.erp.business.inventory.warehouse.exception.WarehouseOperationException;
 import com.erp.business.inventory.warehouse.mapper.WarehouseMapper;
 import com.erp.platform.business.inventory.WarehouseUsageChecker;
+import com.erp.platform.common.tenancy.BranchContext;
+import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.Branch;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -28,6 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Warehouse management, including the single-default-per-company guarantee.
@@ -86,10 +92,7 @@ public class WarehouseServiceImpl implements WarehouseService {
     public WarehouseResponse createWarehouse(Long tenantId, Long companyId,
                                              CreateWarehouseRequest request) {
         String code = normalizeCode(request.code());
-
-        if (request.branchId() != null && branchScopeGuard != null) {
-            branchScopeGuard.verifyBranchOwnership(tenantId, companyId, request.branchId());
-        }
+        Long resolvedBranchId = resolveWritableWarehouseBranch(tenantId, companyId, request.branchId());
 
         if (warehouseRepository.existsByTenantIdAndCompanyIdAndCode(tenantId, companyId, code)) {
             throw new DuplicateWarehouseCodeException(
@@ -104,7 +107,7 @@ public class WarehouseServiceImpl implements WarehouseService {
 
         Warehouse warehouse = Warehouse.create(
                 tenantId, companyId, code, name, request.type(),
-                request.branchId(), request.address(), request.phone());
+                resolvedBranchId, request.address(), request.phone());
 
         if (Boolean.TRUE.equals(request.allowNegativeStock())) {
             warehouse.setAllowNegativeStock(true);
@@ -131,12 +134,13 @@ public class WarehouseServiceImpl implements WarehouseService {
     public WarehouseResponse getOrCreateDefault(Long tenantId, Long companyId, Long branchId) {
         validateScope(tenantId, companyId);
 
-        if (branchId != null && branchScopeGuard != null) {
-            branchScopeGuard.assertBranchAccess(branchId);
+        Long effectiveBranchId = branchId != null ? branchId : BranchReadScope.resolveReadBranchId();
+        if (effectiveBranchId != null && branchScopeGuard != null) {
+            branchScopeGuard.assertBranchAccess(effectiveBranchId);
         }
 
-        if (branchId != null && branchRepository != null) {
-            Warehouse branchDefault = branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+        if (effectiveBranchId != null && branchRepository != null) {
+            Warehouse branchDefault = branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, effectiveBranchId)
                     .map(Branch::getDefaultWarehouseId)
                     .flatMap(whId -> warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, whId))
                     .filter(w -> Boolean.TRUE.equals(w.getIsActive()))
@@ -146,10 +150,26 @@ public class WarehouseServiceImpl implements WarehouseService {
             }
         }
 
-        return warehouseRepository.findDefaultWarehouse(tenantId, companyId)
-                .map(warehouseMapper::toResponse)
-                .orElseGet(() -> warehouseMapper.toResponse(
-                        provisionDefault(tenantId, companyId, branchId)));
+        if (effectiveBranchId != null) {
+            List<Warehouse> branchWarehouses = warehouseRepository
+                    .findByTenantIdAndCompanyIdAndBranchIdAndIsActiveTrueOrderByCodeAsc(
+                            tenantId, companyId, effectiveBranchId);
+            if (!branchWarehouses.isEmpty()) {
+                return warehouseMapper.toResponse(branchWarehouses.get(0));
+            }
+        }
+
+        Warehouse existingCompanyDefault = warehouseRepository.findDefaultWarehouse(tenantId, companyId)
+                .orElse(null);
+        if (existingCompanyDefault != null) {
+            if (effectiveBranchId != null && !effectiveBranchId.equals(existingCompanyDefault.getBranchId())) {
+                throw new WarehouseNotFoundException(
+                        "No active warehouse configured for branch " + effectiveBranchId);
+            }
+            return warehouseMapper.toResponse(existingCompanyDefault);
+        }
+
+        return warehouseMapper.toResponse(provisionDefault(tenantId, companyId, effectiveBranchId));
     }
 
     /**
@@ -270,21 +290,75 @@ public class WarehouseServiceImpl implements WarehouseService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<WarehouseResponse> listWarehouses(Long tenantId, Long companyId, Pageable pageable) {
+    public Page<WarehouseResponse> listWarehouses(Long tenantId, Long companyId,
+                                                  boolean includeAllBranches, Pageable pageable) {
+        if (includeAllBranches) {
+            if (!canAccessAllBranches()) {
+                throw new UnauthorizedBranchAccessException(
+                        "Only company-wide administrators can list warehouses across all branches");
+            }
+            return warehouseRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
+                    .map(warehouseMapper::toResponse);
+        }
         Long selectedBranch = requireReadBranch();
-        return warehouseRepository.findByTenantIdAndCompanyIdAndBranchIdOrBranchIdIsNull(
+        return warehouseRepository.findByTenantIdAndCompanyIdAndBranchId(
                         tenantId, companyId, selectedBranch, pageable)
                 .map(warehouseMapper::toResponse);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<WarehouseResponse> listActiveWarehouses(Long tenantId, Long companyId) {
+    public List<WarehouseResponse> listActiveWarehouses(Long tenantId, Long companyId,
+                                                        boolean includeAllBranches) {
+        if (includeAllBranches) {
+            if (!canAccessAllBranches()) {
+                throw new UnauthorizedBranchAccessException(
+                        "Only company-wide administrators can list warehouses across all branches");
+            }
+            return warehouseRepository
+                    .findByTenantIdAndCompanyIdAndIsActiveTrueOrderByCodeAsc(tenantId, companyId)
+                    .stream()
+                    .map(warehouseMapper::toResponse)
+                    .toList();
+        }
         Long selectedBranch = requireReadBranch();
         return warehouseRepository
-                .findActiveByTenantIdAndCompanyIdAndBranchIdOrBranchIdIsNull(tenantId, companyId, selectedBranch)
+                .findByTenantIdAndCompanyIdAndBranchIdAndIsActiveTrueOrderByCodeAsc(tenantId, companyId, selectedBranch)
                 .stream()
                 .map(warehouseMapper::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TransferDestinationWarehouseResponse> listTransferDestinations(Long tenantId, Long companyId) {
+        validateScope(tenantId, companyId);
+        if (!canAccessAllBranches()) {
+            requireReadBranch();
+        }
+        List<Warehouse> warehouses = warehouseRepository
+                .findByTenantIdAndCompanyIdAndIsActiveTrueOrderByCodeAsc(tenantId, companyId);
+        Map<Long, Branch> branchMap = branchRepository != null
+                ? branchRepository.findByTenantIdAndCompanyId(tenantId, companyId).stream()
+                        .collect(Collectors.toMap(Branch::getId, b -> b, (a, b) -> a))
+                : Map.of();
+        return warehouses.stream()
+                .map(w -> {
+                    Branch branch = w.getBranchId() != null ? branchMap.get(w.getBranchId()) : null;
+                    return new TransferDestinationWarehouseResponse(
+                            w.getId(),
+                            w.getTenantId(),
+                            w.getCompanyId(),
+                            w.getCode(),
+                            w.getName(),
+                            w.getType(),
+                            w.getBranchId(),
+                            branch != null ? branch.getBranchCode() : null,
+                            branch != null ? branch.getBranchName() : null,
+                            w.getIsActive(),
+                            w.getIsDefault()
+                    );
+                })
                 .toList();
     }
 
@@ -296,7 +370,7 @@ public class WarehouseServiceImpl implements WarehouseService {
                 : branchId;
         if (authorizedBranch == null) {
             return warehouseRepository
-                    .findActiveByTenantIdAndCompanyIdAndBranchIdOrBranchIdIsNull(tenantId, companyId, null)
+                    .findByTenantIdAndCompanyIdAndIsActiveTrueOrderByCodeAsc(tenantId, companyId)
                     .stream()
                     .map(warehouseMapper::toResponse)
                     .toList();
@@ -391,18 +465,52 @@ public class WarehouseServiceImpl implements WarehouseService {
     }
 
     private void assertWarehouseBranchAccess(Warehouse warehouse) {
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
         if (warehouse.getBranchId() == null) {
+            if (selectedBranch != null || (BranchContext.getScope() != null && !canAccessAllBranches())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Warehouse " + warehouse.getId() + " is not assigned to the active branch");
+            }
             return;
         }
         if (branchScopeGuard != null) {
             branchScopeGuard.assertEntityBranchAccess(warehouse.getBranchId());
             return;
         }
-        Long selectedBranch = com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
         if (selectedBranch != null && !selectedBranch.equals(warehouse.getBranchId())) {
-            throw new com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException(
+            throw new UnauthorizedBranchAccessException(
                     "Warehouse " + warehouse.getId() + " does not belong to branch " + selectedBranch);
         }
+    }
+
+    private Long resolveWritableWarehouseBranch(Long tenantId, Long companyId, Long requestedBranchId) {
+        if (branchScopeGuard == null) {
+            return requestedBranchId != null ? requestedBranchId : BranchContext.getBranchId();
+        }
+        BranchContext.BranchScope scope = BranchContext.getScope();
+        if (branchScopeGuard.hasAllBranchAccess() || (scope != null && scope.allBranchesAllowed())) {
+            Long branchId = requestedBranchId != null ? requestedBranchId : BranchContext.getBranchId();
+            if (branchId != null) {
+                branchScopeGuard.verifyBranchOwnership(tenantId, companyId, branchId);
+            }
+            return branchId;
+        }
+        if (scope != null) {
+            return branchScopeGuard.resolveWritableBranch(requestedBranchId);
+        }
+        if (requestedBranchId != null) {
+            branchScopeGuard.verifyBranchOwnership(tenantId, companyId, requestedBranchId);
+            return requestedBranchId;
+        }
+        return branchScopeGuard.resolveWritableBranch(null);
+    }
+
+    private boolean canAccessAllBranches() {
+        BranchContext.BranchScope scope = BranchContext.getScope();
+        if (scope != null) {
+            return scope.allBranchesAllowed();
+        }
+        return branchScopeGuard != null && branchScopeGuard.hasAllBranchAccess();
     }
 
     private void validateScope(Long tenantId, Long companyId) {
@@ -423,9 +531,12 @@ public class WarehouseServiceImpl implements WarehouseService {
      * selected so an unscoped request can never list other branches' warehouses.
      */
     private Long requireReadBranch() {
-        Long branchId = com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
+        Long branchId = BranchReadScope.resolveReadBranchId();
         if (branchId == null) {
             throw new MissingBranchContextException();
+        }
+        if (branchScopeGuard != null) {
+            branchScopeGuard.assertBranchAccess(branchId);
         }
         return branchId;
     }

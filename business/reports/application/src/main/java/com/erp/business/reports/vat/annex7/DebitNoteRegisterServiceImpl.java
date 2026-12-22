@@ -78,8 +78,8 @@ public class DebitNoteRegisterServiceImpl implements DebitNoteRegisterService {
                 }
                 if ("All".equals(fiscalYearCode)) {
                     List<Map<String, Object>> singleFy = jdbc.queryForList(
-                            "SELECT code FROM company_fiscal_years WHERE id = ? AND tenant_id = ?",
-                            fiscalYearId, tenantId);
+                            "SELECT code FROM company_fiscal_years WHERE id = ? AND company_id = ? AND tenant_id = ?",
+                            fiscalYearId, companyId, tenantId);
                     if (!singleFy.isEmpty()) {
                         fiscalYearCode = str(singleFy.get(0).get("code"));
                     }

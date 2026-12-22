@@ -85,6 +85,8 @@ public class PosSalesIntegrationJob extends TenantScopedEntity<Long> {
 
     public void markFailed(String error) {
         this.status = "FAILED";
-        this.lastError = error;
+        if (this.lastError == null || this.lastError.isBlank()) {
+            this.lastError = error;
+        }
     }
 }

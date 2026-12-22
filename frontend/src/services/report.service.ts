@@ -21,6 +21,9 @@ export interface SalesBookRow {
 
 export interface GetSalesBookParams {
   companyId: number;
+  fiscalYearId?: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 /**
@@ -43,6 +46,9 @@ export interface CreditNoteRow {
 
 export interface GetCreditNotesParams {
   companyId: number;
+  fiscalYearId?: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 /**
@@ -89,6 +95,8 @@ export interface GetPurchaseBookParams {
   startDateNp?: string;
   endDateNp?: string;
   supplierId?: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
   page?: number;
   size?: number;
 }
@@ -126,6 +134,8 @@ export interface GetVatReturnParams {
   companyId?: number;
   fiscalYearId?: number;
   nepaliMonth: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 export const reportApi = api.injectEndpoints({

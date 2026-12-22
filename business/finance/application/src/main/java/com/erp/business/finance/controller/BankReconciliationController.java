@@ -10,6 +10,8 @@ import com.erp.platform.security.annotation.RequiresModule;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,36 +42,62 @@ public class BankReconciliationController {
             @RequestParam("accountId") Long accountId,
             @RequestParam(value = "asOfDate", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
-            @RequestParam(value = "reconciled", required = false) Boolean reconciled) {
+            @RequestParam(value = "reconciled", required = false) Boolean reconciled,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", required = false, defaultValue = "false") boolean includeAllBranches) {
         return ResponseEntity.ok(reconciliationService.getStatement(
-                context.getTenantId(), context.getCompanyId(), accountId, asOfDate, reconciled));
+                context.getTenantId(), context.getCompanyId(), accountId, asOfDate, reconciled,
+                branchId, includeAllBranches));
+    }
+
+    @GetMapping("/statement/export/csv")
+    public ResponseEntity<byte[]> exportStatementCsv(
+            @RequestParam("accountId") Long accountId,
+            @RequestParam(value = "asOfDate", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
+            @RequestParam(value = "reconciled", required = false) Boolean reconciled,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", required = false, defaultValue = "false") boolean includeAllBranches) {
+        byte[] bytes = reconciliationService.exportStatementCsv(
+                context.getTenantId(), context.getCompanyId(), accountId, asOfDate, reconciled,
+                branchId, includeAllBranches);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=bank-reconciliation.csv")
+                .contentType(MediaType.parseMediaType("text/csv; charset=utf-8"))
+                .body(bytes);
     }
 
     @PostMapping("/lines/reconcile")
     public ResponseEntity<BankReconciliationLineResponse> reconcileLine(
             @Valid @RequestBody ReconcileLineRequest request,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", required = false, defaultValue = "false") boolean includeAllBranches,
             Authentication authentication) {
         String actor = authentication != null ? authentication.getName() : "system";
         return ResponseEntity.ok(reconciliationService.reconcileLine(
-                context.getTenantId(), context.getCompanyId(), request, actor));
+                context.getTenantId(), context.getCompanyId(), request, actor, branchId, includeAllBranches));
     }
 
     @PostMapping("/lines/{id}/unreconcile")
     public ResponseEntity<BankReconciliationLineResponse> unreconcileLine(
             @PathVariable("id") Long id,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", required = false, defaultValue = "false") boolean includeAllBranches,
             Authentication authentication) {
         String actor = authentication != null ? authentication.getName() : "system";
         return ResponseEntity.ok(reconciliationService.unreconcileLine(
-                context.getTenantId(), context.getCompanyId(), id, actor));
+                context.getTenantId(), context.getCompanyId(), id, actor, branchId, includeAllBranches));
     }
 
     @PostMapping("/batch-reconcile")
     public ResponseEntity<List<BankReconciliationLineResponse>> batchReconcile(
             @Valid @RequestBody BatchReconcileRequest request,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", required = false, defaultValue = "false") boolean includeAllBranches,
             Authentication authentication) {
         String actor = authentication != null ? authentication.getName() : "system";
         return ResponseEntity.ok(reconciliationService.batchReconcile(
-                context.getTenantId(), context.getCompanyId(), request, actor));
+                context.getTenantId(), context.getCompanyId(), request, actor, branchId, includeAllBranches));
     }
 }
 

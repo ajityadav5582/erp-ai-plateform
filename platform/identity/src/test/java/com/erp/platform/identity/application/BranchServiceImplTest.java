@@ -1,6 +1,8 @@
 package com.erp.platform.identity.application;
 
+import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.platform.identity.application.dto.BranchListResponse;
+import com.erp.platform.identity.application.dto.CreateBranchRequest;
 import com.erp.platform.identity.application.mapper.BranchMapper;
 import com.erp.platform.identity.domain.Branch;
 import com.erp.platform.identity.domain.UserBranch;
@@ -126,6 +128,40 @@ class BranchServiceImplTest {
         assertThat(result.get(0).isPrimary()).isTrue();
         assertThat(result.get(1).id()).isEqualTo(6L);
         assertThat(result.get(1).isPrimary()).isFalse();
+    }
+
+    @Test
+    @DisplayName("createBranch auto-provisions default branch warehouse and binds defaultWarehouseId")
+    void createBranchAutoProvisionsDefaultWarehouse() {
+        Long tenantId = 1L;
+        Long companyId = 100L;
+        WarehouseService warehouseService = org.mockito.Mockito.mock(WarehouseService.class);
+        WarehouseService.WarehouseResponse whResp = org.mockito.Mockito.mock(WarehouseService.WarehouseResponse.class);
+        when(whResp.getId()).thenReturn(77L);
+        when(branchRepository.existsByTenantIdAndCompanyIdAndBranchCode(tenantId, companyId, "JNK")).thenReturn(false);
+        when(branchRepository.existsByTenantIdAndCompanyIdAndBranchName(tenantId, companyId, "Janakpur Branch")).thenReturn(false);
+        when(branchRepository.save(org.mockito.ArgumentMatchers.any(Branch.class))).thenAnswer(inv -> {
+            Branch b = inv.getArgument(0);
+            if (b.getId() == null) {
+                setField(b, "id", 22L);
+            }
+            return b;
+        });
+        when(warehouseService.createWarehouse(org.mockito.ArgumentMatchers.eq(tenantId), org.mockito.ArgumentMatchers.eq(companyId), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(whResp);
+
+        BranchServiceImpl svc = service();
+        svc.setWarehouseService(warehouseService);
+
+        var response = svc.createBranch(tenantId, companyId,
+                new CreateBranchRequest("JNK", "Janakpur Branch", "Janakpur", "1", null, null, null));
+
+        assertThat(response.defaultWarehouseId()).isEqualTo(77L);
+        org.mockito.Mockito.verify(warehouseService).createWarehouse(
+                org.mockito.ArgumentMatchers.eq(tenantId),
+                org.mockito.ArgumentMatchers.eq(companyId),
+                org.mockito.ArgumentMatchers.argThat(req ->
+                        "WH-JNK".equals(req.getCode()) && Long.valueOf(22L).equals(req.getBranchId())));
     }
 
     private void setField(Object target, String name, Object value) {

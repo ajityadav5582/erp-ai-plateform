@@ -17,6 +17,7 @@ import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.shared.event.CompanyCreatedEvent;
 import com.erp.platform.shared.event.GoodsReceiptLandedCostAllocatedEvent;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
+import com.erp.platform.shared.event.PosRecipeCogsPostedEvent;
 import com.erp.platform.shared.event.PosSessionClosedEvent;
 import com.erp.platform.shared.event.PurchaseInvoicePostedEvent;
 import com.erp.platform.shared.event.PurchaseReturnPostedEvent;
@@ -377,6 +378,45 @@ class FinanceEventListenerTest {
     }
 
     @Test
+    @DisplayName("onPosRecipeCogsPosted posts balanced recipe COGS for the same tenant, company, fiscal year, and branch")
+    void onPosRecipeCogsPosted_postsBalancedScopedVoucher() {
+        Long branchId = 2L;
+        Long fiscalYearId = 83L;
+        LocalDate date = LocalDate.of(2026, 12, 15);
+        when(configRepository.findByTenantIdAndCompanyId(tenantId, companyId)).thenReturn(Optional.of(config));
+        when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
+                .thenReturn("POS-COGS-2083-000001");
+        com.erp.platform.identity.domain.CompanyFiscalYear ownedFy = com.erp.platform.identity.domain.CompanyFiscalYear.create(
+                tenantId, companyId, (short) 1, "FY 2083/84", "2083/84",
+                "2083-04-01", "2084-03-31",
+                LocalDate.of(2026, 7, 17), LocalDate.of(2027, 7, 16),
+                com.erp.platform.identity.domain.FiscalYearType.NEPALI_BS);
+        ReflectionTestUtils.setField(ownedFy, "id", fiscalYearId);
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId))
+                .thenReturn(Optional.of(ownedFy));
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId))
+                .thenReturn(List.of(ownedFy));
+        PosRecipeCogsPostedEvent event = new PosRecipeCogsPostedEvent(tenantId, companyId, branchId, fiscalYearId,
+                999L, "POS-001", date, new BigDecimal("62.92"));
+
+        listener.onPosRecipeCogsPosted(event);
+
+        ArgumentCaptor<JournalVoucher> captor = ArgumentCaptor.forClass(JournalVoucher.class);
+        verify(voucherRepository).save(captor.capture());
+        JournalVoucher voucher = captor.getValue();
+        assertEquals(tenantId, voucher.getTenantId());
+        assertEquals(companyId, voucher.getCompanyId());
+        assertEquals(branchId, voucher.getBranchId());
+        assertEquals(fiscalYearId, voucher.getFiscalYearId());
+        assertEquals(new BigDecimal("62.9200"), voucher.getTotalDebit());
+        assertEquals(new BigDecimal("62.9200"), voucher.getTotalCredit());
+        assertTrue(voucher.getLines().stream().anyMatch(line -> line.getAccount().equals(cogsAccount)
+                && line.getDebitAmount().compareTo(new BigDecimal("62.92")) == 0));
+        assertTrue(voucher.getLines().stream().anyMatch(line -> line.getAccount().equals(inventoryAccount)
+                && line.getCreditAmount().compareTo(new BigDecimal("62.92")) == 0));
+    }
+
+    @Test
     @DisplayName("onPosSaleCompleted with Cash and Branch Till debits branch cash account and sets voucher branchId")
     void onPosSaleCompleted_withBranchTill_debitsBranchCash() {
         Long branchId = 2L;
@@ -652,6 +692,14 @@ class FinanceEventListenerTest {
         when(companyRepository.findByTenantIdAndId(tenantId, companyId)).thenReturn(Optional.of(nonVatCompany));
 
         when(configRepository.findByTenantIdAndCompanyId(tenantId, companyId)).thenReturn(Optional.of(config));
+        com.erp.platform.identity.domain.CompanyFiscalYear ownedFy = com.erp.platform.identity.domain.CompanyFiscalYear.create(
+                tenantId, companyId, (short) 1, "FY 2082/83", "2082/83",
+                "2082-04-01", "2083-03-32",
+                LocalDate.of(2025, 7, 17), LocalDate.of(2026, 7, 16),
+                com.erp.platform.identity.domain.FiscalYearType.NEPALI_BS);
+        ReflectionTestUtils.setField(ownedFy, "id", 6L);
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 6L))
+                .thenReturn(Optional.of(ownedFy));
         when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
                 .thenReturn("PIV-2082-000009");
 

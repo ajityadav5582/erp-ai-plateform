@@ -289,7 +289,7 @@ export function CreateDirectSalesInvoiceDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[90vh] overflow-y-auto p-6">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <div className="rounded-md bg-amber-500/10 p-2 text-amber-600">
@@ -317,7 +317,7 @@ export function CreateDirectSalesInvoiceDialog({
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Header metadata */}
           <div className="rounded-lg border bg-muted/20 p-3.5 space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {/* Customer selection toggle */}
               <div className="space-y-1 sm:col-span-1">
                 <Label className="text-xs font-medium">Customer Type</Label>
@@ -390,7 +390,7 @@ export function CreateDirectSalesInvoiceDialog({
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {/* Warehouse for instant issue */}
               <div className="space-y-1">
                 <Label className="text-xs font-medium flex items-center gap-1">
@@ -455,8 +455,9 @@ export function CreateDirectSalesInvoiceDialog({
               </Button>
             </div>
 
-            <div className="rounded-lg border overflow-hidden">
-              <table className="w-full text-xs">
+            <div className="rounded-lg border">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
                 <thead className="bg-muted/40 border-b text-muted-foreground">
                   <tr>
                     <th className="p-2 text-left w-64">Product / Item</th>
@@ -586,11 +587,12 @@ export function CreateDirectSalesInvoiceDialog({
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
 
           {/* Payment Settlement & Totals Grid */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 pt-2">
             {/* Payment Settlement */}
             <div className="rounded-lg border bg-muted/20 p-3 space-y-2.5">
               <div className="flex items-center gap-2">
@@ -686,12 +688,13 @@ export function CreateDirectSalesInvoiceDialog({
             <Button
               type="button"
               variant="outline"
+              className="whitespace-nowrap"
               onClick={() => onOpenChange(false)}
               disabled={isLoading}
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isLoading} className="gap-1.5">
+            <Button type="submit" disabled={isLoading} className="whitespace-nowrap gap-1.5">
               {isLoading ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (

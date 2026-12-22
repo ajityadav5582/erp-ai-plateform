@@ -4,8 +4,11 @@ import com.erp.platform.common.context.RequestContext;
 import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.identity.domain.Branch;
 import com.erp.platform.identity.domain.BranchStatus;
+import com.erp.platform.identity.domain.Role;
 import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
+import com.erp.platform.identity.infrastructure.persistence.RoleRepository;
 import com.erp.platform.identity.infrastructure.persistence.UserBranchRepository;
+import com.erp.platform.identity.infrastructure.persistence.UserRoleRepository;
 import com.erp.platform.security.authentication.AuthenticatedUser;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -18,11 +21,17 @@ import org.springframework.stereotype.Component;
  *
  * <p>Access is granted when:
  * <ul>
+ *   <li>The user holds {@code ROLE_OWNER}, {@code ROLE_SUPER_ADMIN}, or an
+ *       active {@code ROLE_TENANT_ADMIN} role (checked via {@code user_roles}
+ *       with {@code active = true AND revoked_at IS NULL}) for the tenant</li>
  *   <li>The user has a {@code user_branches} row linking them to the branch
  *       within the same tenant and company</li>
- *   <li>The user holds {@code COMPANY_ADMIN} or {@code BRANCH_ALL_ACCESS}
- *       permission for the active company</li>
  * </ul>
+ *
+ * <p>For {@code TENANT_ADMIN} users the {@code user_branches} assignment check
+ * is bypassed, but branch ownership ({@code branchRepository} lookup by
+ * {@code tenantId + companyId + id}) is always enforced so cross-company or
+ * cross-tenant branch IDs are rejected with 403.
  *
  * @since 1.0.0
  */
@@ -30,18 +39,29 @@ import org.springframework.stereotype.Component;
 public class BranchAccessEvaluator {
 
     public BranchAccessEvaluator(UserBranchRepository userBranchRepository) {
-        this(userBranchRepository, null);
+        this(userBranchRepository, null, null, null);
+    }
+
+    public BranchAccessEvaluator(UserBranchRepository userBranchRepository,
+                                 BranchRepository branchRepository) {
+        this(userBranchRepository, branchRepository, null, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public BranchAccessEvaluator(UserBranchRepository userBranchRepository,
-                                 BranchRepository branchRepository) {
+                                 BranchRepository branchRepository,
+                                 RoleRepository roleRepository,
+                                 UserRoleRepository userRoleRepository) {
         this.userBranchRepository = userBranchRepository;
         this.branchRepository = branchRepository;
+        this.roleRepository = roleRepository;
+        this.userRoleRepository = userRoleRepository;
     }
 
     private final UserBranchRepository userBranchRepository;
     private final BranchRepository branchRepository;
+    private final RoleRepository roleRepository;
+    private final UserRoleRepository userRoleRepository;
 
     /**
      * Verifies the current user can access the given branch.
@@ -162,10 +182,31 @@ public class BranchAccessEvaluator {
 
     /**
      * Returns true when the current authenticated caller holds a tenant/platform-wide
-     * branch bypass role ({@code ROLE_OWNER}, {@code ROLE_TENANT_ADMIN}, or {@code ROLE_SUPER_ADMIN}).
+     * branch bypass role ({@code ROLE_OWNER}, {@code ROLE_SUPER_ADMIN}, or an active
+     * {@code ROLE_TENANT_ADMIN} checked via {@code user_roles}).
      */
     public boolean hasAllBranchAccess() {
         return hasAllAccess(resolveUserId());
+    }
+
+    /**
+     * Returns true when the user holds an active {@code ROLE_TENANT_ADMIN} assignment
+     * in {@code user_roles} ({@code active = true AND revoked_at IS NULL}) for the
+     * given tenant. This is the database-backed check that complements the JWT
+     * authority check in {@link #hasAllAccess}.
+     */
+    public boolean isTenantAdmin(Long userId, Long tenantId) {
+        if (userId == null || tenantId == null || roleRepository == null || userRoleRepository == null) {
+            return false;
+        }
+        Role tenantAdminRole = roleRepository.findByTenantIdAndRoleCode(tenantId, "TENANT_ADMIN")
+                .orElse(null);
+        if (tenantAdminRole == null) {
+            return false;
+        }
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        return userRoleRepository.existsActiveByUserIdAndTenantIdAndRoleId(
+                userId, tenantId, tenantAdminRole.getId(), now);
     }
 
     /**
@@ -205,6 +246,7 @@ public class BranchAccessEvaluator {
      */
     private boolean hasAllAccess(Long userId) {
         var auth = SecurityContextHolder.getContext().getAuthentication();
+        Long tenantId = resolveTenantId(null);
         if (auth != null) {
             for (var authority : auth.getAuthorities()) {
                 String permission = authority.getAuthority();
@@ -214,6 +256,10 @@ public class BranchAccessEvaluator {
                     return true;
                 }
             }
+        }
+        // Database-backed fallback: check user_roles for active TENANT_ADMIN.
+        if (tenantId != null && isTenantAdmin(userId, tenantId)) {
+            return true;
         }
         return false;
     }

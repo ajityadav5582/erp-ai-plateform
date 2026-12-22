@@ -134,6 +134,12 @@ public class SupplierPayment extends TenantScopedEntity<Long> implements BranchS
     @Column(name = "reference_no", length = 100)
     private String referenceNo;
 
+    @Column(name = "cheque_date")
+    private LocalDate chequeDate;
+
+    @Column(name = "bounce_reason", length = 500)
+    private String bounceReason;
+
     /** Branch or account the money left from, for bank reconciliation. */
     @Column(name = "paid_from", length = 255)
     private String paidFrom;
@@ -331,6 +337,29 @@ public class SupplierPayment extends TenantScopedEntity<Long> implements BranchS
                 .postedAt(Instant.now())
                 .postedBy(actor)
                 .build();
+    }
+
+    public void markPendingClearance(LocalDate chequeDate) {
+        if (this.paymentMethod != PaymentMethod.PDC_CHEQUE) throw new IllegalStateException("Only a PDC cheque can be held for clearance");
+        if (chequeDate == null) throw new IllegalArgumentException("Cheque date is required");
+        this.status = SupplierPaymentStatus.PENDING_CLEARANCE;
+        this.chequeDate = chequeDate;
+        this.postedAt = null;
+        this.postedBy = null;
+    }
+
+    public void clearCheque(String actor) {
+        if (this.status != SupplierPaymentStatus.PENDING_CLEARANCE) throw new IllegalStateException("Only a pending PDC cheque can be cleared");
+        this.status = SupplierPaymentStatus.POSTED;
+        this.postedAt = Instant.now();
+        this.postedBy = actor;
+    }
+
+    public void bounceCheque(String reason) {
+        if (this.status != SupplierPaymentStatus.PENDING_CLEARANCE) throw new IllegalStateException("Only a pending PDC cheque can be bounced");
+        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("A bounce reason is required");
+        this.status = SupplierPaymentStatus.BOUNCED;
+        this.bounceReason = reason.trim();
     }
 
     /**

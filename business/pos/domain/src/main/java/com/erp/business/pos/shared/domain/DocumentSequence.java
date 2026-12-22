@@ -30,7 +30,7 @@ import java.time.Instant;
         name = "pos_document_sequences",
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_pos_document_sequences_scope",
-                columnNames = {"tenant_id", "company_id", "document_type", "period_key"}
+                columnNames = {"tenant_id", "company_id", "branch_id", "document_type", "period_key"}
         ),
         indexes = {
                 @Index(name = "idx_pos_document_sequences_scope",
@@ -55,12 +55,16 @@ public class DocumentSequence {
     @Column(name = "company_id", nullable = false, updatable = false)
     private Long companyId;
 
+    @Builder.Default
+    @Column(name = "branch_id", nullable = false, updatable = false)
+    private Long branchId = 0L;
+
     /** Document family, for example {@code POS_SESSION}. */
     @Column(name = "document_type", nullable = false, length = 40, updatable = false)
     private String documentType;
 
     /** Reset period, typically the fiscal-year label such as {@code 2081/82}. */
-    @Column(name = "period_key", nullable = false, length = 20, updatable = false)
+    @Column(name = "period_key", nullable = false, length = 64, updatable = false)
     private String periodKey;
 
     @Column(name = "current_value", nullable = false)
@@ -69,6 +73,31 @@ public class DocumentSequence {
 
     @Column(name = "last_allocated_at")
     private Instant lastAllocatedAt;
+
+    public static DocumentSequence startAt(Long tenantId, Long companyId, Long branchId, String documentType, String periodKey) {
+        return DocumentSequence.builder()
+                .tenantId(tenantId)
+                .companyId(companyId)
+                .branchId(branchId != null && branchId > 0 ? branchId : 0L)
+                .documentType(documentType)
+                .periodKey(periodKey)
+                .currentValue(0L)
+                .build();
+    }
+
+    public static DocumentSequence startAt(Long tenantId, Long companyId, Long branchId, String documentType, String periodKey, long resumeAfter) {
+        if (resumeAfter < 0) {
+            throw new IllegalArgumentException("Cannot resume a document counter below zero");
+        }
+        return DocumentSequence.builder()
+                .tenantId(tenantId)
+                .companyId(companyId)
+                .branchId(branchId != null && branchId > 0 ? branchId : 0L)
+                .documentType(documentType)
+                .periodKey(periodKey)
+                .currentValue(resumeAfter)
+                .build();
+    }
 
     public static DocumentSequence startAt(
             Long tenantId, Long companyId, String documentType, String periodKey) {

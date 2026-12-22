@@ -392,19 +392,25 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
     }
 
     private void validateFiscalYearNotLocked(Long tenantId, Long companyId, LocalDate voucherDate, Long fiscalYearId) {
+        if (fiscalYearId != null) {
+            if (fiscalYearId <= 0) {
+                throw new ValidationException("Fiscal year ID must be a positive company fiscal year ID: " + fiscalYearId);
+            }
+            if (fiscalYearRepository != null) {
+                CompanyFiscalYear fy = fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId)
+                        .orElseThrow(() -> new ValidationException(
+                                "Fiscal year " + fiscalYearId + " does not belong to company " + companyId));
+                if (fy.isLocked()) {
+                    throw new ValidationException("Cannot post voucher into locked fiscal year: " + fy.getCode() + " (" + fy.getName() + ")");
+                }
+            }
+        }
         if (fiscalYearRepository == null || voucherDate == null) return;
         try {
-            if (fiscalYearId != null) {
-                Optional<CompanyFiscalYear> fy = fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId);
-                if (fy.isPresent() && fy.get().isLocked()) {
-                    throw new ValidationException("Cannot post voucher into locked fiscal year: " + fy.get().getCode() + " (" + fy.get().getName() + ")");
-                }
-            } else {
-                List<CompanyFiscalYear> fiscalYears = fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
-                for (CompanyFiscalYear fy : fiscalYears) {
-                    if (fy.isDateWithinFiscalPeriod(voucherDate) && fy.isLocked()) {
-                        throw new ValidationException("Cannot post voucher into locked fiscal year: " + fy.getCode() + " (" + fy.getName() + ")");
-                    }
+            List<CompanyFiscalYear> fiscalYears = fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
+            for (CompanyFiscalYear fy : fiscalYears) {
+                if (fy.isDateWithinFiscalPeriod(voucherDate) && fy.isLocked()) {
+                    throw new ValidationException("Cannot post voucher into locked fiscal year: " + fy.getCode() + " (" + fy.getName() + ")");
                 }
             }
         } catch (ValidationException ve) {
@@ -415,7 +421,17 @@ public class JournalVoucherServiceImpl implements JournalVoucherService {
     }
 
     private Long resolveFiscalYearId(Long tenantId, Long companyId, LocalDate voucherDate, Long providedFiscalYearId) {
-        if (providedFiscalYearId != null) return providedFiscalYearId;
+        if (providedFiscalYearId != null) {
+            if (providedFiscalYearId <= 0) {
+                throw new ValidationException("Fiscal year ID must be a positive company fiscal year ID: " + providedFiscalYearId);
+            }
+            if (fiscalYearRepository != null) {
+                fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, providedFiscalYearId)
+                        .orElseThrow(() -> new ValidationException(
+                                "Fiscal year " + providedFiscalYearId + " does not belong to company " + companyId));
+            }
+            return providedFiscalYearId;
+        }
         if (fiscalYearRepository == null || voucherDate == null) return null;
         try {
             List<CompanyFiscalYear> fiscalYears = fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);

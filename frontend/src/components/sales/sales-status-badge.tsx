@@ -59,6 +59,8 @@ const deliveryVariants: Record<DeliveryStatus, StatusVariant> = {
 
 const receiptVariants: Record<ReceiptStatus, StatusVariant> = {
   POSTED: "success",
+  PENDING_CLEARANCE: "warning",
+  BOUNCED: "error",
   CANCELLED: "error",
 };
 

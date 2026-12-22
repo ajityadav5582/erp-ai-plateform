@@ -71,7 +71,7 @@ class StockAdjustmentServiceImplTest {
         when(warehouseRepository.findByTenantIdAndCompanyIdAndId(1L, 2L, 1L))
                 .thenReturn(Optional.of(warehouse(1L, 5L)));
         when(context.findFiscalYearId()).thenReturn(null);
-        when(documentNumberService.nextNumber(eq(1L), eq(2L), eq("STOCK_ADJUSTMENT"), anyString(), eq("ADJ-")))
+        when(documentNumberService.nextNumber(eq(1L), eq(2L), eq(5L), eq("STOCK_ADJUSTMENT"), anyString(), anyString()))
                 .thenReturn("ADJ-1");
         when(adjustmentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 

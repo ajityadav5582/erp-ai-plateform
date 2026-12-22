@@ -51,4 +51,12 @@ public class FiscalYearOperationException extends BaseApiException {
                 detail
         );
     }
+
+    public static FiscalYearOperationException outOfRange(String detail) {
+        return new FiscalYearOperationException(
+                HttpStatus.BAD_REQUEST,
+                "FISCAL_YEAR_OUT_OF_RANGE",
+                detail
+        );
+    }
 }

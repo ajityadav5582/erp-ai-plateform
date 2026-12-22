@@ -29,6 +29,8 @@ public record CustomerReceiptResponse(
         LocalDate receiptDate,
         String reference,
         String notes,
+        java.time.LocalDate chequeDate,
+        String bounceReason,
         ReceiptStatus status,
         Integer version
 ) {

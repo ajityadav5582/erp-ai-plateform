@@ -67,6 +67,14 @@ class JournalVoucherServiceTest {
         ReflectionTestUtils.setField(cash, "id", 101L);
         ReflectionTestUtils.setField(bank, "id", 102L);
 
+        CompanyFiscalYear activeFy = CompanyFiscalYear.create(
+                tenantId, companyId, (short) 1, "FY 2081/82", "2081/82",
+                "2081-04-01", "2082-03-32",
+                LocalDate.of(2024, 7, 16), LocalDate.of(2025, 7, 16),
+                FiscalYearType.NEPALI_BS
+        );
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 1L))
+                .thenReturn(Optional.of(activeFy));
         when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
                 .thenReturn("JV-2081-000001");
 
@@ -107,6 +115,14 @@ class JournalVoucherServiceTest {
         ReflectionTestUtils.setField(cash, "id", 101L);
         ReflectionTestUtils.setField(bank, "id", 102L);
 
+        CompanyFiscalYear activeFy = CompanyFiscalYear.create(
+                tenantId, companyId, (short) 1, "FY 2081/82", "2081/82",
+                "2081-04-01", "2082-03-32",
+                LocalDate.of(2024, 7, 16), LocalDate.of(2025, 7, 16),
+                FiscalYearType.NEPALI_BS
+        );
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 1L))
+                .thenReturn(Optional.of(activeFy));
         when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
                 .thenReturn("JV-2081-000002");
 
@@ -263,5 +279,28 @@ class JournalVoucherServiceTest {
                 voucherService.reverseVoucher(tenantId, companyId, 12L, request, "auditor"));
         org.assertj.core.api.Assertions.assertThat(ex.getMessage()).contains("already been reversed");
     }
-}
 
+    @Test
+    @DisplayName("createVoucher rejects foreign or non-existent company fiscalYearId")
+    void createVoucher_unownedFiscalYear_throwsValidationException() {
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 999L))
+                .thenReturn(Optional.empty());
+
+        CreateJournalVoucherRequest request = new CreateJournalVoucherRequest(
+                JournalVoucherType.JOURNAL,
+                LocalDate.of(2024, 8, 1),
+                999L, 1L,
+                "Foreign FY voucher",
+                "MANUAL", null,
+                List.of(
+                        new JournalVoucherLineRequest(101L, new BigDecimal("100.00"), null, null, null, null, "Dr", null),
+                        new JournalVoucherLineRequest(102L, null, new BigDecimal("100.00"), null, null, null, "Cr", null)
+                ),
+                false
+        );
+
+        ValidationException ex = assertThrows(ValidationException.class, () ->
+                voucherService.createVoucher(tenantId, companyId, request, "auditor"));
+        org.assertj.core.api.Assertions.assertThat(ex.getMessage()).contains("does not belong to company");
+    }
+}

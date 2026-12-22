@@ -54,12 +54,17 @@ public record CreatePaymentRequest(
 
         /** Line-level invoice settlements for multi-invoice payments. */
         @Valid
-        List<PaymentAllocationRequest> allocations
+        List<PaymentAllocationRequest> allocations,
+        LocalDate chequeDate
 ) {
 
     /**
      * Backward-compatible constructor for single-invoice payments.
      */
+    public CreatePaymentRequest(Long purchaseInvoiceId, Long supplierId, BigDecimal amount, PaymentMethod paymentMethod, LocalDate paymentDate, String referenceNo, String paidFrom, String notes, List<PaymentAllocationRequest> allocations) {
+        this(purchaseInvoiceId, supplierId, amount, paymentMethod, paymentDate, referenceNo, paidFrom, notes, allocations, null);
+    }
+
     public CreatePaymentRequest(
             Long purchaseInvoiceId,
             BigDecimal amount,
@@ -68,6 +73,6 @@ public record CreatePaymentRequest(
             String referenceNo,
             String paidFrom,
             String notes) {
-        this(purchaseInvoiceId, null, amount, paymentMethod, paymentDate, referenceNo, paidFrom, notes, null);
+        this(purchaseInvoiceId, null, amount, paymentMethod, paymentDate, referenceNo, paidFrom, notes, null, null);
     }
 }

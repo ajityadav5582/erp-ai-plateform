@@ -76,7 +76,7 @@ export interface GetCustomersParams {
 
 export interface CustomerStatementLine {
   date: string;
-  documentType: "INVOICE" | "RECEIPT" | "CREDIT_NOTE";
+  documentType: "INVOICE" | "RECEIPT" | "POS_PAYMENT" | "CREDIT_NOTE";
   documentId: number;
   documentNumber: string;
   referenceNumber: string | null;
@@ -104,6 +104,43 @@ export interface CustomerStatement {
 
 export interface GetCustomerStatementParams {
   id: number;
+  fromDate?: string;
+  toDate?: string;
+  branchId?: number;
+  includeAllBranches?: boolean;
+}
+
+export interface CustomerOverview {
+  id: number;
+  name: string;
+  code: string;
+  type: CustomerType;
+  panNumber: string | null;
+  vatRegistered: boolean;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  creditLimit: number | null;
+  paymentTermsDays: number | null;
+  currency: string;
+  isActive: boolean;
+  branchId: number | null;
+  consolidated: boolean;
+  fromDate: string | null;
+  toDate: string | null;
+  totalInvoiced: number;
+  totalReceived: number;
+  openBalance: number;
+  unallocatedAdvance: number;
+  availableCredit: number | null;
+  pendingChequesAmount: number;
+  pendingChequesCount: number;
+}
+
+export interface GetCustomerOverviewParams {
+  id: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
   fromDate?: string;
   toDate?: string;
 }
@@ -174,13 +211,22 @@ export const customerApi = api.injectEndpoints({
       invalidatesTags: (_r, _e, id) => [{ type: "Customer", id }, "Customer"],
     }),
 
+    getCustomerOverview: build.query<CustomerOverview, GetCustomerOverviewParams>({
+      query: ({ id, branchId, includeAllBranches, fromDate, toDate }) => ({
+        url: `${BASE_URL}/${id}/overview`,
+        method: "GET",
+        params: { branchId, includeAllBranches, fromDate, toDate },
+      }),
+      providesTags: (_r, _e, { id }) => [{ type: "Customer", id }, "Customer", "CustomerStatement"],
+    }),
+
     getCustomerStatement: build.query<CustomerStatement, GetCustomerStatementParams>({
-      query: ({ id, fromDate, toDate }) => ({
+      query: ({ id, fromDate, toDate, branchId, includeAllBranches }) => ({
         url: `${BASE_URL}/${id}/statement`,
         method: "GET",
-        params: { fromDate, toDate },
+        params: { fromDate, toDate, branchId, includeAllBranches },
       }),
-      providesTags: (_r, _e, { id }) => [{ type: "Customer", id }, "Customer"],
+      providesTags: (_r, _e, { id }) => [{ type: "Customer", id }, "CustomerStatement"],
     }),
   }),
 });
@@ -190,6 +236,7 @@ export const {
   useSearchCustomersQuery,
   useGetActiveCustomersQuery,
   useGetCustomerQuery,
+  useGetCustomerOverviewQuery,
   useGetCustomerStatementQuery,
   useCreateCustomerMutation,
   useUpdateCustomerMutation,

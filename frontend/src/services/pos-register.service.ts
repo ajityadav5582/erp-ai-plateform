@@ -24,6 +24,9 @@ export interface PosRegister {
   warehouseName: string;
   status: PosRegisterStatus;
   currentSessionId: number | null;
+  activeSessionId?: number | null;
+  activeSessionNumber?: string | null;
+  openedByName?: string | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;

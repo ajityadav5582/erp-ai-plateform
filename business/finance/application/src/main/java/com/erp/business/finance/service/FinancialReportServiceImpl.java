@@ -28,6 +28,9 @@ import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
+import com.erp.platform.identity.domain.CompanyFiscalYear;
+import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -61,6 +64,13 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Autowired(required = false)
     private CompanyRepository companyRepository;
 
+    @Autowired(required = false)
+    private CompanyFiscalYearRepository fiscalYearRepository;
+
+    public void setFiscalYearRepository(CompanyFiscalYearRepository fiscalYearRepository) {
+        this.fiscalYearRepository = fiscalYearRepository;
+    }
+
     public void setConfigRepository(CompanyFinanceConfigRepository configRepository) {
         this.configRepository = configRepository;
     }
@@ -76,11 +86,53 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         this.branchScopeGuard = branchScopeGuard;
     }
 
-    private Long resolveAuthorizedReportBranch(Long requestedBranchId) {
-        if (branchScopeGuard == null) {
-            return requestedBranchId;
+    private Long resolveAuthorizedReportBranch(Long requestedBranchId, boolean consolidated) {
+        if (consolidated) {
+            if (branchScopeGuard != null && !branchScopeGuard.hasAllBranchAccess()) {
+                throw new UnauthorizedBranchAccessException("Consolidated financial reports require all-branch access");
+            }
+            return null;
         }
+        if (branchScopeGuard == null) return requestedBranchId;
         return branchScopeGuard.resolveAuthorizedReadBranch(requestedBranchId, true);
+    }
+
+    private Long resolveAuthorizedReportBranch(Long requestedBranchId) {
+        return resolveAuthorizedReportBranch(requestedBranchId, false);
+    }
+
+    private record FiscalPeriod(LocalDate startDate, LocalDate endDate) {}
+
+    private FiscalPeriod resolveFiscalPeriod(Long tenantId, Long companyId, Long fiscalYearId) {
+        if (fiscalYearId == null || fiscalYearRepository == null) return null;
+        CompanyFiscalYear year = fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId)
+                .orElseThrow(() -> new ValidationException("Fiscal year does not belong to the active tenant and company"));
+        if (year.getStartDateAd() == null || year.getEndDateAd() == null) {
+            throw new ValidationException("Selected fiscal year is missing its AD date bounds");
+        }
+        return new FiscalPeriod(year.getStartDateAd(), year.getEndDateAd());
+    }
+
+    private LocalDate defaultAsOfDate(FiscalPeriod period) {
+        LocalDate today = LocalDate.now();
+        if (period == null) return today;
+        if (today.isBefore(period.startDate())) return period.startDate();
+        return today.isAfter(period.endDate()) ? period.endDate() : today;
+    }
+
+    private void validateWithinFiscalPeriod(FiscalPeriod period, LocalDate fromDate, LocalDate toDate) {
+        if (period == null) return;
+        if (fromDate.isBefore(period.startDate()) || toDate.isAfter(period.endDate())) {
+            throw new ValidationException("Report dates must fall within the selected fiscal year ("
+                    + period.startDate() + " to " + period.endDate() + ")");
+        }
+    }
+
+    private List<Object[]> sumReportTotals(Long tenantId, Long companyId, Long branchId, Long fiscalYearId,
+                                           LocalDate fromDate, LocalDate toDate) {
+        return fiscalYearId == null
+                ? voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, fromDate, toDate)
+                : voucherLineRepository.sumTotalsByAccountForFiscalYear(tenantId, companyId, branchId, fiscalYearId, fromDate, toDate);
     }
 
     private static final int MONEY_SCALE = 4;
@@ -89,13 +141,16 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
-    public TrialBalanceResponse generateTrialBalance(Long tenantId, Long companyId, Long branchId, LocalDate asOfDate) {
-        branchId = resolveAuthorizedReportBranch(branchId);
-        LocalDate targetDate = asOfDate != null ? asOfDate : LocalDate.now();
+    public TrialBalanceResponse generateTrialBalance(Long tenantId, Long companyId, Long branchId, Long fiscalYearId, LocalDate asOfDate, boolean consolidated) {
+        branchId = resolveAuthorizedReportBranch(branchId, consolidated);
+        FiscalPeriod fiscalPeriod = resolveFiscalPeriod(tenantId, companyId, fiscalYearId);
+        LocalDate targetDate = asOfDate != null ? asOfDate : defaultAsOfDate(fiscalPeriod);
+        LocalDate periodStart = fiscalPeriod != null ? fiscalPeriod.startDate() : LocalDate.MIN;
+        validateWithinFiscalPeriod(fiscalPeriod, targetDate, targetDate);
         String asOfDateNp = NepaliDateConverter.format(targetDate);
 
         List<Account> accounts = accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId);
-        List<Object[]> totals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, java.time.LocalDate.MIN, targetDate);
+        List<Object[]> totals = sumReportTotals(tenantId, companyId, branchId, fiscalYearId, periodStart, targetDate);
 
         Map<Long, BigDecimal[]> accountTotalsMap = new HashMap<>();
         if (totals != null) {
@@ -171,18 +226,20 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
-    public ProfitLossResponse generateProfitAndLoss(Long tenantId, Long companyId, Long branchId, LocalDate fromDate, LocalDate toDate) {
-        branchId = resolveAuthorizedReportBranch(branchId);
+    public ProfitLossResponse generateProfitAndLoss(Long tenantId, Long companyId, Long branchId, Long fiscalYearId, LocalDate fromDate, LocalDate toDate, boolean consolidated) {
+        branchId = resolveAuthorizedReportBranch(branchId, consolidated);
+        FiscalPeriod fiscalPeriod = resolveFiscalPeriod(tenantId, companyId, fiscalYearId);
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
             throw new ValidationException(String.format(
                     "From date (%s) cannot be after To date (%s) / सुरु मिति (%s) अन्त्य मिति (%s) भन्दा पछि हुन सक्दैन",
                     fromDate, toDate, fromDate, toDate));
         }
-        LocalDate to = toDate != null ? toDate : LocalDate.now();
-        LocalDate from = fromDate != null ? fromDate : to.withDayOfYear(1);
+        LocalDate to = toDate != null ? toDate : defaultAsOfDate(fiscalPeriod);
+        LocalDate from = fromDate != null ? fromDate : (fiscalPeriod != null ? fiscalPeriod.startDate() : to.withDayOfYear(1));
+        validateWithinFiscalPeriod(fiscalPeriod, from, to);
 
         List<Account> accounts = accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId);
-        List<Object[]> totals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, from, to);
+        List<Object[]> totals = sumReportTotals(tenantId, companyId, branchId, fiscalYearId, from, to);
 
         Map<Long, BigDecimal[]> accountTotalsMap = new HashMap<>();
         if (totals != null) {
@@ -264,13 +321,16 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
-    public BalanceSheetResponse generateBalanceSheet(Long tenantId, Long companyId, Long branchId, LocalDate asOfDate) {
-        branchId = resolveAuthorizedReportBranch(branchId);
-        LocalDate targetDate = asOfDate != null ? asOfDate : LocalDate.now();
+    public BalanceSheetResponse generateBalanceSheet(Long tenantId, Long companyId, Long branchId, Long fiscalYearId, LocalDate asOfDate, boolean consolidated) {
+        branchId = resolveAuthorizedReportBranch(branchId, consolidated);
+        FiscalPeriod fiscalPeriod = resolveFiscalPeriod(tenantId, companyId, fiscalYearId);
+        LocalDate targetDate = asOfDate != null ? asOfDate : defaultAsOfDate(fiscalPeriod);
+        LocalDate periodStart = fiscalPeriod != null ? fiscalPeriod.startDate() : LocalDate.MIN;
+        validateWithinFiscalPeriod(fiscalPeriod, targetDate, targetDate);
         String asOfDateNp = NepaliDateConverter.format(targetDate);
 
         List<Account> accounts = accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId);
-        List<Object[]> totals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, java.time.LocalDate.MIN, targetDate);
+        List<Object[]> totals = sumReportTotals(tenantId, companyId, branchId, fiscalYearId, periodStart, targetDate);
 
         Map<Long, BigDecimal[]> accountTotalsMap = new HashMap<>();
         if (totals != null) {
@@ -283,7 +343,7 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         }
 
         // Compute Current Year Profit to fold into Equity (respecting branchId)
-        ProfitLossResponse pl = generateProfitAndLoss(tenantId, companyId, branchId, java.time.LocalDate.MIN, targetDate);
+        ProfitLossResponse pl = generateProfitAndLoss(tenantId, companyId, branchId, fiscalYearId, periodStart, targetDate, consolidated);
         BigDecimal currentPeriodProfit = pl.netProfitOrLoss();
 
         Map<String, List<BalanceSheetResponse.BalanceSheetAccountLine>> assetSectionsMap = new HashMap<>();
@@ -341,8 +401,6 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         // Add Current Year Profit/Loss line to Equity
         if (currentPeriodProfit.signum() != 0) {
             totalEquity = totalEquity.add(currentPeriodProfit);
-            equitySectionsMap.computeIfAbsent("Current Period Earnings", k -> new ArrayList<>())
-                    .add(new BalanceSheetResponse.BalanceSheetAccountLine(0L, "PL-NET", "Current Period Net Profit/(Loss)", currentPeriodProfit.setScale(MONEY_SCALE, RoundingMode.HALF_UP)));
         }
 
         BigDecimal totalLiabilitiesAndEquity = totalLiabilities.add(totalEquity).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
@@ -359,6 +417,7 @@ public class FinancialReportServiceImpl implements FinancialReportService {
                 totalAssets.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                 totalLiabilities.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                 totalEquity.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                currentPeriodProfit.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                 totalLiabilitiesAndEquity,
                 isBalanced,
                 assetSections,
@@ -382,10 +441,13 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @Override
     @Transactional(readOnly = true)
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
-    public CashFlowStatementResponse generateCashFlowStatement(Long tenantId, Long companyId, Long branchId, LocalDate fromDate, LocalDate toDate) {
-        final Long effectiveBranchId = resolveAuthorizedReportBranch(branchId);
-        LocalDate end = toDate != null ? toDate : LocalDate.now();
-        LocalDate start = fromDate != null ? fromDate : end.withDayOfMonth(1);
+    public CashFlowStatementResponse generateCashFlowStatement(Long tenantId, Long companyId, Long branchId, Long fiscalYearId, LocalDate fromDate, LocalDate toDate, boolean consolidated) {
+        final Long effectiveBranchId = resolveAuthorizedReportBranch(branchId, consolidated);
+        FiscalPeriod fiscalPeriod = resolveFiscalPeriod(tenantId, companyId, fiscalYearId);
+        LocalDate end = toDate != null ? toDate : defaultAsOfDate(fiscalPeriod);
+        LocalDate start = fromDate != null ? fromDate : (fiscalPeriod != null ? fiscalPeriod.startDate() : end.withDayOfMonth(1));
+        LocalDate periodStart = fiscalPeriod != null ? fiscalPeriod.startDate() : LocalDate.MIN;
+        validateWithinFiscalPeriod(fiscalPeriod, start, end);
 
         if (start.isAfter(end)) {
             throw new ValidationException("From date cannot be after to date");
@@ -401,7 +463,7 @@ public class FinancialReportServiceImpl implements FinancialReportService {
                 .toList();
 
         // 1. Opening Balances for Cash & Bank Accounts (up to start.minusDays(1))
-        List<Object[]> openingTotals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, effectiveBranchId, java.time.LocalDate.MIN, start.minusDays(1));
+        List<Object[]> openingTotals = sumReportTotals(tenantId, companyId, effectiveBranchId, fiscalYearId, periodStart, start.minusDays(1));
         Map<Long, BigDecimal[]> openingMap = new HashMap<>();
         if (openingTotals != null) {
             for (Object[] row : openingTotals) {
@@ -413,7 +475,7 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         }
 
         // 2. Period Movements for Cash & Bank Accounts (start to end)
-        List<Object[]> periodTotals = voucherLineRepository.sumTotalsByAccount(tenantId, companyId, effectiveBranchId, start, end);
+        List<Object[]> periodTotals = sumReportTotals(tenantId, companyId, effectiveBranchId, fiscalYearId, start, end);
         Map<Long, BigDecimal[]> periodMap = new HashMap<>();
         if (periodTotals != null) {
             for (Object[] row : periodTotals) {
@@ -455,7 +517,9 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         }
 
         // 3. Classify Cash Transactions into Activities (NAS 7 / NFRS)
-        List<Long> cashVoucherIds = voucherLineRepository.findVoucherIdsWithCashOrBank(tenantId, companyId, branchId, start, end);
+        List<Long> cashVoucherIds = fiscalYearId == null
+                ? voucherLineRepository.findVoucherIdsWithCashOrBank(tenantId, companyId, effectiveBranchId, start, end)
+                : voucherLineRepository.findVoucherIdsWithCashOrBankForFiscalYear(tenantId, companyId, effectiveBranchId, fiscalYearId, start, end);
 
         Map<String, BigDecimal> operatingMap = new LinkedHashMap<>();
         Map<String, BigDecimal> investingMap = new LinkedHashMap<>();

@@ -14,8 +14,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @RestController
-@RequestMapping("/api/v1/inventory/transfers")
+@RequestMapping({"/api/v1/inventory/stock-transfers", "/api/v1/inventory/transfers"})
 @RequiredArgsConstructor
 @RequiresModule("INVENTORY")
 public class StockTransferController {
@@ -46,8 +48,13 @@ public class StockTransferController {
     @RequiresPermission(InventoryPermissions.STOCK_TRANSFER_CANCEL)
     public ResponseEntity<StockTransferResponse> cancelTransfer(
             @PathVariable Long id,
-            @RequestParam(value = "reason", required = false) String reason) {
-        return ResponseEntity.ok(transferService.cancelTransfer(context.getTenantId(), context.getCompanyId(), id, reason));
+            @RequestParam(value = "reason", required = false) String reason,
+            @RequestBody(required = false) Map<String, String> body) {
+        String effectiveReason = (reason != null && !reason.isBlank())
+                ? reason
+                : (body != null ? body.get("reason") : null);
+        return ResponseEntity.ok(transferService.cancelTransfer(
+                context.getTenantId(), context.getCompanyId(), id, effectiveReason));
     }
 
     @GetMapping("/{id}")
@@ -63,10 +70,11 @@ public class StockTransferController {
             @RequestParam(required = false) Long destinationWarehouseId,
             @RequestParam(required = false) StockTransferStatus status,
             @RequestParam(required = false) String term,
+            @RequestParam(defaultValue = "false") boolean includeAllBranches,
             Pageable pageable) {
         return ResponseEntity.ok(transferService.listTransfers(
                 context.getTenantId(), context.getCompanyId(),
-                sourceWarehouseId, destinationWarehouseId, status, term, pageable));
+                sourceWarehouseId, destinationWarehouseId, status, term, includeAllBranches, pageable));
     }
 }
 

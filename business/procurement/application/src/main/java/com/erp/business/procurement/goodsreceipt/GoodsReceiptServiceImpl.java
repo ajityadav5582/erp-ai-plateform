@@ -18,6 +18,8 @@ import com.erp.business.procurement.purchaseorder.domain.PurchaseOrderLine;
 import com.erp.business.procurement.purchaseorder.domain.PurchaseOrderLineStatus;
 import com.erp.business.procurement.purchaseorder.infrastructure.persistence.PurchaseOrderRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.business.inventory.InventoryRequestContext;
@@ -103,6 +105,13 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private BranchRepository branchRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchRepository(BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
+    }
+
     @Override
     @Transactional
     @RequiresPermission(ProcurementPermissions.GOODS_RECEIPT_CREATE)
@@ -146,7 +155,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, receiptDate);
 
         GoodsReceipt receipt = GoodsReceipt.post(
-                allocateNumber(tenantId, companyId, receiptDate),
+                allocateNumber(tenantId, companyId, order.getBranchId(), receiptDate),
                 receiptDate,
                 order,
                 warehouse.id(),
@@ -240,6 +249,18 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         return headers;
     }
 
+    private void assertReceiptFiscalYearWritable(GoodsReceipt receipt) {
+        if (context == null || receipt == null) {
+            return;
+        }
+        if (receipt.getFiscalYearId() != null && receipt.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(receipt.getFiscalYearId(), receipt.getReceiptDate());
+        } else {
+            Long fyId = BusinessContextAccessor.resolveWritableFiscalYear(context, receipt.getReceiptDate());
+            receipt.assignFiscalYear(fyId);
+        }
+    }
+
     private static void copyIfPresent(HttpServletRequest request, Map<String, String> headers, String name) {
         String value = request.getHeader(name);
         if (value != null && !value.isBlank()) {
@@ -271,6 +292,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         if (branchScopeGuard != null && receipt.getBranchId() != null) {
             branchScopeGuard.assertBranchAccess(receipt.getBranchId());
         }
+        assertReceiptFiscalYearWritable(receipt);
 
         // Refused before anything is written: an invoice has already been raised
         // against these goods, so unwinding the receipt would orphan a payable
@@ -528,17 +550,31 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
      * belongs to the fiscal year the document is dated in. Takes the pessimistic write lock
      * on the counter for the same reason requisition and order numbering do.
      */
-    private String allocateNumber(Long tenantId, Long companyId, LocalDate receiptDate) {
+    private String allocateNumber(Long tenantId, Long companyId, Long branchId, LocalDate receiptDate) {
         String periodKey = fiscalPeriodKey(receiptDate);
-        DocumentSequence sequence = sequenceRepository
-                .findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey)
+        long effectiveBranch = (branchId != null && branchId > 0) ? branchId : 0L;
+        DocumentSequence sequence = (effectiveBranch > 0
+                ? sequenceRepository.findForUpdate(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey)
+                : sequenceRepository.findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey))
                 .orElseGet(() -> sequenceRepository.save(
-                        DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
+                        DocumentSequence.startAt(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
         long allocated = sequence.allocate();
         String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
-        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
+        String branchCode = resolveBranchCodeForSequence(tenantId, companyId, branchId);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-%s-%s", PREFIX.replace("-", ""), allocated, branchCode, fyCode);
+    }
+
+    private String resolveBranchCodeForSequence(Long tenantId, Long companyId, Long branchId) {
+        if (branchId != null && branchRepository != null) {
+            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+                    .map(Branch::getBranchCode)
+                    .filter(c -> c != null && !c.isBlank())
+                    .map(c -> c.trim().toUpperCase())
+                    .orElse("HO");
+        }
+        return "HO";
     }
 
     /**
@@ -697,7 +733,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 receipt.getPostedBy(),
                 notes,
                 lines,
-                receipt.getBranchId());
+                receipt.getBranchId(),
+                receipt.getFiscalYearId());
     }
 
     /**
@@ -789,6 +826,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         if (branchScopeGuard != null && receipt.getBranchId() != null) {
             branchScopeGuard.assertBranchAccess(receipt.getBranchId());
         }
+        assertReceiptFiscalYearWritable(receipt);
 
         if (receipt.getStatus() == GoodsReceiptStatus.CANCELLED) {
             throw new IllegalStateException("Cannot allocate landed costs to a CANCELLED goods receipt");

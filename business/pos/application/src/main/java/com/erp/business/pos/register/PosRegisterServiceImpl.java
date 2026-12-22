@@ -3,6 +3,8 @@ package com.erp.business.pos.register;
 import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.business.pos.domain.PosRegister;
 import com.erp.business.pos.domain.PosRegisterStatus;
+import com.erp.business.pos.domain.PosSession;
+import com.erp.business.pos.domain.PosSessionStatus;
 import com.erp.business.pos.register.dto.CreatePosRegisterRequest;
 import com.erp.business.pos.register.dto.PosRegisterResponse;
 import com.erp.business.pos.register.dto.UpdatePosRegisterRequest;
@@ -11,6 +13,7 @@ import com.erp.business.pos.register.exception.PosRegisterNotFoundException;
 import com.erp.business.pos.register.exception.PosRegisterOperationException;
 import com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepository;
 import com.erp.business.pos.register.mapper.PosRegisterMapper;
+import com.erp.business.pos.session.infrastructure.persistence.PosSessionRepository;
 import com.erp.business.pos.shared.security.PosRegisterPermissions;
 import com.erp.platform.identity.domain.Branch;
 import com.erp.platform.identity.domain.BranchStatus;
@@ -26,7 +29,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -50,6 +57,7 @@ public class PosRegisterServiceImpl implements PosRegisterService {
     private BranchScopeGuard branchScopeGuard;
     private WarehouseService warehouseService;
     private BranchRepository branchRepository;
+    private PosSessionRepository sessionRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
@@ -64,6 +72,11 @@ public class PosRegisterServiceImpl implements PosRegisterService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchRepository(BranchRepository branchRepository) {
         this.branchRepository = branchRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSessionRepository(PosSessionRepository sessionRepository) {
+        this.sessionRepository = sessionRepository;
     }
 
     public PosRegisterServiceImpl(PosRegisterRepository registerRepository, PosRegisterMapper registerMapper) {
@@ -113,7 +126,7 @@ public class PosRegisterServiceImpl implements PosRegisterService {
     @Transactional(readOnly = true)
     @RequiresPermission(PosRegisterPermissions.POS_REGISTER_VIEW)
     public PosRegisterResponse getRegisterById(Long tenantId, Long companyId, Long id) {
-        return registerMapper.toResponse(load(tenantId, companyId, id));
+        return toEnrichedResponse(tenantId, companyId, load(tenantId, companyId, id));
     }
 
     @Override
@@ -135,7 +148,7 @@ public class PosRegisterServiceImpl implements PosRegisterService {
             branchScopeGuard.assertBranchAccess(register.getBranchId());
         }
 
-        return registerMapper.toResponse(register);
+        return toEnrichedResponse(tenantId, companyId, register);
     }
 
     @Override
@@ -144,11 +157,11 @@ public class PosRegisterServiceImpl implements PosRegisterService {
     public Page<PosRegisterResponse> listRegisters(Long tenantId, Long companyId, Pageable pageable) {
         Long selectedBranch = resolveReadBranch();
         if (selectedBranch != null) {
-            return registerRepository.findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, selectedBranch, pageable)
-                    .map(registerMapper::toResponse);
+            return toEnrichedPage(tenantId, companyId,
+                    registerRepository.findByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, selectedBranch, pageable));
         }
-        return registerRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
-                .map(registerMapper::toResponse);
+        return toEnrichedPage(tenantId, companyId,
+                registerRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable));
     }
 
     @Override
@@ -158,11 +171,11 @@ public class PosRegisterServiceImpl implements PosRegisterService {
                                                            PosRegisterStatus status, Pageable pageable) {
         Long selectedBranch = resolveReadBranch();
         if (selectedBranch != null) {
-            return registerRepository.filterRegistersByBranchNoTerm(tenantId, companyId, status, selectedBranch, pageable)
-                    .map(registerMapper::toResponse);
+            return toEnrichedPage(tenantId, companyId,
+                    registerRepository.filterRegistersByBranchNoTerm(tenantId, companyId, status, selectedBranch, pageable));
         }
-        return registerRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable)
-                .map(registerMapper::toResponse);
+        return toEnrichedPage(tenantId, companyId,
+                registerRepository.findByTenantIdAndCompanyIdAndStatus(tenantId, companyId, status, pageable));
     }
 
     @Override
@@ -175,9 +188,7 @@ public class PosRegisterServiceImpl implements PosRegisterService {
                         tenantId, companyId, selectedBranch, PosRegisterStatus.ACTIVE)
                 : registerRepository.findByTenantIdAndCompanyIdAndStatus(
                         tenantId, companyId, PosRegisterStatus.ACTIVE);
-        return registers.stream()
-                .map(registerMapper::toResponse)
-                .toList();
+        return toEnrichedList(tenantId, companyId, registers);
     }
 
     @Override
@@ -198,19 +209,19 @@ public class PosRegisterServiceImpl implements PosRegisterService {
         String cleanTerm = (term != null && !term.isBlank()) ? term.trim() : null;
         if (selectedBranch != null) {
             if (cleanTerm == null) {
-                return registerRepository.filterRegistersByBranchNoTerm(tenantId, companyId, status, selectedBranch, pageable)
-                        .map(registerMapper::toResponse);
+                return toEnrichedPage(tenantId, companyId,
+                        registerRepository.filterRegistersByBranchNoTerm(tenantId, companyId, status, selectedBranch, pageable));
             }
-            return registerRepository.filterRegistersByBranchWithPattern(
-                            tenantId, companyId, status, "%" + cleanTerm.toLowerCase() + "%", selectedBranch, pageable)
-                    .map(registerMapper::toResponse);
+            return toEnrichedPage(tenantId, companyId,
+                    registerRepository.filterRegistersByBranchWithPattern(
+                            tenantId, companyId, status, "%" + cleanTerm.toLowerCase() + "%", selectedBranch, pageable));
         }
         if (cleanTerm == null) {
-            return registerRepository.filterRegistersNoTerm(tenantId, companyId, status, pageable)
-                    .map(registerMapper::toResponse);
+            return toEnrichedPage(tenantId, companyId,
+                    registerRepository.filterRegistersNoTerm(tenantId, companyId, status, pageable));
         }
-        return registerRepository.filterRegistersWithPattern(tenantId, companyId, status, "%" + cleanTerm.toLowerCase() + "%", pageable)
-                .map(registerMapper::toResponse);
+        return toEnrichedPage(tenantId, companyId,
+                registerRepository.filterRegistersWithPattern(tenantId, companyId, status, "%" + cleanTerm.toLowerCase() + "%", pageable));
     }
 
     @Override
@@ -351,5 +362,50 @@ public class PosRegisterServiceImpl implements PosRegisterService {
         }
 
         return register;
+    }
+
+    private PosRegisterResponse toEnrichedResponse(Long tenantId, Long companyId, PosRegister register) {
+        if (register == null) {
+            return null;
+        }
+        List<PosRegisterResponse> enriched = toEnrichedList(tenantId, companyId, List.of(register));
+        return enriched.isEmpty() ? registerMapper.toResponse(register) : enriched.get(0);
+    }
+
+    private Page<PosRegisterResponse> toEnrichedPage(Long tenantId, Long companyId, Page<PosRegister> page) {
+        List<PosRegisterResponse> enriched = toEnrichedList(tenantId, companyId, page.getContent());
+        return new org.springframework.data.domain.PageImpl<>(enriched, page.getPageable(), page.getTotalElements());
+    }
+
+    private List<PosRegisterResponse> toEnrichedList(Long tenantId, Long companyId, List<PosRegister> registers) {
+        if (registers == null || registers.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<Long, PosSession> openSessionsByRegister = Collections.emptyMap();
+        if (sessionRepository != null) {
+            List<Long> registerIds = registers.stream()
+                    .map(PosRegister::getId)
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (!registerIds.isEmpty()) {
+                Map<Long, PosSession> map = new HashMap<>();
+                for (PosSession openSession : sessionRepository.findByTenantIdAndCompanyIdAndRegisterIdInAndStatus(
+                        tenantId, companyId, registerIds, PosSessionStatus.OPEN)) {
+                    map.putIfAbsent(openSession.getRegisterId(), openSession);
+                }
+                openSessionsByRegister = map;
+            }
+        }
+        final Map<Long, PosSession> sessionsMap = openSessionsByRegister;
+        return registers.stream()
+                .map(reg -> {
+                    PosSession openSession = sessionsMap.get(reg.getId());
+                    if (openSession != null && reg.getBranchId() != null && openSession.getBranchId() != null
+                            && !reg.getBranchId().equals(openSession.getBranchId())) {
+                        openSession = null;
+                    }
+                    return registerMapper.toResponse(reg, openSession);
+                })
+                .toList();
     }
 }

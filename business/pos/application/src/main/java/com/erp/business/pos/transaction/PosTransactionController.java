@@ -119,14 +119,18 @@ public class PosTransactionController {
 
     @GetMapping
     public ResponseEntity<Page<PosTransactionResponse>> listTransactions(
+            @RequestParam(value = "customerId", required = false) Long customerId,
             @RequestParam(value = "status", required = false) PosTransactionStatus status,
             @RequestParam(value = "registerId", required = false) Long registerId,
             @RequestParam(value = "sessionId", required = false) Long sessionId,
             @RequestParam(value = "term", required = false) String term,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", defaultValue = "false") boolean includeAllBranches,
             @PageableDefault(size = 20, sort = {"transactionDate", "id"}, direction = Sort.Direction.DESC)
             Pageable pageable) {
         return ResponseEntity.ok(transactionService.filterTransactions(
-                context.getTenantId(), context.getCompanyId(), status, registerId, sessionId, term, pageable));
+                context.getTenantId(), context.getCompanyId(), customerId, status, registerId, sessionId, term,
+                branchId, includeAllBranches, pageable));
     }
 
     @GetMapping("/search")

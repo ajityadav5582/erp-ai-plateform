@@ -15,9 +15,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  Upload,
-  AlertTriangle,
-  Check,
   Loader2,
 } from "lucide-react";
 import {
@@ -250,35 +247,43 @@ export default function UnitsPage() {
       return;
     }
 
+    // Units that already exist in this company are skipped client-side before the
+    // dialog opens, so they are never sent to the backend. Report them explicitly
+    // so the outcome is transparent ("N created, M skipped").
+    const skipped = STANDARD_UNITS.length - selectedStandardUnits.size;
+
     setIsLoadingStandard(true);
     let created = 0;
     let failed = 0;
+    const failedUnits: Array<{ code: string; reason: string }> = [];
+
+    // Every unit created during this batch, keyed by upper-case code, so a derived
+    // unit can resolve a base unit that was created earlier in the same batch (e.g.
+    // MG -> G, MM -> CM). Falls back to units that already existed.
+    const createdUnitsByCode = new Map<string, { id: number; code: string }>();
 
     try {
       // First pass: create base units (those without baseUnitCode or isBaseUnit)
       const baseUnits = STANDARD_UNITS.filter(
         (u) => selectedStandardUnits.has(u.code) && (u.isBaseUnit || !u.baseUnitCode)
       );
-      
-      // Track created base units by code for second pass lookup
-      const createdBaseUnits = new Map<string, { id: number; code: string }>();
 
       for (const u of baseUnits) {
         try {
           const result = await createUnit({
             name: u.name,
             code: u.code,
-            dimension: u.dimension as any,
+            dimension: u.dimension,
             symbol: u.symbol,
             decimalScale: u.decimalScale,
             baseUnitId: undefined,
             conversionFactor: undefined,
           }).unwrap();
           created++;
-          // Track created base unit for second pass
-          createdBaseUnits.set(u.code.toUpperCase(), { id: result.id, code: result.code });
+          createdUnitsByCode.set(u.code.toUpperCase(), { id: result.id, code: result.code });
         } catch (err) {
           failed++;
+          failedUnits.push({ code: u.code, reason: getApiErrorMessage(err) });
           console.error(`Failed to create base unit ${u.code}:`, err);
         }
       }
@@ -290,38 +295,55 @@ export default function UnitsPage() {
 
       for (const u of derivedUnits) {
         try {
-          // Find the base unit ID from created base units or existing units
           const baseUnitCode = u.baseUnitCode!.toUpperCase();
-          const createdBase = createdBaseUnits.get(baseUnitCode);
+          const createdBase = createdUnitsByCode.get(baseUnitCode);
           const existingBase = (data?.content ?? []).find((bu) => bu.code.toUpperCase() === baseUnitCode);
           const baseUnit = createdBase ?? existingBase;
-          
+
           if (!baseUnit) {
-            toast.error(`Base unit ${u.baseUnitCode} not found for ${u.code}`);
             failed++;
+            failedUnits.push({
+              code: u.code,
+              reason: `Base unit ${u.baseUnitCode} not found`,
+            });
             continue;
           }
-          await createUnit({
+          const result = await createUnit({
             name: u.name,
             code: u.code,
-            dimension: u.dimension as any,
+            dimension: u.dimension,
             symbol: u.symbol,
             decimalScale: u.decimalScale,
             baseUnitId: baseUnit.id,
             conversionFactor: u.conversionFactor,
           }).unwrap();
           created++;
+          createdUnitsByCode.set(u.code.toUpperCase(), { id: result.id, code: result.code });
         } catch (err) {
           failed++;
+          failedUnits.push({ code: u.code, reason: getApiErrorMessage(err) });
           console.error(`Failed to create derived unit ${u.code}:`, err);
         }
       }
 
-      toast.success(`${created} standard unit${created !== 1 ? "s" : ""} created successfully!`);
-      if (failed > 0) {
-        toast.error(`${failed} unit${failed !== 1 ? "s" : ""} failed to create.`);
+      const summary: string[] = [];
+      if (created > 0) summary.push(`${created} unit${created !== 1 ? "s" : ""} created`);
+      if (skipped > 0) summary.push(`${skipped} already existed`);
+      if (summary.length > 0) {
+        toast.success(summary.join(", "));
+      } else {
+        toast.info("No units were created.");
       }
-      
+
+      if (failed > 0) {
+        toast.error(
+          `${failed} unit${failed !== 1 ? "s" : ""} failed to create.`,
+          {
+            description: failedUnits.map((f) => `${f.code}: ${f.reason}`).join("\n"),
+          }
+        );
+      }
+
       setIsLoadStandardOpen(false);
       setSelectedStandardUnits(new Set());
       await refetch();
@@ -330,15 +352,6 @@ export default function UnitsPage() {
     } finally {
       setIsLoadingStandard(false);
     }
-  };
-
-  const toggleStandardUnit = (code: string) => {
-    setSelectedStandardUnits((prev) => {
-      const next = new Set(prev);
-      if (next.has(code)) next.delete(code);
-      else next.add(code);
-      return next;
-    });
   };
 
   const toggleAllStandardUnits = () => {
@@ -704,7 +717,6 @@ export default function UnitsPage() {
                 if (dimensionUnits.length === 0) return null;
 
                 const isAllSelected = dimensionUnits.every((u) => selectedStandardUnits.has(u.code));
-                const isSomeSelected = dimensionUnits.some((u) => selectedStandardUnits.has(u.code));
 
                 return (
                   <div key={dimension} className="space-y-2">

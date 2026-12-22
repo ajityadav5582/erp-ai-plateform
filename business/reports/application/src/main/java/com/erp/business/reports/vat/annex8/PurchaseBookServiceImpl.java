@@ -58,8 +58,8 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
         if (fiscalYearId != null) {
             try {
                 List<Map<String, Object>> fy = jdbc.queryForList(
-                        "SELECT code FROM company_fiscal_years WHERE id = ? AND tenant_id = ?",
-                        fiscalYearId, tenantId);
+                        "SELECT code FROM company_fiscal_years WHERE id = ? AND company_id = ? AND tenant_id = ?",
+                        fiscalYearId, companyId, tenantId);
                 if (!fy.isEmpty()) {
                     fiscalYearCode = str(fy.get(0).get("code"));
                 }
@@ -75,7 +75,7 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
         try {
             StringBuilder sql = new StringBuilder("""
                 SELECT pi.id, pi.invoice_number, pi.invoice_date,
-                       pi.supplier_name, pi.supplier_vat_number,
+                       pi.supplier_name, pi.supplier_tax_id AS supplier_vat_number,
                        pi.subtotal_amount, pi.tax_amount, pi.total_amount,
                        pi.status, pi.branch_id
                 FROM purchase_invoices pi

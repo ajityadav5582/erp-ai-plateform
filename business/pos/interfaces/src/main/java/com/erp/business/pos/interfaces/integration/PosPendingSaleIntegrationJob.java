@@ -24,6 +24,19 @@ public record PosPendingSaleIntegrationJob(
         BigDecimal discountAmount,
         BigDecimal serviceChargeAmount,
         BigDecimal deliveryCharge,
-        List<PosSaleLineSnapshot> lines
+        List<PosSaleLineSnapshot> lines,
+        String paymentMethod,
+        BigDecimal splitCashAmount,
+        BigDecimal splitDigitalAmount
 ) {
+    public PosPendingSaleIntegrationJob(Long jobId, Long tenantId, Long companyId, Long posTransactionId,
+                                        Long fiscalYearId, String cashierId, Long branchId, Long customerId,
+                                        String customerCode, String customerName, String customerPanNumber,
+                                        LocalDate transactionDate, String notes, BigDecimal discountAmount,
+                                        BigDecimal serviceChargeAmount, BigDecimal deliveryCharge,
+                                        List<PosSaleLineSnapshot> lines) {
+        this(jobId, tenantId, companyId, posTransactionId, fiscalYearId, cashierId, branchId, customerId,
+                customerCode, customerName, customerPanNumber, transactionDate, notes, discountAmount,
+                serviceChargeAmount, deliveryCharge, lines, "CASH", BigDecimal.ZERO, BigDecimal.ZERO);
+    }
 }

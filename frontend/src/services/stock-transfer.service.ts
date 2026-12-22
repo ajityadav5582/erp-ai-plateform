@@ -25,8 +25,16 @@ export interface StockTransfer {
   transferDate: string;
   sourceWarehouseId: number;
   sourceWarehouseName?: string;
+  sourceWarehouseCode?: string | null;
+  sourceBranchId?: number | null;
+  sourceBranchName?: string | null;
+  sourceBranchCode?: string | null;
   destinationWarehouseId: number;
   destinationWarehouseName?: string;
+  destinationWarehouseCode?: string | null;
+  destinationBranchId?: number | null;
+  destinationBranchName?: string | null;
+  destinationBranchCode?: string | null;
   status: StockTransferStatus;
   notes?: string;
   dispatchedAt?: string;
@@ -41,8 +49,10 @@ export interface StockTransfer {
 
 export interface CreateStockTransferLineRequest {
   itemId: number;
-  uomId: number;
+  uomId?: number;
+  uomCode?: string;
   requestedQuantity: number;
+  unitCost?: number;
   notes?: string;
 }
 
@@ -66,6 +76,7 @@ export const stockTransferApi = api.injectEndpoints({
         destinationWarehouseId?: number;
         status?: StockTransferStatus;
         term?: string;
+        includeAllBranches?: boolean;
       }
     >({
       query: (params) => ({
@@ -91,10 +102,10 @@ export const stockTransferApi = api.injectEndpoints({
     }),
 
     createStockTransfer: builder.mutation<StockTransfer, CreateStockTransferRequest>({
-      query: (body) => ({
+      query: (data) => ({
         url: "/inventory/stock-transfers",
         method: "POST",
-        body,
+        data,
       }),
       invalidatesTags: [{ type: "StockTransfer", id: "LIST" }],
     }),
@@ -127,7 +138,7 @@ export const stockTransferApi = api.injectEndpoints({
       query: ({ id, reason }) => ({
         url: `/inventory/stock-transfers/${id}/cancel`,
         method: "POST",
-        body: reason ? { reason } : {},
+        data: reason ? { reason } : {},
       }),
       invalidatesTags: (_res, _err, { id }) => [
         { type: "StockTransfer", id },

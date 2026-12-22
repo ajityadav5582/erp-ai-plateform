@@ -26,6 +26,9 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
     Optional<SalesInvoice> findByTenantIdAndCompanyIdAndInvoiceNumber(
             Long tenantId, Long companyId, String invoiceNumber);
 
+    Optional<SalesInvoice> findFirstByTenantIdAndCompanyIdAndBranchIdAndNotesContainingAndStatusNot(
+            Long tenantId, Long companyId, Long branchId, String notesMarker, SalesInvoiceStatus excludedStatus);
+
     List<SalesInvoice> findByTenantIdAndCompanyIdAndSalesOrderId(
             Long tenantId, Long companyId, Long salesOrderId);
 
@@ -129,10 +132,11 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
     @Query("SELECT COALESCE(SUM(i.taxableAmount), 0), COALESCE(SUM(i.exemptAmount), 0), "
             + "COALESCE(SUM(i.zeroRatedAmount), 0), COALESCE(SUM(i.vatAmount), 0), COUNT(i) "
             + "FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
-            + "AND i.status IN :statuses AND i.invoiceDate BETWEEN :from AND :to")
+            + "AND i.status IN :statuses AND (:fiscalYearId IS NULL OR i.fiscalYearId = :fiscalYearId) AND i.invoiceDate BETWEEN :from AND :to")
     Object[] sumRegister(@Param("tenantId") Long tenantId,
                          @Param("companyId") Long companyId,
                          @Param("statuses") List<SalesInvoiceStatus> statuses,
+                         @Param("fiscalYearId") Long fiscalYearId,
                          @Param("from") java.time.LocalDate from,
                          @Param("to") java.time.LocalDate to);
 
@@ -140,11 +144,12 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
             "SELECT COALESCE(SUM(i.taxableAmount), 0), COALESCE(SUM(i.exemptAmount), 0), "
             + "COALESCE(SUM(i.zeroRatedAmount), 0), COALESCE(SUM(i.vatAmount), 0), COUNT(i) "
             + "FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
-            + "AND i.status IN :statuses AND i.invoiceDate BETWEEN :from AND :to "
-            + "AND (i.branchId IS NULL OR i.branchId = :branchId)")
+            + "AND i.status IN :statuses AND (:fiscalYearId IS NULL OR i.fiscalYearId = :fiscalYearId) AND i.invoiceDate BETWEEN :from AND :to "
+            + "AND i.branchId = :branchId")
     Object[] sumRegisterByBranchOrNull(@Param("tenantId") Long tenantId,
                                      @Param("companyId") Long companyId,
                                      @Param("statuses") List<SalesInvoiceStatus> statuses,
+                                     @Param("fiscalYearId") Long fiscalYearId,
                                      @Param("from") java.time.LocalDate from,
                                      @Param("to") java.time.LocalDate to,
                                      @Param("branchId") Long branchId);
@@ -160,4 +165,16 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
     java.math.BigDecimal sumOpenBalanceByCustomer(@Param("tenantId") Long tenantId,
                                                   @Param("companyId") Long companyId,
                                                   @Param("customerId") Long customerId);
+
+    List<SalesInvoice> findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(
+            Long tenantId, Long companyId, Long customerId, Long branchId);
+
+    @Query("SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND (:customerId IS NULL OR i.customerId = :customerId) "
+            + "AND (:branchId IS NULL OR i.branchId = :branchId)")
+    Page<SalesInvoice> findByFiltersStrict(@Param("tenantId") Long tenantId,
+                                           @Param("companyId") Long companyId,
+                                           @Param("customerId") Long customerId,
+                                           @Param("branchId") Long branchId,
+                                           Pageable pageable);
 }

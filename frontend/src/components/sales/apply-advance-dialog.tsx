@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 
 interface ApplyAdvanceDialogProps {
   open: boolean;
@@ -61,6 +62,7 @@ export function ApplyAdvanceDialog({
   const [selectedReceiptId, setSelectedReceiptId] = useState<number | null>(null);
   const [amountToApply, setAmountToApply] = useState("");
   const [notes, setNotes] = useState("");
+  const [autoAllocate, setAutoAllocate] = useState(false);
 
   const [applyAdvance, { isLoading: isSubmitting }] = useApplyAdvanceMutation();
 
@@ -130,9 +132,10 @@ export function ApplyAdvanceDialog({
     try {
       await applyAdvance({
         advanceReceiptId: selectedReceiptId,
-        salesInvoiceId: invoice.id,
+        salesInvoiceId: autoAllocate ? undefined : invoice.id,
         amountToApply: enteredAmountNum,
         notes: notes.trim() || undefined,
+        autoAllocate,
       }).unwrap();
 
       toast.success("Customer advance applied successfully!", {
@@ -250,6 +253,10 @@ export function ApplyAdvanceDialog({
             {/* Application input form */}
             {selectedReceipt && (
               <form onSubmit={handleSubmit} className="space-y-3 pt-2 border-t">
+                <label className="flex items-center gap-2 text-xs">
+                  <Checkbox checked={autoAllocate} onCheckedChange={(checked) => setAutoAllocate(checked === true)} />
+                  Auto-allocate this advance to the oldest open invoices (FIFO)
+                </label>
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <Label htmlFor="amount" className="text-xs font-medium">

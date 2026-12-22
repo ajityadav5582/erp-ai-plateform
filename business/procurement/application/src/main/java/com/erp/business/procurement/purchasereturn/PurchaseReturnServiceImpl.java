@@ -23,6 +23,8 @@ import com.erp.business.procurement.purchasereturn.dto.ReturnableLineResponse;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnLineRepository;
 import com.erp.business.procurement.purchasereturn.infrastructure.persistence.PurchaseReturnRepository;
 import com.erp.business.procurement.shared.domain.DocumentSequence;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.business.procurement.shared.infrastructure.persistence.ProcurementDocumentSequenceRepository;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.business.procurement.supplierpayment.domain.PaymentMethod;
@@ -70,6 +72,13 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
         this.branchScopeGuard = branchScopeGuard;
+    }
+
+    private BranchRepository branchRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchRepository(BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
     }
     private final PurchaseReturnLineRepository returnLineRepository;
     private final PurchaseInvoiceRepository invoiceRepository;
@@ -206,7 +215,8 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
             log.debug("Return date outside Bikram Sambat calendar: {}", returnDate);
         }
 
-        String debitNoteNumber = allocateNumber(tenantId, companyId, returnDate);
+        Long seqBranchId = invoice.getBranchId() != null ? invoice.getBranchId() : selectedBranch;
+        String debitNoteNumber = allocateNumber(tenantId, companyId, seqBranchId, returnDate);
 
         PurchaseReturn purchaseReturn = PurchaseReturn.draft(
                 debitNoteNumber,
@@ -398,8 +408,21 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
     @RequiresPermission(value = {ProcurementPermissions.PURCHASE_RETURN_CREATE, ProcurementPermissions.PURCHASE_INVOICE_CREATE}, logical = RequiresPermission.LogicalOperator.OR)
     public PurchaseReturnResponse approveReturn(Long tenantId, Long companyId, Long id) {
         PurchaseReturn purchaseReturn = loadReturn(tenantId, companyId, id);
+        assertPurchaseReturnFiscalYearWritable(purchaseReturn);
         purchaseReturn.approve(currentUser());
         return returnMapper.toResponse(returnRepository.save(purchaseReturn));
+    }
+
+    private void assertPurchaseReturnFiscalYearWritable(PurchaseReturn purchaseReturn) {
+        if (context == null || purchaseReturn == null) {
+            return;
+        }
+        if (purchaseReturn.getFiscalYearId() != null && purchaseReturn.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(purchaseReturn.getFiscalYearId(), purchaseReturn.getReturnDate());
+        } else {
+            Long fyId = BusinessContextAccessor.resolveWritableFiscalYear(context, purchaseReturn.getReturnDate());
+            purchaseReturn.assignFiscalYear(fyId);
+        }
     }
 
     @Override
@@ -483,6 +506,7 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
         PurchaseReturn purchaseReturn = returnRepository.findByIdForUpdate(tenantId, companyId, id)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase return " + id + " was not found"));
         assertReturnBranchAccess(purchaseReturn.getBranchId());
+        assertPurchaseReturnFiscalYearWritable(purchaseReturn);
 
         boolean wasPosted = purchaseReturn.getStatus() == PurchaseReturnStatus.POSTED;
         purchaseReturn.cancel(currentUser(), request.reason());
@@ -637,7 +661,8 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 purchaseReturn.getPostedBy(),
                 notes,
                 lines,
-                purchaseReturn.getBranchId());
+                purchaseReturn.getBranchId(),
+                purchaseReturn.getFiscalYearId());
     }
 
     private void postStockAndUpdateStatus(Long tenantId, Long companyId, Long returnId, StockReceiptRequest batch) {
@@ -662,17 +687,31 @@ public class PurchaseReturnServiceImpl implements PurchaseReturnService {
                 });
     }
 
-    private String allocateNumber(Long tenantId, Long companyId, LocalDate returnDate) {
+    private String allocateNumber(Long tenantId, Long companyId, Long branchId, LocalDate returnDate) {
         String periodKey = fiscalPeriodKey(returnDate);
-        DocumentSequence sequence = sequenceRepository
-                .findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey)
+        long effectiveBranch = (branchId != null && branchId > 0) ? branchId : 0L;
+        DocumentSequence sequence = (effectiveBranch > 0
+                ? sequenceRepository.findForUpdate(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey)
+                : sequenceRepository.findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey))
                 .orElseGet(() -> sequenceRepository.save(
-                        DocumentSequence.startAt(tenantId, companyId, DOCUMENT_TYPE, periodKey,
+                        DocumentSequence.startAt(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
         long allocated = sequence.allocate();
         String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
-        return String.format("%s%0" + NUMBER_WIDTH + "d-HO-%s", PREFIX.replace("-", ""), allocated, fyCode);
+        String branchCode = resolveBranchCodeForSequence(tenantId, companyId, branchId);
+        return String.format("%s%0" + NUMBER_WIDTH + "d-%s-%s", PREFIX.replace("-", ""), allocated, branchCode, fyCode);
+    }
+
+    private String resolveBranchCodeForSequence(Long tenantId, Long companyId, Long branchId) {
+        if (branchId != null && branchRepository != null) {
+            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+                    .map(Branch::getBranchCode)
+                    .filter(c -> c != null && !c.isBlank())
+                    .map(c -> c.trim().toUpperCase())
+                    .orElse("HO");
+        }
+        return "HO";
     }
 
     private String fiscalPeriodKey(LocalDate date) {

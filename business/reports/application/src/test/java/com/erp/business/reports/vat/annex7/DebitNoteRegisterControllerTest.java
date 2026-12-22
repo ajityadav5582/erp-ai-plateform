@@ -13,6 +13,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.util.List;
 
+import com.erp.platform.common.exception.FiscalYearOperationException;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,21 +35,20 @@ class DebitNoteRegisterControllerTest {
     private DebitNoteRegisterController controller;
 
     @Test
-    @DisplayName("getDebitNotes forwards requested fiscalYearId (including null for All Fiscal Years) without requiring header")
+    @DisplayName("getDebitNotes rejects <= 0 fiscalYearId with 400 and forwards valid fiscalYearId")
     void getDebitNotes_respectsRequestedFiscalYearId() {
         controller.setBranchScopeGuard(branchScopeGuard);
         when(context.getTenantId()).thenReturn(1L);
         when(context.getCompanyId()).thenReturn(10L);
-        when(branchScopeGuard.resolveAuthorizedReadBranch(null, false)).thenReturn(5L);
+        when(branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(null, false)).thenReturn(5L);
+
+        assertThatThrownBy(() -> controller.getDebitNotes(10L, 0L, null, null))
+                .isInstanceOf(FiscalYearOperationException.class);
 
         Annex7DebitNoteResponse stubResponse = new Annex7DebitNoteResponse(
                 "Co", "123", "All", 0, "All Months", null, null,
                 List.of(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0);
-        when(service.generateReport(1L, 10L, null, null, 5L)).thenReturn(stubResponse);
-
-        controller.getDebitNotes(10L, 0L, null, null);
-        verify(service).generateReport(1L, 10L, null, null, 5L);
-
+        when(context.resolveReadFiscalYearId(42L)).thenReturn(42L);
         when(service.generateReport(1L, 10L, 42L, 5, 5L)).thenReturn(stubResponse);
         controller.getDebitNotes(10L, 42L, 5, null);
         verify(service).generateReport(1L, 10L, 42L, 5, 5L);

@@ -45,11 +45,28 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
     public PurchaseBookResponse getPurchaseBook(Long tenantId, Long companyId, Long fiscalYearId,
                                                String startDateNp, String endDateNp, Long supplierId,
                                                Pageable pageable) {
+        return getPurchaseBook(tenantId, companyId, fiscalYearId, startDateNp, endDateNp, supplierId, null, false, pageable);
+    }
+
+    @Override
+    public PurchaseBookResponse getPurchaseBook(Long tenantId, Long companyId, Long fiscalYearId,
+                                               String startDateNp, String endDateNp, Long supplierId,
+                                               Long branchId, boolean includeAllBranches,
+                                               Pageable pageable) {
         LocalDate from = toAd(startDateNp);
         LocalDate to = toAd(endDateNp);
-        Long selectedBranch = branchScopeGuard != null
-                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
-                : BranchReadScope.resolveReadBranchId();
+        Long selectedBranch;
+        if (branchScopeGuard != null) {
+            selectedBranch = branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(branchId, includeAllBranches);
+        } else if (includeAllBranches) {
+            if (!(BranchReadScope.resolveReadPolicy() instanceof BranchReadScope.BranchReadPolicy.CompanyWide)) {
+                throw new com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException(
+                        "Company-wide consolidated view requires Head Office / company-wide admin privileges");
+            }
+            selectedBranch = null;
+        } else {
+            selectedBranch = branchId != null ? branchId : BranchReadScope.resolveReadBranchId();
+        }
         Page<Object[]> page = selectedBranch != null
                 ? repository.findPurchaseBookByBranch(tenantId, companyId, fiscalYearId, supplierId, from, to, selectedBranch, pageable)
                 : repository.findPurchaseBook(tenantId, companyId, fiscalYearId, supplierId, from, to, pageable);
@@ -69,18 +86,17 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
         if (!invoiceIds.isEmpty()) {
             for (Object[] agg : lineRepository.aggregateByInvoiceAndTaxCategory(invoiceIds)) {
                 Long invId = ((Number) agg[0]).longValue();
-                invoicesWithLines.add(invId);
                 String category = agg[1] == null ? "" : agg[1].toString();
                 BigDecimal lineAmt = toBd(agg[2]);
                 BigDecimal taxableAmt = toBd(agg[3]);
                 BigDecimal taxAmt = toBd(agg[4]);
                 CategoryTotals ct = lineTotals.computeIfAbsent(invId, k -> new CategoryTotals());
                 switch (category) {
-                    case "TAXABLE" -> { ct.taxable = ct.taxable.add(taxableAmt); ct.vat = ct.vat.add(taxAmt); }
-                    case "EXEMPT" -> ct.exempt = ct.exempt.add(lineAmt);
-                    case "ZERO_RATED" -> ct.zeroRated = ct.zeroRated.add(lineAmt);
-                    case "NON_TAXABLE" -> ct.nonTaxable = ct.nonTaxable.add(lineAmt);
-                    default -> { /* unknown category, skip */ }
+                    case "TAXABLE" -> { ct.taxable = ct.taxable.add(taxableAmt); ct.vat = ct.vat.add(taxAmt); invoicesWithLines.add(invId); }
+                    case "EXEMPT" -> { ct.exempt = ct.exempt.add(lineAmt); invoicesWithLines.add(invId); }
+                    case "ZERO_RATED" -> { ct.zeroRated = ct.zeroRated.add(lineAmt); invoicesWithLines.add(invId); }
+                    case "NON_TAXABLE" -> { ct.nonTaxable = ct.nonTaxable.add(lineAmt); invoicesWithLines.add(invId); }
+                    default -> { /* UNCLASSIFIED or unknown category — preserve invoice header fallback */ }
                 }
             }
         }
@@ -111,14 +127,30 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
     @Override
     public byte[] exportExcel(Long tenantId, Long companyId, Long fiscalYearId,
                              String startDateNp, String endDateNp, Long supplierId) {
-        PurchaseBookResponse resp = getPurchaseBook(tenantId, companyId, fiscalYearId, startDateNp, endDateNp, supplierId, PageRequest.of(0, Integer.MAX_VALUE));
+        return exportExcel(tenantId, companyId, fiscalYearId, startDateNp, endDateNp, supplierId, null, false);
+    }
+
+    @Override
+    public byte[] exportExcel(Long tenantId, Long companyId, Long fiscalYearId,
+                             String startDateNp, String endDateNp, Long supplierId,
+                             Long branchId, boolean includeAllBranches) {
+        PurchaseBookResponse resp = getPurchaseBook(tenantId, companyId, fiscalYearId, startDateNp, endDateNp, supplierId,
+                branchId, includeAllBranches, PageRequest.of(0, Integer.MAX_VALUE));
         return PurchaseBookExcelExporter.export(resp.rows(), resp.totals());
     }
 
     @Override
     public String exportCsv(Long tenantId, Long companyId, Long fiscalYearId,
                            String startDateNp, String endDateNp, Long supplierId) {
-        PurchaseBookResponse resp = getPurchaseBook(tenantId, companyId, fiscalYearId, startDateNp, endDateNp, supplierId, PageRequest.of(0, Integer.MAX_VALUE));
+        return exportCsv(tenantId, companyId, fiscalYearId, startDateNp, endDateNp, supplierId, null, false);
+    }
+
+    @Override
+    public String exportCsv(Long tenantId, Long companyId, Long fiscalYearId,
+                           String startDateNp, String endDateNp, Long supplierId,
+                           Long branchId, boolean includeAllBranches) {
+        PurchaseBookResponse resp = getPurchaseBook(tenantId, companyId, fiscalYearId, startDateNp, endDateNp, supplierId,
+                branchId, includeAllBranches, PageRequest.of(0, Integer.MAX_VALUE));
         StringBuilder sb = new StringBuilder();
         sb.append("Miti (BS),Date (AD),Invoice No,Supplier,PAN,Total,Taxable,Exempt,VAT,Import Taxable,Import VAT,Capital Asset\n");
         for (PurchaseBookRow r : resp.rows()) {
@@ -142,7 +174,8 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
         // r[0] = invoice id, r[1] = invoice_date, r[2] = invoice_number, r[3] = supplier_name, r[4] = tax_id (PAN)
         // r[5] = total_amount, r[6] = subtotal_amount, r[7] = tax_amount
         LocalDate ad = (r[1] instanceof java.sql.Date) ? ((java.sql.Date) r[1]).toLocalDate()
-                : (r[1] instanceof LocalDate ? (LocalDate) r[1] : LocalDate.parse(r[1].toString()));
+                : (r[1] instanceof java.sql.Timestamp ? ((java.sql.Timestamp) r[1]).toLocalDateTime().toLocalDate()
+                : (r[1] instanceof LocalDate ? (LocalDate) r[1] : LocalDate.parse(r[1].toString())));
         String miti = NepaliDateConverter.fromAd(ad).toString().replace("-", ".");
         String invoice = r[2] == null ? "" : r[2].toString();
         String supplier = r[3] == null ? "" : r[3].toString();

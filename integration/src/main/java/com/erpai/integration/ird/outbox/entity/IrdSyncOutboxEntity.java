@@ -63,6 +63,9 @@ public class IrdSyncOutboxEntity {
     @Column(name = "company_id", nullable = false)
     private Long companyId;
 
+    @Column(name = "fiscal_year_id")
+    private Long fiscalYearId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "source_module", nullable = false, length = 16)
     private IrdSourceModule sourceModule;

@@ -77,8 +77,8 @@ public class TdsRegisterServiceImpl implements TdsRegisterService {
         if (fiscalYearId != null) {
             try {
                 List<Map<String, Object>> fy = jdbc.queryForList(
-                        "SELECT code FROM company_fiscal_years WHERE id = ? AND tenant_id = ?",
-                        fiscalYearId, tenantId);
+                        "SELECT code FROM company_fiscal_years WHERE id = ? AND company_id = ? AND tenant_id = ?",
+                        fiscalYearId, companyId, tenantId);
                 if (!fy.isEmpty()) {
                     fiscalYearCode = str(fy.get(0).get("code"));
                 }
@@ -89,7 +89,7 @@ public class TdsRegisterServiceImpl implements TdsRegisterService {
 
         StringBuilder sql = new StringBuilder("""
             SELECT pi.id, pi.invoice_number, pi.invoice_date,
-                   pi.supplier_id, pi.supplier_code, pi.supplier_name, pi.supplier_vat_number,
+                   pi.supplier_id, pi.supplier_code, pi.supplier_name, pi.supplier_tax_id AS supplier_vat_number,
                    pi.subtotal_amount, pi.tax_amount, pi.total_amount,
                    pi.is_tds_applicable, pi.tds_rate, pi.tds_amount, pi.net_payable_amount,
                    pi.status

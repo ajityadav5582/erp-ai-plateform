@@ -47,34 +47,58 @@ export interface AuditorCbmsLog {
   status: string;
 }
 
+export interface AuditorQueryParams {
+  companyId: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
+  from?: string;
+  to?: string;
+}
+
 export const posAuditorApi = api.injectEndpoints({
   endpoints: (build) => ({
-    getAuditorBills: build.query<{ bills: AuditorBill[]; gaps: number[] }, { companyId: number; from?: string; to?: string }>(
+    getAuditorBills: build.query<{ bills: AuditorBill[]; gaps: number[] }, AuditorQueryParams>(
       {
-        query: ({ companyId, from, to }) => ({ url: `/pos/auditor/bills`, method: "GET", params: { companyId, from, to } }),
+        query: ({ companyId, branchId, includeAllBranches, from, to }) => ({
+          url: `/pos/auditor/bills`,
+          method: "GET",
+          params: { companyId, branchId, includeAllBranches, from, to },
+        }),
       },
     ),
-    getAuditorVoids: build.query<AuditorVoid[], { companyId: number; from?: string; to?: string }>(
+    getAuditorVoids: build.query<AuditorVoid[], AuditorQueryParams>(
       {
-        query: ({ companyId, from, to }) => ({ url: `/pos/auditor/voids`, method: "GET", params: { companyId, from, to } }),
+        query: ({ companyId, branchId, includeAllBranches, from, to }) => ({
+          url: `/pos/auditor/voids`,
+          method: "GET",
+          params: { companyId, branchId, includeAllBranches, from, to },
+        }),
       },
     ),
-    getAuditorAuditTrail: build.query<AuditorAuditLog[], { companyId: number; from?: string; to?: string }>(
+    getAuditorAuditTrail: build.query<AuditorAuditLog[], AuditorQueryParams>(
       {
-        query: ({ companyId, from, to }) => ({ url: `/pos/auditor/audit-trail`, method: "GET", params: { companyId, from, to } }),
+        query: ({ companyId, branchId, includeAllBranches, from, to }) => ({
+          url: `/pos/auditor/audit-trail`,
+          method: "GET",
+          params: { companyId, branchId, includeAllBranches, from, to },
+        }),
       },
     ),
-    getAuditorCbmsLogs: build.query<AuditorCbmsLog[], { companyId: number; from?: string; to?: string }>(
+    getAuditorCbmsLogs: build.query<AuditorCbmsLog[], AuditorQueryParams>(
       {
-        query: ({ companyId, from, to }) => ({ url: `/pos/auditor/cbms-logs`, method: "GET", params: { companyId, from, to } }),
+        query: ({ companyId, branchId, includeAllBranches, from, to }) => ({
+          url: `/pos/auditor/cbms-logs`,
+          method: "GET",
+          params: { companyId, branchId, includeAllBranches, from, to },
+        }),
       },
     ),
-    downloadDossier: build.mutation<Blob, { companyId: number; from?: string; to?: string }>(
+    downloadDossier: build.mutation<Blob, AuditorQueryParams>(
       {
-        queryFn: async ({ companyId, from, to }) => {
+        queryFn: async ({ companyId, branchId, includeAllBranches, from, to }) => {
           try {
             const response = await axiosInstance.get("/api/v1/pos/auditor/dossier", {
-              params: { companyId, from, to },
+              params: { companyId, branchId, includeAllBranches, from, to },
               responseType: "blob",
             });
             return { data: response.data as Blob };

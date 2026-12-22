@@ -24,8 +24,9 @@ import {
   ADJUSTMENT_REASON_LABELS,
   ADJUSTMENT_REASONS,
 } from "@/services/stock-adjustment.service";
-import { useGetWarehousesQuery } from "@/services/warehouse.service";
+import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
 import { useGetActiveItemsQuery } from "@/services/item.service";
+import { useAppSelector } from "@/store/hooks";
 import { ListPageHeader } from "@/components/common/list-page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -74,7 +75,10 @@ export default function StockAdjustmentsPage() {
     term: searchTerm || undefined,
   });
 
-  const { data: warehouseData } = useGetWarehousesQuery();
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const { data: activeWarehouses } = useGetActiveWarehousesQuery(undefined, {
+    skip: !activeBranchId,
+  });
   const { data: itemsData } = useGetActiveItemsQuery({ size: 200 });
 
   const [createAdjustment, { isLoading: isCreating }] = useCreateStockAdjustmentMutation();
@@ -108,7 +112,7 @@ export default function StockAdjustmentsPage() {
     },
   ]);
 
-  const warehouses = warehouseData?.content ?? [];
+  const warehouses = activeWarehouses ?? [];
   const items = itemsData?.content ?? [];
   const adjustments = adjData?.content ?? [];
 

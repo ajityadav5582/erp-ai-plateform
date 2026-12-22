@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const selectCls =
   "h-11 w-full rounded-lg border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-9 disabled:opacity-50 disabled:cursor-not-allowed transition-colors";
@@ -64,6 +65,7 @@ const createBranchSchema = z.object({
     .max(500, "Address must not exceed 500 characters")
     .optional()
     .or(z.literal("")),
+  autoProvisionWarehouse: z.boolean(),
 });
 
 type CreateBranchFormValues = z.infer<typeof createBranchSchema>;
@@ -88,9 +90,11 @@ export function CreateBranchDialog({ open, onOpenChange }: CreateBranchDialogPro
       localLevelId: null,
       wardNo: "",
       address: "",
+      autoProvisionWarehouse: true,
     },
   });
 
+  const branchCodeWatch = form.watch("branchCode");
   const provinceId = form.watch("provinceId");
   const districtId = form.watch("districtId");
   const localLevelId = form.watch("localLevelId");
@@ -116,12 +120,15 @@ export function CreateBranchDialog({ open, onOpenChange }: CreateBranchDialogPro
         localLevelId: values.localLevelId || null,
         wardNo: values.wardNo?.trim() || undefined,
         address: values.address?.trim() || undefined,
+        autoProvisionWarehouse: values.autoProvisionWarehouse,
       };
 
       const result = await createBranch(payload).unwrap();
       void dispatch(fetchMyBranches(selectedCompany?.id));
       toast.success(`Branch "${result.branchName}" created successfully!`, {
-        description: `Code: ${result.branchCode}`,
+        description: result.defaultWarehouseId
+          ? `Code: ${result.branchCode} · Default store warehouse provisioned.`
+          : `Code: ${result.branchCode}`,
       });
       form.reset();
       onOpenChange(false);
@@ -363,6 +370,35 @@ export function CreateBranchDialog({ open, onOpenChange }: CreateBranchDialogPro
                 </div>
               </div>
             </div>
+
+            {/* Section 3: Default Branch Warehouse */}
+            <FormField
+              control={form.control}
+              name="autoProvisionWarehouse"
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-lg border border-border bg-muted/30 p-3.5">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+                      disabled={isLoading}
+                    />
+                  </FormControl>
+                  <div className="space-y-1 leading-none">
+                    <FormLabel className="text-xs sm:text-sm font-medium cursor-pointer">
+                      Auto-provision default branch store (
+                      {branchCodeWatch?.trim()
+                        ? `WH-${branchCodeWatch.trim().toUpperCase()}`
+                        : "WH-CODE"}
+                      )
+                    </FormLabel>
+                    <p className="text-xs text-muted-foreground">
+                      Creates a branch-scoped General warehouse and links it as this branch&apos;s default store so stock receipts and POS registers work immediately.
+                    </p>
+                  </div>
+                </FormItem>
+              )}
+            />
 
             <DialogFooter className="flex flex-col-reverse gap-2 pt-4 border-t border-border sm:flex-row sm:justify-end">
               <Button

@@ -24,6 +24,8 @@ import com.erp.business.pos.transaction.mapper.PosTransactionMapper;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.domain.TaxScheme;
+import com.erp.platform.common.nepali.date.NepaliDate;
+import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -71,9 +73,13 @@ class PosTransactionServiceImplTest {
     private final Long sessionId = 4L;
     private final Long registerId = 1L;
     private final Long fiscalYearId = 3L;
+    private String expectedFyCode;
 
     @BeforeEach
     void setUp() {
+        NepaliDate bs = NepaliDateConverter.fromAd(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu")));
+        int startYear = bs.month() >= 4 ? bs.year() : bs.year() - 1;
+        expectedFyCode = "0" + String.valueOf(startYear).substring(2) + "/" + String.format("%02d", (startYear + 1) % 100);
         service = new PosTransactionServiceImpl(
                 transactionRepository, idempotencyRepository, integrationJobRepository,
                 sessionRepository, registerRepository, pricingService, itemService,
@@ -130,9 +136,9 @@ class PosTransactionServiceImplTest {
                 PosVatType.TAXABLE, new BigDecimal("13.00"), new BigDecimal("120.0000"), new BigDecimal("15.6000"));
         when(pricingService.priceLine(eq(samosa), any(), any(), eq(true))).thenReturn(priced);
 
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", "081/82", 6))
-                .thenReturn("POS000001-HO-081/82");
-        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000001-HO-081/82"))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+                .thenReturn("POS000001-HO-" + expectedFyCode);
+        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000001-HO-" + expectedFyCode))
                 .thenReturn(false);
 
         CheckoutRequest request = new CheckoutRequest(
@@ -146,7 +152,7 @@ class PosTransactionServiceImplTest {
         PosTransactionResponse response = service.checkout(tenantId, companyId, null, request);
 
         assertNotNull(response);
-        verify(documentNumberService).nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", "081/82", 6);
+        verify(documentNumberService).nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6);
         verify(posTableService).closeTakeawayOrderOnCheckout(tenantId, companyId, "TK-004", 101L);
         verify(stockMovementService, never()).postIssue(any());
     }
@@ -168,11 +174,11 @@ class PosTransactionServiceImplTest {
                 PosVatType.TAXABLE, new BigDecimal("13.00"), new BigDecimal("150.0000"), new BigDecimal("19.5000"));
         when(pricingService.priceLine(eq(pakoda), any(), any(), eq(true))).thenReturn(priced);
 
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", "081/82", 6))
-                .thenReturn("POS000001-HO-081/82", "POS000002-HO-081/82");
-        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000001-HO-081/82"))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+                .thenReturn("POS000001-HO-" + expectedFyCode, "POS000002-HO-" + expectedFyCode);
+        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000001-HO-" + expectedFyCode))
                 .thenReturn(true);
-        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000002-HO-081/82"))
+        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000002-HO-" + expectedFyCode))
                 .thenReturn(false);
 
         CheckoutRequest request = new CheckoutRequest(
@@ -186,7 +192,7 @@ class PosTransactionServiceImplTest {
         PosTransactionResponse response = service.checkout(tenantId, companyId, null, request);
 
         assertNotNull(response);
-        verify(documentNumberService, times(2)).nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", "081/82", 6);
+        verify(documentNumberService, times(2)).nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6);
         verify(posTableService).closeTakeawayOrderOnCheckout(tenantId, companyId, "TK-004", 101L);
     }
 }

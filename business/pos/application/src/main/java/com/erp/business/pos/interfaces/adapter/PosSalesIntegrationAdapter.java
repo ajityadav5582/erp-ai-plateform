@@ -2,6 +2,7 @@ package com.erp.business.pos.interfaces.adapter;
 
 import com.erp.business.pos.domain.PosSalesIntegrationJob;
 import com.erp.business.pos.domain.PosTransaction;
+import com.erp.business.pos.domain.PosTransactionStatus;
 import com.erp.business.pos.integration.PosSalesIntegrationJobRepository;
 import com.erp.business.pos.interfaces.integration.PosPendingSaleIntegrationJob;
 import com.erp.business.pos.interfaces.integration.PosSaleLineSnapshot;
@@ -15,7 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -90,7 +94,10 @@ public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
                 tx.getDiscountAmount(),
                 tx.getServiceChargeAmount(),
                 tx.getDeliveryCharge(),
-                lines));
+                lines,
+                tx.getPaymentMethod() != null ? tx.getPaymentMethod().name() : null,
+                tx.getSplitCashAmount(),
+                tx.getSplitDigitalAmount()));
     }
 
     @Override
@@ -113,5 +120,32 @@ public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
             log.warn("POS sales integration job {} failed (attempt {}): {}",
                     job.getId(), job.getAttemptCount(), errorMessage);
         });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, PosCheckoutTenderSnapshot> loadCheckoutTenders(
+            Long tenantId, Long companyId, Collection<Long> transactionIds) {
+        if (tenantId == null || companyId == null || transactionIds == null || transactionIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, PosCheckoutTenderSnapshot> result = new HashMap<>();
+        for (PosTransaction tx : transactionRepository.findAllById(transactionIds)) {
+            if (!tenantId.equals(tx.getTenantId()) || !companyId.equals(tx.getCompanyId())) {
+                continue;
+            }
+            if (tx.getStatus() == PosTransactionStatus.VOIDED) {
+                continue;
+            }
+            result.put(tx.getId(), new PosCheckoutTenderSnapshot(
+                    tx.getId(),
+                    tx.getTransactionNumber(),
+                    tx.getPaymentMethod() != null ? tx.getPaymentMethod().name() : null,
+                    tx.getTotalAmount(),
+                    tx.getSplitCashAmount(),
+                    tx.getSplitDigitalAmount()
+            ));
+        }
+        return result;
     }
 }

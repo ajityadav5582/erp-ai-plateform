@@ -18,6 +18,7 @@ import { ListPageHeader } from "@/components/common/list-page-header";
 import { ListPagination } from "@/components/common/list-pagination";
 import { ActiveBadge } from "@/components/sales/sales-status-badge";
 import { CreateCustomerDialog } from "@/components/sales/create-customer-dialog";
+import { CustomerLink } from "@/components/sales/customer-link";
 import { CustomerStatementDialog } from "@/components/sales/customer-statement-dialog";
 import { SalesDetailsSheet, type DetailField } from "@/components/sales/sales-details-sheet";
 import { Button } from "@/components/ui/button";
@@ -147,7 +148,9 @@ export default function CustomersPage() {
             ) : (
               customers.map((c) => (
                 <TableRow key={c.id}>
-                  <TableCell className="font-medium">{c.name}</TableCell>
+                  <TableCell className="font-medium">
+                    <CustomerLink customerId={c.id} name={c.name} />
+                  </TableCell>
                   <TableCell>{c.code}</TableCell>
                   <TableCell>{CUSTOMER_TYPE_LABELS[c.type]}</TableCell>
                   <TableCell>{c.panNumber ?? "—"}</TableCell>

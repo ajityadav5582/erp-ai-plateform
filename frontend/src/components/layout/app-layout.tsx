@@ -8,6 +8,7 @@ import { SiteFooter } from "@/components/layout/site-footer";
 import { Breadcrumb } from "@/components/layout/breadcrumb";
 import { NotificationArea } from "@/components/layout/notification-area";
 import { UserMenu } from "@/components/layout/user-menu";
+import { Button } from "@/components/ui/button";
 import {
   Sidebar,
   SidebarContent,
@@ -33,12 +34,19 @@ import { siteConfig } from "@/config/site";
 import {
   CompanyProvider,
   ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
+  clearActiveFiscalSelection,
+  readActiveFiscalSelection,
 } from "@/config/company-context";
+import type { ActiveFiscalSelection } from "@/config/company-context";
 import { useGetCompaniesQuery, useGetCompanyFiscalYearsQuery } from "@/services/company.service";
 import { api } from "@/services/api";
+import { clearAuthCookies } from "@/lib/auth";
+import { clearTokenSnapshot } from "@/services/token-store";
+import { logout as logoutAction } from "@/store/slices/auth.slice";
 import { clearBranchSelection, fetchMyBranches, resetBranchState, restoreBranchSelection } from "@/store/slices/branch.slice";
 import { useAppDispatch } from "@/store/hooks";
 import { store } from "@/store";
+import { useAuthContext } from "@/components/providers/auth-provider";
 import type { BusinessType } from "@/services/company.service";
 import { useGetProcurementMenuQuery, getProcurementIcon } from "@/services/procurement-menu.service";
 import { useGetSalesMenuQuery, getSalesIcon } from "@/services/sales-menu.service";
@@ -47,12 +55,33 @@ import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
 import { checkPermissionMatch } from "@/hooks/use-permission";
 
+const PETROL_PUMP_ROUTES_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_PETROL_PUMP === "true";
+
+/** Stable empty-array reference so the userRoles selector never allocates a new array on re-render. */
+const EMPTY_ROLES: string[] = [];
+
+function getQueryHttpStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const candidate = error as {
+    status?: number | string;
+    originalStatus?: number | string;
+    response?: { status?: number };
+  };
+  const raw = candidate.status ?? candidate.originalStatus ?? candidate.response?.status;
+  return typeof raw === "number" ? raw : undefined;
+}
+
 interface NavSubItem {
   title: string;
   href: string;
   icon?: React.ComponentType<{ className?: string }>;
   /** Permission code required to see this nav item. */
   requiredPermission?: string;
+  /** Optional business types allowed to see this item (omitted = all verticals). */
+  businessTypes?: BusinessType[];
+  /** Optional feature-flag gate for vertical modules under rollout. */
+  featureEnabled?: boolean;
 }
 
 interface NavItem {
@@ -63,16 +92,10 @@ interface NavItem {
   children?: NavSubItem[];
   /** Permission code required to see this nav item. */
   requiredPermission?: string;
-}
-
-interface ActiveFiscalSelection {
-  companyId: number;
-  fiscalYearId: number;
-  companyName: string;
-  fiscalYearName: string;
-  businessType: BusinessType | null;
-  enabledModules?: string[];
-  vatRegistered?: boolean | null;
+  /** Optional business types allowed to see this section (omitted = all verticals). */
+  businessTypes?: BusinessType[];
+  /** Optional feature-flag gate for vertical modules under rollout. */
+  featureEnabled?: boolean;
 }
 
 const navigation: NavItem[] = [
@@ -302,6 +325,7 @@ const navigation: NavItem[] = [
         title: "Kitchen Wastage",
         href: "/stock/wastage",
         requiredPermission: "INVENTORY_VIEW",
+        businessTypes: ["RESTAURANT", "CAFE", "HOTEL"],
         icon: ({ className }) => (
           <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
@@ -314,6 +338,7 @@ const navigation: NavItem[] = [
         title: "Batch Prep",
         href: "/stock/batch-prep",
         requiredPermission: "INVENTORY_VIEW",
+        businessTypes: ["RESTAURANT", "CAFE", "HOTEL"],
         icon: ({ className }) => (
           <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z" />
@@ -326,6 +351,7 @@ const navigation: NavItem[] = [
         title: "TvA Variance Report",
         href: "/stock/tva-variance",
         requiredPermission: "INVENTORY_VIEW",
+        businessTypes: ["RESTAURANT", "CAFE", "HOTEL"],
         icon: ({ className }) => (
           <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <line x1="18" y1="20" x2="18" y2="10" />
@@ -333,6 +359,48 @@ const navigation: NavItem[] = [
             <line x1="6" y1="20" x2="6" y2="14" />
           </svg>
         ),
+      },
+    ],
+  },
+  {
+    title: "Fuel & Pump",
+    businessTypes: ["PETROL_PUMP"],
+    featureEnabled: PETROL_PUMP_ROUTES_ENABLED,
+    icon: ({ className }) => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 22V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />
+        <path d="M15 10h2a2 2 0 0 1 2 2v6a2 2 0 0 0 2 2 2 2 0 0 0 2-2V9l-3-3" />
+        <path d="M6 8h6v4H6z" />
+      </svg>
+    ),
+    children: [
+      {
+        title: "Nozzles",
+        href: "/fuel/nozzles",
+        requiredPermission: "INVENTORY_VIEW",
+        businessTypes: ["PETROL_PUMP"],
+        featureEnabled: PETROL_PUMP_ROUTES_ENABLED,
+      },
+      {
+        title: "Tank Dips",
+        href: "/fuel/tank-dips",
+        requiredPermission: "INVENTORY_VIEW",
+        businessTypes: ["PETROL_PUMP"],
+        featureEnabled: PETROL_PUMP_ROUTES_ENABLED,
+      },
+      {
+        title: "Meter Shifts",
+        href: "/fuel/meter-shifts",
+        requiredPermission: "POS_SESSION_VIEW",
+        businessTypes: ["PETROL_PUMP"],
+        featureEnabled: PETROL_PUMP_ROUTES_ENABLED,
+      },
+      {
+        title: "Reports",
+        href: "/fuel/reports",
+        requiredPermission: "INVENTORY_VIEW",
+        businessTypes: ["PETROL_PUMP"],
+        featureEnabled: PETROL_PUMP_ROUTES_ENABLED,
       },
     ],
   },
@@ -895,10 +963,31 @@ const AppSidebar = React.memo(function AppSidebar({
     [userPermissions, isAdmin]
   );
 
-  // Filter navigation items based on user permissions and company module subscriptions
+  const activeBusinessType = selection?.businessType ?? null;
+
+  const isNavEntryVisible = React.useCallback(
+    (entry: { requiredPermission?: string; businessTypes?: BusinessType[]; featureEnabled?: boolean }) => {
+      if (entry.featureEnabled === false) return false;
+      if (entry.businessTypes && entry.businessTypes.length > 0) {
+        if (!activeBusinessType || !entry.businessTypes.includes(activeBusinessType)) {
+          return false;
+        }
+      }
+      return hasPermission(entry.requiredPermission);
+    },
+    [activeBusinessType, hasPermission]
+  );
+
+  // Filter navigation items based on user permissions, business type verticals, and company module subscriptions
   const filteredNavigation = React.useMemo(() => {
     return navigation
       .filter((item) => {
+        if (item.featureEnabled === false) return false;
+        if (item.businessTypes && item.businessTypes.length > 0) {
+          if (!activeBusinessType || !item.businessTypes.includes(activeBusinessType)) {
+            return false;
+          }
+        }
         // Modular Monolith configuration wrapping: hide unsubscribed modules
         if (item.title === "POS" && !isModuleEnabled("POS")) return false;
         if (item.title === "Sales" && !isModuleEnabled("SALES")) return false;
@@ -922,16 +1011,16 @@ const AppSidebar = React.memo(function AppSidebar({
         }
 
         // For parent items with children: show only if at least one child is accessible
-        return item.children.some((child) => hasPermission(child.requiredPermission));
+        return item.children.some((child) => isNavEntryVisible(child));
       })
       .map((item) => {
         if (!item.children) return item;
         return {
           ...item,
-          children: item.children.filter((child) => hasPermission(child.requiredPermission)),
+          children: item.children.filter((child) => isNavEntryVisible(child)),
         };
       });
-  }, [hasPermission, isModuleEnabled]);
+  }, [activeBusinessType, hasPermission, isModuleEnabled, isNavEntryVisible]);
 
   const isRestaurantOrHospitality = React.useMemo(() => {
     const bt = selection?.businessType;
@@ -1111,6 +1200,8 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     pathname.startsWith("/reset-password");
   const isCompanySetupPage = pathname === "/companies" || pathname.startsWith("/companies/");
   const isPosPage = pathname.startsWith("/pos/restaurant") || pathname.startsWith("/pos/terminal");
+  const { isInitialized, isAuthenticated } = useAuthContext();
+  const isAuthReady = isInitialized;
   const [isPosKiosk, setIsPosKiosk] = React.useState(false);
 
   React.useEffect(() => {
@@ -1133,26 +1224,38 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
       window.removeEventListener("pos:fullscreen-change", handleKioskEvent);
     };
   }, [isPosPage]);
-  const [fiscalSelectionReady, setFiscalSelectionReady] = React.useState(false);
+  const [mounted, setMounted] = React.useState(false);
   const [activeFiscalSelection, setActiveFiscalSelection] = React.useState<ActiveFiscalSelection | null>(null);
   const [storageSyncTick, setStorageSyncTick] = React.useState(0);
-  
-  // Allow companies query when ready, even without active selection (for company selection page)
-  // Allow fiscal years query only when we have an active selection
-  const shouldResolveCompanies = fiscalSelectionReady && !isAuthPage && !isCompanySetupPage;
-  const shouldResolveFiscalYears = fiscalSelectionReady && activeFiscalSelection !== null && !isAuthPage && !isCompanySetupPage;
-  
-  const { data: contextCompanies = [] } = useGetCompaniesQuery(undefined, {
+  const authRedirectTriggeredRef = React.useRef(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const shouldResolveCompanies = isAuthenticated && isAuthReady && !isAuthPage && !isCompanySetupPage;
+  const shouldResolveFiscalYears = isAuthenticated && activeFiscalSelection !== null && !isAuthPage && !isCompanySetupPage;
+
+  const {
+    data: contextCompanies = [],
+    isError: isCompaniesError,
+    error: companiesError,
+  } = useGetCompaniesQuery(undefined, {
     skip: !shouldResolveCompanies,
-    refetchOnMountOrArgChange: true,
+    refetchOnMountOrArgChange: false,
   });
-  const { data: contextFiscalYears = [] } = useGetCompanyFiscalYearsQuery(
+  const {
+    data: contextFiscalYears = [],
+  } = useGetCompanyFiscalYearsQuery(
     activeFiscalSelection?.companyId ?? 0,
     {
       skip: !shouldResolveFiscalYears,
       refetchOnMountOrArgChange: true,
     }
   );
+
+  const companiesStatus = isCompaniesError ? getQueryHttpStatus(companiesError) : undefined;
+  const isContextAuthFailure = companiesStatus === 401 || companiesStatus === 403;
 
   React.useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -1165,56 +1268,68 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   }, []);
 
   React.useEffect(() => {
-    if (isAuthPage) return;
-    if (pathname === "/companies") {
-      window.localStorage.removeItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
-      setActiveFiscalSelection(null);
-      setFiscalSelectionReady(true);
+    if (!mounted || !isAuthReady) return;
+
+    // Public auth routes (/login, /forgot-password, /reset-password) must
+    // never trigger bootstrap redirects or API-driven logout flows. Clear any
+    // stale auth state silently once and return.
+    if (isAuthPage) {
+      if (!authRedirectTriggeredRef.current) {
+        authRedirectTriggeredRef.current = true;
+        clearActiveFiscalSelection();
+        dispatch(clearBranchSelection());
+        dispatch(logoutAction());
+        dispatch(api.util.resetApiState());
+        clearTokenSnapshot();
+        clearAuthCookies();
+        if (typeof window !== "undefined") {
+          try {
+            window.localStorage.removeItem("erpai.cachedUser");
+          } catch {
+          }
+        }
+      }
       return;
     }
 
-    let selection: ActiveFiscalSelection | null = null;
-    try {
-      const stored = window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
-      if (stored) {
-        const candidate = JSON.parse(stored) as Partial<ActiveFiscalSelection>;
-        if (candidate.companyId && candidate.fiscalYearId) {
-          selection = {
-            companyId: candidate.companyId,
-            fiscalYearId: candidate.fiscalYearId,
-            companyName: candidate.companyName || "Selected company",
-            fiscalYearName: candidate.fiscalYearName || "Active fiscal year",
-            businessType: (candidate as { businessType?: BusinessType | null }).businessType ?? null,
-            enabledModules: (candidate as { enabledModules?: string[] }).enabledModules,
-          };
+    if (isContextAuthFailure) {
+      if (authRedirectTriggeredRef.current) return;
+      authRedirectTriggeredRef.current = true;
+      clearActiveFiscalSelection();
+      dispatch(clearBranchSelection());
+      dispatch(logoutAction());
+      dispatch(api.util.resetApiState());
+      clearTokenSnapshot();
+      clearAuthCookies();
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.removeItem("erpai.cachedUser");
+        } catch {
         }
+        window.location.replace("/login");
+        return;
       }
-    } catch {
-      window.localStorage.removeItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
+      router.replace("/login");
+      return;
     }
 
-    // This effect re-runs on every `pathname` change so it can pick up a
-    // selection written by the fiscal-year page. Committing a fresh object
-    // every time re-rendered the entire app shell (sidebar included) on each
-    // navigation. Returning the previous reference when nothing changed makes
-    // React bail out of the re-render instead.
-    setActiveFiscalSelection((previous) => {
-      if (!previous || !selection) return selection;
-      const prevMods = previous.enabledModules ?? [];
-      const selMods = selection.enabledModules ?? [];
-      const modsMatch = prevMods.length === selMods.length && prevMods.every((m, idx) => m === selMods[idx]);
-      const isSame =
-        previous.companyId === selection.companyId &&
-        previous.fiscalYearId === selection.fiscalYearId &&
-        previous.companyName === selection.companyName &&
-        previous.fiscalYearName === selection.fiscalYearName &&
-        previous.businessType === selection.businessType &&
-        modsMatch;
-      return isSame ? previous : selection;
-    });
-    setFiscalSelectionReady(true);
-    // Do not auto-redirect to /companies here — let ProtectedRoute and page components handle redirects
-  }, [isAuthPage, isCompanySetupPage, pathname, router, storageSyncTick]);
+    const selection = readActiveFiscalSelection();
+    setActiveFiscalSelection(selection);
+    if (!selection && pathname !== "/companies") {
+      router.replace("/companies");
+    }
+  }, [
+    mounted,
+    isAuthReady,
+    isAuthenticated,
+    isContextAuthFailure,
+    isAuthPage,
+    pathname,
+    router,
+    dispatch,
+    storageSyncTick,
+    authRedirectTriggeredRef,
+  ]);
 
   React.useEffect(() => {
     if (!activeFiscalSelection) return;
@@ -1284,13 +1399,30 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   React.useEffect(() => {
     if (!shouldResolveFiscalYears || !activeFiscalSelection?.companyId) return;
     const companyId = activeFiscalSelection.companyId;
+    // Do not re-fetch when branches are already loaded for this company —
+    // prevents an infinite refetch loop on every render.
+    if (branchLoaded && branchCompanyId != null && String(branchCompanyId) === String(companyId)) {
+      return;
+    }
     dispatch(restoreBranchSelection(companyId));
     void dispatch(fetchMyBranches(companyId));
+  // `branchLoaded` and `branchCompanyId` are read inside the guard but
+  // intentionally not in the dependency array: including them would cause
+  // `fetchMyBranches` to re-dispatch when `pending` sets `activeCompanyId`
+  // before `fulfilled` sets `loaded = true`. The guard prevents stale fetches.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shouldResolveFiscalYears, activeFiscalSelection?.companyId, activeFiscalSelection?.fiscalYearId, dispatch]);
 
   const availableBranches = useAppSelector((state) => state.branch.availableBranches);
   const branchLoaded = useAppSelector((state) => state.branch.loaded);
   const branchError = useAppSelector((state) => state.branch.error);
+  const branchCompanyId = useAppSelector((state) => state.branch.activeCompanyId ?? null);
+  const userRoles = useAppSelector((state) => state.auth.user?.roles ?? EMPTY_ROLES);
+
+  // Backend treats any administrative role as holding every permission, so
+  // mirror that here to keep module visibility in sync for tenant admins.
+  const ADMIN_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER", "ADMIN"]);
+  const isAdmin = userRoles.some((role) => ADMIN_ROLES.has(role));
 
   React.useEffect(() => {
     if (!shouldResolveFiscalYears || !branchLoaded) return;
@@ -1301,9 +1433,9 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
       return;
     }
 
-    // No assigned branches means no valid branch can be selected.
+    // No assigned branches means no valid branch can be selected, but the
+    // fetch itself succeeded — keep loaded = true so the shell renders.
     if (availableBranches.length === 0) {
-      dispatch(clearBranchSelection());
       return;
     }
 
@@ -1335,22 +1467,63 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     );
   }
 
-  // Only show loading while fiscal selection is not ready OR branches are loading
-  // Once ready, render the page. If no active selection and not on companies page, redirect.
-  if (!fiscalSelectionReady || !branchLoaded) {
+  if (isContextAuthFailure) {
+    return null;
+  }
+
+  const isBootstrapping = isAuthenticated && (!mounted || !isAuthReady);
+  if (isBootstrapping) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="flex flex-col items-center gap-4 p-8">
           <div className="animate-spin rounded-full h-10 w-10 border-3 border-primary border-t-transparent" />
           <p className="text-sm text-muted-foreground">Loading company context…</p>
+
         </div>
       </div>
     );
   }
 
-  // If no active fiscal selection and not on companies page, redirect to companies page
   if (!activeFiscalSelection && pathname !== "/companies") {
-    return <><script dangerouslySetInnerHTML={{__html: 'window.location.href = "/companies";'}} /></>;
+    return null;
+  }
+
+  if (branchError) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4 p-8">
+          <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4">
+            <p className="text-sm text-destructive font-medium">Failed to load branch context</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              {branchError}
+            </p>
+            <Button
+              onClick={() => {
+                dispatch(resetBranchState());
+                const companyId = activeFiscalSelection?.companyId ?? 0;
+                if (companyId > 0 && (!branchLoaded || String(branchCompanyId) !== String(companyId))) {
+                  void dispatch(fetchMyBranches(companyId));
+                }
+              }}
+            >
+              Retry
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!branchLoaded) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4 p-8">
+          <div className="animate-spin rounded-full h-10 w-10 border-3 border-primary border-t-transparent" />
+          <p className="text-sm text-muted-foreground">Loading company context…</p>
+
+        </div>
+      </div>
+    );
   }
 
   // At this point, activeFiscalSelection is guaranteed to be non-null for the main app shell
@@ -1403,6 +1576,9 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
           breadcrumbs={breadcrumbs}
           selection={activeSelection}
           fiscalYearLocked={fiscalYearContextValue.locked}
+          canSwitchCompany={
+            isAdmin || (contextCompanies ?? []).length > 1
+          }
         />
         {!isPosPage && (
           <div className="flex flex-col gap-3 border-b border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
@@ -1475,10 +1651,12 @@ function SiteHeaderWithControls({
   breadcrumbs,
   selection,
   fiscalYearLocked = false,
+  canSwitchCompany = true,
 }: {
   breadcrumbs?: { label: string; href?: string }[];
   selection: ActiveFiscalSelection;
   fiscalYearLocked?: boolean;
+  canSwitchCompany?: boolean;
 }) {
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-[#29445f] bg-[#102a43] px-3 text-white shadow-sm sm:h-16 sm:px-6 lg:px-8">
@@ -1500,14 +1678,16 @@ function SiteHeaderWithControls({
       </div>
 
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-        <Link
-          href="/companies"
-          title="Switch company"
-          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-200 transition-colors hover:bg-white/10 hover:text-white sm:h-9 sm:w-auto sm:gap-2 sm:px-3"
-        >
-          <Building2 className="size-4" />
-          <span className="hidden text-sm font-medium sm:inline">Switch company</span>
-        </Link>
+        {canSwitchCompany !== false && (
+          <Link
+            href="/companies"
+            title="Switch company"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-200 transition-colors hover:bg-white/10 hover:text-white sm:h-9 sm:w-auto sm:gap-2 sm:px-3"
+          >
+            <Building2 className="size-4" />
+            <span className="hidden text-sm font-medium sm:inline">Switch company</span>
+          </Link>
+        )}
         <BranchSwitcher />
         <NotificationArea />
         <ThemeToggle />

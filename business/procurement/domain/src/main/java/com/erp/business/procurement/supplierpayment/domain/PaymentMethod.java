@@ -18,6 +18,9 @@ public enum PaymentMethod {
     /** Cheque, with the cheque number on the payment. */
     CHEQUE,
 
+    /** Post-dated cheque held until clearance. */
+    PDC_CHEQUE,
+
     /** Card. */
     CARD,
 

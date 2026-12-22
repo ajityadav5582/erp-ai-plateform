@@ -108,8 +108,10 @@ public class SalesReturn extends TenantScopedEntity<Long> implements BranchScope
     @Column(name = "so_number", length = 40)
     private String soNumber;
 
-    @NotNull(message = "Customer is required")
-    @Column(name = "customer_id", nullable = false)
+    // Customer is optional for walk-in returns linked to a sales invoice (POS/retail),
+    // where buyer details and PAN are inherited from the original invoice.
+    // Required only for standalone returns (salesInvoiceId == null).
+    @Column(name = "customer_id", length = 64)
     private Long customerId;
 
     @Column(name = "customer_code", nullable = false, length = 64)

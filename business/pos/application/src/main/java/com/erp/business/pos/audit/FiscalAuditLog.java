@@ -28,6 +28,9 @@ public class FiscalAuditLog {
     @Column(name = "company_id", nullable = false)
     private Long companyId;
 
+    @Column(name = "branch_id")
+    private Long branchId;
+
     @Column(name = "action_type", nullable = false, length = 100)
     private String actionType;
 

@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -62,6 +63,12 @@ public class IdentityFiscalYearContextResolver implements FiscalYearContextResol
                         fy.getId(), fy.getCode(), fy.getName(), fy.getStartDateAd(), fy.getEndDateAd()))
                 .toList();
 
+        List<FiscalYearContext.FiscalYearPeriod> periods = companyYears.stream()
+                .map(fy -> new FiscalYearContext.FiscalYearPeriod(
+                        fy.getId(), fy.getCode(), fy.getName(),
+                        fy.getStartDateAd(), fy.getEndDateAd(), fy.isLocked()))
+                .toList();
+
         return new FiscalYearContext.FiscalYearSnapshot(
                 tenantId,
                 companyId,
@@ -74,7 +81,8 @@ public class IdentityFiscalYearContextResolver implements FiscalYearContextResol
                 primaryActive != null ? primaryActive.getCode() : null,
                 primaryActive != null ? primaryActive.getName() : null,
                 primaryActive != null && primaryActive.isLocked(),
-                lockedPeriods
+                lockedPeriods,
+                periods
         );
     }
 
@@ -86,12 +94,19 @@ public class IdentityFiscalYearContextResolver implements FiscalYearContextResol
 
         FiscalYearContext.FiscalYearSnapshot existing = FiscalYearContext.getSnapshot();
         FiscalYearContext.FiscalYearSnapshot snapshot =
-                (existing != null && existing.matchesScope(tenantId, companyId))
+                (existing != null && existing.matchesScope(tenantId, companyId)
+                        && (requestedFiscalYearId == null
+                            || java.util.Objects.equals(requestedFiscalYearId, existing.requestedFiscalYearId())))
                         ? existing
                         : loadSnapshot(tenantId, companyId, requestedFiscalYearId);
 
         if (!snapshot.companyHasFiscalYears()) {
-            return requestedFiscalYearId;
+            if (requestedFiscalYearId != null) {
+                throw FiscalYearOperationException.unauthorizedAccess(
+                        "Fiscal year " + requestedFiscalYearId + " does not belong to company " + companyId
+                                + " (no fiscal years configured).");
+            }
+            return null;
         }
 
         if (requestedFiscalYearId == null) {
@@ -99,9 +114,8 @@ public class IdentityFiscalYearContextResolver implements FiscalYearContextResol
         }
 
         if (!snapshot.requestedOwned()) {
-            log.warn("Ignoring X-Fiscal-Year-Id={} not belonging to tenant={} company={}; using active fiscalYearId={}",
-                    requestedFiscalYearId, tenantId, companyId, snapshot.activeFiscalYearId());
-            return snapshot.activeFiscalYearId();
+            throw FiscalYearOperationException.unauthorizedAccess(
+                    "Fiscal year " + requestedFiscalYearId + " does not belong to company " + companyId + ".");
         }
 
         if (!requireActive) {
@@ -139,6 +153,16 @@ public class IdentityFiscalYearContextResolver implements FiscalYearContextResol
         if (locked != null) {
             throw FiscalYearOperationException.locked(
                     "Cannot post into locked fiscal year: " + locked.code() + " (" + locked.name() + ")");
+        }
+
+        LocalDate effectiveDate = transactionDate != null
+                ? transactionDate
+                : LocalDate.now(ZoneId.of("Asia/Kathmandu"));
+        FiscalYearContext.FiscalYearPeriod outOfRange = snapshot.findOutOfRangePeriod(fiscalYearId, effectiveDate);
+        if (outOfRange != null) {
+            throw FiscalYearOperationException.outOfRange(
+                    "Transaction date " + effectiveDate + " (Asia/Kathmandu) is outside fiscal year "
+                            + outOfRange.code() + " [" + outOfRange.startDateAd() + " to " + outOfRange.endDateAd() + "].");
         }
     }
 }

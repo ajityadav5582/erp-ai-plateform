@@ -137,7 +137,7 @@ class PurchaseReturnHardeningTest {
         when(warehouseService.findById(88L)).thenReturn(Optional.of(warehouse));
         when(returnLineRepository.sumReturnedQuantitiesByInvoiceId(TENANT_ID, COMPANY_ID, 200L))
                 .thenReturn(List.of());
-        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq("PURCHASE_RETURN"), anyString()))
+        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq(5L), eq("PURCHASE_RETURN"), anyString()))
                 .thenReturn(Optional.empty());
         when(returnRepository.findAllDebitNoteNumbers(TENANT_ID, COMPANY_ID))
                 .thenReturn(List.of("DN00004-HO-82/83", "DN-00002", "MALFORMED"));

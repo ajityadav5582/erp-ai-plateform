@@ -19,6 +19,8 @@ export interface SalesRegister {
 export interface GetRegisterParams {
   from: string;
   to: string;
+  branchId?: number;
+  includeAllBranches?: boolean;
 }
 
 const BASE_URL = "/sales/register";

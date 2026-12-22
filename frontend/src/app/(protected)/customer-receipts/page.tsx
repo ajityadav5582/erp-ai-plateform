@@ -2,10 +2,12 @@
 
 import * as React from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { MoreVertical, Eye, X, Plus, Receipt, Coins } from "lucide-react";
+import { MoreVertical, Eye, X, Plus, Receipt, Coins, CheckCircle2, Ban } from "lucide-react";
 import {
   useGetReceiptsQuery,
   useCancelReceiptMutation,
+  useClearChequeMutation,
+  useBounceChequeMutation,
   type CustomerReceipt,
 } from "@/services/customer-receipt.service";
 import { PAYMENT_METHOD_LABELS } from "@/services/customer-receipt.service";
@@ -20,6 +22,7 @@ import { ListPagination } from "@/components/common/list-pagination";
 import { ReceiptStatusBadge, SalesInvoiceStatusBadge } from "@/components/sales/sales-status-badge";
 import { SalesDetailsSheet, type DetailField } from "@/components/sales/sales-details-sheet";
 import { CreateReceiptDialog } from "@/components/sales/create-receipt-dialog";
+import { CustomerLink } from "@/components/sales/customer-link";
 import { formatMoney, formatDate } from "@/lib/sales-format";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -44,6 +47,8 @@ export default function CustomerReceiptsPage() {
   const { data: outstandingInvoices, isLoading: outstandingLoading } =
     useGetOutstandingInvoicesQuery();
   const [cancel] = useCancelReceiptMutation();
+  const [clearCheque] = useClearChequeMutation();
+  const [bounceCheque] = useBounceChequeMutation();
 
   const handleCancelReceipt = async (id: number) => {
     const reason = window.prompt("Reason for voiding / cancelling this receipt (mandatory):");
@@ -59,8 +64,30 @@ export default function CustomerReceiptsPage() {
     }
   };
 
-  const rows = data?.content ?? [];
-  const unpaidInvoices = outstandingInvoices ?? [];
+  const handleClearCheque = async (id: number) => {
+    try {
+      await clearCheque(id).unwrap();
+      toast.success("Cheque cleared and invoice allocations posted");
+      setSelected(null);
+    } catch (err) {
+      toast.error("Failed to clear cheque", { description: getApiErrorMessage(err) });
+    }
+  };
+
+  const handleBounceCheque = async (id: number) => {
+    const bounceReason = window.prompt("Reason for cheque bounce (mandatory):");
+    if (bounceReason === null || !bounceReason.trim()) return;
+    try {
+      await bounceCheque({ id, bounceReason: bounceReason.trim() }).unwrap();
+      toast.success("Cheque marked as bounced");
+      setSelected(null);
+    } catch (err) {
+      toast.error("Failed to bounce cheque", { description: getApiErrorMessage(err) });
+    }
+  };
+
+  const rows = Array.isArray(data?.content) ? data.content : [];
+  const unpaidInvoices = Array.isArray(outstandingInvoices) ? outstandingInvoices : [];
 
   const fields: DetailField[] = selected
     ? [
@@ -71,6 +98,8 @@ export default function CustomerReceiptsPage() {
         { label: "Method", value: PAYMENT_METHOD_LABELS[selected.paymentMethod] },
         { label: "Receipt date", value: formatDate(selected.receiptDate) },
         { label: "Reference", value: selected.reference },
+        { label: "Cheque date", value: selected.chequeDate ? formatDate(selected.chequeDate) : null },
+        { label: "Bounce reason", value: selected.bounceReason, full: true },
         { label: "Notes", value: selected.notes, full: true },
       ]
     : [];
@@ -146,9 +175,16 @@ export default function CustomerReceiptsPage() {
                           <span className="text-xs text-muted-foreground">{r.allocations?.length ?? 0} Invoices</span>
                         )}
                       </TableCell>
-                      <TableCell>{r.customerName}</TableCell>
+                      <TableCell>
+                        <CustomerLink customerId={r.customerId} name={r.customerName} />
+                      </TableCell>
                       <TableCell>{formatDate(r.receiptDate)}</TableCell>
-                      <TableCell><ReceiptStatusBadge status={r.status} /></TableCell>
+                      <TableCell>
+                        <ReceiptStatusBadge status={r.status} />
+                        {r.status === "BOUNCED" && r.bounceReason && (
+                          <div className="mt-1 max-w-48 text-[11px] text-red-700">{r.bounceReason}</div>
+                        )}
+                      </TableCell>
                       <TableCell className="text-right">
                         <div>{formatMoney(r.amount)}</div>
                         {r.unallocatedAmount != null && r.unallocatedAmount > 0 && (
@@ -164,6 +200,12 @@ export default function CustomerReceiptsPage() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem onClick={() => setSelected(r)}><Eye className="mr-2 h-4 w-4" />View</DropdownMenuItem>
+                            {r.status === "PENDING_CLEARANCE" && (
+                              <>
+                                <DropdownMenuItem onClick={() => handleClearCheque(r.id)}><CheckCircle2 className="mr-2 h-4 w-4" />Clear Cheque</DropdownMenuItem>
+                                <DropdownMenuItem className="text-red-600" onClick={() => handleBounceCheque(r.id)}><Ban className="mr-2 h-4 w-4" />Bounce Cheque</DropdownMenuItem>
+                              </>
+                            )}
                             {r.status === "POSTED" && (
                               <DropdownMenuItem className="text-red-600" onClick={() => handleCancelReceipt(r.id)}><X className="mr-2 h-4 w-4" />Cancel</DropdownMenuItem>
                             )}
@@ -213,7 +255,9 @@ export default function CustomerReceiptsPage() {
                 unpaidInvoices.map((inv) => (
                   <TableRow key={inv.id}>
                     <TableCell className="font-medium">{inv.invoiceNumber}</TableCell>
-                    <TableCell>{inv.customerName} ({inv.customerCode})</TableCell>
+                    <TableCell>
+                      <CustomerLink customerId={inv.customerId} name={inv.customerName} code={inv.customerCode} />
+                    </TableCell>
                     <TableCell>{inv.invoiceDateNp}</TableCell>
                     <TableCell><SalesInvoiceStatusBadge status={inv.status} /></TableCell>
                     <TableCell className="text-right">{formatMoney(inv.totalAmount, inv.currency)}</TableCell>
@@ -256,18 +300,26 @@ export default function CustomerReceiptsPage() {
         subtitle={selected ? `${selected.customerName} (${selected.customerCode})` : "Customer receipt"}
         badge={selected ? <ReceiptStatusBadge status={selected.status} /> : null}
         fields={fields}
-        actions={
-          selected && selected.status === "POSTED" ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-red-600 hover:text-red-700 hover:bg-red-50 ml-auto"
-              onClick={() => handleCancelReceipt(selected.id)}
-            >
-              <X className="mr-1.5 h-3.5 w-3.5" />Cancel Receipt
-            </Button>
-          ) : undefined
-        }
+        actions={selected ? (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {selected.status === "PENDING_CLEARANCE" && (
+              <>
+                <Button variant="outline" size="sm" onClick={() => handleClearCheque(selected.id)}>
+                  <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />Clear Cheque
+                </Button>
+                <Button variant="outline" size="sm" className="text-red-600" onClick={() => handleBounceCheque(selected.id)}>
+                  <Ban className="mr-1.5 h-3.5 w-3.5" />Bounce Cheque
+                </Button>
+              </>
+            )}
+            {selected.status === "POSTED" && (
+              <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                onClick={() => handleCancelReceipt(selected.id)}>
+                <X className="mr-1.5 h-3.5 w-3.5" />Cancel Receipt
+              </Button>
+            )}
+          </div>
+        ) : undefined}
       />
     </div>
   );

@@ -3,12 +3,14 @@ package com.erp.business.pos.audit.inspector;
 import com.erp.business.pos.audit.FiscalAuditLog;
 import com.erp.business.pos.audit.FiscalAuditLogRepository;
 import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactionRepository;
-import com.erpai.integration.ird.outbox.entity.IrdSyncOutboxEntity;
 import com.erpai.integration.ird.outbox.repository.IrdSyncOutboxRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -34,12 +36,21 @@ public class AuditorService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> bills(Long companyId, LocalDate from, LocalDate to) {
-        List<Object[]> rows = transactionRepository.findSalesBook(companyId, null);
+        return bills(companyId, null, from, to);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> bills(Long companyId, Long branchId, LocalDate from, LocalDate to) {
+        List<Object[]> rows = transactionRepository.findAuditorSalesBook(companyId, branchId);
         List<Map<String, Object>> bills = new ArrayList<>();
         List<Long> gaps = new ArrayList<>();
         long expected = -1;
         boolean first = true;
         for (Object[] r : rows) {
+            LocalDate billDate = toLocalDate(r[1]);
+            if (!inDateRange(billDate, from, to)) {
+                continue;
+            }
             String billNumber = (String) r[0];
             long seq = extractSeq(billNumber);
             if (first) {
@@ -53,13 +64,13 @@ public class AuditorService {
             }
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("billNumber", billNumber);
-            m.put("billDate", String.valueOf(r[1]));
+            m.put("billDate", billDate != null ? billDate.toString() : String.valueOf(r[1]));
             m.put("buyerName", r[2]);
             m.put("buyerPan", r[3]);
             m.put("total", toBd(r[4]));
             m.put("taxable", toBd(r[7]));
             m.put("vat", toBd(r[8]));
-            m.put("status", String.valueOf(r[9]));
+            m.put("status", normalizeStatus(r[9]));
             m.put("gap", false);
             bills.add(m);
             expected = seq + 1;
@@ -72,12 +83,21 @@ public class AuditorService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> voids(Long companyId, LocalDate from, LocalDate to) {
-        List<Object[]> rows = transactionRepository.findCreditNotes(companyId, null);
+        return voids(companyId, null, from, to);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> voids(Long companyId, Long branchId, LocalDate from, LocalDate to) {
+        List<Object[]> rows = transactionRepository.findCreditNotes(companyId, branchId);
         List<Map<String, Object>> out = new ArrayList<>();
         for (Object[] r : rows) {
+            LocalDate billDate = toLocalDate(r[1]);
+            if (!inDateRange(billDate, from, to)) {
+                continue;
+            }
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("creditNoteNo", r[0]);
-            m.put("billDate", String.valueOf(r[1]));
+            m.put("billDate", billDate != null ? billDate.toString() : String.valueOf(r[1]));
             m.put("originalInvoice", r[0]);
             m.put("buyerName", r[2]);
             m.put("buyerPan", r[3]);
@@ -93,9 +113,14 @@ public class AuditorService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> auditTrail(Long companyId, LocalDate from, LocalDate to) {
+        return auditTrail(companyId, null, from, to);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> auditTrail(Long companyId, Long branchId, LocalDate from, LocalDate to) {
         OffsetDateTime f = from == null ? null : from.atStartOfDay().atOffset(ZoneOffset.UTC);
         OffsetDateTime t = to == null ? null : to.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC);
-        List<FiscalAuditLog> logs = auditLogRepository.findByCompanyAndRange(companyId, f, t,
+        List<FiscalAuditLog> logs = auditLogRepository.findByCompanyAndBranchAndRange(companyId, branchId, f, t,
                 org.springframework.data.domain.PageRequest.of(0, 500));
         List<Map<String, Object>> out = new ArrayList<>();
         for (FiscalAuditLog l : logs) {
@@ -115,19 +140,26 @@ public class AuditorService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> cbmsLogs(Long companyId, LocalDate from, LocalDate to) {
-        List<IrdSyncOutboxEntity> entities = cbmsRepository.findByCompanyIdAndSyncStatusIn(companyId,
-                List.of(com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus.SYNCED,
-                        com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus.FAILED,
-                        com.erpai.integration.ird.outbox.entity.IrdSyncOutboxStatus.DEAD_LETTER));
+        return cbmsLogs(companyId, null, from, to);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> cbmsLogs(Long companyId, Long branchId, LocalDate from, LocalDate to) {
+        List<Object[]> rows = transactionRepository.findAuditorCbmsLogs(companyId, branchId);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (IrdSyncOutboxEntity e : entities) {
+        for (Object[] r : rows) {
+            Instant saleTime = toInstant(r[3]);
+            LocalDate saleDate = saleTime != null ? saleTime.atOffset(ZoneOffset.UTC).toLocalDate() : null;
+            if (!inDateRange(saleDate, from, to)) {
+                continue;
+            }
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("invoiceNumber", e.getInvoiceNumber());
-            m.put("responseCode", e.getLastResponseCode());
-            m.put("responseBody", e.getLastErrorMessage());
-            m.put("saleTime", e.getCreatedAt());
-            m.put("syncTime", e.getLastAttemptedAt());
-            m.put("status", e.getSyncStatus());
+            m.put("invoiceNumber", r[0]);
+            m.put("responseCode", r[1]);
+            m.put("responseBody", r[2]);
+            m.put("saleTime", saleTime);
+            m.put("syncTime", toInstant(r[4]));
+            m.put("status", r[5]);
             out.add(m);
         }
         return out;
@@ -135,6 +167,11 @@ public class AuditorService {
 
     @Transactional(readOnly = true)
     public byte[] dossier(Long companyId, LocalDate from, LocalDate to) throws Exception {
+        return dossier(companyId, null, from, to);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] dossier(Long companyId, Long branchId, LocalDate from, LocalDate to) throws Exception {
         java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
         java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(baos);
 
@@ -143,7 +180,7 @@ public class AuditorService {
         zos.putNextEntry(e1);
         StringBuilder sb = new StringBuilder();
         sb.append("Bill No,Buyer,PAN,Total,Taxable,VAT,Status\n");
-        Map<String, Object> billsResult = bills(companyId, from, to);
+        Map<String, Object> billsResult = bills(companyId, branchId, from, to);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> bills = (List<Map<String, Object>>) billsResult.get("bills");
         for (Map<String, Object> b : bills) {
@@ -163,7 +200,7 @@ public class AuditorService {
         zos.putNextEntry(e2);
         StringBuilder sb2 = new StringBuilder();
         sb2.append("Credit Note No,Buyer,PAN,Return Amount,VAT,Reason\n");
-        for (Map<String, Object> v : voids(companyId, from, to)) {
+        for (Map<String, Object> v : voids(companyId, branchId, from, to)) {
             sb2.append(csv(v.get("creditNoteNo"))).append(",")
                .append(csv(v.get("buyerName"))).append(",")
                .append(csv(v.get("buyerPan"))).append(",")
@@ -179,7 +216,7 @@ public class AuditorService {
         zos.putNextEntry(e3);
         StringBuilder sb3 = new StringBuilder();
         sb3.append("Time,User,Action,Entity,Entity ID,Details,IP\n");
-        for (Map<String, Object> a : auditTrail(companyId, from, to)) {
+        for (Map<String, Object> a : auditTrail(companyId, branchId, from, to)) {
             sb3.append(csv(a.get("createdAt"))).append(",")
                .append(csv(a.get("userName"))).append(",")
                .append(csv(a.get("actionType"))).append(",")
@@ -203,6 +240,44 @@ public class AuditorService {
         } catch (NumberFormatException e) {
             return 0;
         }
+    }
+
+    private static boolean inDateRange(LocalDate date, LocalDate from, LocalDate to) {
+        if (from == null && to == null) return true;
+        if (date == null) return false;
+        if (from != null && date.isBefore(from)) return false;
+        if (to != null && date.isAfter(to)) return false;
+        return true;
+    }
+
+    private static LocalDate toLocalDate(Object val) {
+        if (val == null) return null;
+        if (val instanceof LocalDate ld) return ld;
+        if (val instanceof Date d) return d.toLocalDate();
+        if (val instanceof Timestamp ts) return ts.toLocalDateTime().toLocalDate();
+        try {
+            return LocalDate.parse(val.toString().trim().substring(0, 10));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Instant toInstant(Object val) {
+        if (val == null) return null;
+        if (val instanceof Instant i) return i;
+        if (val instanceof OffsetDateTime odt) return odt.toInstant();
+        if (val instanceof Timestamp ts) return ts.toInstant();
+        try {
+            return Instant.parse(val.toString().trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String normalizeStatus(Object statusVal) {
+        if (statusVal == null) return "";
+        String s = statusVal.toString().trim();
+        return "CANCELLED".equalsIgnoreCase(s) ? "VOIDED" : s;
     }
 
     private BigDecimal toBd(Object o) {

@@ -10,6 +10,11 @@ package com.erp.platform.identity.domain;
  */
 public enum BusinessType {
     RESTAURANT,
+    PETROL_PUMP,
+    RETAIL,
+    WHOLESALE_TRADING,
+    MANUFACTURING,
+    SERVICES,
     CAFE,
     HOTEL,
     SWEETS_RETAIL,
@@ -19,6 +24,5 @@ public enum BusinessType {
     SANITARY,
     PHARMACY,
     CLOTHING,
-    SERVICES,
     OTHER
 }

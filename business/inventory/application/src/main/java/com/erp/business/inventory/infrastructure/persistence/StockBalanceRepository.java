@@ -26,6 +26,9 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
     Optional<StockBalance> findByTenantIdAndCompanyIdAndWarehouseIdAndItemIdAndUnitId(
             Long tenantId, Long companyId, Long warehouseId, Long itemId, Long unitId);
 
+    List<StockBalance> findByTenantIdAndCompanyIdAndItemIdAndUnitId(
+            Long tenantId, Long companyId, Long itemId, Long unitId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT sb FROM StockBalance sb WHERE sb.tenantId = :tenantId AND sb.companyId = :companyId " +
             "AND sb.warehouseId = :warehouseId AND sb.itemId = :itemId AND sb.unitId = :unitId")
@@ -72,7 +75,7 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                     "AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId) " +
                     "AND (:itemId IS NULL OR sb.item_id = :itemId) " +
                     "AND (:inStockOnly = FALSE OR sb.on_hand_qty > 0) " +
-                    "AND (:branchId IS NULL OR w.branch_id = :branchId OR w.branch_id IS NULL) ",
+                    "AND (:branchId IS NULL OR w.branch_id = :branchId) ",
             countQuery = "SELECT COUNT(*) " +
                   "FROM stock_balances sb " +
                   "JOIN items i ON i.id = sb.item_id AND i.tenant_id = sb.tenant_id AND i.company_id = sb.company_id " +
@@ -83,7 +86,7 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                     "AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId) " +
                     "AND (:itemId IS NULL OR sb.item_id = :itemId) " +
                     "AND (:inStockOnly = FALSE OR sb.on_hand_qty > 0) " +
-                    "AND (:branchId IS NULL OR w.branch_id = :branchId OR w.branch_id IS NULL) ")
+                    "AND (:branchId IS NULL OR w.branch_id = :branchId) ")
     Page<StockOnHandProjection> findOnHand(
             Long tenantId, Long companyId, Long warehouseId, Long itemId, boolean inStockOnly, Long branchId, Pageable pageable);
 
@@ -111,6 +114,7 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND (sb.on_hand_qty - sb.reserved_qty) <= COALESCE(i.reorder_level, 0)
                 ORDER BY (sb.on_hand_qty - sb.reserved_qty) ASC NULLS FIRST
                 """,
@@ -123,9 +127,10 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND (sb.on_hand_qty - sb.reserved_qty) <= COALESCE(i.reorder_level, 0)
                 """)
-    Page<LowStockProjection> findLowStock(Long tenantId, Long companyId, Long warehouseId, Pageable pageable);
+    Page<LowStockProjection> findLowStock(Long tenantId, Long companyId, Long warehouseId, Long branchId, Pageable pageable);
 
     @Query(nativeQuery = true,
             value = """
@@ -153,6 +158,7 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sb.on_hand_qty > 0
                 ORDER BY (sb.on_hand_qty * i.purchase_price) DESC NULLS LAST
                 """,
@@ -165,9 +171,10 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sb.on_hand_qty > 0
                 """)
-    Page<StockValuationProjection> findValuation(Long tenantId, Long companyId, Long warehouseId, Pageable pageable);
+    Page<StockValuationProjection> findValuation(Long tenantId, Long companyId, Long warehouseId, Long branchId, Pageable pageable);
 
     @Query(nativeQuery = true,
             value = """
@@ -178,12 +185,14 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                        COUNT(*) FILTER (WHERE i.purchase_price IS NULL) AS itemsMissingCost
                 FROM stock_balances sb
                 JOIN items i ON i.id = sb.item_id AND i.tenant_id = sb.tenant_id AND i.company_id = sb.company_id
+                JOIN warehouses w ON w.id = sb.warehouse_id AND w.tenant_id = sb.tenant_id AND w.company_id = sb.company_id
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sb.on_hand_qty > 0
                 """)
-    StockValuationTotalsProjection sumValuation(Long tenantId, Long companyId, Long warehouseId);
+    StockValuationTotalsProjection sumValuation(Long tenantId, Long companyId, Long warehouseId, Long branchId);
 
     @Query(nativeQuery = true,
             value = """
@@ -207,6 +216,7 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sb.on_hand_qty < 0
                 ORDER BY sb.on_hand_qty ASC NULLS LAST
                 """,
@@ -219,9 +229,10 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sb.on_hand_qty < 0
                 """)
-    Page<NegativeStockProjection> findNegativeStock(Long tenantId, Long companyId, Long warehouseId, Pageable pageable);
+    Page<NegativeStockProjection> findNegativeStock(Long tenantId, Long companyId, Long warehouseId, Long branchId, Pageable pageable);
 
     @Query(nativeQuery = true,
             value = """
@@ -247,6 +258,7 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sb.on_hand_qty > 0
                   AND sb.last_movement_at IS NOT NULL
                   AND EXTRACT(EPOCH FROM (now() - sb.last_movement_at)) / 86400 >= :minDays
@@ -261,11 +273,12 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                 WHERE sb.tenant_id = :tenantId
                   AND sb.company_id = :companyId
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
+                  AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sb.on_hand_qty > 0
                   AND sb.last_movement_at IS NOT NULL
                   AND EXTRACT(EPOCH FROM (now() - sb.last_movement_at)) / 86400 >= :minDays
                 """)
-    Page<StockAgingProjection> findAging(Long tenantId, Long companyId, Long warehouseId, long minDays, Pageable pageable);
+    Page<StockAgingProjection> findAging(Long tenantId, Long companyId, Long warehouseId, long minDays, Long branchId, Pageable pageable);
 
     @Query("""
             SELECT new com.erp.business.inventory.report.dto.StockAlertDto(
@@ -292,7 +305,7 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
             JOIN Warehouse w ON w.id = sb.warehouseId AND w.tenantId = sb.tenantId AND w.companyId = sb.companyId
             WHERE sb.tenantId = :tenantId
               AND sb.companyId = :companyId
-              AND (:branchId IS NULL OR w.branchId = :branchId OR w.branchId IS NULL)
+              AND (:branchId IS NULL OR w.branchId = :branchId)
               AND (sb.onHandQty < 0 OR sb.onHandQty <= COALESCE(i.reorderLevel, 0))
             ORDER BY sb.onHandQty ASC
             """)

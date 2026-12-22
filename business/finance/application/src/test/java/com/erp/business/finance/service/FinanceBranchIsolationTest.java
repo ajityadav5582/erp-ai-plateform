@@ -107,6 +107,13 @@ class FinanceBranchIsolationTest {
         ReflectionTestUtils.setField(cash, "id", 101L);
         ReflectionTestUtils.setField(bank, "id", 102L);
 
+        com.erp.platform.identity.domain.CompanyFiscalYear fy = com.erp.platform.identity.domain.CompanyFiscalYear.create(
+                1L, 10L, (short) 1, "FY 2081/82", "2081/82",
+                "2081-04-01", "2082-03-32",
+                LocalDate.of(2024, 7, 16), LocalDate.of(2025, 7, 16),
+                com.erp.platform.identity.domain.FiscalYearType.NEPALI_BS);
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdAndId(1L, 10L, 1L))
+                .thenReturn(java.util.Optional.of(fy));
         when(documentNumberService.nextNumber(eq(1L), eq(10L), anyString(), anyString(), anyString()))
                 .thenReturn("JV-001");
         when(accountRepository.findAllById(any())).thenReturn(List.of(cash, bank));

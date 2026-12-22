@@ -63,10 +63,13 @@ public class CustomerReceiptController {
 
     @GetMapping
     public ResponseEntity<Page<CustomerReceiptResponse>> listReceipts(
+            @RequestParam(value = "customerId", required = false) Long customerId,
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "includeAllBranches", defaultValue = "false") boolean includeAllBranches,
             @PageableDefault(size = 20, sort = {"createdAt", "id"}, direction = Sort.Direction.DESC)
             Pageable pageable) {
         return ResponseEntity.ok(customerReceiptService.listReceipts(
-                context.getTenantId(), context.getCompanyId(), pageable));
+                context.getTenantId(), context.getCompanyId(), customerId, branchId, includeAllBranches, pageable));
     }
 
     @GetMapping("/search")
@@ -110,6 +113,18 @@ public class CustomerReceiptController {
             @RequestParam("receiptNumber") String receiptNumber) {
         return ResponseEntity.ok(customerReceiptService.getReceiptByNumber(
                 context.getTenantId(), context.getCompanyId(), receiptNumber));
+    }
+
+    @PostMapping("/{id}/clear-cheque")
+    public ResponseEntity<CustomerReceiptResponse> clearCheque(@PathVariable Long id) {
+        return ResponseEntity.ok(customerReceiptService.clearCheque(context.getTenantId(), context.getCompanyId(), id));
+    }
+
+    @PostMapping("/{id}/bounce-cheque")
+    public ResponseEntity<CustomerReceiptResponse> bounceCheque(@PathVariable Long id,
+            @Valid @RequestBody ReceiptDecisionRequest request) {
+        return ResponseEntity.ok(customerReceiptService.bounceCheque(
+                context.getTenantId(), context.getCompanyId(), id, request.reason()));
     }
 
     @GetMapping("/{id}")

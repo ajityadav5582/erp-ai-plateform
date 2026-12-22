@@ -1,6 +1,7 @@
 package com.erp.business.pos.register.mapper;
 
 import com.erp.business.pos.domain.PosRegister;
+import com.erp.business.pos.domain.PosSession;
 import com.erp.business.pos.register.dto.PosRegisterResponse;
 import org.springframework.stereotype.Component;
 
@@ -14,6 +15,11 @@ import java.time.ZoneId;
 public class PosRegisterMapper {
 
     public PosRegisterResponse toResponse(PosRegister register) {
+        return toResponse(register, null);
+    }
+
+    public PosRegisterResponse toResponse(PosRegister register, PosSession activeSession) {
+        Long activeSessionId = activeSession != null ? activeSession.getId() : register.getCurrentSessionId();
         return new PosRegisterResponse(
                 register.getId(),
                 register.getTenantId(),
@@ -30,7 +36,10 @@ public class PosRegisterMapper {
                 register.getNotes(),
                 toLocalDateTime(register.getCreatedAt()),
                 toLocalDateTime(register.getUpdatedAt()),
-                register.getVersion()
+                register.getVersion(),
+                activeSessionId,
+                activeSession != null ? activeSession.getSessionNumber() : null,
+                activeSession != null ? activeSession.getCashierName() : null
         );
     }
 

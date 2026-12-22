@@ -27,7 +27,18 @@ public record CreateStockAdjustmentRequest(
 
         @NotEmpty(message = "At least one adjustment line is required")
         @Valid
-        List<StockAdjustmentLineRequest> lines
+        List<StockAdjustmentLineRequest> lines,
+
+        Long fiscalYearId
 ) {
+    public CreateStockAdjustmentRequest(
+            Long warehouseId,
+            LocalDate adjustmentDate,
+            StockAdjustmentReason reason,
+            String notes,
+            List<StockAdjustmentLineRequest> lines
+    ) {
+        this(warehouseId, adjustmentDate, reason, notes, lines, null);
+    }
 }
 

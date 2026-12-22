@@ -45,6 +45,12 @@ public interface SalesInvoiceService {
 
     Page<SalesInvoiceResponse> listInvoices(Long tenantId, Long companyId, Pageable pageable);
 
+    default Page<SalesInvoiceResponse> listInvoices(Long tenantId, Long companyId,
+                                                    Long customerId, Long branchId,
+                                                    boolean includeAllBranches, Pageable pageable) {
+        return listInvoices(tenantId, companyId, pageable);
+    }
+
     Page<SalesInvoiceResponse> listInvoicesByStatus(Long tenantId, Long companyId,
                                                     SalesInvoiceStatus status, Pageable pageable);
 

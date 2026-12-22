@@ -12,25 +12,28 @@ import java.util.Optional;
 @org.springframework.stereotype.Repository("procurementDocumentSequenceRepository")
 public interface ProcurementDocumentSequenceRepository extends JpaRepository<DocumentSequence, Long> {
 
-    Optional<DocumentSequence> findByTenantIdAndCompanyIdAndDocumentTypeAndPeriodKey(
-            Long tenantId, Long companyId, String documentType, String periodKey);
+    Optional<DocumentSequence> findByTenantIdAndCompanyIdAndBranchIdAndDocumentTypeAndPeriodKey(
+            Long tenantId, Long companyId, Long branchId, String documentType, String periodKey);
 
-    /**
-     * Pessimistic write lock on the counter row.
-     *
-     * <p>Load-increment-save without this lock is a lost-update race: two concurrent
-     * requests read the same value and issue the same document number. Duplicate numbers
-     * make the audit trail ambiguous, so the lock is mandatory rather than an optimisation.
-     *
-     * <p>The caller must already hold a transaction; the lock is released at commit.
-     */
+    default Optional<DocumentSequence> findByTenantIdAndCompanyIdAndDocumentTypeAndPeriodKey(
+            Long tenantId, Long companyId, String documentType, String periodKey) {
+        return findByTenantIdAndCompanyIdAndBranchIdAndDocumentTypeAndPeriodKey(
+                tenantId, companyId, 0L, documentType, periodKey);
+    }
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM ProcurementDocumentSequence s WHERE s.tenantId = :tenantId " +
-           "AND s.companyId = :companyId AND s.documentType = :documentType " +
-           "AND s.periodKey = :periodKey")
+           "AND s.companyId = :companyId AND s.branchId = :branchId " +
+           "AND s.documentType = :documentType AND s.periodKey = :periodKey")
     Optional<DocumentSequence> findForUpdate(
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
+            @Param("branchId") Long branchId,
             @Param("documentType") String documentType,
             @Param("periodKey") String periodKey);
+
+    default Optional<DocumentSequence> findForUpdate(
+            Long tenantId, Long companyId, String documentType, String periodKey) {
+        return findForUpdate(tenantId, companyId, 0L, documentType, periodKey);
+    }
 }

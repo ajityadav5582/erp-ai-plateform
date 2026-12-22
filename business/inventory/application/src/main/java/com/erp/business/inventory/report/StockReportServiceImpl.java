@@ -14,6 +14,8 @@ import com.erp.business.inventory.infrastructure.persistence.StockValuationTotal
 import com.erp.business.inventory.domain.Warehouse;
 import com.erp.business.inventory.infrastructure.persistence.StockBalanceRepository;
 import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository;
+import com.erp.business.inventory.warehouse.exception.WarehouseNotFoundException;
+import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.business.inventory.infrastructure.persistence.StockLedgerProjection;
@@ -75,13 +77,9 @@ public class StockReportServiceImpl implements StockReportService {
     public Page<StockOnHandView> onHand(Long tenantId, Long companyId,
                                         Long warehouseId, Long itemId, boolean inStockOnly,
                                         Pageable pageable) {
-        validateWarehouseAccess(tenantId, companyId, warehouseId);
-        
-        // Resolve branch for filtering stock by branch
-        Long branchId = branchScopeGuard != null
-                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
-                : com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
-        
+        Long branchId = resolveAuthorizedBranch();
+        validateWarehouseAccess(tenantId, companyId, warehouseId, branchId);
+
         Page<StockOnHandProjection> page = balanceRepository.findOnHand(
                 tenantId, companyId, warehouseId, itemId, inStockOnly, branchId, pageable);
         List<StockOnHandView> rows = page.getContent().stream()
@@ -98,10 +96,12 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public StockCardResponse stockCard(Long tenantId, Long companyId, Long itemId,
                                        Long warehouseId, String type, Instant from, Instant to) {
-        validateWarehouseAccess(tenantId, companyId, warehouseId);
-        BigDecimal opening = movementRepository.sumOnHandBefore(tenantId, companyId, itemId, warehouseId, from);
+        Long branchId = resolveAuthorizedBranch();
+        validateWarehouseAccess(tenantId, companyId, warehouseId, branchId);
+        BigDecimal opening = movementRepository.sumOnHandBefore(
+                tenantId, companyId, itemId, warehouseId, branchId, from);
         List<StockLedgerProjection> movements = movementRepository.findLedger(
-                tenantId, companyId, itemId, warehouseId, type, from, to);
+                tenantId, companyId, itemId, warehouseId, branchId, type, from, to);
 
         String sku = null;
         String itemName = null;
@@ -147,11 +147,12 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public StockMovementSummaryResponse summarize(Long tenantId, Long companyId, Long warehouseId,
                                                   Instant from, Instant to) {
-        validateWarehouseAccess(tenantId, companyId, warehouseId);
+        Long branchId = resolveAuthorizedBranch();
+        validateWarehouseAccess(tenantId, companyId, warehouseId, branchId);
         List<StockPeriodSummaryProjection> periodRows =
-                movementRepository.summarizePeriod(tenantId, companyId, warehouseId, from, to);
+                movementRepository.summarizePeriod(tenantId, companyId, warehouseId, branchId, from, to);
         List<OpeningBalanceProjection> openingRows =
-                movementRepository.sumOnHandBeforeGrouped(tenantId, companyId, warehouseId, from);
+                movementRepository.sumOnHandBeforeGrouped(tenantId, companyId, warehouseId, branchId, from);
 
         Map<String, BigDecimal> openingByKey = new HashMap<>();
         for (OpeningBalanceProjection o : openingRows) {
@@ -191,11 +192,8 @@ public class StockReportServiceImpl implements StockReportService {
         }
 
         // Fallback for any items with on-hand balance not captured by movements query
-        Long branchIdForFallback = branchScopeGuard != null
-                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
-                : com.erp.platform.common.tenancy.BranchReadScope.resolveReadBranchId();
         Page<StockOnHandProjection> balances = balanceRepository.findOnHand(
-                tenantId, companyId, warehouseId, null, false, branchIdForFallback, Pageable.unpaged());
+                tenantId, companyId, warehouseId, null, false, branchId, Pageable.unpaged());
         for (StockOnHandProjection b : balances.getContent()) {
             String k = key(b.getItemId(), b.getWarehouseId(), b.getUnitId());
             if (!seenKeys.contains(k) && nz(b.getOnHand()).signum() != 0) {
@@ -217,9 +215,10 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public Page<LowStockView> lowStock(Long tenantId, Long companyId, Long warehouseId,
                                        Pageable pageable) {
-        validateWarehouseAccess(tenantId, companyId, warehouseId);
+        Long branchId = resolveAuthorizedBranch();
+        validateWarehouseAccess(tenantId, companyId, warehouseId, branchId);
         Page<LowStockProjection> page =
-                balanceRepository.findLowStock(tenantId, companyId, warehouseId, pageable);
+                balanceRepository.findLowStock(tenantId, companyId, warehouseId, branchId, pageable);
         List<LowStockView> rows = page.getContent().stream()
                 .map(StockReportServiceImpl::toLowStockView)
                 .toList();
@@ -265,11 +264,12 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public StockValuationResponse valuation(Long tenantId, Long companyId, Long warehouseId,
                                             Pageable pageable) {
-        validateWarehouseAccess(tenantId, companyId, warehouseId);
+        Long branchId = resolveAuthorizedBranch();
+        validateWarehouseAccess(tenantId, companyId, warehouseId, branchId);
         Page<StockValuationProjection> page =
-                balanceRepository.findValuation(tenantId, companyId, warehouseId, pageable);
+                balanceRepository.findValuation(tenantId, companyId, warehouseId, branchId, pageable);
         StockValuationTotalsProjection totals =
-                balanceRepository.sumValuation(tenantId, companyId, warehouseId);
+                balanceRepository.sumValuation(tenantId, companyId, warehouseId, branchId);
 
         List<StockValuationView> rows = page.getContent().stream()
                 .map(p -> new StockValuationView(
@@ -282,11 +282,11 @@ public class StockReportServiceImpl implements StockReportService {
                 .toList();
 
         return new StockValuationResponse(
-                nz(totals.getTotalOnHandValue()),
-                nz(totals.getTotalReservedValue()),
-                nz(totals.getTotalAvailableValue()),
-                totals.getItemsValued() != null ? totals.getItemsValued() : 0L,
-                totals.getItemsMissingCost() != null ? totals.getItemsMissingCost() : 0L,
+                nz(totals != null ? totals.getTotalOnHandValue() : null),
+                nz(totals != null ? totals.getTotalReservedValue() : null),
+                nz(totals != null ? totals.getTotalAvailableValue() : null),
+                totals != null && totals.getItemsValued() != null ? totals.getItemsValued() : 0L,
+                totals != null && totals.getItemsMissingCost() != null ? totals.getItemsMissingCost() : 0L,
                 new PageImpl<>(rows, pageable, page.getTotalElements()));
     }
 
@@ -294,9 +294,10 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public Page<NegativeStockView> negativeStock(Long tenantId, Long companyId, Long warehouseId,
                                                  Pageable pageable) {
-        validateWarehouseAccess(tenantId, companyId, warehouseId);
+        Long branchId = resolveAuthorizedBranch();
+        validateWarehouseAccess(tenantId, companyId, warehouseId, branchId);
         Page<NegativeStockProjection> page =
-                balanceRepository.findNegativeStock(tenantId, companyId, warehouseId, pageable);
+                balanceRepository.findNegativeStock(tenantId, companyId, warehouseId, branchId, pageable);
         List<NegativeStockView> rows = page.getContent().stream()
                 .map(p -> new NegativeStockView(
                         p.getItemId(), p.getSku(), p.getItemName(),
@@ -312,9 +313,10 @@ public class StockReportServiceImpl implements StockReportService {
     @Transactional(readOnly = true)
     public Page<StockAgingView> aging(Long tenantId, Long companyId, Long warehouseId, long minDays,
                                       Pageable pageable) {
-        validateWarehouseAccess(tenantId, companyId, warehouseId);
+        Long branchId = resolveAuthorizedBranch();
+        validateWarehouseAccess(tenantId, companyId, warehouseId, branchId);
         Page<StockAgingProjection> page =
-                balanceRepository.findAging(tenantId, companyId, warehouseId, minDays, pageable);
+                balanceRepository.findAging(tenantId, companyId, warehouseId, minDays, branchId, pageable);
         List<StockAgingView> rows = page.getContent().stream()
                 .map(StockReportServiceImpl::toAgingView)
                 .toList();
@@ -364,15 +366,32 @@ public class StockReportServiceImpl implements StockReportService {
         return v != null ? v : BigDecimal.ZERO;
     }
 
-    private void validateWarehouseAccess(Long tenantId, Long companyId, Long warehouseId) {
+    private Long resolveAuthorizedBranch() {
+        if (branchScopeGuard != null) {
+            return branchScopeGuard.resolveAuthorizedReadBranch(null, true);
+        }
+        return BranchReadScope.resolveReadBranchId();
+    }
+
+    private void validateWarehouseAccess(Long tenantId, Long companyId, Long warehouseId, Long resolvedBranchId) {
         if (warehouseId == null || warehouseRepository == null) {
             return;
         }
         Warehouse warehouse = warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
-                .orElseThrow(() -> new UnauthorizedBranchAccessException(
-                        "Warehouse " + warehouseId + " does not belong to this company"));
+                .orElseThrow(() -> new WarehouseNotFoundException(
+                        "Warehouse not found with ID: " + warehouseId));
+        if (resolvedBranchId != null) {
+            if (warehouse.getBranchId() == null || !resolvedBranchId.equals(warehouse.getBranchId())) {
+                throw new UnauthorizedBranchAccessException(
+                        "Warehouse " + warehouseId + " does not belong to branch " + resolvedBranchId);
+            }
+        }
         if (branchScopeGuard != null) {
-            branchScopeGuard.assertWarehouseBranchAccess(warehouse.getBranchId(), null);
+            if (warehouse.getBranchId() == null && !branchScopeGuard.hasAllBranchAccess()) {
+                throw new UnauthorizedBranchAccessException(
+                        "Warehouse " + warehouseId + " is not assigned to an authorized branch");
+            }
+            branchScopeGuard.assertWarehouseBranchAccess(warehouse.getBranchId(), resolvedBranchId);
         }
     }
 

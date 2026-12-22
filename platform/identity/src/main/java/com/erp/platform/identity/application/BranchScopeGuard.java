@@ -130,6 +130,27 @@ public class BranchScopeGuard {
     }
 
     /**
+     * Resolves an authorized branch id for read/report queries that accept an
+     * optional query parameter and an explicit {@code includeAllBranches}
+     * consolidated toggle.
+     *
+     * @param requestedBranchId   optional query parameter branch id
+     * @param includeAllBranches  whether the caller explicitly requests company-wide consolidated data
+     * @return the single branch id to filter by, or {@code null} only when
+     *         {@code includeAllBranches} is {@code true} and caller has all-branch access
+     */
+    public Long resolveAuthorizedReadBranchWithConsolidated(Long requestedBranchId, boolean includeAllBranches) {
+        if (includeAllBranches) {
+            if (!hasAllBranchAccess()) {
+                throw new UnauthorizedBranchAccessException(
+                        "Company-wide consolidated view requires Head Office / company-wide admin privileges");
+            }
+            return null;
+        }
+        return resolveAuthorizedReadBranch(requestedBranchId, false);
+    }
+
+    /**
      * Returns {@code true} when the active caller holds {@code ROLE_OWNER} or
      * {@code ROLE_SUPER_ADMIN} (the only roles allowed company-wide visibility).
      */

@@ -183,7 +183,7 @@ export function CreateCustomerDialog({
               <Input
                 value={form.panNumber ?? ""}
                 onChange={(e) => setForm({ ...form, panNumber: e.target.value })}
-                placeholder="e.g. 601234567"
+                placeholder="e.g., 9-digit PAN"
                 maxLength={9}
               />
             </div>

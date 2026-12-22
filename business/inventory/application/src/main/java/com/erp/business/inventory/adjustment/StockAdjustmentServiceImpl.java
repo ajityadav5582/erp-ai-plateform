@@ -18,7 +18,14 @@ import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository
 import com.erp.business.inventory.stock.StockMovementService;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.tenancy.BranchReadScope;
+import com.erp.platform.common.nepali.date.NepaliDate;
+import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.domain.CompanyFiscalYear;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
+import com.erp.platform.shared.util.FiscalYearCodeFormatter;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.shared.numbering.DocumentNumberService;
@@ -33,6 +40,7 @@ import com.erp.platform.shared.event.StockAdjustmentPostedEvent;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -56,10 +64,22 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
     private final ApplicationEventPublisher eventPublisher;
 
     private BranchScopeGuard branchScopeGuard;
+    private BranchRepository branchRepository;
+    private CompanyFiscalYearRepository fiscalYearRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
         this.branchScopeGuard = branchScopeGuard;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchRepository(BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFiscalYearRepository(CompanyFiscalYearRepository fiscalYearRepository) {
+        this.fiscalYearRepository = fiscalYearRepository;
     }
 
     public StockAdjustmentServiceImpl(
@@ -105,18 +125,24 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
             branchScopeGuard.assertBranchAccess(warehouse.getBranchId());
         }
 
-        Long fiscalYearId = context != null ? context.findFiscalYearId() : null;
-        if (fiscalYearId != null && fiscalYearId > 0) {
+        Long fiscalYearId = (request.fiscalYearId() != null && request.fiscalYearId() > 0)
+                ? request.fiscalYearId()
+                : (context != null ? context.findFiscalYearId() : null);
+        if (fiscalYearId != null && fiscalYearId > 0 && context != null) {
             context.assertFiscalYearWritable(fiscalYearId, request.adjustmentDate());
         }
 
         String periodKey = (fiscalYearId != null && fiscalYearId > 0)
                 ? "FY" + fiscalYearId : "CY" + request.adjustmentDate().getYear();
+        String branchCode = resolveBranchCode(tenantId, companyId, warehouse.getBranchId());
+        String fyCode = resolveFyCode(tenantId, companyId, fiscalYearId, request.adjustmentDate());
+        String fyPrefix = NUMBER_PREFIX + branchCode + "-" + fyCode + "-";
         String adjustmentNumber = documentNumberService.nextNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
+                tenantId, companyId, warehouse.getBranchId(), DOCUMENT_TYPE, periodKey, fyPrefix);
 
         StockAdjustment adjustment = StockAdjustment.builder()
                 .adjustmentNumber(adjustmentNumber)
+                .fiscalYearId(fiscalYearId)
                 .warehouseId(warehouse.getId())
                 .adjustmentDate(request.adjustmentDate())
                 .reason(request.reason())
@@ -194,9 +220,22 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
                 .map(this::toResponseSummary);
     }
 
+    private void assertAdjustmentFiscalYearWritable(StockAdjustment adjustment) {
+        if (context == null || adjustment == null) {
+            return;
+        }
+        if (adjustment.getFiscalYearId() != null && adjustment.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(adjustment.getFiscalYearId(), adjustment.getAdjustmentDate());
+        } else {
+            Long fyId = BusinessContextAccessor.resolveWritableFiscalYear(context, adjustment.getAdjustmentDate());
+            adjustment.assignFiscalYear(fyId);
+        }
+    }
+
     @Override
     public StockAdjustmentResponse postAdjustment(Long tenantId, Long companyId, Long id) {
         StockAdjustment adj = loadAdjustment(tenantId, companyId, id);
+        assertAdjustmentFiscalYearWritable(adj);
         adj.post(currentUser());
         StockAdjustment saved = adjustmentRepository.save(adj);
 
@@ -225,6 +264,7 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
     @Override
     public StockAdjustmentResponse cancelAdjustment(Long tenantId, Long companyId, Long id) {
         StockAdjustment adj = loadAdjustment(tenantId, companyId, id);
+        assertAdjustmentFiscalYearWritable(adj);
         if (adj.getStatus() == StockAdjustmentStatus.POSTED) {
             throw new IllegalStateException("Cannot cancel a POSTED adjustment. Create a counter-adjustment instead.");
         }
@@ -352,6 +392,8 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
             eventPublisher.publishEvent(new StockAdjustmentPostedEvent(
                     adj.getTenantId(),
                     adj.getCompanyId(),
+                    warehouse != null ? warehouse.getBranchId() : null,
+                    adj.getFiscalYearId(),
                     adj.getId(),
                     adj.getAdjustmentNumber(),
                     adj.getAdjustmentDate(),
@@ -381,17 +423,16 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
     }
 
     /**
-     * Resolves the set of warehouse ids visible to the selected branch (the branch's
-     * own warehouses plus company-wide warehouses with no branch).
+     * Resolves the set of warehouse ids visible strictly to the selected branch.
      */
     private List<Long> resolveWarehouseIds(Long tenantId, Long companyId) {
         Long branchId = requireReadBranch();
         return warehouseRepository
-                .findWarehouseIdsByTenantIdAndCompanyIdAndBranchIdOrBranchIdIsNull(tenantId, companyId, branchId);
+                .findWarehouseIdsByTenantIdAndCompanyIdAndBranchId(tenantId, companyId, branchId);
     }
 
     /**
-     * Ensures the given warehouse is visible to the selected branch.
+     * Ensures the given warehouse belongs strictly to the selected branch.
      */
     private void assertWarehouseInBranch(Long tenantId, Long companyId, Long warehouseId) {
         Long branchId = requireReadBranch();
@@ -399,9 +440,38 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
                 warehouseRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
                         .orElseThrow(() -> new UnauthorizedBranchAccessException(
                                 "Warehouse " + warehouseId + " does not belong to company " + companyId));
+        if (warehouse.getBranchId() == null || !branchId.equals(warehouse.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Warehouse " + warehouseId + " does not belong to branch " + branchId);
+        }
         if (branchScopeGuard != null) {
             branchScopeGuard.assertWarehouseBranchAccess(warehouse.getBranchId(), branchId);
         }
     }
-}
 
+    private String resolveBranchCode(Long tenantId, Long companyId, Long branchId) {
+        if (branchId != null && branchRepository != null) {
+            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+                    .map(Branch::getBranchCode)
+                    .filter(c -> c != null && !c.isBlank())
+                    .map(c -> c.trim().toUpperCase())
+                    .orElse("HO");
+        }
+        return "HO";
+    }
+
+    private String resolveFyCode(Long tenantId, Long companyId, Long fiscalYearId, LocalDate txDate) {
+        if (fiscalYearId != null && fiscalYearId > 0 && fiscalYearRepository != null) {
+            CompanyFiscalYear fy = fiscalYearRepository
+                    .findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId)
+                    .orElse(null);
+            if (fy != null && fy.getCode() != null && !fy.getCode().isBlank()) {
+                return FiscalYearCodeFormatter.format(fy.getCode().replace("-", "/"));
+            }
+        }
+        LocalDate d = txDate != null ? txDate : LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu"));
+        NepaliDate bs = NepaliDateConverter.fromAd(d);
+        int startYear = bs.month() >= 4 ? bs.year() : bs.year() - 1;
+        return FiscalYearCodeFormatter.format(startYear + "/" + String.format("%02d", (startYear + 1) % 100));
+    }
+}

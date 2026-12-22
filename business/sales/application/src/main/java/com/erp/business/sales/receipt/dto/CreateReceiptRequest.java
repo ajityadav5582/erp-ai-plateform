@@ -50,6 +50,17 @@ public record CreateReceiptRequest(
 
         /** Line-level invoice settlements for multi-invoice receipts. */
         @Valid
-        List<ReceiptAllocationRequest> allocations
+        List<ReceiptAllocationRequest> allocations,
+
+        boolean autoAllocate,
+
+        boolean isPostDated,
+
+        LocalDate chequeDate
 ) {
+    public CreateReceiptRequest(Long invoiceId, Long customerId, BigDecimal amount, PaymentMethod paymentMethod,
+                                LocalDate receiptDate, String reference, String notes,
+                                List<ReceiptAllocationRequest> allocations) {
+        this(invoiceId, customerId, amount, paymentMethod, receiptDate, reference, notes, allocations, false, false, null);
+    }
 }

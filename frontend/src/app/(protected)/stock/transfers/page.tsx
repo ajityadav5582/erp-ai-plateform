@@ -21,8 +21,9 @@ import {
   type StockTransfer,
   type StockTransferStatus,
 } from "@/services/stock-transfer.service";
-import { useGetWarehousesQuery } from "@/services/warehouse.service";
+import { useGetActiveWarehousesQuery } from "@/services/warehouse.service";
 import { useGetActiveItemsQuery } from "@/services/item.service";
+import { useAppSelector } from "@/store/hooks";
 import { useGetUnitsQuery } from "@/services/unit.service";
 import { ListPageHeader } from "@/components/common/list-page-header";
 import { Button } from "@/components/ui/button";
@@ -76,7 +77,21 @@ export default function StockTransfersPage() {
     term: searchTerm || undefined,
   });
 
-  const { data: warehouseData } = useGetWarehousesQuery();
+  const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
+  const userRoles = useAppSelector((state) => state.auth.user?.roles ?? []);
+  const isCompanyWideAdmin = userRoles.some((r) =>
+    ["SUPER_ADMIN", "TENANT_ADMIN", "OWNER"].includes(r.replace(/^ROLE_/, "").toUpperCase())
+  );
+
+  const { data: branchWarehouses } = useGetActiveWarehousesQuery(undefined, {
+    skip: !activeBranchId,
+  });
+  const { data: allWarehouses } = useGetActiveWarehousesQuery(
+    { includeAllBranches: true },
+    { skip: !isCompanyWideAdmin }
+  );
+  const sourceWarehouses = branchWarehouses ?? [];
+  const destWarehouses = isCompanyWideAdmin ? (allWarehouses ?? sourceWarehouses) : sourceWarehouses;
   const { data: itemsData } = useGetActiveItemsQuery({ size: 200 });
   const { data: unitsData } = useGetUnitsQuery();
 
@@ -293,7 +308,7 @@ export default function StockTransfersPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Source Warehouses</SelectItem>
-                {warehouseData?.content?.map((w) => (
+                {sourceWarehouses.map((w) => (
                   <SelectItem key={w.id} value={String(w.id)}>
                     {w.name} ({w.code})
                   </SelectItem>
@@ -307,7 +322,7 @@ export default function StockTransfersPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Destination Warehouses</SelectItem>
-                {warehouseData?.content?.map((w) => (
+                {destWarehouses.map((w) => (
                   <SelectItem key={w.id} value={String(w.id)}>
                     {w.name} ({w.code})
                   </SelectItem>
@@ -452,7 +467,7 @@ export default function StockTransfersPage() {
                     <SelectValue placeholder="Select Source Warehouse" />
                   </SelectTrigger>
                   <SelectContent>
-                    {warehouseData?.content?.map((w) => (
+                    {sourceWarehouses.map((w) => (
                       <SelectItem key={w.id} value={String(w.id)}>
                         {w.name} ({w.code})
                       </SelectItem>
@@ -468,7 +483,7 @@ export default function StockTransfersPage() {
                     <SelectValue placeholder="Select Destination Warehouse" />
                   </SelectTrigger>
                   <SelectContent>
-                    {warehouseData?.content?.map((w) => (
+                    {destWarehouses.map((w) => (
                       <SelectItem key={w.id} value={String(w.id)}>
                         {w.name} ({w.code})
                       </SelectItem>

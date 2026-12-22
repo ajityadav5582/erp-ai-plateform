@@ -26,6 +26,10 @@ public interface SupplierPaymentService {
 
     SupplierPaymentResponse getById(Long tenantId, Long companyId, Long id);
 
+    SupplierPaymentResponse clearCheque(Long tenantId, Long companyId, Long id, String actor);
+
+    SupplierPaymentResponse bounceCheque(Long tenantId, Long companyId, Long id, String reason);
+
     /** Every payment in the caller's scope. */
     Page<SupplierPaymentResponse> findAll(Long tenantId, Long companyId, Pageable pageable);
 
@@ -42,6 +46,8 @@ public interface SupplierPaymentService {
     /**
      * Applies / offsets available advance credit against an approved purchase invoice.
      */
+    com.erp.business.procurement.supplierpayment.dto.SupplierAdvanceApplicationResponse applyAdvanceFifo(Long tenantId, Long companyId, com.erp.business.procurement.supplierpayment.dto.ApplyAdvanceFifoRequest request, String actor);
+
     SupplierPaymentResponse applyAdvance(
             Long tenantId, Long companyId,
             com.erp.business.procurement.supplierpayment.dto.ApplyAdvanceRequest request,

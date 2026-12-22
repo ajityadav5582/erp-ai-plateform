@@ -8,11 +8,13 @@ import type { PageResponse } from "@/types/api";
  * pending state would only create the illusion that an un-posted payment can still be
  * reviewed.
  */
-export const SUPPLIER_PAYMENT_STATUSES = ["POSTED", "CANCELLED"] as const;
+export const SUPPLIER_PAYMENT_STATUSES = ["POSTED", "PENDING_CLEARANCE", "BOUNCED", "CANCELLED"] as const;
 export type SupplierPaymentStatus = (typeof SUPPLIER_PAYMENT_STATUSES)[number];
 
 export const SUPPLIER_PAYMENT_STATUS_LABELS: Record<SupplierPaymentStatus, string> = {
   POSTED: "Posted",
+  PENDING_CLEARANCE: "Pending Clearance",
+  BOUNCED: "Bounced",
   CANCELLED: "Cancelled",
 };
 
@@ -21,6 +23,7 @@ export const PAYMENT_METHODS = [
   "CASH",
   "BANK_TRANSFER",
   "CHEQUE",
+  "PDC_CHEQUE",
   "CARD",
   "OTHER",
 ] as const;
@@ -30,6 +33,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   CASH: "Cash",
   BANK_TRANSFER: "Bank Transfer",
   CHEQUE: "Cheque",
+  PDC_CHEQUE: "Post-dated Cheque",
   CARD: "Card",
   OTHER: "Other",
 };
@@ -42,7 +46,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
  * not require it, so this is a prompt rather than a validation - the reason is free
  * text and a company may legitimately record one differently.
  */
-export const REFERENCE_METHODS: PaymentMethod[] = ["CHEQUE", "BANK_TRANSFER"];
+export const REFERENCE_METHODS: PaymentMethod[] = ["CHEQUE", "PDC_CHEQUE", "BANK_TRANSFER"];
 
 export function formatPaymentMethod(
   method: string | null | undefined
@@ -98,6 +102,8 @@ export interface SupplierPayment {
   cancellationReason: string | null;
   createdAt: string;
   allocations?: PaymentAllocation[];
+  chequeDate?: string | null;
+  bounceReason?: string | null;
 }
 
 export interface CreatePaymentAllocationRequest {
@@ -123,7 +129,10 @@ export interface CreatePaymentRequest {
   paidFrom?: string;
   notes?: string;
   allocations?: CreatePaymentAllocationRequest[];
+  chequeDate?: string;
 }
+
+export interface SupplierAdvanceApplication { invoiceNumber: string; appliedAmount: number; balanceDue: number; status: string; applications: { paymentNumber: string; amount: number }[]; }
 
 export interface ApplyAdvanceRequest {
   advancePaymentId: number;
@@ -262,6 +271,20 @@ export const supplierPaymentApi = api.injectEndpoints({
       invalidatesTags: ["SupplierPayment", "PurchaseInvoice"],
     }),
 
+    applySupplierAdvancesFifo: build.mutation<SupplierAdvanceApplication, { supplierId: number; purchaseInvoiceId: number }>({
+      query: (body) => ({ url: `${BASE_URL}/apply-advance/fifo`, method: "POST", data: body }),
+      invalidatesTags: ["SupplierPayment", "PurchaseInvoice"],
+    }),
+
+    clearSupplierPaymentCheque: build.mutation<SupplierPayment, number>({
+      query: (id) => ({ url: `${BASE_URL}/${id}/clear`, method: "POST" }),
+      invalidatesTags: ["SupplierPayment", "PurchaseInvoice"],
+    }),
+    bounceSupplierPaymentCheque: build.mutation<SupplierPayment, { id: number; reason: string }>({
+      query: ({ id, reason }) => ({ url: `${BASE_URL}/${id}/bounce`, method: "POST", data: { reason } }),
+      invalidatesTags: ["SupplierPayment", "PurchaseInvoice"],
+    }),
+
     /** Live balance summary (total outstanding payable & available advance credit) for a supplier. */
     getSupplierBalanceSummary: build.query<SupplierBalanceSummary, number>({
       query: (supplierId) => ({
@@ -303,4 +326,7 @@ export const {
   useGetSupplierStatementQuery,
   usePaySupplierMutation,
   useApplyAdvanceMutation,
+  useApplySupplierAdvancesFifoMutation,
+  useClearSupplierPaymentChequeMutation,
+  useBounceSupplierPaymentChequeMutation,
 } = supplierPaymentApi;

@@ -139,21 +139,25 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
     boolean existsByTenantIdAndCompanyIdAndSupplierIdAndInvoiceNumber(
             Long tenantId, Long companyId, Long supplierId, String invoiceNumber);
 
-    @Query(value = "SELECT pi.id, pi.invoice_date, pi.invoice_number, pi.supplier_name, s.tax_id, "
+    @Query(value = "SELECT pi.id, pi.invoice_date, pi.invoice_number, pi.supplier_name, "
+            + "COALESCE(NULLIF(pi.supplier_tax_id, ''), s.tax_id) AS supplier_pan, "
             + "pi.total_amount, pi.subtotal_amount, pi.tax_amount "
             + "FROM purchase_invoices pi LEFT JOIN suppliers s "
             + "ON s.id = pi.supplier_id AND s.tenant_id = pi.tenant_id "
             + "WHERE pi.tenant_id = :tenantId AND pi.company_id = :companyId "
-            + "AND (:fiscalYearId IS NULL OR pi.fiscal_year_id = :fiscalYearId) "
-            + "AND (:supplierId IS NULL OR pi.supplier_id = :supplierId) "
-            + "AND (:fromDate IS NULL OR pi.invoice_date >= :fromDate) "
-            + "AND (:toDate IS NULL OR pi.invoice_date <= :toDate)",
+            + "AND pi.status <> 'CANCELLED' "
+            + "AND (CAST(:fiscalYearId AS BIGINT) IS NULL OR pi.fiscal_year_id = CAST(:fiscalYearId AS BIGINT)) "
+            + "AND (CAST(:supplierId AS BIGINT) IS NULL OR pi.supplier_id = CAST(:supplierId AS BIGINT)) "
+            + "AND (CAST(:fromDate AS DATE) IS NULL OR pi.invoice_date >= CAST(:fromDate AS DATE)) "
+            + "AND (CAST(:toDate AS DATE) IS NULL OR pi.invoice_date <= CAST(:toDate AS DATE)) "
+            + "ORDER BY pi.invoice_date DESC, pi.id DESC",
             countQuery = "SELECT COUNT(*) FROM purchase_invoices pi "
                     + "WHERE pi.tenant_id = :tenantId AND pi.company_id = :companyId "
-                    + "AND (:fiscalYearId IS NULL OR pi.fiscal_year_id = :fiscalYearId) "
-                    + "AND (:supplierId IS NULL OR pi.supplier_id = :supplierId) "
-                    + "AND (:fromDate IS NULL OR pi.invoice_date >= :fromDate) "
-                    + "AND (:toDate IS NULL OR pi.invoice_date <= :toDate)",
+                    + "AND pi.status <> 'CANCELLED' "
+                    + "AND (CAST(:fiscalYearId AS BIGINT) IS NULL OR pi.fiscal_year_id = CAST(:fiscalYearId AS BIGINT)) "
+                    + "AND (CAST(:supplierId AS BIGINT) IS NULL OR pi.supplier_id = CAST(:supplierId AS BIGINT)) "
+                    + "AND (CAST(:fromDate AS DATE) IS NULL OR pi.invoice_date >= CAST(:fromDate AS DATE)) "
+                    + "AND (CAST(:toDate AS DATE) IS NULL OR pi.invoice_date <= CAST(:toDate AS DATE))",
             nativeQuery = true)
     org.springframework.data.domain.Page<Object[]> findPurchaseBook(
             @Param("tenantId") Long tenantId,
@@ -164,23 +168,27 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
             @Param("toDate") LocalDate toDate,
             org.springframework.data.domain.Pageable pageable);
 
-    @Query(value = "SELECT pi.id, pi.invoice_date, pi.invoice_number, pi.supplier_name, s.tax_id, "
+    @Query(value = "SELECT pi.id, pi.invoice_date, pi.invoice_number, pi.supplier_name, "
+            + "COALESCE(NULLIF(pi.supplier_tax_id, ''), s.tax_id) AS supplier_pan, "
             + "pi.total_amount, pi.subtotal_amount, pi.tax_amount "
             + "FROM purchase_invoices pi LEFT JOIN suppliers s "
             + "ON s.id = pi.supplier_id AND s.tenant_id = pi.tenant_id "
             + "WHERE pi.tenant_id = :tenantId AND pi.company_id = :companyId "
-            + "AND (:fiscalYearId IS NULL OR pi.fiscal_year_id = :fiscalYearId) "
-            + "AND (:supplierId IS NULL OR pi.supplier_id = :supplierId) "
-            + "AND (:fromDate IS NULL OR pi.invoice_date >= :fromDate) "
-            + "AND (:toDate IS NULL OR pi.invoice_date <= :toDate) "
-            + "AND (:branchId IS NULL OR pi.branch_id IS NULL OR pi.branch_id = :branchId)",
+            + "AND pi.status <> 'CANCELLED' "
+            + "AND (CAST(:fiscalYearId AS BIGINT) IS NULL OR pi.fiscal_year_id = CAST(:fiscalYearId AS BIGINT)) "
+            + "AND (CAST(:supplierId AS BIGINT) IS NULL OR pi.supplier_id = CAST(:supplierId AS BIGINT)) "
+            + "AND (CAST(:fromDate AS DATE) IS NULL OR pi.invoice_date >= CAST(:fromDate AS DATE)) "
+            + "AND (CAST(:toDate AS DATE) IS NULL OR pi.invoice_date <= CAST(:toDate AS DATE)) "
+            + "AND (CAST(:branchId AS BIGINT) IS NULL OR pi.branch_id = CAST(:branchId AS BIGINT)) "
+            + "ORDER BY pi.invoice_date DESC, pi.id DESC",
             countQuery = "SELECT COUNT(*) FROM purchase_invoices pi "
                     + "WHERE pi.tenant_id = :tenantId AND pi.company_id = :companyId "
-                    + "AND (:fiscalYearId IS NULL OR pi.fiscal_year_id = :fiscalYearId) "
-                    + "AND (:supplierId IS NULL OR pi.supplier_id = :supplierId) "
-                    + "AND (:fromDate IS NULL OR pi.invoice_date >= :fromDate) "
-                    + "AND (:toDate IS NULL OR pi.invoice_date <= :toDate) "
-                    + "AND (:branchId IS NULL OR pi.branch_id IS NULL OR pi.branch_id = :branchId)",
+                    + "AND pi.status <> 'CANCELLED' "
+                    + "AND (CAST(:fiscalYearId AS BIGINT) IS NULL OR pi.fiscal_year_id = CAST(:fiscalYearId AS BIGINT)) "
+                    + "AND (CAST(:supplierId AS BIGINT) IS NULL OR pi.supplier_id = CAST(:supplierId AS BIGINT)) "
+                    + "AND (CAST(:fromDate AS DATE) IS NULL OR pi.invoice_date >= CAST(:fromDate AS DATE)) "
+                    + "AND (CAST(:toDate AS DATE) IS NULL OR pi.invoice_date <= CAST(:toDate AS DATE)) "
+                    + "AND (CAST(:branchId AS BIGINT) IS NULL OR pi.branch_id = CAST(:branchId AS BIGINT))",
             nativeQuery = true)
     org.springframework.data.domain.Page<Object[]> findPurchaseBookByBranch(
             @Param("tenantId") Long tenantId,

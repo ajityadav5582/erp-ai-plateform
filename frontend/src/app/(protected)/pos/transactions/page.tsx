@@ -34,6 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { TableSkeletonRows } from "@/components/common/table-state";
+import { CustomerLink } from "@/components/sales/customer-link";
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import {
@@ -227,6 +228,14 @@ export default function PosTransactionsPage() {
                     <p className="text-xs text-muted-foreground">
                       {transaction.transactionDateNp} · {transaction.cashierName}
                     </p>
+                    {transaction.customerId && (
+                      <div className="mt-1 text-xs">
+                        <CustomerLink
+                          customerId={transaction.customerId}
+                          name={transaction.customerName}
+                        />
+                      </div>
+                    )}
                   </div>
                   <PosTransactionStatusBadge status={transaction.status} />
                 </div>
@@ -265,6 +274,7 @@ export default function PosTransactionsPage() {
                 <TableRow>
                   <TableHead>Number</TableHead>
                   <TableHead>Date (BS)</TableHead>
+                  <TableHead>Customer</TableHead>
                   <TableHead>Cashier</TableHead>
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead>Status</TableHead>
@@ -278,6 +288,12 @@ export default function PosTransactionsPage() {
                       {transaction.transactionNumber ?? "—"}
                     </TableCell>
                     <TableCell>{transaction.transactionDateNp}</TableCell>
+                    <TableCell>
+                      <CustomerLink
+                        customerId={transaction.customerId}
+                        name={transaction.customerName}
+                      />
+                    </TableCell>
                     <TableCell>{transaction.cashierName}</TableCell>
                     <TableCell className="text-right">{currency(transaction.totalAmount)}</TableCell>
                     <TableCell>
@@ -404,8 +420,11 @@ export default function PosTransactionsPage() {
                 </div>
                 <div>
                   <p className="text-muted-foreground">Customer</p>
-                  <p>
-                    {detailsTarget.customerName}
+                  <p className="flex flex-wrap items-center gap-1">
+                    <CustomerLink
+                      customerId={detailsTarget.customerId}
+                      name={detailsTarget.customerName}
+                    />
                     {detailsTarget.customerPanNumber ? ` · PAN ${detailsTarget.customerPanNumber}` : ""}
                   </p>
                 </div>

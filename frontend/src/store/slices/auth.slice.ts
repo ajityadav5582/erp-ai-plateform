@@ -5,6 +5,7 @@ import {
 } from "@reduxjs/toolkit";
 import { axiosInstance } from "@/services/http-client";
 import type { RefreshTokenResponse } from "@/services/auth.service";
+import type { BusinessType } from "@/services/company.service";
 
 /**
  * Canonical identity endpoints, relative to the API gateway base URL.
@@ -30,6 +31,8 @@ export interface AuthUser {
   roles: string[];
   permissions: string[];
   tenantId: string;
+  companyId?: number | null;
+  businessType?: BusinessType | null;
   [key: string]: unknown;
 }
 

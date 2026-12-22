@@ -28,6 +28,8 @@ public record CompanyFinanceConfigResponse(
         String defaultQrAccountName,
         Long defaultCardAccountId,
         String defaultCardAccountName,
+        Long defaultCustomerAdvanceAccountId,
+        String defaultCustomerAdvanceAccountName,
         Boolean autoPostSalesInvoices,
         Boolean autoPostCustomerReceipts,
         Boolean autoPostSupplierPayments,
@@ -72,7 +74,7 @@ public record CompanyFinanceConfigResponse(
                 defaultInventoryAccountId, defaultInventoryAccountName, defaultVatOutputAccountId, defaultVatOutputAccountName,
                 defaultVatInputAccountId, defaultVatInputAccountName, defaultRetainedEarningsAccountId, defaultRetainedEarningsAccountName,
                 defaultTdsPayableAccountId, defaultTdsPayableAccountName,
-                null, null, null, null,
+                null, null, null, null, null, null,
                 autoPostSalesInvoices, autoPostCustomerReceipts, autoPostSupplierPayments, autoPostPosSales,
                 autoPostStockAdjustments, autoPostPurchaseInvoices);
     }

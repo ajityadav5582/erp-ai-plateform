@@ -1,8 +1,11 @@
 package com.erp.business.sales.customer;
 
+import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort;
+import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort.PosCheckoutTenderSnapshot;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.business.sales.customer.domain.Customer;
+import com.erp.business.sales.customer.dto.CustomerOverviewResponse;
 import com.erp.business.sales.customer.dto.CustomerStatementLineResponse;
 import com.erp.business.sales.customer.dto.CustomerStatementResponse;
 import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
@@ -29,7 +32,13 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -43,19 +52,107 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
     private final SalesReturnRepository returnRepository;
 
     private BranchScopeGuard branchScopeGuard;
+    private PosSalesIntegrationPort posSalesIntegrationPort;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPosSalesIntegrationPort(PosSalesIntegrationPort posSalesIntegrationPort) {
+        this.posSalesIntegrationPort = posSalesIntegrationPort;
+    }
+
     private static final int MONEY_SCALE = 4;
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
+    private Long resolveAuthorizedBranch(Long branchId, boolean includeAllBranches) {
+        if (branchScopeGuard != null) {
+            return branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(branchId, includeAllBranches);
+        }
+        if (includeAllBranches) {
+            return null;
+        }
+        return branchId != null ? branchId : BranchReadScope.resolveReadBranchId();
+    }
+
+    private Map<Long, PosCheckoutTenderSnapshot> loadPosCheckoutTenders(
+            Long tenantId, Long companyId, List<SalesInvoice> invoices) {
+        if (posSalesIntegrationPort == null || invoices == null || invoices.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Set<Long> txIds = invoices.stream()
+                .map(SalesInvoice::getPosTransactionId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (txIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, PosCheckoutTenderSnapshot> loaded = posSalesIntegrationPort.loadCheckoutTenders(tenantId, companyId, txIds);
+        return loaded != null ? loaded : Collections.emptyMap();
+    }
+
+    /**
+     * Resolves only the actual non-credit tender collected immediately at POS checkout
+     * (CASH, CARD, DIGITAL_WALLET, BANK_TRANSFER, FONEPAY, QR, CHEQUE, OTHER, or non-credit SPLIT).
+     *
+     * <p>Never infers a POS settlement from {@code SalesInvoice.status} or {@code SalesInvoice.paidAmount},
+     * which also accumulate later {@code CustomerReceipt} payments already represented on the statement.
+     */
+    private BigDecimal resolveImmediatePosTender(
+            SalesInvoice inv,
+            Map<Long, PosCheckoutTenderSnapshot> posTenders) {
+        if (inv == null || inv.getPosTransactionId() == null) {
+            return ZERO;
+        }
+        PosCheckoutTenderSnapshot tender = posTenders.get(inv.getPosTransactionId());
+        if (tender == null || tender.paymentMethod() == null) {
+            return ZERO;
+        }
+        String method = tender.paymentMethod().trim().toUpperCase(Locale.ROOT);
+        if ("CREDIT".equals(method) || "ROOM_CHARGE".equals(method)) {
+            return ZERO;
+        }
+        BigDecimal invTotal = inv.getTotalAmount() != null ? inv.getTotalAmount() : ZERO;
+        if ("SPLIT".equals(method)) {
+            BigDecimal cash = tender.splitCashAmount() != null ? tender.splitCashAmount() : ZERO;
+            BigDecimal digital = tender.splitDigitalAmount() != null ? tender.splitDigitalAmount() : ZERO;
+            BigDecimal settled = cash.add(digital);
+            if (settled.signum() <= 0) {
+                return ZERO;
+            }
+            return settled.min(invTotal).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        BigDecimal tenderTotal = tender.totalAmount() != null && tender.totalAmount().signum() > 0
+                ? tender.totalAmount()
+                : invTotal;
+        return tenderTotal.min(invTotal).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private static boolean isWithinDateRange(LocalDate date, LocalDate fromDate, LocalDate toDate) {
+        if (date == null) {
+            return fromDate == null && toDate == null;
+        }
+        if (fromDate != null && date.isBefore(fromDate)) {
+            return false;
+        }
+        if (toDate != null && date.isAfter(toDate)) {
+            return false;
+        }
+        return true;
+    }
+
     @Override
     @RequiresPermission(CustomerPermissions.CUSTOMER_VIEW)
-    public CustomerStatementResponse getCustomerStatement(
-            Long tenantId, Long companyId, Long customerId, LocalDate fromDate, LocalDate toDate) {
+    public CustomerOverviewResponse getCustomerOverview(
+            Long tenantId,
+            Long companyId,
+            Long customerId,
+            Long branchId,
+            boolean includeAllBranches,
+            LocalDate fromDate,
+            LocalDate toDate) {
 
         if (tenantId == null || companyId == null) {
             throw new ValidationException("Tenant and company scope are required");
@@ -64,24 +161,154 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
             throw new ValidationException("Customer ID is required");
         }
 
+        Long selectedBranch = resolveAuthorizedBranch(branchId, includeAllBranches);
+
         Customer customer = customerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + customerId));
 
-        Long selectedBranch = branchScopeGuard != null
-                ? branchScopeGuard.resolveAuthorizedReadBranch(null, true)
-                : BranchReadScope.resolveReadBranchId();
+        List<SalesInvoice> invoices = selectedBranch != null
+                ? invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch)
+                : invoiceRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+
+        List<CustomerReceipt> receipts = selectedBranch != null
+                ? receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch)
+                : receiptRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+
+        Map<Long, PosCheckoutTenderSnapshot> posTenders = loadPosCheckoutTenders(tenantId, companyId, invoices);
+
+        BigDecimal totalInvoiced = ZERO;
+        BigDecimal totalReceived = ZERO;
+        BigDecimal openBalance = ZERO;
+
+        for (SalesInvoice inv : invoices) {
+            if (inv.getStatus() == SalesInvoiceStatus.CANCELLED || inv.getStatus() == SalesInvoiceStatus.DRAFT) {
+                continue;
+            }
+            LocalDate invDate = inv.getInvoiceDate() != null
+                    ? inv.getInvoiceDate()
+                    : (inv.getCreatedAt() != null ? inv.getCreatedAt().atZone(ZoneId.systemDefault()).toLocalDate() : null);
+
+            if (isWithinDateRange(invDate, fromDate, toDate)) {
+                if (inv.getTotalAmount() != null) {
+                    totalInvoiced = totalInvoiced.add(inv.getTotalAmount());
+                }
+                BigDecimal posImmediateTender = resolveImmediatePosTender(inv, posTenders);
+                if (posImmediateTender.signum() > 0) {
+                    totalReceived = totalReceived.add(posImmediateTender);
+                }
+            }
+
+            if ((inv.getStatus() == SalesInvoiceStatus.ISSUED || inv.getStatus() == SalesInvoiceStatus.PARTIALLY_PAID)
+                    && inv.getBalanceAmount() != null && inv.getBalanceAmount().signum() > 0) {
+                openBalance = openBalance.add(inv.getBalanceAmount());
+            }
+        }
+
+        BigDecimal unallocatedAdvance = ZERO;
+        BigDecimal pendingChequesAmount = ZERO;
+        int pendingChequesCount = 0;
+
+        for (CustomerReceipt rec : receipts) {
+            LocalDate recDate = rec.getReceiptDate() != null
+                    ? rec.getReceiptDate()
+                    : (rec.getCreatedAt() != null ? rec.getCreatedAt().atZone(ZoneId.systemDefault()).toLocalDate() : null);
+
+            if (rec.getStatus() == ReceiptStatus.POSTED) {
+                if (isWithinDateRange(recDate, fromDate, toDate) && rec.getAmount() != null) {
+                    totalReceived = totalReceived.add(rec.getAmount());
+                }
+                if (rec.getUnallocatedAmount() != null && rec.getUnallocatedAmount().signum() > 0) {
+                    unallocatedAdvance = unallocatedAdvance.add(rec.getUnallocatedAmount());
+                }
+            } else if (rec.getStatus() == ReceiptStatus.PENDING_CLEARANCE) {
+                if (rec.getAmount() != null) {
+                    pendingChequesAmount = pendingChequesAmount.add(rec.getAmount());
+                }
+                pendingChequesCount++;
+            }
+        }
+
+        BigDecimal scaledTotalInvoiced = totalInvoiced.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal scaledTotalReceived = totalReceived.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal scaledOpenBalance = openBalance.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal scaledUnallocatedAdvance = unallocatedAdvance.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal scaledPendingChequesAmount = pendingChequesAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal availableCredit = (customer.getCreditLimit() != null && customer.getCreditLimit().signum() > 0)
+                ? customer.getCreditLimit().subtract(scaledOpenBalance).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                : null;
+
+        return new CustomerOverviewResponse(
+                customer.getId(),
+                customer.getName(),
+                customer.getCode(),
+                customer.getType(),
+                customer.getPanNumber(),
+                customer.getVatRegistered(),
+                customer.getPhone(),
+                customer.getEmail(),
+                customer.getAddress(),
+                customer.getCreditLimit(),
+                customer.getPaymentTermsDays(),
+                customer.getCurrency() != null ? customer.getCurrency() : "NPR",
+                customer.getIsActive(),
+                selectedBranch,
+                includeAllBranches && selectedBranch == null,
+                fromDate,
+                toDate,
+                scaledTotalInvoiced,
+                scaledTotalReceived,
+                scaledOpenBalance,
+                scaledUnallocatedAdvance,
+                availableCredit,
+                scaledPendingChequesAmount,
+                pendingChequesCount
+        );
+    }
+
+    @Override
+    @RequiresPermission(CustomerPermissions.CUSTOMER_VIEW)
+    public CustomerStatementResponse getCustomerStatement(
+            Long tenantId, Long companyId, Long customerId, LocalDate fromDate, LocalDate toDate) {
+        return getCustomerStatement(tenantId, companyId, customerId, fromDate, toDate, null, false);
+    }
+
+    @Override
+    @RequiresPermission(CustomerPermissions.CUSTOMER_VIEW)
+    public CustomerStatementResponse getCustomerStatement(
+            Long tenantId,
+            Long companyId,
+            Long customerId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Long branchId,
+            boolean includeAllBranches) {
+
+        if (tenantId == null || companyId == null) {
+            throw new ValidationException("Tenant and company scope are required");
+        }
+        if (customerId == null) {
+            throw new ValidationException("Customer ID is required");
+        }
+
+        Long selectedBranch = resolveAuthorizedBranch(branchId, includeAllBranches);
+
+        Customer customer = customerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, customerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + customerId));
+
         List<SalesInvoice> invoices;
         List<CustomerReceipt> receipts;
         List<SalesReturn> returns;
         if (selectedBranch != null) {
-            invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch);
-            receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch);
-            returns = returnRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch);
+            invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
+            receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
+            returns = returnRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
         } else {
             invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
             receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
             returns = returnRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
         }
+
+        Map<Long, PosCheckoutTenderSnapshot> posTenders = loadPosCheckoutTenders(tenantId, companyId, invoices);
 
         record RawEntry(LocalDate date, String type, Long id, String docNo, String refNo, String desc,
                         BigDecimal debit, BigDecimal credit) {}
@@ -98,6 +325,20 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
             String desc = "Tax Invoice (" + inv.getStatus() + (inv.getSoNumber() != null ? " SO#" + inv.getSoNumber() : "") + ")";
             allEntries.add(new RawEntry(d, "INVOICE", inv.getId(), inv.getInvoiceNumber(), inv.getSoNumber(),
                     desc, inv.getTotalAmount() != null ? inv.getTotalAmount() : ZERO, ZERO));
+
+            BigDecimal posImmediateTender = resolveImmediatePosTender(inv, posTenders);
+            if (posImmediateTender.signum() > 0) {
+                PosCheckoutTenderSnapshot tender = posTenders.get(inv.getPosTransactionId());
+                String posDocNo = (tender != null && tender.transactionNumber() != null && !tender.transactionNumber().isBlank())
+                        ? tender.transactionNumber()
+                        : "POS-" + inv.getPosTransactionId();
+                String tenderLabel = (tender != null && tender.paymentMethod() != null)
+                        ? " (" + tender.paymentMethod() + ")"
+                        : "";
+                allEntries.add(new RawEntry(d, "POS_PAYMENT", inv.getId(),
+                        posDocNo, inv.getInvoiceNumber(),
+                        "POS payment settled at checkout" + tenderLabel, ZERO, posImmediateTender));
+            }
         }
 
         for (CustomerReceipt rec : receipts) {
@@ -154,7 +395,7 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
                 runningBalance = runningBalance.add(entry.debit()).subtract(entry.credit());
 
                 totalInvoiced = totalInvoiced.add(entry.debit());
-                if ("RECEIPT".equals(entry.type())) {
+                if ("RECEIPT".equals(entry.type()) || "POS_PAYMENT".equals(entry.type())) {
                     totalReceived = totalReceived.add(entry.credit());
                 } else if ("CREDIT_NOTE".equals(entry.type())) {
                     totalReturns = totalReturns.add(entry.credit());

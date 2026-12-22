@@ -16,8 +16,16 @@ import {
   useReconcileLineMutation,
   useUnreconcileLineMutation,
   useBatchReconcileMutation,
+  exportBankReconciliationCsv,
   type BankReconciliationLine,
 } from "@/services/bank-reconciliation.service";
+import {
+  useReportBranchScope,
+  ConsolidatedBranchToggle,
+  BranchScopeBadge,
+  BranchRequiredBanner,
+  ReportErrorBanner,
+} from "@/components/common/branch-scope-status";
 import { NepaliDatePicker } from "@/components/ui/nepali-date-picker";
 import { todayISO } from "@/lib/nepali-date";
 import { ListPageHeader } from "@/components/common/list-page-header";
@@ -68,12 +76,24 @@ export default function BankReconciliationPage() {
   // Get active accounts
   const { data: accounts, isLoading: accountsLoading } = useGetAccountsQuery({ activeOnly: true });
 
+  const {
+    activeBranchId,
+    activeBranchName,
+    isCompanyWideAdmin,
+    includeAllBranches,
+    setIncludeAllBranches,
+    effectiveIncludeAllBranches,
+    effectiveBranchId,
+  } = useReportBranchScope();
+  const branchScopeReady = effectiveIncludeAllBranches || activeBranchId != null;
+
   const reconciledParam =
     statusFilter === "ALL" ? undefined : statusFilter === "RECONCILED";
 
   const {
     data: statement = null,
     isFetching: loading,
+    isError: isStatementError,
     error: statementError,
     refetch: refetchStatement,
   } = useGetBankReconciliationStatementQuery(
@@ -81,8 +101,10 @@ export default function BankReconciliationPage() {
       accountId: selectedAccountId ?? 0,
       asOfDate,
       reconciled: reconciledParam,
+      ...(effectiveBranchId !== undefined ? { branchId: effectiveBranchId } : {}),
+      includeAllBranches: effectiveIncludeAllBranches,
     },
-    { skip: !selectedAccountId }
+    { skip: !selectedAccountId || !branchScopeReady }
   );
 
   const [reconcileLine, { isLoading: isReconcilingSingle }] = useReconcileLineMutation();
@@ -90,20 +112,22 @@ export default function BankReconciliationPage() {
   const [unreconcileLine, { isLoading: isUnreconciling }] = useUnreconcileLineMutation();
 
   const actionLoading = isReconcilingSingle || isReconcilingBatch || isUnreconciling;
-  const errorMsg = statementError
-    ? getApiErrorMessage(statementError, "Failed to load Bank Reconciliation statement")
-    : null;
 
-  // Bank & Cash accounts list
+  // Bank & Cash accounts list — only accounts the backend accepts for
+  // reconciliation (isBankOrCash === true). Excludes non-bank assets such as
+  // Accounts Receivable (1030), which the backend rejects with a 400
+  // ValidationException ("... is not marked as a Bank or Cash account").
   const bankAccounts = React.useMemo(() => {
     if (!accounts) return [];
-    return accounts.filter((a) => a.isBankAccount || a.rootType === "ASSET");
+    return accounts.filter((a) => Boolean(a.isBankOrCash));
   }, [accounts]);
 
-  // Default selection
+  // Default selection: prefer the first Bank account, fall back to the first
+  // bank/cash account. Never auto-select a non-bank / arbitrary COA row.
   React.useEffect(() => {
     if (bankAccounts.length > 0 && !selectedAccountId) {
-      const preferred = bankAccounts.find((a) => a.isBankAccount) || bankAccounts[0];
+      const preferred =
+        bankAccounts.find((a) => Boolean(a.isBankAccount)) || bankAccounts[0];
       if (preferred) {
         setSelectedAccountId(preferred.id);
       }
@@ -112,13 +136,13 @@ export default function BankReconciliationPage() {
 
   React.useEffect(() => {
     setSelectedLineIds([]);
-  }, [selectedAccountId, asOfDate, statusFilter]);
+  }, [selectedAccountId, asOfDate, statusFilter, activeBranchId, effectiveIncludeAllBranches]);
 
   const loadStatement = React.useCallback(() => {
-    if (selectedAccountId) {
+    if (selectedAccountId && branchScopeReady) {
       void refetchStatement();
     }
-  }, [selectedAccountId, refetchStatement]);
+  }, [selectedAccountId, branchScopeReady, refetchStatement]);
 
   const formatNpr = (val?: number | null) => {
     const num = Number(val ?? 0);
@@ -151,10 +175,14 @@ export default function BankReconciliationPage() {
           lineId: targetLine.lineId,
           clearedDate,
           bankReference,
+          ...(effectiveBranchId !== undefined ? { branchId: effectiveBranchId } : {}),
+          includeAllBranches: effectiveIncludeAllBranches,
         }).unwrap();
       } else {
         await batchReconcile({
           accountId: selectedAccountId,
+          ...(effectiveBranchId !== undefined ? { branchId: effectiveBranchId } : {}),
+          includeAllBranches: effectiveIncludeAllBranches,
           lines: selectedLineIds.map((id) => ({
             lineId: id,
             clearedDate,
@@ -172,7 +200,11 @@ export default function BankReconciliationPage() {
   const handleUnreconcile = async (lineId: number) => {
     if (!confirm("Are you sure you want to mark this transaction as uncleared?")) return;
     try {
-      await unreconcileLine(lineId).unwrap();
+      await unreconcileLine({
+        lineId,
+        ...(effectiveBranchId !== undefined ? { branchId: effectiveBranchId } : {}),
+        includeAllBranches: effectiveIncludeAllBranches,
+      }).unwrap();
       setSelectedLineIds([]);
     } catch (err: unknown) {
       alert(getApiErrorMessage(err, "Failed to unreconcile"));
@@ -197,48 +229,30 @@ export default function BankReconciliationPage() {
     );
   };
 
-  const handleExportCSV = () => {
-    if (!statement || statement.lines.length === 0) return;
-    const headers = [
-      "Voucher #",
-      "Voucher Date (AD)",
-      "Voucher Date (BS)",
-      "Narration",
-      "Reference / Cheque #",
-      "Debit (Deposit NPR)",
-      "Credit (Cheque NPR)",
-      "Status",
-      "Cleared Date (AD)",
-      "Bank Reference",
-      "Reconciled By",
-    ];
-    const rows = statement.lines.map((l) => [
-      `"${l.voucherNumber}"`,
-      `"${l.voucherDate}"`,
-      `"${l.voucherDateNp}"`,
-      `"${(l.narration || "").replace(/"/g, '""')}"`,
-      `"${l.referenceNo || ""}"`,
-      l.debitAmount.toFixed(2),
-      l.creditAmount.toFixed(2),
-      l.isReconciled ? "CLEARED" : "UNCLEARED",
-      `"${l.clearedAt || ""}"`,
-      `"${l.bankReference || ""}"`,
-      `"${l.reconciledBy || ""}"`,
-    ]);
-
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `bank_reconciliation_${statement.accountCode}_${asOfDate}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleExportCSV = async () => {
+    if (!selectedAccountId || !branchScopeReady) return;
+    try {
+      const blob = await exportBankReconciliationCsv({
+        accountId: selectedAccountId,
+        asOfDate,
+        reconciled: reconciledParam,
+        ...(effectiveBranchId !== undefined ? { branchId: effectiveBranchId } : {}),
+        includeAllBranches: effectiveIncludeAllBranches,
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute(
+        "download",
+        `bank_reconciliation_${statement?.accountCode ?? selectedAccountId}_${asOfDate}.csv`
+      );
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      alert(getApiErrorMessage(err, "Failed to export CSV"));
+    }
   };
 
   return (
@@ -277,9 +291,24 @@ export default function BankReconciliationPage() {
         />
       </div>
 
-      {/* Filter Card */}
+      {/* Branch Scope & Filters */}
       <Card className="print:hidden shadow-sm">
-        <CardContent className="p-4 sm:p-6">
+        <CardContent className="p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <BranchScopeBadge
+              activeBranchId={activeBranchId}
+              activeBranchName={activeBranchName}
+              isConsolidated={effectiveIncludeAllBranches}
+            />
+            {isCompanyWideAdmin && (
+              <ConsolidatedBranchToggle
+                id="bank-reconciliation-consolidated-toggle"
+                checked={includeAllBranches}
+                onCheckedChange={setIncludeAllBranches}
+              />
+            )}
+          </div>
+          {!branchScopeReady && <BranchRequiredBanner />}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5">
               <Label className="text-xs sm:text-sm font-medium">बैंक खाता (Bank Account)</Label>
@@ -344,10 +373,12 @@ export default function BankReconciliationPage() {
       </Card>
 
       {/* Error Message */}
-      {errorMsg && (
-        <div className="p-4 rounded-lg bg-destructive/10 text-destructive text-sm border border-destructive/20">
-          {errorMsg}
-        </div>
+      {(isStatementError || Boolean(statementError)) && (
+        <ReportErrorBanner
+          error={statementError}
+          onRetry={loadStatement}
+          fallbackMessage="Failed to load Bank Reconciliation statement"
+        />
       )}
 
       {/* Summary KPI Cards */}

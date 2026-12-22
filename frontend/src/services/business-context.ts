@@ -42,6 +42,8 @@ export function readActiveFiscalSelection(): ActiveFiscalSelection | null {
       fiscalYearId: candidate.fiscalYearId ?? undefined,
       companyName: candidate.companyName || "Selected company",
       fiscalYearName: candidate.fiscalYearName || "Active fiscal year",
+      businessType: candidate.businessType ?? null,
+      vatRegistered: candidate.vatRegistered ?? null,
     };
   } catch {
     return null;

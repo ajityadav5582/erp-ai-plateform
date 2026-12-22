@@ -43,6 +43,10 @@ public final class IdentityPermissions {
     public static final String FISCAL_YEAR_VIEW = "FISCAL_YEAR_VIEW";
     public static final String FISCAL_YEAR_UPDATE = "FISCAL_YEAR_UPDATE";
 
+    // Invoice Design Settings
+    public static final String INVOICE_SETTINGS_VIEW = "INVOICE_SETTINGS_VIEW";
+    public static final String INVOICE_SETTINGS_UPDATE = "INVOICE_SETTINGS_UPDATE";
+
     // Permissions
     public static final String PERMISSION_VIEW = "PERMISSION_VIEW";
 }

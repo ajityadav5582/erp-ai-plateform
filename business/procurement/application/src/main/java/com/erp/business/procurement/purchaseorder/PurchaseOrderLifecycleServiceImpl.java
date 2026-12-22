@@ -47,6 +47,13 @@ public class PurchaseOrderLifecycleServiceImpl implements PurchaseOrderLifecycle
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private com.erp.platform.business.context.BusinessContextAccessor context;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setContext(com.erp.platform.business.context.BusinessContextAccessor context) {
+        this.context = context;
+    }
+
     @Override
     @Transactional
     @RequiresPermission(PurchaseOrderPermissions.CREATE)
@@ -112,6 +119,15 @@ public class PurchaseOrderLifecycleServiceImpl implements PurchaseOrderLifecycle
         }
         if (branchScopeGuard != null && order.getBranchId() != null) {
             branchScopeGuard.assertBranchAccess(order.getBranchId());
+        }
+        if (context != null) {
+            if (order.getFiscalYearId() != null && order.getFiscalYearId() > 0) {
+                context.assertFiscalYearWritable(order.getFiscalYearId(), order.getOrderDate());
+            } else {
+                Long fyId = com.erp.platform.business.context.BusinessContextAccessor
+                        .resolveWritableFiscalYear(context, order.getOrderDate());
+                order.assignFiscalYear(fyId);
+            }
         }
 
         try {

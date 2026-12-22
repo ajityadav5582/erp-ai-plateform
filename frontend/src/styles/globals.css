@@ -184,3 +184,115 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 }
+
+/* === Standardized ERP Print Architecture === */
+.print-portal-root {
+  display: none;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@page a4-portrait {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@page a4-landscape {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@page thermal {
+  size: 80mm auto;
+  margin: 2mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* When PrintPortal triggers print, hide all body children except .print-portal-root */
+  body[data-printing="true"] > *:not(.print-portal-root) {
+    display: none !important;
+  }
+
+  body[data-printing="true"] > .print-portal-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body[data-print-variant="a4-portrait"] .print-portal-root {
+    page: a4-portrait;
+  }
+
+  body[data-print-variant="a4-landscape"] .print-portal-root {
+    page: a4-landscape;
+  }
+
+  body[data-print-variant="thermal-80mm"] .print-portal-root {
+    page: thermal;
+    max-width: 76mm !important;
+    margin: 0 auto !important;
+  }
+
+  /* Global chrome suppression fallback */
+  [data-print-hidden="true"],
+  .no-print,
+  aside:not(.print-sheet aside),
+  header:not(.print-sheet header),
+  nav:not(.print-sheet nav),
+  [data-slot="dialog-overlay"],
+  [data-sonner-toaster],
+  nextjs-portal,
+  #__next-build-watcher {
+    display: none !important;
+  }
+
+  .print-sheet {
+    position: static !important;
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-sheet *,
+  .print-portal-root * {
+    color: #000000 !important;
+  }
+
+  .print-sheet thead {
+    display: table-header-group;
+  }
+
+  .print-sheet tr,
+  .print-sheet .print-avoid-break,
+  .print-signature-block,
+  .print-totals-block {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}

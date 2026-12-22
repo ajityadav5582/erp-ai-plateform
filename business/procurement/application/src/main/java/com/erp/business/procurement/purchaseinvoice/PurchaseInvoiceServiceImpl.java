@@ -23,6 +23,8 @@ import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
 import com.erp.platform.common.exception.ValidationException;
@@ -73,6 +75,15 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     private final BusinessContextAccessor context;
 
     private BranchScopeGuard branchScopeGuard;
+    private CompanyRepository companyRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCompanyRepository(CompanyRepository companyRepository) { this.companyRepository = companyRepository; }
+
+    private boolean isVatRegistered(Long tenantId, Long companyId) {
+        return companyRepository == null || companyRepository.findByTenantIdAndId(tenantId, companyId)
+                .map(Company::isVatRegistered).orElse(true);
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
@@ -148,7 +159,7 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         GoodsReceiptResponse grn = goodsReceiptService.record(tenantId, companyId, grnRequest, actor);
 
         // 2. Map receipt lines into invoice lines
-        Boolean applyVat = request.applyVat();
+        Boolean applyVat = isVatRegistered(tenantId, companyId) ? request.applyVat() : Boolean.FALSE;
         List<CreateInvoiceRequest.Line> invoiceLines = grn.lines().stream()
                 .map(l -> new CreateInvoiceRequest.Line(
                         l.id(),
@@ -374,6 +385,10 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             category = com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
         }
 
+        if (!isVatRegistered(invoice.getTenantId(), invoice.getCompanyId())) {
+            category = com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
+        }
+
         BigDecimal taxRate = BigDecimal.ZERO;
         if (category == com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE) {
             if (requested.taxRate() != null && requested.taxRate().signum() >= 0) {
@@ -485,6 +500,10 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                         "Supplier " + invoice.getSupplierCode() + " is PAN-only (not registered for VAT). "
                                 + "Under Nepal VAT Act 2052, VAT cannot be charged or claimed on invoices from PAN-only suppliers.");
             }
+            category = com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
+        }
+
+        if (!isVatRegistered(invoice.getTenantId(), invoice.getCompanyId())) {
             category = com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
         }
 

@@ -136,15 +136,15 @@ public class PosSessionServiceImpl implements PosSessionService {
             }
         }
 
-        Long fiscalYearId = context.findFiscalYearId();
-        String periodKey = fiscalYearId != null
-                ? "FY" + fiscalYearId : "CY" + LocalDate.now().getYear();
+        java.time.LocalDate todayNepal = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu"));
+        Long fiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, todayNepal);
+        String periodKey = "FY" + fiscalYearId;
         String prefix = NUMBER_PREFIX + "-" + periodKey;
         String sessionNumber;
         int attempts = 0;
         do {
             sessionNumber = documentNumberService.nextNumber(
-                    tenantId, companyId, DOCUMENT_TYPE, periodKey, prefix);
+                    tenantId, companyId, register.getBranchId(), DOCUMENT_TYPE, periodKey, prefix);
             attempts++;
             if (attempts > 100) {
                 break;
@@ -165,10 +165,26 @@ public class PosSessionServiceImpl implements PosSessionService {
         return sessionMapper.toResponse(saved);
     }
 
+    private void assertSessionFiscalYearWritable(PosSession session) {
+        if (context == null || session == null) {
+            return;
+        }
+        java.time.ZoneId nepal = java.time.ZoneId.of("Asia/Kathmandu");
+        LocalDate sessionDate = session.getOpenedAt() != null
+                ? session.getOpenedAt().atZone(nepal).toLocalDate()
+                : LocalDate.now(nepal);
+        if (session.getFiscalYearId() != null && session.getFiscalYearId() > 0) {
+            context.assertFiscalYearWritable(session.getFiscalYearId(), sessionDate);
+        } else {
+            BusinessContextAccessor.resolveWritableFiscalYear(context, LocalDate.now(nepal));
+        }
+    }
+
     @Override
     @RequiresPermission(PosSessionPermissions.POS_SESSION_CLOSE)
     public PosSessionResponse closeSession(Long tenantId, Long companyId, Long id, CloseSessionRequest request) {
         PosSession session = load(tenantId, companyId, id);
+        assertSessionFiscalYearWritable(session);
         session.close(request.closingCashAmount(), request.closeNotes());
         if (session.getZReportNumber() == null || session.getZReportNumber().isBlank()) {
             session.setZReportNumber("Z-" + session.getId());
@@ -193,16 +209,22 @@ public class PosSessionServiceImpl implements PosSessionService {
         PosSession saved = sessionRepository.save(session);
 
         if (eventPublisher != null && saved.getCashVariance() != null && saved.getCashVariance().signum() != 0) {
+            java.time.ZoneId nepal = java.time.ZoneId.of("Asia/Kathmandu");
+            LocalDate sessionDate = saved.getClosedAt() != null
+                    ? saved.getClosedAt().atZone(nepal).toLocalDate()
+                    : LocalDate.now(nepal);
             eventPublisher.publishEvent(new PosSessionClosedEvent(
                     saved.getTenantId(),
                     saved.getCompanyId(),
                     register.getBranchId(),
+                    saved.getFiscalYearId(),
                     saved.getId(),
                     saved.getZReportNumber(),
                     saved.getOpeningCashAmount(),
                     saved.getClosingCashAmount(),
                     saved.getExpectedCash(),
                     saved.getCashVariance(),
+                    sessionDate,
                     saved.getClosedAt()
             ));
         }

@@ -1,5 +1,7 @@
 package com.erp.platform.identity.application.dto;
 
+import com.erp.platform.identity.domain.BusinessType;
+
 import java.util.List;
 
 /**
@@ -20,6 +22,8 @@ import java.util.List;
  * @param fullName               the user's full name
  * @param roles                  the user's active role codes
  * @param permissions            the permission codes granted to the user's roles
+ * @param companyId              active/default company id for the user's tenant
+ * @param businessType           active/default company's operational vertical
  *
  * @since 1.0.0
  */
@@ -35,10 +39,12 @@ public record TokenResponse(
         String email,
         String fullName,
         List<String> roles,
-        List<String> permissions) {
+        List<String> permissions,
+        Long companyId,
+        BusinessType businessType) {
 
     /**
-     * Convenience factory for a Bearer token response.
+     * Backward-compatible factory preserving the 12-argument signature.
      */
     public static TokenResponse bearer(
             String accessToken,
@@ -52,6 +58,39 @@ public record TokenResponse(
             String fullName,
             List<String> roles,
             List<String> permissions) {
+        return bearer(
+                accessToken,
+                refreshToken,
+                accessTokenExpiresInSeconds,
+                refreshTokenExpiresInSeconds,
+                userId,
+                tenantId,
+                username,
+                email,
+                fullName,
+                roles,
+                permissions,
+                null,
+                null);
+    }
+
+    /**
+     * Convenience factory for a Bearer token response including active company context.
+     */
+    public static TokenResponse bearer(
+            String accessToken,
+            String refreshToken,
+            long accessTokenExpiresInSeconds,
+            long refreshTokenExpiresInSeconds,
+            Long userId,
+            Long tenantId,
+            String username,
+            String email,
+            String fullName,
+            List<String> roles,
+            List<String> permissions,
+            Long companyId,
+            BusinessType businessType) {
         return new TokenResponse(
                 accessToken,
                 refreshToken,
@@ -64,6 +103,8 @@ public record TokenResponse(
                 email,
                 fullName,
                 roles,
-                permissions);
+                permissions,
+                companyId,
+                businessType);
     }
 }

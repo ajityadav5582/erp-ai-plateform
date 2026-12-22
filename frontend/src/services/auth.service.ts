@@ -1,5 +1,6 @@
 import { api } from "./api";
 import type { AuthUser } from "@/store/slices/auth.slice";
+import type { BusinessType } from "./company.service";
 
 /**
  * Authentication API request/response types.
@@ -58,6 +59,8 @@ export interface LoginResponse {
   fullName: string;
   roles: string[];
   permissions: string[];
+  companyId?: number | null;
+  businessType?: BusinessType | null;
 }
 
 export interface OnboardingRequest {
@@ -94,6 +97,8 @@ export interface RefreshTokenResponse {
   fullName: string;
   roles: string[];
   permissions: string[];
+  companyId?: number | null;
+  businessType?: BusinessType | null;
 }
 
 /**

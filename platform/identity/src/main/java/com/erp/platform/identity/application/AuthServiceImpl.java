@@ -12,6 +12,10 @@ import com.erp.platform.identity.application.security.JwtProperties;
 import com.erp.platform.identity.application.security.JwtService;
 import com.erp.platform.identity.application.security.PasswordResetProperties;
 import com.erp.platform.identity.application.security.TokenHasher;
+import com.erp.platform.common.context.RequestContext;
+import com.erp.platform.identity.domain.BusinessType;
+import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.domain.CompanyStatus;
 import com.erp.platform.identity.domain.PasswordResetToken;
 import com.erp.platform.identity.domain.RefreshToken;
 import com.erp.platform.identity.domain.Role;
@@ -26,6 +30,7 @@ import com.erp.platform.identity.domain.exception.InvalidRefreshTokenException;
 import com.erp.platform.identity.domain.exception.PasswordResetTokenException;
 import com.erp.platform.identity.domain.exception.TenantNotFoundException;
 import com.erp.platform.identity.domain.exception.UserNotFoundException;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.identity.infrastructure.persistence.PasswordResetTokenRepository;
 import com.erp.platform.identity.infrastructure.persistence.RefreshTokenRepository;
 import com.erp.platform.identity.infrastructure.persistence.RoleRepository;
@@ -46,6 +51,8 @@ import java.util.UUID;
 import com.erp.platform.identity.application.dto.RegisterRequest;
 import com.erp.platform.identity.domain.exception.DuplicateEmailException;
 
+import lombok.extern.slf4j.Slf4j;
+
 /**
  * Implementation of AuthService.
  *
@@ -54,6 +61,7 @@ import com.erp.platform.identity.domain.exception.DuplicateEmailException;
  *
  * @since 1.0.0
  */
+@Slf4j
 @Service
 public class AuthServiceImpl implements AuthService {
 
@@ -72,6 +80,13 @@ public class AuthServiceImpl implements AuthService {
 
     private final CurrentTenantProvider currentTenantProvider;
     private final AuthorizationService authorizationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CompanyRepository companyRepository;
+
+    public void setCompanyRepository(CompanyRepository companyRepository) {
+        this.companyRepository = companyRepository;
+    }
 
     public AuthServiceImpl(
             UserRepository userRepository,
@@ -200,6 +215,7 @@ public class AuthServiceImpl implements AuthService {
         long accessTokenExpiresInSeconds = jwtProperties.getAccessTokenExpiryMs() / 1000;
         long refreshTokenExpiresInSeconds = jwtProperties.getRefreshTokenExpiryMs() / 1000;
 
+        Company activeCompany = resolveActiveCompany(savedUser.getTenantId());
         return TokenResponse.bearer(
                 accessToken,
                 rawRefreshToken,
@@ -211,7 +227,9 @@ public class AuthServiceImpl implements AuthService {
                 savedUser.getEmail(),
                 savedUser.getFullName(),
                 roles,
-                permissions
+                permissions,
+                activeCompany != null ? activeCompany.getId() : null,
+                activeCompany != null ? activeCompany.getBusinessType() : null
         );
     }
 
@@ -222,23 +240,33 @@ public class AuthServiceImpl implements AuthService {
         // If tenantId is provided, scope the search to that tenant.
         // If tenantId is omitted, search across all tenants.
         User user;
-        if (request.tenantId() != null) {
-            user = userRepository.findByTenantIdAndUsername(request.tenantId(), request.username())
-                    .or(() -> userRepository.findByTenantIdAndEmail(request.tenantId(), request.username()))
-                    .orElseThrow(() -> new InvalidCredentialsException("Invalid username or password"));
+        String username = request.username();
+        Long tenantId = request.tenantId();
+        if (tenantId != null) {
+            user = userRepository.findByTenantIdAndUsername(tenantId, username)
+                    .or(() -> userRepository.findByTenantIdAndEmail(tenantId, username))
+                    .orElseGet(() -> {
+                        log.warn("Login failed: user not found for username={} tenantId={}", username, tenantId);
+                        throw new InvalidCredentialsException("Invalid username or password");
+                    });
         } else {
-            user = userRepository.findByUsername(request.username())
-                    .or(() -> userRepository.findByEmail(request.username()))
-                    .orElseThrow(() -> new InvalidCredentialsException("Invalid username or password"));
+            user = userRepository.findByUsername(username)
+                    .or(() -> userRepository.findByEmail(username))
+                    .orElseGet(() -> {
+                        log.warn("Login failed: user not found for username={} (no tenant scope)", username);
+                        throw new InvalidCredentialsException("Invalid username or password");
+                    });
         }
 
         // Check if user is active
         if (user.getStatus() != UserStatus.ACTIVE) {
+            log.warn("Login failed: user not active userId={} tenantId={} status={}", user.getId(), user.getTenantId(), user.getStatus());
             throw new AuthenticationException("User account is not active. Current status: " + user.getStatus());
         }
 
         // Check if account is temporarily locked due to failed login attempts
         if (user.isTemporarilyLocked(Instant.now())) {
+            log.warn("Login failed: account locked userId={} tenantId={}", user.getId(), user.getTenantId());
             throw new AccountLockedException(
                     "Account is temporarily locked due to multiple failed login attempts. " +
                     "Please try again later or reset your password."
@@ -247,6 +275,7 @@ public class AuthServiceImpl implements AuthService {
 
         // Verify password
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            log.warn("Login failed: password mismatch userId={} tenantId={}", user.getId(), user.getTenantId());
             // Register failed login attempt
             boolean locked = user.registerFailedLogin(
                     passwordResetProperties.getMaxFailedLoginAttempts(),
@@ -270,6 +299,8 @@ public class AuthServiceImpl implements AuthService {
         user.resetFailedLoginAttempts();
         user.recordLogin(Instant.now());
         userRepository.save(user);
+
+        log.info("Login succeeded userId={} tenantId={}", user.getId(), user.getTenantId());
 
         // Get user roles
         List<String> roles = getUserRoles(user.getId(), user.getTenantId());
@@ -308,6 +339,7 @@ public class AuthServiceImpl implements AuthService {
         long accessTokenExpiresInSeconds = jwtProperties.getAccessTokenExpiryMs() / 1000;
         long refreshTokenExpiresInSeconds = jwtProperties.getRefreshTokenExpiryMs() / 1000;
 
+        Company activeCompany = resolveActiveCompany(user.getTenantId());
         return TokenResponse.bearer(
                 accessToken,
                 rawRefreshToken,
@@ -319,7 +351,9 @@ public class AuthServiceImpl implements AuthService {
                 user.getEmail(),
                 user.getFullName(),
                 roles,
-                permissions
+                permissions,
+                activeCompany != null ? activeCompany.getId() : null,
+                activeCompany != null ? activeCompany.getBusinessType() : null
         );
     }
 
@@ -399,6 +433,7 @@ public class AuthServiceImpl implements AuthService {
         long accessTokenExpiresInSeconds = jwtProperties.getAccessTokenExpiryMs() / 1000;
         long refreshTokenExpiresInSeconds = jwtProperties.getRefreshTokenExpiryMs() / 1000;
 
+        Company activeCompany = resolveActiveCompany(user.getTenantId());
         return TokenResponse.bearer(
                 accessToken,
                 newRawRefreshToken,
@@ -410,7 +445,9 @@ public class AuthServiceImpl implements AuthService {
                 user.getEmail(),
                 user.getFullName(),
                 roles,
-                permissions
+                permissions,
+                activeCompany != null ? activeCompany.getId() : null,
+                activeCompany != null ? activeCompany.getBusinessType() : null
         );
     }
 
@@ -555,6 +592,7 @@ public class AuthServiceImpl implements AuthService {
         List<String> roles = getUserRoles(user.getId(), user.getTenantId());
         List<String> permissions = new java.util.ArrayList<>(authorizationService.getUserPermissions(user.getTenantId(), user.getId()));
 
+        Company activeCompany = resolveActiveCompany(user.getTenantId());
         return new CurrentUserResponse(
                 user.getId(),
                 user.getTenantId(),
@@ -562,8 +600,35 @@ public class AuthServiceImpl implements AuthService {
                 user.getEmail(),
                 user.getFullName(),
                 roles,
-                permissions
+                permissions,
+                activeCompany != null ? activeCompany.getId() : null,
+                activeCompany != null ? activeCompany.getBusinessType() : null
         );
+    }
+
+    private Company resolveActiveCompany(Long tenantId) {
+        if (companyRepository == null || tenantId == null) {
+            return null;
+        }
+        String requestedCompanyId = RequestContext.getCompanyId();
+        if (requestedCompanyId != null && !requestedCompanyId.isBlank()) {
+            try {
+                Long cid = Long.valueOf(requestedCompanyId.trim());
+                var match = companyRepository.findById(cid);
+                if (match.isPresent() && tenantId.equals(match.get().getTenantId())) {
+                    return match.get();
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        List<Company> companies = companyRepository.findByTenantId(tenantId);
+        if (companies == null || companies.isEmpty()) {
+            return null;
+        }
+        return companies.stream()
+                .filter(c -> c.getStatus() == CompanyStatus.ACTIVE)
+                .findFirst()
+                .orElse(companies.get(0));
     }
 
     /**

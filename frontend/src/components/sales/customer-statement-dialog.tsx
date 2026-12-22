@@ -15,6 +15,8 @@ import {
   useGetCustomerStatementQuery,
   type CustomerStatementLine,
 } from "@/services/customer.service";
+import { useGetOutstandingInvoicesQuery } from "@/services/sales-invoice.service";
+import { useReportBranchScope } from "@/components/common/branch-scope-status";
 import { formatMoney } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,17 +45,30 @@ export function CustomerStatementDialog({
 }: CustomerStatementDialogProps) {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const { activeBranchId, effectiveBranchId, effectiveIncludeAllBranches } =
+    useReportBranchScope();
 
   const { data: statement, isLoading, isFetching } = useGetCustomerStatementQuery(
     {
       id: customerId ?? 0,
       fromDate: fromDate || undefined,
       toDate: toDate || undefined,
+      branchId: effectiveBranchId,
+      includeAllBranches: effectiveIncludeAllBranches,
     },
-    { skip: !open || !customerId }
+    { skip: !open || !customerId || (!activeBranchId && !effectiveIncludeAllBranches) }
   );
 
   const currency = statement?.currency ?? "NPR";
+  const { data: outstandingInvoices = [] } = useGetOutstandingInvoicesQuery(undefined, {
+    skip: !open || !customerId,
+  });
+  const overdueInvoiceIds = new Set(outstandingInvoices
+    .filter((invoice) => invoice.customerId === customerId
+      && !!invoice.dueDate
+      && invoice.dueDate < new Date().toISOString().slice(0, 10)
+      && invoice.balanceAmount > 0)
+    .map((invoice) => invoice.id));
 
   const handleResetFilters = () => {
     setFromDate("");
@@ -110,6 +125,12 @@ export function CustomerStatementDialog({
         return (
           <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px]">
             <ArrowDownLeft className="size-3" /> Receipt (रसिद)
+          </Badge>
+        );
+      case "POS_PAYMENT":
+        return (
+          <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px]">
+            <ArrowDownLeft className="size-3" /> POS Settlement
           </Badge>
         );
       case "CREDIT_NOTE":
@@ -298,7 +319,12 @@ export function CustomerStatementDialog({
                     <tr key={`${line.documentType}-${line.documentId}-${idx}`} className="hover:bg-muted/30 transition-colors">
                       <td className="py-2 px-3 font-mono text-muted-foreground">{line.date}</td>
                       <td className="py-2 px-3">{getDocBadge(line.documentType)}</td>
-                      <td className="py-2 px-3 font-mono font-medium text-foreground">{line.documentNumber}</td>
+                      <td className="py-2 px-3 font-mono font-medium text-foreground">
+                        <span>{line.documentNumber}</span>
+                        {line.documentType === "INVOICE" && overdueInvoiceIds.has(line.documentId) && (
+                          <Badge variant="outline" className="ml-2 border-amber-400 bg-amber-50 text-amber-800 text-[10px]">Overdue</Badge>
+                        )}
+                      </td>
                       <td className="py-2 px-3 font-mono text-muted-foreground">{line.referenceNumber || "—"}</td>
                       <td className="py-2 px-3 text-muted-foreground">{line.description}</td>
                       <td className="py-2 px-3 text-right font-mono text-blue-600 dark:text-blue-400">

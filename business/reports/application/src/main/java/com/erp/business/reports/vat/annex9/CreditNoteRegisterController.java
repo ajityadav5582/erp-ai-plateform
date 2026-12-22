@@ -3,7 +3,9 @@ package com.erp.business.reports.vat.annex9;
 import com.erp.business.reports.export.VatReportExportService;
 import com.erp.business.reports.shared.ReportBranchSupport;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.exception.FiscalYearOperationException;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.application.FiscalYearScopeGuard;
 import com.erp.platform.security.annotation.RequiresModule;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
@@ -36,18 +38,50 @@ public class CreditNoteRegisterController {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private FiscalYearScopeGuard fiscalYearScopeGuard;
+
+    @Autowired(required = false)
+    public void setFiscalYearScopeGuard(FiscalYearScopeGuard fiscalYearScopeGuard) {
+        this.fiscalYearScopeGuard = fiscalYearScopeGuard;
+    }
+
+    private Long resolveFiscalYearFilter(Long requestedFiscalYearId) {
+        if (fiscalYearScopeGuard != null) {
+            return fiscalYearScopeGuard.resolveReadFiscalYearId(requestedFiscalYearId);
+        }
+        if (requestedFiscalYearId != null) {
+            if (requestedFiscalYearId <= 0) {
+                throw FiscalYearOperationException.invalidId(String.valueOf(requestedFiscalYearId));
+            }
+            Long resolved = context.resolveReadFiscalYearId(requestedFiscalYearId);
+            return (resolved != null && resolved > 0) ? resolved : requestedFiscalYearId;
+        }
+        Long resolved = context.findReadFiscalYearId();
+        if (resolved != null && resolved > 0) {
+            return resolved;
+        }
+        return context.getFiscalYearId();
+    }
+
+    public ResponseEntity<Annex9CreditNoteResponse> getAnnex9(
+            Long companyId, Long fiscalYearId, Integer nepaliMonth, Long branchId) {
+        return getAnnex9(companyId, fiscalYearId, nepaliMonth, branchId, false);
+    }
+
     @GetMapping
     @RequiresPermission("REPORT_VIEW")
     public ResponseEntity<Annex9CreditNoteResponse> getAnnex9(
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) Long fiscalYearId,
             @RequestParam(required = false) Integer nepaliMonth,
-            @RequestParam(required = false) Long branchId) {
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(defaultValue = "false") boolean includeAllBranches) {
 
         Long effectiveCompanyId = context.getCompanyId();
-        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long resolvedBranchId = ReportBranchSupport.resolveBranch(branchScopeGuard, branchId, includeAllBranches);
+        Long resolvedFyId = resolveFiscalYearFilter(fiscalYearId);
         Annex9CreditNoteResponse response = registerService.generateReport(
-                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, resolvedBranchId);
+                context.getTenantId(), effectiveCompanyId, resolvedFyId, nepaliMonth, resolvedBranchId);
         return ResponseEntity.ok(response);
     }
 
@@ -57,12 +91,14 @@ public class CreditNoteRegisterController {
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) Long fiscalYearId,
             @RequestParam(required = false) Integer nepaliMonth,
-            @RequestParam(required = false) Long branchId) {
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(defaultValue = "false") boolean includeAllBranches) {
 
         Long effectiveCompanyId = context.getCompanyId();
-        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long resolvedBranchId = ReportBranchSupport.resolveBranch(branchScopeGuard, branchId, includeAllBranches);
+        Long resolvedFyId = resolveFiscalYearFilter(fiscalYearId);
         Annex9CreditNoteResponse response = registerService.generateReport(
-                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, resolvedBranchId);
+                context.getTenantId(), effectiveCompanyId, resolvedFyId, nepaliMonth, resolvedBranchId);
         byte[] bytes = exportService.exportAnnex9Excel(response);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=annex-9-credit-notes.xlsx")
@@ -76,12 +112,14 @@ public class CreditNoteRegisterController {
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) Long fiscalYearId,
             @RequestParam(required = false) Integer nepaliMonth,
-            @RequestParam(required = false) Long branchId) {
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(defaultValue = "false") boolean includeAllBranches) {
 
         Long effectiveCompanyId = context.getCompanyId();
-        Long resolvedBranchId = ReportBranchSupport.resolveStrictBranch(branchScopeGuard, branchId);
+        Long resolvedBranchId = ReportBranchSupport.resolveBranch(branchScopeGuard, branchId, includeAllBranches);
+        Long resolvedFyId = resolveFiscalYearFilter(fiscalYearId);
         Annex9CreditNoteResponse response = registerService.generateReport(
-                context.getTenantId(), effectiveCompanyId, fiscalYearId, nepaliMonth, resolvedBranchId);
+                context.getTenantId(), effectiveCompanyId, resolvedFyId, nepaliMonth, resolvedBranchId);
         byte[] bytes = exportService.exportAnnex9Pdf(response);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=annex-9-credit-notes.pdf")

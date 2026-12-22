@@ -3,7 +3,9 @@ package com.erp.business.reports.vat.annex7;
 import com.erp.business.reports.export.VatReportExportService;
 import com.erp.business.reports.shared.ReportBranchSupport;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.exception.FiscalYearOperationException;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.application.FiscalYearScopeGuard;
 import com.erp.platform.security.annotation.RequiresModule;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,17 +37,35 @@ public class DebitNoteRegisterController {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    private FiscalYearScopeGuard fiscalYearScopeGuard;
+
+    @Autowired(required = false)
+    public void setFiscalYearScopeGuard(FiscalYearScopeGuard fiscalYearScopeGuard) {
+        this.fiscalYearScopeGuard = fiscalYearScopeGuard;
+    }
+
+    public ResponseEntity<Annex7DebitNoteResponse> getDebitNotes(
+            Long companyId, Long fiscalYearId, Integer nepaliMonth, Long branchId) {
+        return getDebitNotes(companyId, fiscalYearId, nepaliMonth, branchId, false);
+    }
+
     @GetMapping
     public ResponseEntity<Annex7DebitNoteResponse> getDebitNotes(
             @RequestParam(name = "companyId", required = false) Long companyId,
             @RequestParam(name = "fiscalYearId", required = false) Long fiscalYearId,
             @RequestParam(name = "nepaliMonth", required = false) Integer nepaliMonth,
-            @RequestParam(name = "branchId", required = false) Long branchId) {
+            @RequestParam(name = "branchId", required = false) Long branchId,
+            @RequestParam(name = "includeAllBranches", defaultValue = "false") boolean includeAllBranches) {
         Long tenantId = context.getTenantId();
         Long cid = context.getCompanyId();
-        Long resolvedBranchId = resolveRequiredBranch(branchId);
+        Long resolvedBranchId = resolveBranch(branchId, includeAllBranches);
         Long fy = resolveFiscalYearFilter(fiscalYearId);
         return ResponseEntity.ok(service.generateReport(tenantId, cid, fy, nepaliMonth, resolvedBranchId));
+    }
+
+    public ResponseEntity<byte[]> exportExcel(
+            Long companyId, Long fiscalYearId, Integer nepaliMonth, Long branchId) {
+        return exportExcel(companyId, fiscalYearId, nepaliMonth, branchId, false);
     }
 
     @GetMapping("/export/excel")
@@ -53,10 +73,11 @@ public class DebitNoteRegisterController {
             @RequestParam(name = "companyId", required = false) Long companyId,
             @RequestParam(name = "fiscalYearId", required = false) Long fiscalYearId,
             @RequestParam(name = "nepaliMonth", required = false) Integer nepaliMonth,
-            @RequestParam(name = "branchId", required = false) Long branchId) {
+            @RequestParam(name = "branchId", required = false) Long branchId,
+            @RequestParam(name = "includeAllBranches", defaultValue = "false") boolean includeAllBranches) {
         Long tenantId = context.getTenantId();
         Long cid = context.getCompanyId();
-        Long resolvedBranchId = resolveRequiredBranch(branchId);
+        Long resolvedBranchId = resolveBranch(branchId, includeAllBranches);
         Long fy = resolveFiscalYearFilter(fiscalYearId);
         Annex7DebitNoteResponse response = service.generateReport(tenantId, cid, fy, nepaliMonth, resolvedBranchId);
         byte[] bytes = exportService.exportAnnex7Excel(response);
@@ -66,15 +87,21 @@ public class DebitNoteRegisterController {
                 .body(bytes);
     }
 
+    public ResponseEntity<byte[]> exportPdf(
+            Long companyId, Long fiscalYearId, Integer nepaliMonth, Long branchId) {
+        return exportPdf(companyId, fiscalYearId, nepaliMonth, branchId, false);
+    }
+
     @GetMapping("/export/pdf")
     public ResponseEntity<byte[]> exportPdf(
             @RequestParam(name = "companyId", required = false) Long companyId,
             @RequestParam(name = "fiscalYearId", required = false) Long fiscalYearId,
             @RequestParam(name = "nepaliMonth", required = false) Integer nepaliMonth,
-            @RequestParam(name = "branchId", required = false) Long branchId) {
+            @RequestParam(name = "branchId", required = false) Long branchId,
+            @RequestParam(name = "includeAllBranches", defaultValue = "false") boolean includeAllBranches) {
         Long tenantId = context.getTenantId();
         Long cid = context.getCompanyId();
-        Long resolvedBranchId = resolveRequiredBranch(branchId);
+        Long resolvedBranchId = resolveBranch(branchId, includeAllBranches);
         Long fy = resolveFiscalYearFilter(fiscalYearId);
         Annex7DebitNoteResponse response = service.generateReport(tenantId, cid, fy, nepaliMonth, resolvedBranchId);
         byte[] bytes = exportService.exportAnnex7Pdf(response);
@@ -84,13 +111,24 @@ public class DebitNoteRegisterController {
                 .body(bytes);
     }
 
-    private Long resolveRequiredBranch(Long requestedBranchId) {
-        return ReportBranchSupport.resolveStrictBranch(branchScopeGuard, requestedBranchId);
+    private Long resolveBranch(Long requestedBranchId, boolean includeAllBranches) {
+        return ReportBranchSupport.resolveBranch(branchScopeGuard, requestedBranchId, includeAllBranches);
     }
 
     private Long resolveFiscalYearFilter(Long requestedFiscalYearId) {
+        if (fiscalYearScopeGuard != null) {
+            return fiscalYearScopeGuard.resolveReadFiscalYearId(requestedFiscalYearId);
+        }
         if (requestedFiscalYearId != null) {
-            return requestedFiscalYearId <= 0 ? null : requestedFiscalYearId;
+            if (requestedFiscalYearId <= 0) {
+                throw FiscalYearOperationException.invalidId(String.valueOf(requestedFiscalYearId));
+            }
+            Long resolved = context.resolveReadFiscalYearId(requestedFiscalYearId);
+            return (resolved != null && resolved > 0) ? resolved : requestedFiscalYearId;
+        }
+        Long resolved = context.findReadFiscalYearId();
+        if (resolved != null && resolved > 0) {
+            return resolved;
         }
         return context.getFiscalYearId();
     }

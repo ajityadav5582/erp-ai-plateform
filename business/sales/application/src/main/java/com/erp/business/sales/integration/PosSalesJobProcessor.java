@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 /**
  * Executes POS sales integration jobs in discrete transactions so that
@@ -106,7 +109,10 @@ public class PosSalesJobProcessor {
                     job.discountAmount(),
                     job.serviceChargeAmount(),
                     job.deliveryCharge(),
-                    job.branchId());
+                    job.branchId(),
+                    job.paymentMethod(),
+                    job.splitCashAmount(),
+                    job.splitDigitalAmount());
 
             salesInvoiceService.createPosInvoice(job.tenantId(), job.companyId(), request);
             posIntegrationPort.markJobCompleted(jobId);
@@ -117,8 +123,22 @@ public class PosSalesJobProcessor {
         }
     }
 
+    private String rootCauseMessage(Throwable failure) {
+        Throwable root = failure;
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        seen.add(root);
+        while (root.getCause() != null && seen.add(root.getCause())) {
+            root = root.getCause();
+        }
+        String message = root.getMessage();
+        if (message == null || message.isBlank()) {
+            message = root.getClass().getSimpleName();
+        }
+        return message.length() <= 1000 ? message : message.substring(0, 1000);
+    }
+
     /**
-     * Records an isolated failure for a specific job without affecting others.
+     * Records the root cause in an isolated transaction without affecting other jobs.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(Long jobId, Exception ex) {
@@ -127,7 +147,7 @@ public class PosSalesJobProcessor {
         }
         try {
             Instant nextRetry = Instant.now().plusSeconds(60);
-            posIntegrationPort.markJobFailedForRetry(jobId, ex.getMessage(), nextRetry);
+            posIntegrationPort.markJobFailedForRetry(jobId, rootCauseMessage(ex), nextRetry);
         } catch (Exception persistenceEx) {
             log.error("Failed to record failure for job {}: {}", jobId, persistenceEx.getMessage(), persistenceEx);
         }

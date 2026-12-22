@@ -3,6 +3,10 @@ import type { BusinessType } from "../services/company.service";
 
 const BUSINESS_TYPES: BusinessType[] = [
   "RESTAURANT",
+  "PETROL_PUMP",
+  "RETAIL",
+  "WHOLESALE_TRADING",
+  "MANUFACTURING",
   "CAFE",
   "HOTEL",
   "SWEETS_RETAIL",

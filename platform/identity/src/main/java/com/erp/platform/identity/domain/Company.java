@@ -69,9 +69,10 @@ public class Company extends OptimisticLock<Long> {
     @Column(name = "company_type", length = 40)
     private CompanyType companyType;
 
+    @Builder.Default
     @Enumerated(EnumType.STRING)
-    @Column(name = "business_type", length = 40)
-    private BusinessType businessType;
+    @Column(name = "business_type", nullable = false, length = 40)
+    private BusinessType businessType = BusinessType.RESTAURANT;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "fiscal_year_type", length = 20)
@@ -393,6 +394,7 @@ public class Company extends OptimisticLock<Long> {
                 .tenantId(tenantId)
                 .companyCode(companyCode.trim().toUpperCase())
                 .companyName(companyName.trim())
+                .businessType(BusinessType.RESTAURANT)
                 .status(CompanyStatus.ACTIVE)
                 .build();
     }
@@ -407,21 +409,21 @@ public class Company extends OptimisticLock<Long> {
         company.phone = phone == null ? null : phone.trim();
         company.email = email == null ? null : email.trim();
         company.companyType = companyType;
-        company.businessType = businessType == null ? BusinessType.OTHER : businessType;
+        company.businessType = businessType == null ? BusinessType.RESTAURANT : businessType;
         company.fiscalYearType = fiscalYearType;
         company.vatRegistered = vatRegistered;
         return company;
     }
 
     /**
-     * Backwards-compatible overload that defaults {@link BusinessType} to {@link BusinessType#OTHER}.
+     * Backwards-compatible overload that defaults {@link BusinessType} to {@link BusinessType#RESTAURANT}.
      */
     public static Company create(Long tenantId, String companyCode, String companyName,
                                  String panNumber, String city, String phone, String email,
                                  CompanyType companyType, FiscalYearType fiscalYearType,
                                  boolean vatRegistered) {
         return create(tenantId, companyCode, companyName, panNumber, city, phone, email,
-                companyType, BusinessType.OTHER, fiscalYearType, vatRegistered);
+                companyType, BusinessType.RESTAURANT, fiscalYearType, vatRegistered);
     }
 
     // ==================== Validation Methods ====================

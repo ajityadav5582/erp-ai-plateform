@@ -40,7 +40,7 @@ import { formatMoney } from "@/lib/format";
 export default function AgedPayablesPage() {
   const selectedCompany = useSelectedCompany();
   const { activeBranchId, activeBranchName } = useAppSelector((state) => state.branch);
-  const companyId = selectedCompany?.id ?? 1;
+  const companyId = selectedCompany?.id;
 
   const [asOfDate, setAsOfDate] = React.useState<string>(() => new Date().toISOString().split("T")[0] ?? "");
   const [expandedSuppliers, setExpandedSuppliers] = React.useState<Set<string>>(new Set());

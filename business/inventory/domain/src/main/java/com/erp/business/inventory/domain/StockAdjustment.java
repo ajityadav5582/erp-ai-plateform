@@ -42,7 +42,8 @@ import java.util.List;
         indexes = {
                 @Index(name = "idx_stock_adj_tenant_company", columnList = "tenant_id, company_id"),
                 @Index(name = "idx_stock_adj_warehouse", columnList = "tenant_id, company_id, warehouse_id, adjustment_date"),
-                @Index(name = "idx_stock_adj_status", columnList = "tenant_id, company_id, status")
+                @Index(name = "idx_stock_adj_status", columnList = "tenant_id, company_id, status"),
+                @Index(name = "idx_stock_adj_fy", columnList = "tenant_id, company_id, fiscal_year_id")
         }
 )
 @Getter
@@ -65,6 +66,9 @@ public class StockAdjustment extends TenantScopedEntity<Long> implements BranchS
     @NotBlank(message = "Adjustment number is required")
     @Column(name = "adjustment_number", nullable = false, length = 40)
     private String adjustmentNumber;
+
+    @Column(name = "fiscal_year_id")
+    private Long fiscalYearId;
 
     @NotNull(message = "Warehouse is required")
     @Column(name = "warehouse_id", nullable = false)
@@ -134,6 +138,12 @@ public class StockAdjustment extends TenantScopedEntity<Long> implements BranchS
         this.status = StockAdjustmentStatus.POSTED;
         this.postedAt = Instant.now();
         this.postedBy = actor;
+    }
+
+    public void assignFiscalYear(Long fiscalYearId) {
+        if (fiscalYearId != null) {
+            this.fiscalYearId = fiscalYearId;
+        }
     }
 
     public void cancel(String actor) {

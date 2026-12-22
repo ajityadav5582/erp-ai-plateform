@@ -23,10 +23,16 @@ public class CreditNoteController {
         this.context = context;
     }
 
+    public List<CreditNoteRow> get(Long companyId) {
+        return get(companyId, null, false);
+    }
+
     @GetMapping
-    public List<CreditNoteRow> get(@RequestParam(required = false) Long companyId) {
+    public List<CreditNoteRow> get(@RequestParam(required = false) Long companyId,
+                                   @RequestParam(required = false) Long branchId,
+                                   @RequestParam(defaultValue = "false") boolean includeAllBranches) {
         Long targetCompanyId = resolveCompanyId(companyId);
-        return service.fetch(targetCompanyId);
+        return service.fetch(targetCompanyId, branchId, includeAllBranches);
     }
 
     private Long resolveCompanyId(Long requestedCompanyId) {

@@ -26,7 +26,8 @@ import java.util.List;
                 @Index(name = "idx_stock_transfers_scope", columnList = "tenant_id, company_id"),
                 @Index(name = "idx_stock_transfers_source", columnList = "tenant_id, company_id, source_warehouse_id"),
                 @Index(name = "idx_stock_transfers_dest", columnList = "tenant_id, company_id, destination_warehouse_id"),
-                @Index(name = "idx_stock_transfers_status", columnList = "tenant_id, company_id, status")
+                @Index(name = "idx_stock_transfers_status", columnList = "tenant_id, company_id, status"),
+                @Index(name = "idx_stock_transfers_fy", columnList = "tenant_id, company_id, fiscal_year_id")
         }
 )
 @Getter
@@ -48,6 +49,9 @@ public class StockTransfer extends TenantScopedEntity<Long> implements BranchSco
     @NotBlank(message = "Transfer number is required")
     @Column(name = "transfer_number", nullable = false, length = 64)
     private String transferNumber;
+
+    @Column(name = "fiscal_year_id")
+    private Long fiscalYearId;
 
     @NotNull(message = "Transfer date is required")
     @Column(name = "transfer_date", nullable = false)
@@ -130,6 +134,12 @@ public class StockTransfer extends TenantScopedEntity<Long> implements BranchSco
         this.status = StockTransferStatus.RECEIVED;
         this.receivedAt = Instant.now();
         this.receivedBy = actor;
+    }
+
+    public void assignFiscalYear(Long fiscalYearId) {
+        if (fiscalYearId != null) {
+            this.fiscalYearId = fiscalYearId;
+        }
     }
 
     public void cancel(String actor, String reason) {

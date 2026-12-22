@@ -142,11 +142,15 @@ const INVOICE_ICONS: Record<PurchaseInvoiceStatus, LucideIcon> = {
 
 const PAYMENT_TONES: Record<SupplierPaymentStatus, Tone> = {
   POSTED: "success",
+  PENDING_CLEARANCE: "warning",
+  BOUNCED: "danger",
   CANCELLED: "neutral",
 };
 
 const PAYMENT_ICONS: Record<SupplierPaymentStatus, LucideIcon> = {
   POSTED: Wallet,
+  PENDING_CLEARANCE: CircleDashed,
+  BOUNCED: Ban,
   CANCELLED: Ban,
 };
 

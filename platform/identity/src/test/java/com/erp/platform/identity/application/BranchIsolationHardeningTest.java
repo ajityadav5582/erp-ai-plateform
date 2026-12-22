@@ -157,6 +157,24 @@ class BranchIsolationHardeningTest {
     }
 
     @Test
+    void branchFilterIgnoresStaleUnauthorizedBranchHeaderOnCompaniesBootstrapGet() throws Exception {
+        BranchFilter filter = new BranchFilter(branchAccessEvaluator);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/identity/companies");
+        request.addHeader("X-Branch-Id", "99");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        doThrow(new UnauthorizedBranchAccessException("Branch 99 does not belong to company"))
+                .when(branchAccessEvaluator).verifyAccess(request, 99L);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        org.mockito.Mockito.verify(chain).doFilter(request, response);
+        assertThat(BranchContext.getBranchId()).isNull();
+    }
+
+    @Test
     void branchFilterPopulatesScopeAndClearsAfterRequest() throws Exception {
         BranchFilter filter = new BranchFilter(branchAccessEvaluator);
         AuthenticatedUser principal = mock(AuthenticatedUser.class);

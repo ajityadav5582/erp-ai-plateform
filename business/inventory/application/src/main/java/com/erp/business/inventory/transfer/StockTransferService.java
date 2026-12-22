@@ -21,5 +21,12 @@ public interface StockTransferService {
     Page<StockTransferResponse> listTransfers(Long tenantId, Long companyId,
                                               Long sourceWarehouseId, Long destinationWarehouseId,
                                               StockTransferStatus status, String term, Pageable pageable);
+
+    default Page<StockTransferResponse> listTransfers(Long tenantId, Long companyId,
+                                                      Long sourceWarehouseId, Long destinationWarehouseId,
+                                                      StockTransferStatus status, String term,
+                                                      boolean includeAllBranches, Pageable pageable) {
+        return listTransfers(tenantId, companyId, sourceWarehouseId, destinationWarehouseId, status, term, pageable);
+    }
 }
 

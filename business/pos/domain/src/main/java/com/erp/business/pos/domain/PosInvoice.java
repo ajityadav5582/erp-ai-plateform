@@ -38,6 +38,9 @@ public class PosInvoice extends TenantScopedEntity<Long> {
     @Column(name = "session_id", nullable = false)
     private Long sessionId;
 
+    @Column(name = "fiscal_year_id")
+    private Long fiscalYearId;
+
     @Column(name = "customer_id")
     private Long customerId;
 

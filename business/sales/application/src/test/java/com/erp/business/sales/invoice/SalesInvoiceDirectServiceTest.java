@@ -97,6 +97,67 @@ class SalesInvoiceDirectServiceTest {
     }
 
     @Test
+    @DisplayName("POS credit sale remains fully open on its sales invoice")
+    void createPosInvoice_creditTenderLeavesInvoiceOpen() {
+        SalesInvoice saved = createPosInvoiceWithTender("CREDIT", BigDecimal.ZERO, BigDecimal.ZERO, 51L);
+
+        assertThat(saved.getPaidAmount()).isEqualByComparingTo("0.00");
+        assertThat(saved.getBalanceAmount()).isEqualByComparingTo("100.00");
+        assertThat(saved.getStatus()).isEqualTo(SalesInvoiceStatus.ISSUED);
+    }
+
+    @Test
+    @DisplayName("POS credit sale preserves its branch scope on the issued open invoice")
+    void createPosInvoice_creditTenderPreservesBranchScope() {
+        SalesInvoice saved = createPosInvoiceWithTender("CREDIT", BigDecimal.ZERO, BigDecimal.ZERO, 53L);
+
+        assertThat(saved.getBranchId()).isEqualTo(1L);
+        assertThat(saved.getStatus()).isEqualTo(SalesInvoiceStatus.ISSUED);
+        assertThat(saved.getBalanceAmount()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @DisplayName("POS split cash and credit sale leaves only the credit portion open")
+    void createPosInvoice_splitCashAndCreditLeavesCreditBalanceOpen() {
+        SalesInvoice saved = createPosInvoiceWithTender("SPLIT", new BigDecimal("35.00"), BigDecimal.ZERO, 52L);
+
+        assertThat(saved.getPaidAmount()).isEqualByComparingTo("35.00");
+        assertThat(saved.getBalanceAmount()).isEqualByComparingTo("65.00");
+        assertThat(saved.getStatus()).isEqualTo(SalesInvoiceStatus.PARTIALLY_PAID);
+    }
+
+    private SalesInvoice createPosInvoiceWithTender(String paymentMethod, BigDecimal cash, BigDecimal digital,
+                                                   Long posTransactionId) {
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(101L);
+        when(mockItem.getSku()).thenReturn("ITEM-01");
+        when(mockItem.getName()).thenReturn("Test item");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(itemService.findById(101L)).thenReturn(Optional.of(mockItem));
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL-POS-" + posTransactionId);
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> {
+            SalesInvoice invoice = inv.getArgument(0);
+            if (invoice.getId() == null) ReflectionTestUtils.setField(invoice, "id", 600L + posTransactionId);
+            return invoice;
+        });
+
+        InvoiceLineRequest line = new InvoiceLineRequest(
+                101L, "PCS", BigDecimal.ONE, new BigDecimal("100.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, "Test item");
+        var request = new com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest(
+                posTransactionId, 701L, "C-701", "Test customer", null,
+                LocalDate.now(), "POS test", List.of(line), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                1L, paymentMethod, cash, digital);
+
+        service.createPosInvoice(TENANT_ID, COMPANY_ID, request);
+        ArgumentCaptor<SalesInvoice> captor = ArgumentCaptor.forClass(SalesInvoice.class);
+        verify(invoiceRepository, atLeastOnce()).save(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
     @DisplayName("createDirectInvoice creates, issues, decrements warehouse stock and enqueues to IRD")
     void createDirectInvoice_success_withStockMovement() {
         ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
@@ -104,6 +165,8 @@ class SalesInvoiceDirectServiceTest {
         when(mockItem.getSku()).thenReturn("TAP-01");
         when(mockItem.getName()).thenReturn("Brass Tap");
         when(mockItem.getIsStockable()).thenReturn(true);
+        when(mockItem.getIsPurchasable()).thenReturn(true);
+        when(mockItem.getItemType()).thenReturn("GOODS");
         when(mockItem.getIsVatInclusive()).thenReturn(false);
         when(itemService.findById(101L)).thenReturn(Optional.of(mockItem));
 
@@ -158,7 +221,6 @@ class SalesInvoiceDirectServiceTest {
     @DisplayName("createDirectInvoice with unit price below min selling price floor throws IllegalArgumentException")
     void createDirectInvoice_belowMinSellingPriceFloor_throwsException() {
         ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
-        when(mockItem.getId()).thenReturn(102L);
         when(mockItem.getName()).thenReturn("Premium Pipe");
         when(mockItem.getIsVatInclusive()).thenReturn(false);
         // Floor price is 400.00
@@ -192,7 +254,7 @@ class SalesInvoiceDirectServiceTest {
         when(mockItem.getIsVatInclusive()).thenReturn(false);
         when(itemService.findById(101L)).thenReturn(Optional.of(mockItem));
 
-        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt()))
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
                 .thenReturn("SL000001-HO-083/84");
 
         when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> {
