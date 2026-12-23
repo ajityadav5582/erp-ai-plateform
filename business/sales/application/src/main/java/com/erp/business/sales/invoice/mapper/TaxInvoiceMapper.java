@@ -92,7 +92,8 @@ public class TaxInvoiceMapper {
                 invoice.getTotalAmount(),
                 fiscalYear != null && !fiscalYear.isBlank() ? fiscalYear : "081/82",
                 resolvedPaymentMethod,
-                buildQrPayload(invoice, sellerPan)
+                buildQrPayload(invoice, sellerPan),
+                invoice.getPrintCount() != null ? invoice.getPrintCount() : 0
         );
     }
 

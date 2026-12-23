@@ -28,11 +28,15 @@ import {
 import { useGetActiveCustomersQuery } from "@/services/customer.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { formatBs, safeAdToBs } from "@/lib/nepali-date";
-import { PrintPortal, usePrintDocument } from "@/components/print/print-portal";
+import { PrintPortal, paperSizeToPrintVariant, usePrintDocument } from "@/components/print/print-portal";
 import {
   PrintDocumentHeader,
   useActiveCompanyPrintContext,
 } from "@/components/print/print-document-header";
+import {
+  companyInvoiceSettingsService,
+  type CompanyInvoiceSettings,
+} from "@/services/company-invoice-settings.service";
 import { PrintSignatureBlock } from "@/components/print/print-signature-block";
 import {
   BranchRequiredBanner,
@@ -140,6 +144,30 @@ export default function FuelMeterShiftsPage() {
   const [selectedShiftId, setSelectedShiftId] = React.useState<number | null>(null);
   const { triggerPrint, isPrinting } = usePrintDocument();
   const printCtx = useActiveCompanyPrintContext(!scopeMissing);
+  const [invoiceSettings, setInvoiceSettings] =
+    React.useState<CompanyInvoiceSettings | null>(null);
+
+  React.useEffect(() => {
+    const companyId = printCtx.company?.id;
+    if (!companyId) return;
+    let cancelled = false;
+    companyInvoiceSettingsService
+      .getSettings(companyId)
+      .then((settings) => {
+        if (!cancelled) setInvoiceSettings(settings);
+      })
+      .catch(() => {
+        if (!cancelled) setInvoiceSettings(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [printCtx.company?.id]);
+
+  const fuelPaperSize = invoiceSettings?.fuelPaperSize ?? "A4";
+  const isThermalFuel =
+    fuelPaperSize === "THERMAL_80MM" || fuelPaperSize === "THERMAL_58MM";
+  const fuelPrintVariant = paperSizeToPrintVariant(fuelPaperSize);
 
   const customerMap = React.useMemo(() => {
     const map = new Map<number, string>();
@@ -488,7 +516,7 @@ export default function FuelMeterShiftsPage() {
             variant="outline"
             size="sm"
             disabled={!activeShift || scopeMissing || isPrinting}
-            onClick={() => triggerPrint({ variant: "a4-portrait", delayMs: 80 })}
+            onClick={() => triggerPrint({ variant: fuelPrintVariant, delayMs: 80 })}
           >
             <Printer className="mr-1.5 h-4 w-4" />
             Print Shift Sheet
@@ -1003,7 +1031,7 @@ export default function FuelMeterShiftsPage() {
                             onClick={(e) => {
                               e.preventDefault();
                               setSelectedShiftId(s.id);
-                              triggerPrint({ variant: "a4-portrait", delayMs: 80 });
+                              triggerPrint({ variant: fuelPrintVariant, delayMs: 80 });
                             }}
                             title="Print shift sheet"
                           >
@@ -1273,8 +1301,131 @@ export default function FuelMeterShiftsPage() {
         </DialogContent>
       </Dialog>
 
-      <PrintPortal variant="a4-portrait" enabled={!!activeShift && !scopeMissing}>
-        {activeShift && (
+      <PrintPortal variant={fuelPrintVariant} enabled={!!activeShift && !scopeMissing}>
+        {activeShift && isThermalFuel ? (
+          <div className="space-y-2 text-[10px] font-mono text-black bg-white">
+            <PrintDocumentHeader
+              company={printCtx.company}
+              municipalityName={printCtx.municipalityName}
+              districtName={printCtx.districtName}
+              fiscalYear={printCtx.fiscalYearName}
+              documentTitle="Shift Closing Slip"
+              documentSubtitle={`Fuel · ${activeShift.branchName ?? activeBranchName ?? "Branch"}`}
+              variant="thermal"
+              primaryColor={invoiceSettings?.primaryColor}
+              logoUrl={invoiceSettings?.logoUrl}
+            />
+
+            <div className="space-y-0.5 border-b border-dashed border-slate-400 pb-1.5">
+              <div className="flex justify-between">
+                <span>Shift #:</span>
+                <span className="font-bold">{activeShift.shiftNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Date:</span>
+                <span>{fmtDualDate(activeShift.shiftDate)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Slot / Status:</span>
+                <span>{activeShift.shiftName} ({activeShift.status})</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Attendant:</span>
+                <span>{activeShift.attendantName || "—"}</span>
+              </div>
+            </div>
+
+            <div className="space-y-1 border-b border-dashed border-slate-400 pb-1.5">
+              <div className="font-bold uppercase">Nozzle Readings</div>
+              {computedReadings.map((r) => (
+                <div key={`th-r-${r.id}`} className="border-b border-dotted border-slate-300 pb-1 last:border-b-0">
+                  <div className="font-semibold">
+                    {r.nozzleCode} ({r.fuelItemName ?? "Fuel"})
+                  </div>
+                  <div className="flex justify-between">
+                    <span>
+                      {fmtQty(r.openingMeter)} → {fmtQty(r.draftClosing)} (Test {fmtQty(r.draftTesting)})
+                    </span>
+                    <span className="font-semibold">{fmtQty(r.calcNet)} L</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>@ NPR {fmtMoney(r.draftPrice)}</span>
+                    <span className="font-bold">NPR {fmtMoney(r.calcAmount)}</span>
+                  </div>
+                </div>
+              ))}
+              <div className="flex justify-between font-bold pt-1 border-t border-slate-400">
+                <span>Net: {fmtQty(totalNet)} L</span>
+                <span>NPR {fmtMoney(totalSales)}</span>
+              </div>
+            </div>
+
+            {activeShift.creditSlips.length > 0 && (
+              <div className="space-y-1 border-b border-dashed border-slate-400 pb-1.5">
+                <div className="font-bold uppercase">
+                  Credit Slips ({activeShift.creditSlips.length})
+                </div>
+                {activeShift.creditSlips.map((slip) => (
+                  <div key={`th-slip-${slip.id}`} className="flex justify-between gap-1">
+                    <span className="truncate">
+                      {slip.slipNo} · {slip.vehicleNo}
+                    </span>
+                    <span className="shrink-0">NPR {fmtMoney(slip.amount)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-0.5 border-b border-dashed border-slate-400 pb-1.5">
+              <div className="font-bold uppercase">Tender Reconciliation</div>
+              <div className="flex justify-between">
+                <span>Total Sales:</span>
+                <span>NPR {fmtMoney(totalSales)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Credit Slips:</span>
+                <span>- NPR {fmtMoney(totalCredit)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Expected Cash+Dig:</span>
+                <span>NPR {fmtMoney(expectedCashDigital)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Cash Collected:</span>
+                <span>NPR {fmtMoney(cashNum)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Digital Collected:</span>
+                <span>NPR {fmtMoney(digitalNum)}</span>
+              </div>
+              <div className="flex justify-between font-bold border-t border-slate-400 pt-0.5">
+                <span>Short / Over:</span>
+                <span>
+                  {shortOver > 0 ? "+" : ""}
+                  NPR {fmtMoney(shortOver)}
+                </span>
+              </div>
+            </div>
+
+            {closingNotes.trim() && (
+              <div className="border-b border-dashed border-slate-400 pb-1">
+                <span className="font-bold">Notes: </span>
+                <span>{closingNotes.trim()}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 pt-4 text-center text-[9px]">
+              <div className="border-t border-slate-400 pt-1">Attendant</div>
+              <div className="border-t border-slate-400 pt-1">Manager</div>
+            </div>
+
+            {invoiceSettings?.footerMessage && (
+              <div className="text-center text-[9px] pt-1 border-t border-dashed border-slate-400">
+                {invoiceSettings.footerMessage}
+              </div>
+            )}
+          </div>
+        ) : activeShift ? (
           <div className="space-y-4 text-xs text-black bg-white">
             <PrintDocumentHeader
               company={printCtx.company}
@@ -1283,6 +1434,8 @@ export default function FuelMeterShiftsPage() {
               fiscalYear={printCtx.fiscalYearName}
               documentTitle="Daily Shift Closing & Reconciliation Sheet"
               documentSubtitle={`Fuel Operations · ${activeShift.branchName ?? activeBranchName ?? "Branch"}`}
+              primaryColor={invoiceSettings?.primaryColor}
+              logoUrl={invoiceSettings?.logoUrl}
             />
 
             {/* Shift Metadata Strip */}
@@ -1480,8 +1633,13 @@ export default function FuelMeterShiftsPage() {
                 { label: "Owner / Authorized Signatory", nepaliLabel: "अख्तियार प्राप्त दस्तखत" },
               ]}
             />
+            {invoiceSettings?.footerMessage && (
+              <div className="text-[10px] text-center text-slate-600 pt-2 border-t border-slate-300">
+                {invoiceSettings.footerMessage}
+              </div>
+            )}
           </div>
-        )}
+        ) : null}
       </PrintPortal>
     </div>
   );

@@ -29,6 +29,10 @@ import {
   PrintDocumentHeader,
   useActiveCompanyPrintContext,
 } from "@/components/print/print-document-header";
+import {
+  companyInvoiceSettingsService,
+  type CompanyInvoiceSettings,
+} from "@/services/company-invoice-settings.service";
 import { PrintSignatureBlock } from "@/components/print/print-signature-block";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -183,6 +187,24 @@ export default function FuelReportsPage() {
   const { triggerPrint, isPrinting } = usePrintDocument();
   const printCtx = useActiveCompanyPrintContext(!scopeMissing);
   const companyId = printCtx.company?.id;
+  const [invoiceSettings, setInvoiceSettings] =
+    React.useState<CompanyInvoiceSettings | null>(null);
+
+  React.useEffect(() => {
+    if (!companyId) return;
+    let cancelled = false;
+    companyInvoiceSettingsService
+      .getSettings(companyId)
+      .then((settings) => {
+        if (!cancelled) setInvoiceSettings(settings);
+      })
+      .catch(() => {
+        if (!cancelled) setInvoiceSettings(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId]);
   const {
     data: fiscalYears = [],
     isLoading: isFiscalYearsLoading,
@@ -1761,6 +1783,8 @@ export default function FuelReportsPage() {
               documentSubtitle={`Fuel Inventory · ${
                 effectiveIncludeAllBranches ? "All Branches (Consolidated)" : activeBranchName ?? "Active Branch"
               }`}
+              primaryColor={invoiceSettings?.primaryColor}
+              logoUrl={invoiceSettings?.logoUrl}
             />
 
             <div className="flex flex-wrap justify-between gap-4 rounded border border-slate-400 bg-slate-50 px-3 py-1.5 text-[11px]">
@@ -1898,6 +1922,8 @@ export default function FuelReportsPage() {
               documentSubtitle={`Fleet Credit Ledger · ${
                 effectiveIncludeAllBranches ? "All Branches (Consolidated)" : activeBranchName ?? "Active Branch"
               }`}
+              primaryColor={invoiceSettings?.primaryColor}
+              logoUrl={invoiceSettings?.logoUrl}
             />
 
             <div className="flex flex-wrap justify-between gap-4 rounded border border-slate-400 bg-slate-50 px-3 py-1.5 text-[11px]">
@@ -2057,6 +2083,8 @@ export default function FuelReportsPage() {
               documentSubtitle={`Fuel Margin Analysis · ${
                 effectiveIncludeAllBranches ? "All Branches (Consolidated)" : activeBranchName ?? "Active Branch"
               }`}
+              primaryColor={invoiceSettings?.primaryColor}
+              logoUrl={invoiceSettings?.logoUrl}
             />
 
             <div className="flex flex-wrap justify-between gap-4 rounded border border-slate-400 bg-slate-50 px-3 py-1.5 text-[11px]">
@@ -2283,6 +2311,8 @@ export default function FuelReportsPage() {
               documentSubtitle={`Shift-Wise Cash Variance · ${
                 effectiveIncludeAllBranches ? "All Branches (Consolidated)" : activeBranchName ?? "Active Branch"
               }`}
+              primaryColor={invoiceSettings?.primaryColor}
+              logoUrl={invoiceSettings?.logoUrl}
             />
 
             <div className="flex flex-wrap justify-between gap-4 rounded border border-slate-400 bg-slate-50 px-3 py-1.5 text-[11px]">
@@ -2423,6 +2453,11 @@ export default function FuelReportsPage() {
                 { label: "Owner / Authorized Signatory", nepaliLabel: "अख्तियार प्राप्त दस्तखत" },
               ]}
             />
+          </div>
+        )}
+        {invoiceSettings?.footerMessage && (
+          <div className="text-[10px] text-center text-slate-600 pt-2 mt-2 border-t border-slate-300">
+            {invoiceSettings.footerMessage}
           </div>
         )}
       </PrintPortal>

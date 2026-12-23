@@ -3,8 +3,28 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import type { PaperSize } from "@/services/company-invoice-settings.service";
 
-export type PrintVariant = "a4-portrait" | "a4-landscape" | "thermal-80mm";
+export type PrintVariant =
+  | "a4-portrait"
+  | "a4-landscape"
+  | "a5-portrait"
+  | "thermal-80mm"
+  | "thermal-58mm";
+
+export function paperSizeToPrintVariant(paperSize?: PaperSize | null): PrintVariant {
+  switch (paperSize) {
+    case "A5":
+      return "a5-portrait";
+    case "THERMAL_80MM":
+      return "thermal-80mm";
+    case "THERMAL_58MM":
+      return "thermal-58mm";
+    case "A4":
+    default:
+      return "a4-portrait";
+  }
+}
 
 export interface PrintTriggerOptions {
   variant?: PrintVariant;

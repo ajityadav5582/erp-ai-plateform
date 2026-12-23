@@ -50,6 +50,9 @@ public class SalesInvoiceMapper {
                 invoice.getBalanceAmount(),
                 invoice.getNotes(),
                 lineResponses,
+                invoice.getPrintCount() != null ? invoice.getPrintCount() : 0,
+                invoice.getLastPrintedAt(),
+                invoice.getLastPrintedBy(),
                 invoice.getVersion()
         );
     }

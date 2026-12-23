@@ -73,6 +73,8 @@ export interface PrintDocumentHeaderProps {
   copyCount?: number;
   copyBadgeText?: string | null;
   variant?: "a4" | "thermal";
+  primaryColor?: string | null;
+  logoUrl?: string | null;
   className?: string;
 }
 
@@ -92,6 +94,8 @@ export function PrintDocumentHeader({
   copyCount,
   copyBadgeText,
   variant = "a4",
+  primaryColor,
+  logoUrl,
   className,
 }: PrintDocumentHeaderProps) {
   const resolvedName =
@@ -126,9 +130,22 @@ export function PrintDocumentHeader({
         : "सक्कल (ORIGINAL)"
       : null);
 
+  const accentColor =
+    primaryColor && /^#[0-9A-Fa-f]{6}$/.test(primaryColor.trim())
+      ? primaryColor.trim()
+      : null;
+
   if (variant === "thermal") {
     return (
-      <div className={cn("text-center space-y-0.5 pb-2 border-b border-dashed", className)}>
+      <div
+        className={cn("text-center space-y-0.5 pb-2 border-b border-dashed", className)}
+        style={accentColor ? { borderColor: accentColor, borderTop: `2px solid ${accentColor}`, paddingTop: "4px" } : undefined}
+      >
+        {logoUrl && (
+          <div className="flex justify-center pb-1">
+            <img src={logoUrl} alt="Company logo" className="h-8 object-contain" />
+          </div>
+        )}
         {resolvedName && (
           <h2 className="text-sm font-bold uppercase tracking-wide">{resolvedName}</h2>
         )}
@@ -153,9 +170,15 @@ export function PrintDocumentHeader({
   }
 
   return (
-    <div className={cn("space-y-3", className)}>
+    <div
+      className={cn("space-y-3", className)}
+      style={accentColor ? { borderTop: `3px solid ${accentColor}`, paddingTop: "8px" } : undefined}
+    >
       {(documentSubtitle || resolvedBadge || fiscalYear) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs pb-1 border-b">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 text-xs pb-1 border-b"
+          style={accentColor ? { borderColor: accentColor } : undefined}
+        >
           <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
             {documentSubtitle && (
               <span className="font-semibold uppercase tracking-wider">
@@ -164,7 +187,7 @@ export function PrintDocumentHeader({
             )}
             {fiscalYear && (
               <span className="font-medium text-foreground">
-                FY: {fiscalYear}
+                {fiscalYear.startsWith("FY") ? fiscalYear : `FY: ${fiscalYear}`}
               </span>
             )}
           </div>
@@ -184,6 +207,11 @@ export function PrintDocumentHeader({
       )}
 
       <div className="text-center space-y-0.5 pt-1">
+        {logoUrl && (
+          <div className="flex justify-center pb-1">
+            <img src={logoUrl} alt="Company logo" className="h-12 object-contain" />
+          </div>
+        )}
         {resolvedName && (
           <h1 className="text-lg sm:text-xl font-bold uppercase tracking-tight">
             {resolvedName}
@@ -206,7 +234,10 @@ export function PrintDocumentHeader({
           </p>
         )}
         <div className="pt-2">
-          <span className="inline-block px-4 py-1 border-2 border-foreground font-bold text-sm tracking-widest uppercase">
+          <span
+            className="inline-block px-4 py-1 border-2 border-foreground font-bold text-sm tracking-widest uppercase"
+            style={accentColor ? { borderColor: accentColor } : undefined}
+          >
             {documentTitle}
           </span>
         </div>

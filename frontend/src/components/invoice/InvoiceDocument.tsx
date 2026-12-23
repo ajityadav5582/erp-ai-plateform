@@ -189,20 +189,37 @@ export function InvoiceDocument({
     ? `प्रतिलिपि (Copy #${printCount})`
     : "सक्कल (ORIGINAL)";
 
-  const bannerBackgroundStyle: React.CSSProperties = isMinimal
-    ? {
-        borderTop: `3px solid ${primaryColor}`,
-        borderBottom: `2px solid ${primaryColor}`,
-      }
-    : isGradient
+  const bannerBackgroundStyle: React.CSSProperties = forPrint
+    ? isMinimal
       ? {
-          background: `linear-gradient(135deg, ${primaryColor} 0%, ${darkenHex(primaryColor, 0.65)} 100%)`,
-          color: contrastText,
+          borderTop: `3px solid ${primaryColor}`,
+          borderBottom: `2px solid ${primaryColor}`,
         }
-      : {
-          backgroundColor: primaryColor,
-          color: contrastText,
-        };
+      : isGradient
+        ? {
+            background: `linear-gradient(135deg, ${hexToRgba(primaryColor, 0.14)} 0%, ${hexToRgba(primaryColor, 0.04)} 100%)`,
+            borderTop: `4px solid ${primaryColor}`,
+            borderBottom: `2px solid ${primaryColor}`,
+          }
+        : {
+            backgroundColor: hexToRgba(primaryColor, 0.1),
+            borderTop: `4px solid ${primaryColor}`,
+            borderBottom: `2px solid ${primaryColor}`,
+          }
+    : isMinimal
+      ? {
+          borderTop: `3px solid ${primaryColor}`,
+          borderBottom: `2px solid ${primaryColor}`,
+        }
+      : isGradient
+        ? {
+            background: `linear-gradient(135deg, ${primaryColor} 0%, ${darkenHex(primaryColor, 0.65)} 100%)`,
+            color: contrastText,
+          }
+        : {
+            backgroundColor: primaryColor,
+            color: contrastText,
+          };
 
   const accentBorderStyle: React.CSSProperties = {
     borderColor: hexToRgba(primaryColor, 0.4),
@@ -277,9 +294,9 @@ export function InvoiceDocument({
                 is58mm ? "text-[10px]" : "text-[11px]",
               )}
               style={
-                isMinimal
+                isMinimal || forPrint
                   ? {
-                      color: primaryColor,
+                      color: forPrint ? undefined : primaryColor,
                       border: `1px solid ${primaryColor}`,
                     }
                   : {
@@ -563,7 +580,7 @@ export function InvoiceDocument({
               "font-bold uppercase tracking-tight",
               isA5 ? "text-base" : "text-lg sm:text-xl",
             )}
-            style={isMinimal ? { color: primaryColor } : undefined}
+            style={isMinimal && !forPrint ? { color: primaryColor } : undefined}
           >
             {resolvedSellerName}
           </h1>
@@ -582,8 +599,8 @@ export function InvoiceDocument({
             <span
               className="inline-block px-4 py-1 border-2 font-bold text-xs sm:text-sm tracking-widest uppercase rounded-xs"
               style={
-                isMinimal
-                  ? { borderColor: primaryColor, color: primaryColor }
+                isMinimal || forPrint
+                  ? { borderColor: primaryColor, color: forPrint ? undefined : primaryColor }
                   : { borderColor: hexToRgba(contrastText, 0.75) }
               }
             >
@@ -653,7 +670,10 @@ export function InvoiceDocument({
         {/* Line Items Table */}
         <div className={cn(forPrint ? "pt-1" : "overflow-x-auto pt-1")}>
           <table
-            className="w-full border-collapse border text-xs"
+            className={cn(
+              "w-full border-collapse border",
+              forPrint && isA5 ? "text-[10px]" : "text-xs",
+            )}
             style={accentBorderStyle}
           >
             <thead>
@@ -661,17 +681,17 @@ export function InvoiceDocument({
                 className="text-center font-semibold"
                 style={tableHeaderStyle}
               >
-                <th className="border px-1.5 py-1.5 whitespace-nowrap" style={accentBorderStyle}>S.N.</th>
-                <th className="border px-1.5 py-1.5 whitespace-nowrap" style={accentBorderStyle}>HS Code</th>
-                <th className="border px-2 py-1.5 text-left" style={accentBorderStyle}>
+                <th className={cn("border", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>S.N.</th>
+                <th className={cn("border", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>HS Code</th>
+                <th className={cn("border text-left", forPrint ? "px-1.5 py-1" : "px-2 py-1.5")} style={accentBorderStyle}>
                   Description of Goods / Services
                 </th>
-                <th className="border px-1.5 py-1.5 whitespace-nowrap" style={accentBorderStyle}>UOM</th>
-                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Qty</th>
-                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Rate</th>
-                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Amount</th>
-                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Disc %</th>
-                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Taxable Amt</th>
+                <th className={cn("border", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>UOM</th>
+                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Qty</th>
+                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Rate</th>
+                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Amount</th>
+                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Disc %</th>
+                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Taxable Amt</th>
               </tr>
             </thead>
             <tbody>
@@ -679,31 +699,31 @@ export function InvoiceDocument({
                 const gross = l.quantity * l.unitPrice;
                 return (
                   <tr key={l.lineNumber}>
-                    <td className="border px-1.5 py-1.5 text-center whitespace-nowrap" style={accentBorderStyle}>
+                    <td className={cn("border text-center", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {l.lineNumber}
                     </td>
-                    <td className="border px-1.5 py-1.5 text-center font-mono text-[11px] whitespace-nowrap" style={accentBorderStyle}>
+                    <td className={cn("border text-center font-mono text-[11px]", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {l.hsCode || "—"}
                     </td>
-                    <td className="border px-2 py-1.5 text-left font-medium" style={accentBorderStyle}>
+                    <td className={cn("border text-left font-medium break-words", forPrint ? "px-1.5 py-1" : "px-2 py-1.5")} style={accentBorderStyle}>
                       {l.itemCode} — {l.itemName}
                     </td>
-                    <td className="border px-1.5 py-1.5 text-center whitespace-nowrap" style={accentBorderStyle}>
+                    <td className={cn("border text-center", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {l.uomCode}
                     </td>
-                    <td className="border px-1.5 py-1.5 text-right font-mono whitespace-nowrap" style={accentBorderStyle}>
+                    <td className={cn("border text-right font-mono", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {formatQty(l.quantity)}
                     </td>
-                    <td className="border px-1.5 py-1.5 text-right font-mono whitespace-nowrap" style={accentBorderStyle}>
+                    <td className={cn("border text-right font-mono", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {formatMoney(l.unitPrice)}
                     </td>
-                    <td className="border px-1.5 py-1.5 text-right font-mono whitespace-nowrap" style={accentBorderStyle}>
+                    <td className={cn("border text-right font-mono", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {formatMoney(gross)}
                     </td>
-                    <td className="border px-1.5 py-1.5 text-right font-mono whitespace-nowrap" style={accentBorderStyle}>
+                    <td className={cn("border text-right font-mono", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {l.discountPercentage ? `${l.discountPercentage}%` : "—"}
                     </td>
-                    <td className="border px-1.5 py-1.5 text-right font-mono font-medium whitespace-nowrap" style={accentBorderStyle}>
+                    <td className={cn("border text-right font-mono font-medium", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {formatMoney(l.lineAmount)}
                     </td>
                   </tr>

@@ -205,9 +205,19 @@
   margin: 10mm;
 }
 
+@page a5-portrait {
+  size: A5 portrait;
+  margin: 8mm;
+}
+
 @page thermal {
   size: 80mm auto;
   margin: 2mm;
+}
+
+@page thermal-58mm {
+  size: 58mm auto;
+  margin: 1.5mm;
 }
 
 @media print {
@@ -247,9 +257,19 @@
     page: a4-landscape;
   }
 
+  body[data-print-variant="a5-portrait"] .print-portal-root {
+    page: a5-portrait;
+  }
+
   body[data-print-variant="thermal-80mm"] .print-portal-root {
     page: thermal;
     max-width: 76mm !important;
+    margin: 0 auto !important;
+  }
+
+  body[data-print-variant="thermal-58mm"] .print-portal-root {
+    page: thermal-58mm;
+    max-width: 54mm !important;
     margin: 0 auto !important;
   }
 

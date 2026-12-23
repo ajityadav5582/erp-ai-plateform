@@ -4,6 +4,7 @@ import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.dto.CreateInvoiceRequest;
 import com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest;
 import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
+import com.erp.business.sales.invoice.dto.SalesInvoiceReprintResponse;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
 import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import com.erp.platform.business.context.BusinessContextAccessor;
@@ -173,6 +174,12 @@ public class SalesInvoiceController {
     @GetMapping("/{id}/tax-invoice")
     public ResponseEntity<TaxInvoiceView> getTaxInvoiceView(@PathVariable Long id) {
         return ResponseEntity.ok(salesInvoiceService.getTaxInvoiceView(
+                context.getTenantId(), context.getCompanyId(), id));
+    }
+
+    @PostMapping("/{id}/reprint")
+    public ResponseEntity<SalesInvoiceReprintResponse> reprintInvoice(@PathVariable Long id) {
+        return ResponseEntity.ok(salesInvoiceService.reprintInvoice(
                 context.getTenantId(), context.getCompanyId(), id));
     }
 }

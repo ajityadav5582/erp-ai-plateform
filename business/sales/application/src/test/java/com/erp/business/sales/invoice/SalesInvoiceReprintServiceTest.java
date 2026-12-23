@@ -1,0 +1,122 @@
+package com.erp.business.sales.invoice;
+
+import com.erp.business.inventory.interfaces.item.ItemService;
+import com.erp.business.inventory.interfaces.stock.StockMovementService;
+import com.erp.business.inventory.interfaces.tax.TaxRateService;
+import com.erp.business.sales.customer.CustomerCreditService;
+import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
+import com.erp.business.sales.invoice.domain.SalesInvoice;
+import com.erp.business.sales.invoice.dto.SalesInvoiceReprintResponse;
+import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
+import com.erp.business.sales.invoice.mapper.SalesInvoiceMapper;
+import com.erp.business.sales.invoice.mapper.TaxInvoiceMapper;
+import com.erp.business.sales.salesorder.SalesOrderService;
+import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erpai.integration.ird.outbox.service.IrdOutboxService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDate;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class SalesInvoiceReprintServiceTest {
+
+    private static final Long TENANT_ID = 1L;
+    private static final Long COMPANY_ID = 10L;
+
+    @Mock
+    private SalesInvoiceRepository invoiceRepository;
+    @Mock
+    private SalesOrderService salesOrderService;
+    @Mock
+    private ItemService itemService;
+    @Mock
+    private CustomerRepository customerRepository;
+    @Mock
+    private SalesInvoiceMapper invoiceMapper;
+    @Mock
+    private TaxInvoiceMapper taxInvoiceMapper;
+    @Mock
+    private SalesDocumentNumberService documentNumberService;
+    @Mock
+    private BusinessContextAccessor context;
+    @Mock
+    private CompanyRepository companyRepository;
+    @Mock
+    private TaxRateService taxRateService;
+    @Mock
+    private IrdOutboxService irdOutboxService;
+    @Mock
+    private StockMovementService stockMovementService;
+    @Mock
+    private CustomerCreditService customerCreditService;
+
+    private SalesInvoiceServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        service = new SalesInvoiceServiceImpl(
+                invoiceRepository,
+                salesOrderService,
+                itemService,
+                customerRepository,
+                invoiceMapper,
+                taxInvoiceMapper,
+                documentNumberService,
+                context,
+                companyRepository,
+                taxRateService,
+                irdOutboxService,
+                stockMovementService,
+                customerCreditService
+        );
+        when(context.getUserId()).thenReturn("42");
+    }
+
+    @Test
+    @DisplayName("reprintInvoice records original print then increments copyNumber on subsequent reprints")
+    void reprintInvoiceTracksOriginalAndCopies() {
+        SalesInvoice invoice = SalesInvoice.draft(
+                "SL-001", null, null, null, null,
+                100L, "CUST-1", "Acme Buyer", "601234567",
+                LocalDate.of(2026, 12, 23), null, true, "NPR",
+                1L, null, null
+        );
+        invoice.assignScope(TENANT_ID, COMPANY_ID);
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 55L))
+                .thenReturn(Optional.of(invoice));
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SalesInvoiceReprintResponse firstPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L);
+        assertThat(firstPrint.isCopyOfOriginal()).isFalse();
+        assertThat(firstPrint.copyNumber()).isEqualTo(0);
+        assertThat(firstPrint.printCount()).isEqualTo(1);
+        assertThat(invoice.getLastPrintedBy()).isEqualTo("42");
+        assertThat(invoice.getLastPrintedAt()).isNotNull();
+
+        SalesInvoiceReprintResponse secondPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L);
+        assertThat(secondPrint.isCopyOfOriginal()).isTrue();
+        assertThat(secondPrint.copyNumber()).isEqualTo(1);
+        assertThat(secondPrint.printCount()).isEqualTo(2);
+
+        SalesInvoiceReprintResponse thirdPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L);
+        assertThat(thirdPrint.isCopyOfOriginal()).isTrue();
+        assertThat(thirdPrint.copyNumber()).isEqualTo(2);
+        assertThat(thirdPrint.printCount()).isEqualTo(3);
+
+        verify(invoiceRepository, org.mockito.Mockito.times(3)).save(invoice);
+    }
+}

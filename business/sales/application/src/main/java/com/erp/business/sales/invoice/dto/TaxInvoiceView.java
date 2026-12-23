@@ -54,6 +54,7 @@ public record TaxInvoiceView(
         BigDecimal total,
         String fiscalYear,
         String paymentMethod,
-        String qrPayload
+        String qrPayload,
+        Integer printCount
 ) {
 }

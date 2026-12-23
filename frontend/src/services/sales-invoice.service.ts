@@ -78,6 +78,9 @@ export interface SalesInvoice {
   balanceAmount: number;
   notes: string | null;
   lines: SalesInvoiceLine[];
+  printCount?: number;
+  lastPrintedAt?: string | null;
+  lastPrintedBy?: string | null;
   version: number;
 }
 
@@ -120,6 +123,13 @@ export interface TaxInvoiceView {
   fiscalYear?: string;
   paymentMethod?: string;
   qrPayload: string;
+  printCount?: number;
+}
+
+export interface SalesInvoiceReprintResponse {
+  isCopyOfOriginal: boolean;
+  copyNumber: number;
+  printCount: number;
 }
 
 export interface InvoiceLineRequest {
@@ -236,6 +246,11 @@ export const salesInvoiceApi = api.injectEndpoints({
       query: ({ id, data }) => ({ url: `${BASE_URL}/${id}/cancel`, method: "POST", data }),
       invalidatesTags: (_r, _e, { id }) => [{ type: "SalesInvoice", id }, "SalesInvoice"],
     }),
+
+    reprintInvoice: build.mutation<SalesInvoiceReprintResponse, number>({
+      query: (id) => ({ url: `${BASE_URL}/${id}/reprint`, method: "POST" }),
+      invalidatesTags: (_r, _e, id) => [{ type: "SalesInvoice", id }],
+    }),
   }),
 });
 
@@ -249,4 +264,5 @@ export const {
   useCreateDirectInvoiceMutation,
   useIssueInvoiceMutation,
   useCancelInvoiceMutation,
+  useReprintInvoiceMutation,
 } = salesInvoiceApi;

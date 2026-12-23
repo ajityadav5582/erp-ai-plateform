@@ -4,6 +4,7 @@ import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.dto.CreateInvoiceRequest;
 import com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest;
 import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
+import com.erp.business.sales.invoice.dto.SalesInvoiceReprintResponse;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
 import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import org.springframework.data.domain.Page;
@@ -88,4 +89,9 @@ public interface SalesInvoiceService {
      * for an invoice. Seller identity is supplied from the company profile.
      */
     TaxInvoiceView getTaxInvoiceView(Long tenantId, Long companyId, Long id);
+
+    /**
+     * Records a print or reprint of an invoice for Nepal IRD copy-of-original tracking.
+     */
+    SalesInvoiceReprintResponse reprintInvoice(Long tenantId, Long companyId, Long id);
 }

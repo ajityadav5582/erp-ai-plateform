@@ -249,6 +249,17 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     @Builder.Default
     private Integer cbmsRetryCount = 0;
 
+    // ---- IRD Print / Reprint Tracking ----
+    @Column(name = "print_count", nullable = false, columnDefinition = "integer default 0")
+    @Builder.Default
+    private Integer printCount = 0;
+
+    @Column(name = "last_printed_at")
+    private Instant lastPrintedAt;
+
+    @Column(name = "last_printed_by", length = 100)
+    private String lastPrintedBy;
+
     @OneToMany(mappedBy = "salesInvoice", cascade = CascadeType.ALL, orphanRemoval = true,
             fetch = FetchType.LAZY)
     @OrderBy("lineNumber ASC")
@@ -492,6 +503,19 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
         if (error != null) {
             this.cbmsResponse = error.length() > 500 ? error.substring(0, 500) : error;
         }
+    }
+
+    /**
+     * Records an official print or reprint of this sales invoice.
+     * Increments {@code printCount} from 0 to 1 on initial print (original),
+     * and >= 2 on subsequent reprints (copy of original).
+     */
+    public int recordPrint(String actor) {
+        int nextCount = (this.printCount == null || this.printCount < 0 ? 0 : this.printCount) + 1;
+        this.printCount = nextCount;
+        this.lastPrintedAt = Instant.now();
+        this.lastPrintedBy = actor != null && actor.length() > 100 ? actor.substring(0, 100) : actor;
+        return nextCount;
     }
 
     private void requireDraft(String action) {

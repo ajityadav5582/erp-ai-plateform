@@ -16,6 +16,7 @@ import com.erp.business.sales.invoice.dto.CreateInvoiceRequest;
 import com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest;
 import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
 import com.erp.business.sales.invoice.dto.InvoiceLineRequest;
+import com.erp.business.sales.invoice.dto.SalesInvoiceReprintResponse;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
 import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import com.erp.business.sales.invoice.exception.SalesInvoiceNotFoundException;
@@ -809,6 +810,42 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         String sellerAddress = resolveCompanyAddress(company);
         String fiscalYear = resolveFiscalYearCode(companyId, invoice.getFiscalYearId());
         return taxInvoiceMapper.toView(invoice, sellerName, sellerPan, sellerAddress, buyerAddress, fiscalYear, null);
+    }
+
+    @Override
+    @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
+    public SalesInvoiceReprintResponse reprintInvoice(Long tenantId, Long companyId, Long id) {
+        SalesInvoice invoice = loadInvoice(tenantId, companyId, id);
+        String actor = currentUser();
+        int newCount = invoice.recordPrint(actor);
+        invoiceRepository.save(invoice);
+
+        if (jdbcTemplate != null) {
+            try {
+                Long userId = null;
+                try {
+                    userId = Long.valueOf(actor);
+                } catch (NumberFormatException ignored) {
+                }
+                jdbcTemplate.update(
+                        "INSERT INTO fiscal_audit_logs (tenant_id, company_id, branch_id, action_type, entity_name, entity_id, user_id, user_name, details_json) "
+                                + "VALUES (?, ?, ?, 'INVOICE_REPRINTED', 'SalesInvoice', ?, ?, ?, ?)",
+                        invoice.getTenantId(),
+                        invoice.getCompanyId(),
+                        invoice.getBranchId(),
+                        String.valueOf(invoice.getId()),
+                        userId,
+                        context.getCurrentUserFullName(),
+                        "{\"invoiceNumber\":\"" + invoice.getInvoiceNumber() + "\",\"printCount\":" + newCount + "}"
+                );
+            } catch (Exception ignored) {
+                // Keep print operational even when fiscal_audit_logs is absent in isolated tests.
+            }
+        }
+
+        boolean isCopy = newCount > 1;
+        int copyNumber = Math.max(0, newCount - 1);
+        return new SalesInvoiceReprintResponse(isCopy, copyNumber, newCount);
     }
 
     private String resolveCompanyAddress(Company company) {
