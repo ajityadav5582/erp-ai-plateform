@@ -13,6 +13,7 @@ import com.erp.business.inventory.infrastructure.persistence.StockValuationProje
 import com.erp.business.inventory.infrastructure.persistence.StockValuationTotalsProjection;
 import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
 import com.erp.business.inventory.infrastructure.persistence.WarehouseRepository;
+import com.erp.platform.identity.application.BranchScopeGuard;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,6 +96,9 @@ class StockReportRepositoryTest {
 
     @SuppressWarnings("removal")
     @MockBean private com.erp.platform.shared.infrastructure.persistence.DocumentSequenceRepository documentSequenceRepository;
+
+    @SuppressWarnings("removal")
+    @MockBean private BranchScopeGuard branchScopeGuard;
 
     private Long warehouseA;
     private Long warehouseB;
