@@ -24,6 +24,7 @@ import {
   Landmark,
   Plus,
   Store,
+  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -275,6 +276,11 @@ export default function CompanySettingsPage() {
           key: "pos",
           label: isRestaurantOrHospitality ? "POS & Restaurant Setting" : "POS Configuration",
           icon: isRestaurantOrHospitality ? Utensils : Store,
+        },
+        {
+          key: "invoice-design",
+          label: "Invoice Design",
+          icon: FileText,
         },
       ],
     });
@@ -1313,6 +1319,41 @@ export default function CompanySettingsPage() {
                     tenantId={tenantId}
                     isRestaurantOrHospitality={isRestaurantOrHospitality}
                   />
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Tab: Invoice Design */}
+            {activeTab === "invoice-design" && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-xl">
+                    <FileText className="size-5 text-primary" />
+                    Invoice Design
+                  </CardTitle>
+                  <CardDescription>
+                    Customize the layout, branding, and print format of your invoices.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="rounded-lg border bg-muted/20 p-5 text-center space-y-3">
+                    <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <FileText className="size-6" />
+                    </div>
+                    <h3 className="text-base font-semibold">Invoice Design Studio</h3>
+                    <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                      Open the full invoice design editor to configure templates, logos, headers, and footers.
+                    </p>
+                    <div className="pt-2">
+                      <Button
+                        type="button"
+                        onClick={() => router.push("/settings/invoice-design")}
+                      >
+                        Open Invoice Design
+                        <ExternalLink className="size-3.5 ml-1.5" />
+                      </Button>
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
             )}
