@@ -28,7 +28,7 @@ export interface UpdateCompanyInvoiceSettingsRequest {
   abbreviatedLimit?: number;
 }
 
-const BASE_URL = "/api/v1/identity/company-invoice-settings";
+const BASE_URL = "/identity/company-invoice-settings";
 
 export const companyInvoiceSettingsService = {
   async getSettings(_companyId: number): Promise<CompanyInvoiceSettings | null> {

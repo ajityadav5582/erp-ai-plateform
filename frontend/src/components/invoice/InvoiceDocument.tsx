@@ -154,7 +154,7 @@ export function InvoiceDocument({
         <div className="space-y-1 min-w-0">
           <div className="flex gap-2">
             <span className="font-semibold w-24 shrink-0">Invoice No:</span>
-            <span className="font-mono font-bold text-sm break-all">{data.invoiceNumber}</span>
+            <span className="font-mono font-bold text-sm whitespace-nowrap">{data.invoiceNumber}</span>
           </div>
           <div className="flex gap-2">
             <span className="font-semibold w-24 shrink-0">Fiscal Year:</span>

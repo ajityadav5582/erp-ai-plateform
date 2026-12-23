@@ -247,13 +247,22 @@ export default function InvoiceDesignSettingsPage() {
                                 />
                                 <div>
                                   <div className="font-medium">{opt.label}</div>
-                                  <div className="text-xs text-muted-foreground">{opt.description}</div>
+                                  <div
+                                    className={cn(
+                                      "text-xs",
+                                      field.value === opt.value
+                                        ? "text-primary-foreground/80"
+                                        : "text-muted-foreground",
+                                    )}
+                                  >
+                                    {opt.description}
+                                  </div>
                                 </div>
                               </label>
                             ))}
                           </div>
-                          <FormMessage />
                         </FormControl>
+                        <FormMessage />
                       </FormItem>
                     )}
                   />
@@ -287,8 +296,8 @@ export default function InvoiceDesignSettingsPage() {
                               </label>
                             ))}
                           </div>
-                          <FormMessage />
                         </FormControl>
+                        <FormMessage />
                       </FormItem>
                     )}
                   />
@@ -309,8 +318,8 @@ export default function InvoiceDesignSettingsPage() {
                             />
                             <Input {...field} className="w-24" />
                           </div>
-                          <FormMessage />
                         </FormControl>
+                        <FormMessage />
                       </FormItem>
                     )}
                   />
@@ -327,8 +336,8 @@ export default function InvoiceDesignSettingsPage() {
                             placeholder="https://example.com/logo.png"
                             value={field.value ?? ""}
                           />
-                          <FormMessage />
                         </FormControl>
+                        <FormMessage />
                       </FormItem>
                     )}
                   />
@@ -347,8 +356,8 @@ export default function InvoiceDesignSettingsPage() {
                             value={field.value ?? ""}
                             className="w-full"
                           />
-                          <FormMessage />
                         </FormControl>
+                        <FormMessage />
                       </FormItem>
                     )}
                   />
@@ -365,11 +374,11 @@ export default function InvoiceDesignSettingsPage() {
                             {...field}
                             placeholder="10000"
                           />
-                          <p className="text-xs text-muted-foreground">
-                            Schedule 6 applies only for totals at or below this limit.
-                          </p>
-                          <FormMessage />
                         </FormControl>
+                        <p className="text-xs text-muted-foreground">
+                          Schedule 6 applies only for totals at or below this limit.
+                        </p>
+                        <FormMessage />
                       </FormItem>
                     )}
                   />
