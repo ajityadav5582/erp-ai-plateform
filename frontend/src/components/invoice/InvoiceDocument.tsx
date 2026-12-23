@@ -8,11 +8,16 @@ import {
   formatDate,
   amountToWords,
 } from "@/lib/sales-format";
-import { PrintDocumentHeader } from "@/components/print/print-document-header";
+import { formatCompanyPrintAddress } from "@/components/print/print-document-header";
 import { PrintSignatureBlock } from "@/components/print/print-signature-block";
 import { cn } from "@/lib/utils";
 import type { Company } from "@/services/company.service";
-import type { CompanyInvoiceSettings, InvoiceFormat } from "@/services/company-invoice-settings.service";
+import type {
+  CompanyInvoiceSettings,
+  InvoiceFormat,
+  LayoutTemplate,
+  PaperSize,
+} from "@/services/company-invoice-settings.service";
 
 export interface InvoiceDocumentData {
   invoiceNumber: string;
@@ -52,6 +57,7 @@ export interface InvoiceDocumentProps {
   data: InvoiceDocumentData;
   format: InvoiceFormat;
   settings: CompanyInvoiceSettings | null;
+  paperSize?: PaperSize;
   companyName?: string | null;
   companyAddress?: string | null;
   municipalityName?: string | null;
@@ -60,27 +66,72 @@ export interface InvoiceDocumentProps {
   printCount?: number;
 }
 
+function normalizeHexColor(color?: string | null): string {
+  if (color && /^#[0-9A-Fa-f]{6}$/.test(color.trim())) {
+    return color.trim();
+  }
+  return "#1E40AF";
+}
+
+function parseHexRgb(hex: string): { r: number; g: number; b: number } {
+  const clean = hex.replace("#", "");
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const { r, g, b } = parseHexRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function darkenHex(hex: string, factor = 0.65): string {
+  const { r, g, b } = parseHexRgb(hex);
+  const toHex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n * factor)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function getContrastTextColor(hex: string): string {
+  const { r, g, b } = parseHexRgb(hex);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? "#0F172A" : "#FFFFFF";
+}
+
+function normalizeLayoutTemplate(template?: string | null): LayoutTemplate {
+  switch (template) {
+    case "BANNER_GRADIENT":
+      return "BANNER_GRADIENT";
+    case "MINIMAL":
+      return "MINIMAL";
+    case "BANNER_SOLID":
+    default:
+      return "BANNER_SOLID";
+  }
+}
+
 /**
  * Renders a Nepal IRD-compliant invoice document.
  *
- * Mandatory IRD fields (locked, always rendered):
+ * Mandatory IRD fields (locked, always rendered across all layouts & paper sizes):
  * - Seller / buyer name, address & PAN
- * - Invoice number
+ * - Invoice number & fiscal year
  * - BS & AD dates
  * - Item breakdown (qty, rate, discount, tax)
+ * - Tax summary (gross, discount, exempt, taxable, VAT 13%, grand total)
  * - Amount in words (when showAmountWords)
  * - QR code (when showQrCode)
- * - Signature area
- *
- * Format-specific behavior:
- * - SCHEDULE_5: Full detail (default for credit/debit notes & B2B)
- * - SCHEDULE_5KHA: Variant of Schedule 5
- * - SCHEDULE_6: Abbreviated (only for small cash sales <= abbreviatedLimit)
+ * - Signature area & VAT Act 2052 legal notice
  */
 export function InvoiceDocument({
   data,
   format,
   settings,
+  paperSize = "A4",
   companyName,
   companyAddress,
   municipalityName,
@@ -92,6 +143,16 @@ export function InvoiceDocument({
   const showQr = settings?.showQrCode ?? true;
   const showWords = settings?.showAmountWords ?? true;
   const isAbbreviated = format === "SCHEDULE_6";
+
+  const primaryColor = normalizeHexColor(settings?.primaryColor);
+  const contrastText = getContrastTextColor(primaryColor);
+  const layoutTemplate = normalizeLayoutTemplate(settings?.layoutTemplate);
+  const isMinimal = layoutTemplate === "MINIMAL";
+  const isGradient = layoutTemplate === "BANNER_GRADIENT";
+
+  const isThermal = paperSize === "THERMAL_80MM" || paperSize === "THERMAL_58MM";
+  const is58mm = paperSize === "THERMAL_58MM";
+  const isA5 = paperSize === "A5";
 
   const formatLabel = (() => {
     switch (format) {
@@ -110,217 +171,662 @@ export function InvoiceDocument({
     ? `${formatLabel} (Abbreviated Tax Invoice)`
     : `${formatLabel} / कर बीजक`;
 
+  const resolvedSellerName = (companyName ?? data.sellerName).trim();
   const resolvedPan = data.sellerPan ?? null;
-
   const headerCompany: Partial<Company> | null = resolvedPan
     ? { panNumber: resolvedPan }
     : null;
+  const resolvedAddress =
+    formatCompanyPrintAddress({
+      explicitAddress: companyAddress ?? data.sellerAddress,
+      company: headerCompany,
+      municipalityName: municipalityName ?? null,
+      districtName: districtName ?? null,
+    }) || data.sellerAddress;
 
+  const isReprint = printCount > 0;
+  const copyBadge = isReprint
+    ? `प्रतिलिपि (Copy #${printCount})`
+    : "सक्कल (ORIGINAL)";
+
+  const bannerBackgroundStyle: React.CSSProperties = isMinimal
+    ? {
+        borderTop: `3px solid ${primaryColor}`,
+        borderBottom: `2px solid ${primaryColor}`,
+      }
+    : isGradient
+      ? {
+          background: `linear-gradient(135deg, ${primaryColor} 0%, ${darkenHex(primaryColor, 0.65)} 100%)`,
+          color: contrastText,
+        }
+      : {
+          backgroundColor: primaryColor,
+          color: contrastText,
+        };
+
+  const accentBorderStyle: React.CSSProperties = {
+    borderColor: hexToRgba(primaryColor, 0.4),
+  };
+
+  const tableHeaderStyle: React.CSSProperties = {
+    backgroundColor: hexToRgba(primaryColor, isMinimal ? 0.06 : 0.12),
+    borderColor: hexToRgba(primaryColor, 0.45),
+  };
+
+  const totalsHighlightStyle: React.CSSProperties = {
+    backgroundColor: hexToRgba(primaryColor, isMinimal ? 0.07 : 0.14),
+    borderTop: `2px solid ${primaryColor}`,
+    color: forPrint ? undefined : primaryColor,
+  };
+
+  if (isThermal) {
+    return (
+      <div
+        className={cn(
+          "print-invoice mx-auto font-sans",
+          is58mm ? "w-full max-w-[58mm] text-[10px]" : "w-full max-w-[80mm] text-[11px]",
+          forPrint
+            ? "bg-white text-black p-1 space-y-2"
+            : "border rounded-md bg-background text-foreground shadow-xs overflow-hidden",
+        )}
+        style={!forPrint ? { borderColor: primaryColor } : undefined}
+      >
+        {/* Thermal Branded Header */}
+        <div
+          className={cn(
+            "text-center space-y-0.5",
+            is58mm ? "p-2" : "p-2.5",
+            isMinimal ? "bg-transparent" : "",
+          )}
+          style={bannerBackgroundStyle}
+        >
+          {settings?.logoUrl && (
+            <div className="flex justify-center pb-1">
+              <img
+                src={settings.logoUrl}
+                alt="Company logo"
+                className={cn(
+                  "object-contain",
+                  is58mm ? "h-8" : "h-10",
+                  !isMinimal && "bg-white/95 rounded px-1.5 py-0.5",
+                )}
+              />
+            </div>
+          )}
+          <h2
+            className={cn(
+              "font-bold uppercase tracking-wide leading-tight",
+              is58mm ? "text-xs" : "text-sm",
+            )}
+            style={isMinimal ? { color: primaryColor } : undefined}
+          >
+            {resolvedSellerName}
+          </h2>
+          {resolvedAddress && (
+            <p className="text-[9.5px] leading-tight opacity-90">{resolvedAddress}</p>
+          )}
+          {resolvedPan && (
+            <p className="text-[10px] font-semibold font-mono">
+              PAN / VAT: {resolvedPan}
+            </p>
+          )}
+          <div className="pt-1 flex flex-col items-center gap-0.5">
+            <span
+              className={cn(
+                "inline-block font-bold uppercase tracking-wider px-2 py-0.5 rounded-xs",
+                is58mm ? "text-[10px]" : "text-[11px]",
+              )}
+              style={
+                isMinimal
+                  ? {
+                      color: primaryColor,
+                      border: `1px solid ${primaryColor}`,
+                    }
+                  : {
+                      border: `1px solid ${hexToRgba(contrastText, 0.55)}`,
+                    }
+              }
+            >
+              {data.documentTitle}
+            </span>
+            <span className="text-[9px] opacity-90">{documentSubtitle}</span>
+            <span className="text-[9px] font-bold uppercase tracking-wider">
+              {copyBadge}
+            </span>
+          </div>
+        </div>
+
+        {/* Thermal Body */}
+        <div className={cn(is58mm ? "p-2 space-y-2" : "p-2.5 space-y-2.5")}>
+          {/* Mandatory Invoice & Date Metadata */}
+          <div
+            className="space-y-0.5 pb-1.5 border-b border-dashed"
+            style={accentBorderStyle}
+          >
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold">Invoice No:</span>
+              <span className="font-mono font-bold text-right break-all">
+                {data.invoiceNumber}
+              </span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold">Fiscal Year:</span>
+              <span>{data.fiscalYear || "—"}</span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold">Date (B.S.):</span>
+              <span>{data.invoiceDateBs}</span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold">Date (A.D.):</span>
+              <span>{formatDate(data.invoiceDateAd)}</span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold">Payment:</span>
+              <span>{data.paymentMethod || "Credit"}</span>
+            </div>
+          </div>
+
+          {/* Mandatory Buyer Block */}
+          <div
+            className="space-y-0.5 pb-1.5 border-b border-dashed"
+            style={accentBorderStyle}
+          >
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold shrink-0">Buyer:</span>
+              <span className="font-medium text-right break-words min-w-0">
+                {data.buyerName}
+              </span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold shrink-0">Buyer PAN:</span>
+              <span className="font-mono font-semibold text-right">
+                {data.buyerPan || "Consumer (Non-PAN)"}
+              </span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold shrink-0">Address:</span>
+              <span className="text-right break-words min-w-0">
+                {data.buyerAddress || "Nepal"}
+              </span>
+            </div>
+          </div>
+
+          {/* Mandatory Item Breakdown (compact thermal stacked rows, zero horizontal overflow) */}
+          <div className="space-y-1.5">
+            <div
+              className="flex justify-between font-bold px-1 py-0.5 rounded-xs border-y"
+              style={tableHeaderStyle}
+            >
+              <span>Item / Qty × Rate</span>
+              <span>Taxable</span>
+            </div>
+            <div className="divide-y divide-dashed" style={accentBorderStyle}>
+              {data.lines.map((l) => {
+                const gross = l.quantity * l.unitPrice;
+                return (
+                  <div key={l.lineNumber} className="py-1 space-y-0.5">
+                    <div className="font-medium leading-tight break-words">
+                      {l.lineNumber}. {l.itemCode} — {l.itemName}
+                    </div>
+                    <div className="flex justify-between gap-1 text-[9.5px] text-muted-foreground">
+                      <span>
+                        HS: {l.hsCode || "—"} | {formatQty(l.quantity)} {l.uomCode} ×{" "}
+                        {formatMoney(l.unitPrice)}
+                      </span>
+                      <span className="font-mono shrink-0">
+                        {formatMoney(gross)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-1 text-[9.5px]">
+                      <span className="text-muted-foreground">
+                        Disc: {l.discountPercentage ? `${l.discountPercentage}%` : "0%"}
+                      </span>
+                      <span className="font-mono font-semibold text-foreground shrink-0">
+                        {formatMoney(l.lineAmount)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Totals */}
+          <div
+            className="pt-1.5 border-t border-dashed space-y-0.5"
+            style={accentBorderStyle}
+          >
+            <div className="flex justify-between gap-1">
+              <span className="text-muted-foreground">Gross Amt:</span>
+              <span className="font-mono">
+                {formatMoney(data.subtotal + (data.discountAmount ?? 0), currency)}
+              </span>
+            </div>
+            {(data.discountAmount ?? 0) > 0 && (
+              <div className="flex justify-between gap-1">
+                <span className="text-muted-foreground">Discount:</span>
+                <span className="font-mono">
+                  -{formatMoney(data.discountAmount ?? 0, currency)}
+                </span>
+              </div>
+            )}
+            {(data.exemptAmount ?? 0) > 0 && (
+              <div className="flex justify-between gap-1">
+                <span className="text-muted-foreground">Exempt:</span>
+                <span className="font-mono">
+                  {formatMoney(data.exemptAmount ?? 0, currency)}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between gap-1">
+              <span className="text-muted-foreground">Taxable Amt:</span>
+              <span className="font-mono">
+                {formatMoney(data.taxableAmount ?? data.subtotal, currency)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="text-muted-foreground">VAT 13%:</span>
+              <span className="font-mono">{formatMoney(data.vatAmount, currency)}</span>
+            </div>
+            <div
+              className="flex justify-between gap-1 px-1.5 py-1 mt-1 font-bold rounded-xs"
+              style={totalsHighlightStyle}
+            >
+              <span>Grand Total:</span>
+              <span className="font-mono">{formatMoney(data.total, currency)}</span>
+            </div>
+          </div>
+
+          {/* Amount in Words */}
+          {showWords && (
+            <div
+              className="pt-1.5 border-t border-dashed text-[9.5px]"
+              style={accentBorderStyle}
+            >
+              <span className="font-semibold">In Words: </span>
+              <span className="italic capitalize">
+                {amountToWords(data.total, currency)}
+              </span>
+            </div>
+          )}
+
+          {/* QR Verification */}
+          {showQr && data.qrPayload && (
+            <div
+              className="pt-1.5 border-t border-dashed flex flex-col items-center text-center gap-1"
+              style={accentBorderStyle}
+            >
+              <div className="border p-1 bg-white rounded-xs">
+                <QRCodeSVG
+                  value={data.qrPayload}
+                  size={is58mm ? 52 : 60}
+                  level="M"
+                />
+              </div>
+              <p className="text-[9px] font-semibold">Verified Digital Invoice (IRD)</p>
+            </div>
+          )}
+
+          {/* Thermal Signature Area */}
+          <div
+            className="pt-3 border-t border-dashed grid grid-cols-2 gap-2 text-center text-[9px]"
+            style={accentBorderStyle}
+          >
+            <div className="pt-3 border-t border-foreground/40">Customer Sig.</div>
+            <div className="pt-3 border-t border-foreground/40">Authorized Sig.</div>
+          </div>
+
+          {/* Footer Message & Mandatory Legal Text */}
+          {settings?.footerMessage && (
+            <div
+              className="text-[9.5px] text-center font-medium pt-1.5 border-t border-dashed"
+              style={accentBorderStyle}
+            >
+              {settings.footerMessage}
+            </div>
+          )}
+          <div className="text-[8.5px] text-center text-muted-foreground pt-1 leading-tight">
+            Issued electronically pursuant to Sec. 14Ka of VAT Act, 2052.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // A4 / A5 Sheet Layout
   return (
     <div
       className={cn(
+        "print-invoice",
+        isA5 && "max-w-[148mm] mx-auto",
         forPrint
-          ? "print-invoice bg-white text-black space-y-4 text-xs"
-          : "print-invoice border p-5 sm:p-6 rounded-lg bg-background text-foreground space-y-4 text-xs sm:text-sm",
+          ? "bg-white text-black space-y-4 text-xs"
+          : cn(
+              "border rounded-lg bg-background text-foreground overflow-hidden",
+              isA5 ? "text-xs" : "text-xs sm:text-sm",
+            ),
       )}
+      style={!forPrint ? { borderColor: primaryColor } : undefined}
     >
-          {settings?.logoUrl && (
-        <div className="flex justify-center pb-2">
-          <img
-            src={settings.logoUrl}
-            alt="Company logo"
-            className="h-14 object-contain"
-          />
-        </div>
-      )}
-      <PrintDocumentHeader
-            company={headerCompany}
-            companyName={companyName ?? data.sellerName}
-            companyAddress={companyAddress ?? data.sellerAddress}
-            municipalityName={municipalityName ?? null}
-            districtName={districtName ?? null}
-            panNumber={resolvedPan}
-        phone={null}
-        email={null}
-        documentTitle={data.documentTitle}
-        documentSubtitle={documentSubtitle}
-        fiscalYear={data.fiscalYear ?? null}
-        copyCount={printCount}
-        variant="a4"
-      />
-
-      {/* Meta details: Invoice #, Date, Buyer */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t text-xs">
-        <div className="space-y-1 min-w-0">
-          <div className="flex gap-2">
-            <span className="font-semibold w-24 shrink-0">Invoice No:</span>
-            <span className="font-mono font-bold text-sm whitespace-nowrap">{data.invoiceNumber}</span>
-          </div>
-          <div className="flex gap-2">
-            <span className="font-semibold w-24 shrink-0">Fiscal Year:</span>
-            <span className="font-medium">{data.fiscalYear || "—"} (आ.व.)</span>
-          </div>
-          <div className="flex gap-2">
-            <span className="font-semibold w-24 shrink-0">Date (B.S.):</span>
-            <span>{data.invoiceDateBs} वि.सं.</span>
-          </div>
-          <div className="flex gap-2">
-            <span className="font-semibold w-24 shrink-0">Date (A.D.):</span>
-            <span>{formatDate(data.invoiceDateAd)}</span>
-          </div>
-          <div className="flex gap-2">
-            <span className="font-semibold w-24 shrink-0">Payment Mode:</span>
-            <span className="font-medium">{data.paymentMethod || "Credit"}</span>
-          </div>
-        </div>
-
-        <div className="space-y-1 bg-muted/30 p-2.5 rounded border text-xs min-w-0">
-          <div className="flex gap-1.5">
-            <span className="font-semibold w-20 shrink-0">Buyer:</span>
-            <span className="font-medium text-foreground break-words min-w-0">
-              {data.buyerName}
+      {/* Branded Header Bar / Banner */}
+      <div
+        className={cn(
+          isA5 ? "p-3.5 space-y-2.5" : "p-4 sm:p-5 space-y-3",
+        )}
+        style={bannerBackgroundStyle}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs pb-1.5 border-b border-current/20">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold uppercase tracking-wider opacity-95">
+              {documentSubtitle}
             </span>
-          </div>
-          <div className="flex gap-1.5">
-            <span className="font-semibold w-20 shrink-0">Buyer PAN:</span>
-            <span className="font-mono font-bold tracking-wider">
-              {data.buyerPan || "Consumer (Non-PAN)"}
-            </span>
-          </div>
-          <div className="flex gap-1.5">
-            <span className="font-semibold w-20 shrink-0">Address:</span>
-            <span className="break-words min-w-0">
-              {data.buyerAddress || "Nepal"}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Line Items Table */}
-      <div className={cn(forPrint ? "pt-2" : "overflow-x-auto pt-2")}>
-        <table className="w-full border-collapse border border-foreground/30 text-xs">
-          <thead>
-            <tr className="bg-muted/70 text-center font-semibold">
-              <th className="border border-foreground/30 px-1.5 py-1.5 whitespace-nowrap">S.N.</th>
-              <th className="border border-foreground/30 px-1.5 py-1.5 whitespace-nowrap">HS Code</th>
-              <th className="border border-foreground/30 px-2 py-1.5 text-left">Description of Goods / Services</th>
-              <th className="border border-foreground/30 px-1.5 py-1.5 whitespace-nowrap">UOM</th>
-              <th className="border border-foreground/30 px-1.5 py-1.5 text-right whitespace-nowrap">Qty</th>
-              <th className="border border-foreground/30 px-1.5 py-1.5 text-right whitespace-nowrap">Rate</th>
-              <th className="border border-foreground/30 px-1.5 py-1.5 text-right whitespace-nowrap">Amount</th>
-              <th className="border border-foreground/30 px-1.5 py-1.5 text-right whitespace-nowrap">Disc %</th>
-              <th className="border border-foreground/30 px-1.5 py-1.5 text-right whitespace-nowrap">Taxable Amt</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.lines.map((l) => {
-              const gross = l.quantity * l.unitPrice;
-              return (
-                <tr key={l.lineNumber} className="divide-x divide-foreground/30">
-                  <td className="border border-foreground/30 px-1.5 py-1.5 text-center whitespace-nowrap">{l.lineNumber}</td>
-                  <td className="border border-foreground/30 px-1.5 py-1.5 text-center font-mono text-[11px] whitespace-nowrap">{l.hsCode || "—"}</td>
-                  <td className="border border-foreground/30 px-2 py-1.5 text-left font-medium">{l.itemCode} — {l.itemName}</td>
-                  <td className="border border-foreground/30 px-1.5 py-1.5 text-center whitespace-nowrap">{l.uomCode}</td>
-                  <td className="border border-foreground/30 px-1.5 py-1.5 text-right font-mono whitespace-nowrap">{formatQty(l.quantity)}</td>
-                  <td className="border border-foreground/30 px-1.5 py-1.5 text-right font-mono whitespace-nowrap">{formatMoney(l.unitPrice)}</td>
-                  <td className="border border-foreground/30 px-1.5 py-1.5 text-right font-mono whitespace-nowrap">{formatMoney(gross)}</td>
-                  <td className="border border-foreground/30 px-1.5 py-1.5 text-right font-mono whitespace-nowrap">{l.discountPercentage ? `${l.discountPercentage}%` : "—"}</td>
-                  <td className="border border-foreground/30 px-1.5 py-1.5 text-right font-mono font-medium whitespace-nowrap">{formatMoney(l.lineAmount)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Calculations & Totals */}
-      <div className="print-totals-block grid grid-cols-1 md:grid-cols-12 gap-4 pt-1">
-        {/* Left side: QR Code & Verification */}
-        <div className="md:col-span-7 flex flex-col justify-between p-2 rounded border bg-muted/10 text-xs min-w-0">
-          <div>
-            {showWords && (
-              <>
-                <p className="font-semibold mb-1">In Words (अक्षरेपी):</p>
-                <p className="italic font-medium text-foreground capitalize">
-                  {amountToWords(data.total, currency)}
-                </p>
-              </>
+            {data.fiscalYear && (
+              <span className="font-medium opacity-90">
+                {data.fiscalYear.startsWith("FY")
+                  ? data.fiscalYear
+                  : `FY: ${data.fiscalYear}`}
+              </span>
             )}
           </div>
-          {showQr && data.qrPayload && (
-            <div className="pt-2 border-t mt-2 flex items-center gap-3 text-[11px] text-muted-foreground">
-              <div className="border p-1 bg-white inline-block rounded shadow-xs shrink-0">
-                <QRCodeSVG value={data.qrPayload} size={64} level="M" />
-              </div>
-              <div className="space-y-0.5 min-w-0">
-                <p className="font-semibold text-foreground">Verified Digital Invoice (Nepal IRD)</p>
-                <p className="font-mono text-[10px] break-all text-muted-foreground/80 leading-tight">{data.qrPayload}</p>
-              </div>
-            </div>
-          )}
+          <span
+            className={cn(
+              "shrink-0 whitespace-nowrap px-2 py-0.5 rounded font-bold uppercase text-[11px] border",
+              isMinimal
+                ? isReprint
+                  ? "bg-amber-100 text-amber-800 border-amber-300"
+                  : "bg-emerald-100 text-emerald-800 border-emerald-300"
+                : "bg-white/15 border-current/40",
+            )}
+          >
+            {isReprint
+              ? `प्रतिलिपि (Copy of Original - Print #${printCount})`
+              : "सक्कल (ORIGINAL)"}
+          </span>
         </div>
 
-        {/* Right side: Calculations */}
-        <div className="md:col-span-5 border rounded p-2.5 text-xs divide-y divide-muted space-y-1 min-w-0">
-          <div className="flex items-center justify-between gap-2 pb-1">
-            <span className="text-muted-foreground">Gross Amount (कुल रकम):</span>
-            <span className="font-mono font-medium shrink-0 whitespace-nowrap">
-              {formatMoney(data.subtotal + (data.discountAmount ?? 0), currency)}
-            </span>
-          </div>
-          {(data.discountAmount ?? 0) > 0 && (
-            <div className="flex items-center justify-between gap-2 py-1">
-              <span className="text-muted-foreground">Discount (छुट रकम):</span>
-              <span className="font-mono font-medium text-emerald-600 shrink-0 whitespace-nowrap">
-                -{formatMoney(data.discountAmount ?? 0, currency)}
-              </span>
+        <div className="text-center space-y-1">
+          {settings?.logoUrl && (
+            <div className="flex justify-center pb-1">
+              <img
+                src={settings.logoUrl}
+                alt="Company logo"
+                className={cn(
+                  "h-12 object-contain",
+                  !isMinimal && "bg-white/95 rounded px-2 py-1",
+                )}
+              />
             </div>
           )}
-          {(data.exemptAmount ?? 0) > 0 && (
-            <div className="flex items-center justify-between gap-2 py-1">
-              <span className="text-muted-foreground">Exempt Sales (कर छुट रकम):</span>
-              <span className="font-mono font-medium shrink-0 whitespace-nowrap">
-                {formatMoney(data.exemptAmount ?? 0, currency)}
-              </span>
-            </div>
+          <h1
+            className={cn(
+              "font-bold uppercase tracking-tight",
+              isA5 ? "text-base" : "text-lg sm:text-xl",
+            )}
+            style={isMinimal ? { color: primaryColor } : undefined}
+          >
+            {resolvedSellerName}
+          </h1>
+          {resolvedAddress && (
+            <p className="text-xs opacity-90">{resolvedAddress}</p>
           )}
-          <div className="flex items-center justify-between gap-2 py-1">
-            <span className="text-muted-foreground">Taxable Sales (करयोग्य रकम):</span>
-            <span className="font-mono font-medium shrink-0 whitespace-nowrap">
-              {formatMoney(data.taxableAmount ?? data.subtotal, currency)}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2 py-1">
-            <span className="text-muted-foreground">VAT 13% (मू.अ.कर):</span>
-            <span className="font-mono font-medium shrink-0 whitespace-nowrap">
-              {formatMoney(data.vatAmount, currency)}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2 pt-1.5 font-bold text-sm border-t border-foreground/30">
-            <span>Grand Total (जम्मा रकम):</span>
-            <span className="font-mono text-base shrink-0 whitespace-nowrap">
-              {formatMoney(data.total, currency)}
+          {resolvedPan && (
+            <p className="text-xs font-semibold">
+              PAN / VAT No:{" "}
+              <span className="font-mono text-sm tracking-wider">
+                {resolvedPan}
+              </span>
+            </p>
+          )}
+          <div className="pt-1.5">
+            <span
+              className="inline-block px-4 py-1 border-2 font-bold text-xs sm:text-sm tracking-widest uppercase rounded-xs"
+              style={
+                isMinimal
+                  ? { borderColor: primaryColor, color: primaryColor }
+                  : { borderColor: hexToRgba(contrastText, 0.75) }
+              }
+            >
+              {data.documentTitle}
             </span>
           </div>
         </div>
       </div>
 
-      <PrintSignatureBlock
-        signatories={[
-          { label: "Customer / Received By", nepaliLabel: "बुझिलिनेको दस्तखत" },
-          { label: "For Seller / Authorized Signature", nepaliLabel: "फाँटवाला / अख्तियार प्राप्त दस्तखत" },
-        ]}
-      />
+      {/* Document Body */}
+      <div className={cn(isA5 ? "p-4 space-y-3" : "p-5 sm:p-6 space-y-4")}>
+        {/* Meta details: Invoice #, Date, Buyer */}
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 text-xs"
+          style={accentBorderStyle}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex gap-2">
+              <span className="font-semibold w-24 shrink-0">Invoice No:</span>
+              <span className="font-mono font-bold text-sm whitespace-nowrap">
+                {data.invoiceNumber}
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <span className="font-semibold w-24 shrink-0">Fiscal Year:</span>
+              <span className="font-medium">{data.fiscalYear || "—"} (आ.व.)</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="font-semibold w-24 shrink-0">Date (B.S.):</span>
+              <span>{data.invoiceDateBs} वि.सं.</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="font-semibold w-24 shrink-0">Date (A.D.):</span>
+              <span>{formatDate(data.invoiceDateAd)}</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="font-semibold w-24 shrink-0">Payment Mode:</span>
+              <span className="font-medium">{data.paymentMethod || "Credit"}</span>
+            </div>
+          </div>
 
-      {settings?.footerMessage && (
-        <div className="text-[10px] text-center text-muted-foreground pt-2 border-t">
-          {settings.footerMessage}
+          <div
+            className="space-y-1 bg-muted/30 p-2.5 rounded border text-xs min-w-0"
+            style={accentBorderStyle}
+          >
+            <div className="flex gap-1.5">
+              <span className="font-semibold w-20 shrink-0">Buyer:</span>
+              <span className="font-medium text-foreground break-words min-w-0">
+                {data.buyerName}
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              <span className="font-semibold w-20 shrink-0">Buyer PAN:</span>
+              <span className="font-mono font-bold tracking-wider">
+                {data.buyerPan || "Consumer (Non-PAN)"}
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              <span className="font-semibold w-20 shrink-0">Address:</span>
+              <span className="break-words min-w-0">
+                {data.buyerAddress || "Nepal"}
+              </span>
+            </div>
+          </div>
         </div>
-      )}
 
-      {/* Footer legal text */}
-      <div className="text-[10px] text-center text-muted-foreground pt-2 border-t">
-        This tax invoice is issued electronically and maintained pursuant to Section 14Ka of the Value Added Tax Act, 2052.
+        {/* Line Items Table */}
+        <div className={cn(forPrint ? "pt-1" : "overflow-x-auto pt-1")}>
+          <table
+            className="w-full border-collapse border text-xs"
+            style={accentBorderStyle}
+          >
+            <thead>
+              <tr
+                className="text-center font-semibold"
+                style={tableHeaderStyle}
+              >
+                <th className="border px-1.5 py-1.5 whitespace-nowrap" style={accentBorderStyle}>S.N.</th>
+                <th className="border px-1.5 py-1.5 whitespace-nowrap" style={accentBorderStyle}>HS Code</th>
+                <th className="border px-2 py-1.5 text-left" style={accentBorderStyle}>
+                  Description of Goods / Services
+                </th>
+                <th className="border px-1.5 py-1.5 whitespace-nowrap" style={accentBorderStyle}>UOM</th>
+                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Qty</th>
+                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Rate</th>
+                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Amount</th>
+                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Disc %</th>
+                <th className="border px-1.5 py-1.5 text-right whitespace-nowrap" style={accentBorderStyle}>Taxable Amt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.lines.map((l) => {
+                const gross = l.quantity * l.unitPrice;
+                return (
+                  <tr key={l.lineNumber}>
+                    <td className="border px-1.5 py-1.5 text-center whitespace-nowrap" style={accentBorderStyle}>
+                      {l.lineNumber}
+                    </td>
+                    <td className="border px-1.5 py-1.5 text-center font-mono text-[11px] whitespace-nowrap" style={accentBorderStyle}>
+                      {l.hsCode || "—"}
+                    </td>
+                    <td className="border px-2 py-1.5 text-left font-medium" style={accentBorderStyle}>
+                      {l.itemCode} — {l.itemName}
+                    </td>
+                    <td className="border px-1.5 py-1.5 text-center whitespace-nowrap" style={accentBorderStyle}>
+                      {l.uomCode}
+                    </td>
+                    <td className="border px-1.5 py-1.5 text-right font-mono whitespace-nowrap" style={accentBorderStyle}>
+                      {formatQty(l.quantity)}
+                    </td>
+                    <td className="border px-1.5 py-1.5 text-right font-mono whitespace-nowrap" style={accentBorderStyle}>
+                      {formatMoney(l.unitPrice)}
+                    </td>
+                    <td className="border px-1.5 py-1.5 text-right font-mono whitespace-nowrap" style={accentBorderStyle}>
+                      {formatMoney(gross)}
+                    </td>
+                    <td className="border px-1.5 py-1.5 text-right font-mono whitespace-nowrap" style={accentBorderStyle}>
+                      {l.discountPercentage ? `${l.discountPercentage}%` : "—"}
+                    </td>
+                    <td className="border px-1.5 py-1.5 text-right font-mono font-medium whitespace-nowrap" style={accentBorderStyle}>
+                      {formatMoney(l.lineAmount)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Calculations & Totals */}
+        <div className="print-totals-block grid grid-cols-1 md:grid-cols-12 gap-4 pt-1">
+          {/* Left side: Amount in Words & QR Code */}
+          <div
+            className="md:col-span-7 flex flex-col justify-between p-2.5 rounded border bg-muted/10 text-xs min-w-0"
+            style={accentBorderStyle}
+          >
+            <div>
+              {showWords && (
+                <>
+                  <p className="font-semibold mb-1">In Words (अक्षरेपी):</p>
+                  <p className="italic font-medium text-foreground capitalize">
+                    {amountToWords(data.total, currency)}
+                  </p>
+                </>
+              )}
+            </div>
+            {showQr && data.qrPayload && (
+              <div
+                className="pt-2 border-t mt-2 flex items-center gap-3 text-[11px] text-muted-foreground"
+                style={accentBorderStyle}
+              >
+                <div className="border p-1 bg-white inline-block rounded shadow-xs shrink-0">
+                  <QRCodeSVG value={data.qrPayload} size={64} level="M" />
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-semibold text-foreground">
+                    Verified Digital Invoice (Nepal IRD)
+                  </p>
+                  <p className="font-mono text-[10px] break-all text-muted-foreground/80 leading-tight">
+                    {data.qrPayload}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right side: Calculations */}
+          <div
+            className="md:col-span-5 border rounded overflow-hidden text-xs divide-y divide-muted min-w-0"
+            style={accentBorderStyle}
+          >
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+              <span className="text-muted-foreground">Gross Amount (कुल रकम):</span>
+              <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                {formatMoney(data.subtotal + (data.discountAmount ?? 0), currency)}
+              </span>
+            </div>
+            {(data.discountAmount ?? 0) > 0 && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                <span className="text-muted-foreground">Discount (छुट रकम):</span>
+                <span className="font-mono font-medium text-emerald-600 shrink-0 whitespace-nowrap">
+                  -{formatMoney(data.discountAmount ?? 0, currency)}
+                </span>
+              </div>
+            )}
+            {(data.exemptAmount ?? 0) > 0 && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                <span className="text-muted-foreground">Exempt Sales (कर छुट रकम):</span>
+                <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                  {formatMoney(data.exemptAmount ?? 0, currency)}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+              <span className="text-muted-foreground">Taxable Sales (करयोग्य रकम):</span>
+              <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                {formatMoney(data.taxableAmount ?? data.subtotal, currency)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+              <span className="text-muted-foreground">VAT 13% (मू.अ.कर):</span>
+              <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                {formatMoney(data.vatAmount, currency)}
+              </span>
+            </div>
+            <div
+              className="flex items-center justify-between gap-2 px-2.5 py-2 font-bold text-sm"
+              style={totalsHighlightStyle}
+            >
+              <span>Grand Total (जम्मा रकम):</span>
+              <span className="font-mono text-base shrink-0 whitespace-nowrap">
+                {formatMoney(data.total, currency)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <PrintSignatureBlock
+          signatories={[
+            { label: "Customer / Received By", nepaliLabel: "बुझिलिनेको दस्तखत" },
+            {
+              label: "For Seller / Authorized Signature",
+              nepaliLabel: "फाँटवाला / अख्तियार प्राप्त दस्तखत",
+            },
+          ]}
+        />
+
+        {settings?.footerMessage && (
+          <div
+            className="text-[10px] text-center text-muted-foreground pt-2 border-t"
+            style={accentBorderStyle}
+          >
+            {settings.footerMessage}
+          </div>
+        )}
+
+        {/* Footer legal text */}
+        <div
+          className="text-[10px] text-center text-muted-foreground pt-2 border-t"
+          style={accentBorderStyle}
+        >
+          This tax invoice is issued electronically and maintained pursuant to Section 14Ka of the Value Added Tax Act, 2052.
+        </div>
       </div>
     </div>
   );

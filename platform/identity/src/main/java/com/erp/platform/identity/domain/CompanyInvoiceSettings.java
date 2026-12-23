@@ -59,6 +59,25 @@ public class CompanyInvoiceSettings {
     @Column(name = "abbreviated_limit", nullable = false, precision = 12, scale = 2)
     private java.math.BigDecimal abbreviatedLimit = new java.math.BigDecimal("10000.00");
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "default_paper_size", nullable = false, length = 16)
+    private PaperSize defaultPaperSize = PaperSize.A4;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sales_paper_size", nullable = false, length = 16)
+    private PaperSize salesPaperSize = PaperSize.A4;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pos_paper_size", nullable = false, length = 16)
+    private PaperSize posPaperSize = PaperSize.THERMAL_80MM;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fuel_paper_size", nullable = false, length = 16)
+    private PaperSize fuelPaperSize = PaperSize.THERMAL_80MM;
+
+    @Column(name = "auto_print_pos", nullable = false)
+    private boolean autoPrintPos = false;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -78,5 +97,12 @@ public class CompanyInvoiceSettings {
         SCHEDULE_5,
         SCHEDULE_5KHA,
         SCHEDULE_6
+    }
+
+    public enum PaperSize {
+        A4,
+        A5,
+        THERMAL_80MM,
+        THERMAL_58MM
     }
 }

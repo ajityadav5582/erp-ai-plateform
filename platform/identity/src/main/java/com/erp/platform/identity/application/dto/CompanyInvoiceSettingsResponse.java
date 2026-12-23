@@ -17,6 +17,11 @@ public record CompanyInvoiceSettingsResponse(
         Boolean showQrCode,
         Boolean showAmountWords,
         BigDecimal abbreviatedLimit,
+        String defaultPaperSize,
+        String salesPaperSize,
+        String posPaperSize,
+        String fuelPaperSize,
+        Boolean autoPrintPos,
         Instant updatedAt
 ) {
     public static CompanyInvoiceSettingsResponse from(CompanyInvoiceSettings settings) {
@@ -29,9 +34,22 @@ public record CompanyInvoiceSettingsResponse(
                 settings.getPrimaryColor(),
                 settings.getLogoUrl(),
                 settings.getFooterMessage(),
-        settings.isShowQrCode(),
-        settings.isShowAmountWords(),
+                settings.isShowQrCode(),
+                settings.isShowAmountWords(),
                 settings.getAbbreviatedLimit(),
+                settings.getDefaultPaperSize() != null
+                        ? settings.getDefaultPaperSize().name()
+                        : CompanyInvoiceSettings.PaperSize.A4.name(),
+                settings.getSalesPaperSize() != null
+                        ? settings.getSalesPaperSize().name()
+                        : CompanyInvoiceSettings.PaperSize.A4.name(),
+                settings.getPosPaperSize() != null
+                        ? settings.getPosPaperSize().name()
+                        : CompanyInvoiceSettings.PaperSize.THERMAL_80MM.name(),
+                settings.getFuelPaperSize() != null
+                        ? settings.getFuelPaperSize().name()
+                        : CompanyInvoiceSettings.PaperSize.THERMAL_80MM.name(),
+                settings.isAutoPrintPos(),
                 settings.getUpdatedAt()
         );
     }

@@ -1,19 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useMemo, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useAppSelector } from "@/store/hooks";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, Printer } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Form,
   FormControl,
@@ -23,19 +30,33 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { cn } from "@/lib/utils";
-import { companyInvoiceSettingsService, type CompanyInvoiceSettings, type InvoiceFormat } from "@/services/company-invoice-settings.service";
+import {
+  companyInvoiceSettingsService,
+  DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS,
+  PAPER_SIZE_OPTIONS,
+  type CompanyInvoiceSettings,
+  type InvoiceFormat,
+  type PaperSize,
+} from "@/services/company-invoice-settings.service";
 import { InvoiceDocument, type InvoiceDocumentData } from "@/components/invoice/InvoiceDocument";
 import { useActiveCompanyPrintContext, formatCompanyPrintAddress } from "@/components/print/print-document-header";
 
+const paperSizeEnum = z.enum(["A4", "A5", "THERMAL_80MM", "THERMAL_58MM"]);
+
 const schema = z.object({
   defaultFormat: z.enum(["SCHEDULE_5", "SCHEDULE_5KHA", "SCHEDULE_6"]),
-  layoutTemplate: z.string().min(1, "Layout template is required"),
+  layoutTemplate: z.enum(["BANNER_SOLID", "BANNER_GRADIENT", "MINIMAL"]),
   primaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Must be a valid hex color"),
   logoUrl: z.string().nullable().optional(),
-  footerMessage: z.string().nullable().optional(),
+  footerMessage: z.string().max(255, "Footer message must be 255 characters or less").nullable().optional(),
   showQrCode: z.boolean(),
   showAmountWords: z.boolean(),
   abbreviatedLimit: z.number().nonnegative("Limit must be non-negative"),
+  defaultPaperSize: paperSizeEnum,
+  salesPaperSize: paperSizeEnum,
+  posPaperSize: paperSizeEnum,
+  fuelPaperSize: paperSizeEnum,
+  autoPrintPos: z.boolean(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -62,6 +83,12 @@ const LAYOUT_OPTIONS = [
   { value: "BANNER_SOLID", label: "Solid Banner" },
   { value: "BANNER_GRADIENT", label: "Gradient Banner" },
   { value: "MINIMAL", label: "Minimal" },
+] as const;
+
+const PREVIEW_PAPER_OPTIONS: { value: PaperSize; label: string }[] = [
+  { value: "A4", label: "A4" },
+  { value: "THERMAL_80MM", label: "80mm" },
+  { value: "THERMAL_58MM", label: "58mm (57mm)" },
 ];
 
 export default function InvoiceDesignSettingsPage() {
@@ -71,56 +98,79 @@ export default function InvoiceDesignSettingsPage() {
   const tenantId = useAppSelector((s) => s.auth.tenantId);
   const activeCompanyCtx = useActiveCompanyPrintContext();
 
-  const [isLoading, setIsLoading] = useState(false);
-  const [previewSettings, setPreviewSettings] = useState<CompanyInvoiceSettings | null>(null);
+  const [isFetching, setIsFetching] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [savedSettings, setSavedSettings] = useState<CompanyInvoiceSettings | null>(null);
+  const [previewPaperSize, setPreviewPaperSize] = useState<PaperSize>("A4");
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      defaultFormat: "SCHEDULE_5",
-      layoutTemplate: "BANNER_SOLID",
-      primaryColor: "#1E40AF",
-      logoUrl: null,
-      footerMessage: null,
-      showQrCode: true,
-      showAmountWords: true,
-      abbreviatedLimit: 10000,
+      defaultFormat: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.defaultFormat,
+      layoutTemplate: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.layoutTemplate,
+      primaryColor: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.primaryColor,
+      logoUrl: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.logoUrl,
+      footerMessage: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.footerMessage,
+      showQrCode: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.showQrCode,
+      showAmountWords: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.showAmountWords,
+      abbreviatedLimit: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.abbreviatedLimit,
+      defaultPaperSize: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.defaultPaperSize,
+      salesPaperSize: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.salesPaperSize,
+      posPaperSize: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.posPaperSize,
+      fuelPaperSize: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.fuelPaperSize,
+      autoPrintPos: DEFAULT_COMPANY_INVOICE_SETTINGS_FIELDS.autoPrintPos,
     },
   });
 
+  const watchedValues = useWatch({ control: form.control });
+
   useEffect(() => {
     if (companyId > 0 && !!tenantId) {
-      setIsLoading(true);
+      setIsFetching(true);
       companyInvoiceSettingsService
         .getSettings(companyId)
         .then((settings) => {
           if (settings) {
-            setPreviewSettings(settings);
+            setSavedSettings(settings);
+            const normalizedLayout =
+              settings.layoutTemplate === "BANNER_GRADIENT" ||
+              settings.layoutTemplate === "MINIMAL"
+                ? settings.layoutTemplate
+                : "BANNER_SOLID";
             form.reset({
               defaultFormat: settings.defaultFormat,
-              layoutTemplate: settings.layoutTemplate,
+              layoutTemplate: normalizedLayout,
               primaryColor: settings.primaryColor,
               logoUrl: settings.logoUrl ?? null,
               footerMessage: settings.footerMessage ?? null,
               showQrCode: settings.showQrCode,
               showAmountWords: settings.showAmountWords,
               abbreviatedLimit: Number(settings.abbreviatedLimit),
+              defaultPaperSize: settings.defaultPaperSize ?? "A4",
+              salesPaperSize: settings.salesPaperSize ?? "A4",
+              posPaperSize: settings.posPaperSize ?? "THERMAL_80MM",
+              fuelPaperSize: settings.fuelPaperSize ?? "THERMAL_80MM",
+              autoPrintPos: settings.autoPrintPos ?? false,
             });
           }
         })
         .catch((err) => {
           console.warn("Failed to load invoice settings:", getApiErrorMessage(err));
         })
-        .finally(() => setIsLoading(false));
+        .finally(() => setIsFetching(false));
     }
   }, [companyId, tenantId, form]);
 
   const onSubmit = (values: FormValues) => {
-    setIsLoading(true);
+    setIsSaving(true);
     companyInvoiceSettingsService
-      .updateSettings(companyId, values)
+      .updateSettings(companyId, {
+        ...values,
+        logoUrl: values.logoUrl?.trim() ? values.logoUrl.trim() : null,
+        footerMessage: values.footerMessage?.trim() ? values.footerMessage.trim() : null,
+      })
       .then((saved) => {
-        setPreviewSettings(saved);
+        setSavedSettings(saved);
         toast.success("Invoice design settings saved");
       })
       .catch((err) => {
@@ -128,19 +178,43 @@ export default function InvoiceDesignSettingsPage() {
           description: getApiErrorMessage(err),
         });
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => setIsSaving(false));
   };
+
+  const livePreviewSettings: CompanyInvoiceSettings = useMemo(
+    () => ({
+      id: savedSettings?.id ?? 0,
+      tenantId: savedSettings?.tenantId ?? Number(tenantId ?? 0),
+      companyId: savedSettings?.companyId ?? companyId,
+      defaultFormat: (watchedValues.defaultFormat ?? "SCHEDULE_5") as InvoiceFormat,
+      layoutTemplate: watchedValues.layoutTemplate ?? "BANNER_SOLID",
+      primaryColor: watchedValues.primaryColor ?? "#1E40AF",
+      logoUrl: watchedValues.logoUrl ?? null,
+      footerMessage: watchedValues.footerMessage ?? null,
+      showQrCode: watchedValues.showQrCode ?? true,
+      showAmountWords: watchedValues.showAmountWords ?? true,
+      abbreviatedLimit: Number(watchedValues.abbreviatedLimit ?? 10000),
+      defaultPaperSize: (watchedValues.defaultPaperSize ?? "A4") as PaperSize,
+      salesPaperSize: (watchedValues.salesPaperSize ?? "A4") as PaperSize,
+      posPaperSize: (watchedValues.posPaperSize ?? "THERMAL_80MM") as PaperSize,
+      fuelPaperSize: (watchedValues.fuelPaperSize ?? "THERMAL_80MM") as PaperSize,
+      autoPrintPos: watchedValues.autoPrintPos ?? false,
+      updatedAt: savedSettings?.updatedAt ?? new Date().toISOString(),
+    }),
+    [savedSettings, tenantId, companyId, watchedValues],
+  );
 
   // Demo invoice data for the live preview
   const demoData: InvoiceDocumentData = {
     invoiceNumber: "INV-2024-000123",
     sellerName: activeCompanyCtx.company?.companyName || companyName,
-    sellerAddress: formatCompanyPrintAddress({
-      explicitAddress: activeCompanyCtx.company?.address,
-      company: activeCompanyCtx.company,
-      municipalityName: activeCompanyCtx.municipalityName,
-      districtName: activeCompanyCtx.districtName,
-    }) || "Kathmandu, Nepal",
+    sellerAddress:
+      formatCompanyPrintAddress({
+        explicitAddress: activeCompanyCtx.company?.address,
+        company: activeCompanyCtx.company,
+        municipalityName: activeCompanyCtx.municipalityName,
+        districtName: activeCompanyCtx.districtName,
+      }) || "Kathmandu, Nepal",
     sellerPan: activeCompanyCtx.company?.panNumber || "601234567",
     buyerName: "Retail Customer",
     buyerPan: null,
@@ -169,7 +243,7 @@ export default function InvoiceDesignSettingsPage() {
         uomCode: "PCS",
         quantity: 1,
         unitPrice: 550,
-        lineAmount: 550,
+        lineAmount: 495,
         discountPercentage: 10,
       },
     ],
@@ -185,13 +259,13 @@ export default function InvoiceDesignSettingsPage() {
   };
 
   const resolvedFormat = companyInvoiceSettingsService.resolveFormat(
-    previewSettings,
+    livePreviewSettings,
     demoData.buyerPan,
     demoData.documentTitle,
     demoData.total,
   );
 
-  if (isLoading) {
+  if (isFetching) {
     return (
       <div className="flex items-center justify-center py-12">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -205,21 +279,24 @@ export default function InvoiceDesignSettingsPage() {
         <div>
           <h1 className="text-2xl font-semibold">Invoice Design Settings</h1>
           <p className="text-sm text-muted-foreground">
-            Configure dynamic IRD bill design for {companyName}
+            Configure dynamic IRD bill design and paper defaults for {companyName}
           </p>
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      <div className="grid xl:grid-cols-12 gap-6 items-start">
         {/* Settings Form */}
-        <div className="lg:col-span-2 space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>IRD Bill Design Configuration</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <div className="xl:col-span-7 space-y-6">
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle>IRD Bill Design Configuration</CardTitle>
+                  <CardDescription>
+                    Customize invoice format, visual branding, and IRD compliance options.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
                   <FormField
                     control={form.control}
                     name="defaultFormat"
@@ -227,15 +304,15 @@ export default function InvoiceDesignSettingsPage() {
                       <FormItem>
                         <FormLabel>Default Format</FormLabel>
                         <FormControl>
-                          <div className="flex gap-2">
+                          <div className="grid sm:grid-cols-3 gap-2">
                             {FORMAT_OPTIONS.map((opt) => (
                               <label
                                 key={opt.value}
                                 className={cn(
-                                  "flex items-center gap-2 rounded border px-3 py-2 text-sm font-medium transition-all",
+                                  "flex items-start gap-2 rounded-md border px-3 py-2.5 text-sm font-medium cursor-pointer transition-all",
                                   field.value === opt.value
                                     ? "bg-primary text-primary-foreground border-primary"
-                                    : "bg-muted text-muted-foreground border-border hover:bg-muted/80",
+                                    : "bg-muted/50 text-foreground border-border hover:bg-muted",
                                 )}
                               >
                                 <input
@@ -243,13 +320,13 @@ export default function InvoiceDesignSettingsPage() {
                                   value={opt.value}
                                   checked={field.value === opt.value}
                                   onChange={(e) => field.onChange(e.target.value as InvoiceFormat)}
-                                  className="h-4 w-4 shrink-0"
+                                  className="h-4 w-4 mt-0.5 shrink-0"
                                 />
                                 <div>
                                   <div className="font-medium">{opt.label}</div>
                                   <div
                                     className={cn(
-                                      "text-xs",
+                                      "text-xs font-normal",
                                       field.value === opt.value
                                         ? "text-primary-foreground/80"
                                         : "text-muted-foreground",
@@ -274,15 +351,15 @@ export default function InvoiceDesignSettingsPage() {
                       <FormItem>
                         <FormLabel>Layout Template</FormLabel>
                         <FormControl>
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
                             {LAYOUT_OPTIONS.map((opt) => (
                               <label
                                 key={opt.value}
                                 className={cn(
-                                  "flex items-center gap-2 rounded border px-3 py-2 text-sm font-medium transition-all",
+                                  "flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium cursor-pointer transition-all",
                                   field.value === opt.value
                                     ? "bg-primary text-primary-foreground border-primary"
-                                    : "bg-muted text-muted-foreground border-border hover:bg-muted/80",
+                                    : "bg-muted/50 text-foreground border-border hover:bg-muted",
                                 )}
                               >
                                 <input
@@ -302,27 +379,55 @@ export default function InvoiceDesignSettingsPage() {
                     )}
                   />
 
-                  <FormField
-                    control={form.control}
-                    name="primaryColor"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Primary Brand Color</FormLabel>
-                        <FormControl>
-                          <div className="flex items-center gap-3">
-                            <input
-                              type="color"
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <FormField
+                      control={form.control}
+                      name="primaryColor"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Primary Brand Color</FormLabel>
+                          <FormControl>
+                            <div className="flex items-center gap-3">
+                              <input
+                                type="color"
+                                value={field.value}
+                                onChange={(e) => field.onChange(e.target.value)}
+                                className="h-9 w-11 rounded cursor-pointer border border-input bg-transparent p-0.5"
+                              />
+                              <Input {...field} className="w-28 font-mono" />
+                            </div>
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="abbreviatedLimit"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Abbreviated Invoice Limit (Schedule 6)</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
                               value={field.value}
-                              onChange={(e) => field.onChange(e.target.value)}
-                              className="h-10 w-12 rounded cursor-pointer border-0 bg-transparent"
+                              onChange={(e) =>
+                                field.onChange(
+                                  e.target.value === "" ? 0 : Number(e.target.value),
+                                )
+                              }
+                              placeholder="10000"
                             />
-                            <Input {...field} className="w-24" />
-                          </div>
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                          </FormControl>
+                          <p className="text-xs text-muted-foreground">
+                            Schedule 6 applies only for totals at or below this limit.
+                          </p>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
 
                   <FormField
                     control={form.control}
@@ -354,7 +459,7 @@ export default function InvoiceDesignSettingsPage() {
                             rows={2}
                             placeholder="Thank you for your business..."
                             value={field.value ?? ""}
-                            className="w-full"
+                            className="flex min-h-[68px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                           />
                         </FormControl>
                         <FormMessage />
@@ -362,36 +467,144 @@ export default function InvoiceDesignSettingsPage() {
                     )}
                   />
 
-                  <FormField
-                    control={form.control}
-                    name="abbreviatedLimit"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Abbreviated Invoice Limit (Schedule 6)</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="number"
-                            {...field}
-                            placeholder="10000"
-                          />
-                        </FormControl>
-                        <p className="text-xs text-muted-foreground">
-                          Schedule 6 applies only for totals at or below this limit.
-                        </p>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <FormField
+                      control={form.control}
+                      name="showQrCode"
+                      render={({ field }) => (
+                        <FormItem className="flex items-center justify-between rounded-lg border p-4">
+                          <div className="space-y-0.5 pr-3">
+                            <FormLabel>Show QR Code</FormLabel>
+                            <p className="text-xs text-muted-foreground">
+                              Display IRD verification QR code on invoice.
+                            </p>
+                          </div>
+                          <FormControl>
+                            <Switch checked={field.value} onCheckedChange={field.onChange} />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="showAmountWords"
+                      render={({ field }) => (
+                        <FormItem className="flex items-center justify-between rounded-lg border p-4">
+                          <div className="space-y-0.5 pr-3">
+                            <FormLabel>Show Amount in Words</FormLabel>
+                            <p className="text-xs text-muted-foreground">
+                              Display total amount in words (अक्षरेपी).
+                            </p>
+                          </div>
+                          <FormControl>
+                            <Switch checked={field.value} onCheckedChange={field.onChange} />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Paper & Printer Defaults */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Printer className="h-4 w-4 text-primary" />
+                    Paper &amp; Printer Defaults
+                  </CardTitle>
+                  <CardDescription>
+                    Set default paper sizes per channel (A4, A5, 80mm, or 58mm/57mm thermal) and POS auto-print behavior.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="grid sm:grid-cols-3 gap-4">
+                    <FormField
+                      control={form.control}
+                      name="salesPaperSize"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Sales Paper Size</FormLabel>
+                          <Select value={field.value} onValueChange={field.onChange}>
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select paper size" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {PAPER_SIZE_OPTIONS.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="posPaperSize"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>POS Paper Size</FormLabel>
+                          <Select value={field.value} onValueChange={field.onChange}>
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select paper size" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {PAPER_SIZE_OPTIONS.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="fuelPaperSize"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Fuel Paper Size</FormLabel>
+                          <Select value={field.value} onValueChange={field.onChange}>
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select paper size" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {PAPER_SIZE_OPTIONS.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
 
                   <FormField
                     control={form.control}
-                    name="showQrCode"
+                    name="autoPrintPos"
                     render={({ field }) => (
                       <FormItem className="flex items-center justify-between rounded-lg border p-4">
-                        <div className="space-y-0.5">
-                          <FormLabel>Show QR Code</FormLabel>
+                        <div className="space-y-0.5 pr-4">
+                          <FormLabel>Auto-print POS</FormLabel>
                           <p className="text-sm text-muted-foreground">
-                            Display IRD verification QR code on invoice.
+                            Automatically trigger thermal receipt print immediately after POS checkout.
                           </p>
                         </div>
                         <FormControl>
@@ -401,27 +614,9 @@ export default function InvoiceDesignSettingsPage() {
                     )}
                   />
 
-                  <FormField
-                    control={form.control}
-                    name="showAmountWords"
-                    render={({ field }) => (
-                      <FormItem className="flex items-center justify-between rounded-lg border p-4">
-                        <div className="space-y-0.5">
-                          <FormLabel>Show Amount in Words</FormLabel>
-                          <p className="text-sm text-muted-foreground">
-                            Display total amount in words (अक्षरेपी).
-                          </p>
-                        </div>
-                        <FormControl>
-                          <Switch checked={field.value} onCheckedChange={field.onChange} />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-
-                  <div className="flex items-center gap-3">
-                    <Button type="submit" disabled={isLoading}>
-                      {isLoading ? (
+                  <div className="flex items-center gap-3 pt-1">
+                    <Button type="submit" disabled={isSaving}>
+                      {isSaving ? (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                           Saving...
@@ -431,27 +626,59 @@ export default function InvoiceDesignSettingsPage() {
                       )}
                     </Button>
                   </div>
-                </form>
-              </Form>
-            </CardContent>
-          </Card>
+                </CardContent>
+              </Card>
+            </form>
+          </Form>
         </div>
 
         {/* Live Preview */}
-        <div className="lg:col-span-1 space-y-6">
+        <div className="xl:col-span-5 space-y-4">
           <Card>
-            <CardHeader>
-              <CardTitle>Live Preview</CardTitle>
+            <CardHeader className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>Live Preview</CardTitle>
+                <div
+                  className="inline-flex items-center rounded-md border bg-muted/50 p-0.5"
+                  role="group"
+                  aria-label="Preview paper size"
+                >
+                  {PREVIEW_PAPER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setPreviewPaperSize(opt.value)}
+                      className={cn(
+                        "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                        previewPaperSize === opt.value
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  Format: <span className="font-mono font-semibold text-primary">{resolvedFormat}</span>
+                </span>
+                <span>
+                  Paper:{" "}
+                  <span className="font-mono font-semibold text-foreground">
+                    {PREVIEW_PAPER_OPTIONS.find((p) => p.value === previewPaperSize)?.label ?? previewPaperSize}
+                  </span>
+                </span>
+              </div>
             </CardHeader>
             <CardContent className="p-0">
-              <div className="p-4 border border-border rounded-lg bg-background max-h-[70vh] overflow-y-auto">
-                <div className="text-xs font-semibold mb-2">
-                  Preview format: <span className="font-mono text-primary">{resolvedFormat}</span>
-                </div>
+              <div className="p-4 border-t border-border bg-muted/20 max-h-[75vh] overflow-y-auto">
                 <InvoiceDocument
                   data={demoData}
                   format={resolvedFormat}
-                  settings={previewSettings}
+                  settings={livePreviewSettings}
+                  paperSize={previewPaperSize}
                   companyName={demoData.sellerName}
                   companyAddress={demoData.sellerAddress}
                   municipalityName={activeCompanyCtx.municipalityName ?? null}
@@ -463,8 +690,8 @@ export default function InvoiceDesignSettingsPage() {
 
           <div className="text-xs text-muted-foreground space-y-2">
             <p>
-              <strong>Mandatory IRD fields (locked):</strong> seller/buyer name &
-              address & PAN; invoice number; BS & AD dates; item breakdown (qty,
+              <strong>Mandatory IRD fields (locked):</strong> seller/buyer name &amp;
+              address &amp; PAN; invoice number; BS &amp; AD dates; item breakdown (qty,
               rate, discount, tax); amount in words; QR code; signature area.
             </p>
             <p>

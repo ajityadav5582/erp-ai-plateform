@@ -111,11 +111,27 @@ public class CompanyInvoiceSettingsServiceImpl implements CompanyInvoiceSettings
         if (request.abbreviatedLimit() != null) {
             settings.setAbbreviatedLimit(request.abbreviatedLimit());
         }
+        if (request.defaultPaperSize() != null) {
+            settings.setDefaultPaperSize(CompanyInvoiceSettings.PaperSize.valueOf(request.defaultPaperSize()));
+        }
+        if (request.salesPaperSize() != null) {
+            settings.setSalesPaperSize(CompanyInvoiceSettings.PaperSize.valueOf(request.salesPaperSize()));
+        }
+        if (request.posPaperSize() != null) {
+            settings.setPosPaperSize(CompanyInvoiceSettings.PaperSize.valueOf(request.posPaperSize()));
+        }
+        if (request.fuelPaperSize() != null) {
+            settings.setFuelPaperSize(CompanyInvoiceSettings.PaperSize.valueOf(request.fuelPaperSize()));
+        }
+        if (request.autoPrintPos() != null) {
+            settings.setAutoPrintPos(request.autoPrintPos());
+        }
         settings.touch();
 
         CompanyInvoiceSettings saved = settingsRepository.save(settings);
-        log.info("Company invoice settings updated for companyId={}, tenantId={}, format={}",
-                companyId, tenantId, saved.getDefaultFormat());
+        log.info("Company invoice settings updated for companyId={}, tenantId={}, format={}, salesPaper={}, posPaper={}, fuelPaper={}",
+                companyId, tenantId, saved.getDefaultFormat(), saved.getSalesPaperSize(),
+                saved.getPosPaperSize(), saved.getFuelPaperSize());
         return CompanyInvoiceSettingsResponse.from(saved);
     }
 }
