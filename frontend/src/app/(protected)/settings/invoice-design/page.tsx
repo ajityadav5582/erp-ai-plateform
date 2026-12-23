@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { companyInvoiceSettingsService, type CompanyInvoiceSettings, type InvoiceFormat } from "@/services/company-invoice-settings.service";
 import { InvoiceDocument, type InvoiceDocumentData } from "@/components/invoice/InvoiceDocument";
+import { useActiveCompanyPrintContext, formatCompanyPrintAddress } from "@/components/print/print-document-header";
 
 const schema = z.object({
   defaultFormat: z.enum(["SCHEDULE_5", "SCHEDULE_5KHA", "SCHEDULE_6"]),
@@ -68,6 +69,7 @@ export default function InvoiceDesignSettingsPage() {
   const companyId = selection?.companyId || 0;
   const companyName = selection?.companyName || "Active Company";
   const tenantId = useAppSelector((s) => s.auth.tenantId);
+  const activeCompanyCtx = useActiveCompanyPrintContext();
 
   const [isLoading, setIsLoading] = useState(false);
   const [previewSettings, setPreviewSettings] = useState<CompanyInvoiceSettings | null>(null);
@@ -132,15 +134,20 @@ export default function InvoiceDesignSettingsPage() {
   // Demo invoice data for the live preview
   const demoData: InvoiceDocumentData = {
     invoiceNumber: "INV-2024-000123",
-    sellerName: companyName,
-    sellerAddress: "Kathmandu, Nepal",
-    sellerPan: "601234567",
+    sellerName: activeCompanyCtx.company?.companyName || companyName,
+    sellerAddress: formatCompanyPrintAddress({
+      explicitAddress: activeCompanyCtx.company?.address,
+      company: activeCompanyCtx.company,
+      municipalityName: activeCompanyCtx.municipalityName,
+      districtName: activeCompanyCtx.districtName,
+    }) || "Kathmandu, Nepal",
+    sellerPan: activeCompanyCtx.company?.panNumber || "601234567",
     buyerName: "Retail Customer",
     buyerPan: null,
     buyerAddress: "Nepal",
     invoiceDateBs: "2081-05-15",
     invoiceDateAd: "2024-08-30",
-    fiscalYear: "2081/82",
+    fiscalYear: activeCompanyCtx.fiscalYearName || "2081/82",
     paymentMethod: "Cash",
     lines: [
       {
@@ -438,6 +445,8 @@ export default function InvoiceDesignSettingsPage() {
                   settings={previewSettings}
                   companyName={demoData.sellerName}
                   companyAddress={demoData.sellerAddress}
+                  municipalityName={activeCompanyCtx.municipalityName ?? null}
+                  districtName={activeCompanyCtx.districtName ?? null}
                 />
               </div>
             </CardContent>

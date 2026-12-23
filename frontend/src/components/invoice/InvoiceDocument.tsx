@@ -112,6 +112,10 @@ export function InvoiceDocument({
 
   const resolvedPan = data.sellerPan ?? null;
 
+  const headerCompany: Partial<Company> | null = resolvedPan
+    ? { panNumber: resolvedPan }
+    : null;
+
   return (
     <div
       className={cn(
@@ -119,19 +123,17 @@ export function InvoiceDocument({
           ? "print-invoice bg-white text-black space-y-4 text-xs"
           : "print-invoice border p-5 sm:p-6 rounded-lg bg-background text-foreground space-y-4 text-xs sm:text-sm",
       )}
-      const headerCompany: Partial<Company> | null = resolvedPan
-        ? { panNumber: resolvedPan }
-        : null;
-
-      return (
-        <div
-          className={cn(
-            forPrint
-              ? "print-invoice bg-white text-black space-y-4 text-xs"
-              : "print-invoice border p-5 sm:p-6 rounded-lg bg-background text-foreground space-y-4 text-xs sm:text-sm",
-          )}
-        >
-          <PrintDocumentHeader
+    >
+          {settings?.logoUrl && (
+        <div className="flex justify-center pb-2">
+          <img
+            src={settings.logoUrl}
+            alt="Company logo"
+            className="h-14 object-contain"
+          />
+        </div>
+      )}
+      <PrintDocumentHeader
             company={headerCompany}
             companyName={companyName ?? data.sellerName}
             companyAddress={companyAddress ?? data.sellerAddress}
