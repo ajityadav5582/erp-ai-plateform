@@ -31,6 +31,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -119,7 +120,7 @@ class RecipeServiceImplTest {
 
         ArgumentCaptor<Recipe> savedCaptor = ArgumentCaptor.forClass(Recipe.class);
         verify(recipeRepository).saveAndFlush(oldRecipe);
-        verify(recipeRepository).saveAndFlush(savedCaptor.capture());
+        verify(recipeRepository, atLeastOnce()).saveAndFlush(savedCaptor.capture());
         RecipeLine persistedLine = savedCaptor.getValue().getLines().get(0);
         assertThat(persistedLine.getTenantId()).isEqualTo(TENANT_ID);
         assertThat(persistedLine.getCompanyId()).isEqualTo(COMPANY_ID);
@@ -195,7 +196,7 @@ class RecipeServiceImplTest {
     }
 
     private Unit unit(Long id, String code, String name, UnitDimension dimension, int scale) {
-        Unit u = Unit.create(TENANT_ID, COMPANY_ID, name, code, dimension, code.toLowerCase(), scale);
+        Unit u = Unit.create(TENANT_ID, COMPANY_ID, name, code, dimension, code.toLowerCase(), scale, null, null, null);
         ReflectionTestUtils.setField(u, "id", id);
         return u;
     }

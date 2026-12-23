@@ -23,7 +23,7 @@ class ItemTest {
     private static final Long COMPANY_ID = 10L;
     private static final BigDecimal PRICE = new BigDecimal("100.00");
     private static final Unit UOM = Unit.create(TENANT_ID, COMPANY_ID, "Pieces", "PCS",
-            UnitDimension.COUNT, "pcs", 0);
+            UnitDimension.COUNT, "pcs", 0, null, null, null);
 
     private static Item newItem() {
         return Item.create(TENANT_ID, COMPANY_ID, "SKU-1", "Test Item", UOM, PRICE, null);
@@ -168,7 +168,7 @@ class ItemTest {
         @DisplayName("applies wholesale price, min selling price floor and secondary UOM conversion")
         void appliesWholesaleMinPriceAndSecondaryUom() {
             Item item = newItem();
-            Unit boxUnit = Unit.create(TENANT_ID, COMPANY_ID, "Box", "BOX", UnitDimension.COUNT, "box", 0);
+            Unit boxUnit = Unit.create(TENANT_ID, COMPANY_ID, "Box", "BOX",             UnitDimension.COUNT, "box", 0, null, null, null);
 
             item.applyChanges(Item.ItemChanges.builder()
                     .wholesalePrice(new BigDecimal("80.00"))
@@ -375,7 +375,7 @@ class ItemTest {
         @Test
         @DisplayName("converts secondary quantity to base quantity accurately")
         void convertsSecondaryToBase() {
-            Unit boxUom = Unit.create(TENANT_ID, COMPANY_ID, "Box", "BOX", UnitDimension.COUNT, "box", 0);
+            Unit boxUom = Unit.create(TENANT_ID, COMPANY_ID, "Box", "BOX",             UnitDimension.COUNT, "box", 0, null, null, null);
             Item item = Item.create(TENANT_ID, COMPANY_ID, "SKU-BOX", "Box Item", UOM, PRICE,
                     Item.ItemChanges.builder()
                             .secondaryUom(boxUom)
@@ -389,7 +389,7 @@ class ItemTest {
         @Test
         @DisplayName("converts base quantity to secondary quantity accurately")
         void convertsBaseToSecondary() {
-            Unit boxUom = Unit.create(TENANT_ID, COMPANY_ID, "Box", "BOX", UnitDimension.COUNT, "box", 0);
+            Unit boxUom = Unit.create(TENANT_ID, COMPANY_ID, "Box", "BOX",             UnitDimension.COUNT, "box", 0, null, null, null);
             Item item = Item.create(TENANT_ID, COMPANY_ID, "SKU-BOX", "Box Item", UOM, PRICE,
                     Item.ItemChanges.builder()
                             .secondaryUom(boxUom)

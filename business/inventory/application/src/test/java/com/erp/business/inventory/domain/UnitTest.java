@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class UnitTest {
 
     private static Unit unit(String name, String code, Integer decimalScale) {
-        return Unit.create(1L, 10L, name, code, UnitDimension.MASS, "kg", decimalScale);
+        return Unit.create(1L, 10L, name, code, UnitDimension.MASS, "kg", decimalScale, null, null, null);
     }
 
     @Nested
@@ -55,7 +55,7 @@ class UnitTest {
         @DisplayName("treats a blank symbol as absent rather than an empty string")
         void blankSymbolBecomesNull() {
             assertThat(unit("Kilogram", "KG", 2).getSymbol()).isEqualTo("kg");
-            assertThat(Unit.create(1L, 10L, "Pieces", "PCS", UnitDimension.COUNT, "   ", 0).getSymbol())
+            assertThat(Unit.create(1L, 10L, "Pieces", "PCS", UnitDimension.COUNT, "   ", 0, null, null, null).getSymbol())
                     .isNull();
         }
 
@@ -73,7 +73,7 @@ class UnitTest {
         @Test
         @DisplayName("rejects a missing dimension")
         void rejectsMissingDimension() {
-            assertThatThrownBy(() -> Unit.create(1L, 10L, "Kilogram", "KG", null, "kg", 2))
+            assertThatThrownBy(() -> Unit.create(1L, 10L, "Kilogram", "KG", null, "kg", 2, null, null, null))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("dimension is required");
         }
@@ -93,11 +93,11 @@ class UnitTest {
         @Test
         @DisplayName("rejects a missing tenant or company scope")
         void rejectsMissingScope() {
-            assertThatThrownBy(() -> Unit.create(null, 10L, "Kilogram", "KG", UnitDimension.MASS, "kg", 2))
+            assertThatThrownBy(() -> Unit.create(null, 10L, "Kilogram", "KG", UnitDimension.MASS, "kg", 2, null, null, null))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("Tenant ID");
 
-            assertThatThrownBy(() -> Unit.create(1L, null, "Kilogram", "KG", UnitDimension.MASS, "kg", 2))
+            assertThatThrownBy(() -> Unit.create(1L, null, "Kilogram", "KG", UnitDimension.MASS, "kg", 2, null, null, null))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("Company ID");
         }
@@ -112,7 +112,7 @@ class UnitTest {
         void partialUpdateLeavesRequiredFieldsAlone() {
             Unit created = unit("Kilogram", "KG", 2);
 
-            created.update(null, null, null, "kgs", null);
+            created.update(null, null, null, "kgs", null, null, null, null);
 
             assertThat(created.getName()).isEqualTo("Kilogram");
             assertThat(created.getCode()).isEqualTo("KG");
@@ -126,7 +126,7 @@ class UnitTest {
         void blankSymbolClearsIt() {
             Unit created = unit("Kilogram", "KG", 2);
 
-            created.update(null, null, null, "   ", null);
+            created.update(null, null, null, "   ", null, null, null, null);
 
             assertThat(created.getSymbol()).isNull();
         }
@@ -136,7 +136,7 @@ class UnitTest {
         void reNormalisesChangedCode() {
             Unit created = unit("Kilogram", "KG", 2);
 
-            created.update(null, " gram ", null, null, null);
+            created.update(null, " gram ", null, null, null, null, null, null);
 
             assertThat(created.getCode()).isEqualTo("GRAM");
         }

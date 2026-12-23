@@ -88,7 +88,7 @@ class UomConversionServiceImplTest {
     }
 
     private Unit unit(Long id, String code, String name, UnitDimension dimension, int scale) {
-        Unit u = Unit.create(TENANT_ID, COMPANY_ID, name, code, dimension, code.toLowerCase(), scale);
+        Unit u = Unit.create(TENANT_ID, COMPANY_ID, name, code, dimension, code.toLowerCase(), scale, null, null, null);
         ReflectionTestUtils.setField(u, "id", id);
         return u;
     }

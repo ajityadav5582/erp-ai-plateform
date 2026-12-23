@@ -4,7 +4,9 @@ import com.erp.business.inventory.domain.Item;
 import com.erp.business.inventory.domain.TaxabilityType;
 import com.erp.business.inventory.infrastructure.persistence.CategoryRepository;
 import com.erp.business.inventory.infrastructure.persistence.ItemRepository;
+import com.erp.business.inventory.infrastructure.persistence.StockBalanceRepository;
 import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
+import com.erp.business.inventory.interfaces.recipe.RecipePort;
 import com.erp.business.inventory.items.dto.CreateItemRequest;
 import com.erp.business.inventory.items.dto.ItemListResponse;
 import com.erp.business.inventory.items.dto.UpdateItemRequest;
@@ -75,7 +77,7 @@ class ItemServiceImplCompanyScopingTest {
 
     @BeforeEach
     void setUp() {
-        service = new ItemServiceImpl(itemRepository, categoryRepository, brandRepository, itemBarcodeRepository, unitRepository, itemMapper, stockMovementService, stockMovementRepository);
+        service = new ItemServiceImpl(itemRepository, categoryRepository, brandRepository, itemBarcodeRepository, unitRepository, itemMapper, stockMovementService, stockMovementRepository, mock(StockBalanceRepository.class), mock(RecipePort.class));
     }
 
     @Test
