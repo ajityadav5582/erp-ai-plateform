@@ -170,6 +170,10 @@ export const api = createApi({
     "PosRestaurant",
     "IrdConfig",
     "PosCompanyConfig",
+    "FuelTank",
+    "FuelTankDip",
+    "FuelNozzle",
+    "FuelMeterShift",
   ],
   endpoints: () => ({}),
 });

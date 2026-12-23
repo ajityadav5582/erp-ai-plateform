@@ -51,6 +51,9 @@ export interface AuthState {
   /** True once the provider has attempted to restore a session on app load. */
   initialized: boolean;
   error: string | null;
+  /** The active company selected in the company switcher. */
+  activeCompanyId: number | null;
+  activeBusinessType: BusinessType | null;
 }
 
 const initialState: AuthState = {
@@ -61,6 +64,8 @@ const initialState: AuthState = {
   status: "idle",
   initialized: false,
   error: null,
+  activeCompanyId: null,
+  activeBusinessType: null,
 };
 
 /**
@@ -175,6 +180,15 @@ const authSlice = createSlice({
       }
     },
 
+    /** Set the active company context (used by the company switcher). */
+    setActiveCompanyContext: (
+      state,
+      action: PayloadAction<{ companyId: number; businessType: BusinessType | null }>
+    ) => {
+      state.activeCompanyId = action.payload.companyId;
+      state.activeBusinessType = action.payload.businessType;
+    },
+
     /** Clear all authentication state (used by logout / session expiry). */
     logout: () => {
       return { ...initialState, initialized: true };
@@ -203,6 +217,7 @@ export const {
   setUser,
   authFailure,
   finishInitialization,
+  setActiveCompanyContext,
   logout,
 } = authSlice.actions;
 
