@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, Package } from "lucide-react";
 import { toast } from "sonner";
 import { useUpdateItemMutation, type Item } from "@/services/item.service";
-import { useGetRecipeByItemQuery, useSaveRecipeMutation } from "@/services/recipe.service";
+import { useGetRecipeByItemQuery } from "@/services/recipe.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
   itemFormSchema,
@@ -36,8 +36,7 @@ interface EditItemDialogProps {
 
 export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps) {
   const [updateItem, { isLoading: isUpdatingItem }] = useUpdateItemMutation();
-  const [saveRecipe, { isLoading: isSavingRecipe }] = useSaveRecipeMutation();
-  const { data: existingRecipe, isLoading: isLoadingRecipe } = useGetRecipeByItemQuery(item?.id ?? 0, {
+  const { data: existingRecipe } = useGetRecipeByItemQuery(item?.id ?? 0, {
     skip: !item || item.itemType !== "FINISHED_GOODS",
   });
 
@@ -118,7 +117,7 @@ export function EditItemDialog({ item, open, onOpenChange }: EditItemDialogProps
     }
   };
 
-  const isLoading = isUpdatingItem || isSavingRecipe;
+  const isLoading = isUpdatingItem;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

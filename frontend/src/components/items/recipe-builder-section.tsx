@@ -161,7 +161,7 @@ function standardUnitConversion(fromCode: string, toCode: string): number | null
  * Find conversion path through intermediate standard units
  * e.g., PKT -> G (via item conversion) -> KG (standard) -> target
  */
-function findConversionPath(fromCode: string, toCode: string, allUnits: UnitOption[]): number | null {
+function findConversionPath(_fromCode: string, _toCode: string, _allUnits: UnitOption[]): number | null {
   // For now, return null - could be extended with graph-based path finding
   return null;
 }
@@ -327,7 +327,7 @@ export function RecipeBuilderSection({
             <div className="text-sm">
               <p className="font-medium text-foreground">No recipe ingredients added yet.</p>
               <p className="text-muted-foreground">
-                Click "Add Ingredient" to start building the recipe.
+                Click &ldquo;Add Ingredient&rdquo; to start building the recipe.
               </p>
             </div>
             <Button

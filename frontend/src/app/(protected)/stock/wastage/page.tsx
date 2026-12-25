@@ -3,19 +3,14 @@
 import * as React from "react";
 import {
   Plus,
-  Search,
-  XCircle,
   Trash2,
   Save,
   Loader2,
-  AlertCircle,
-  ChevronDown,
-  ChevronUp,
 } from "lucide-react";
 import {
   useRecordKitchenWastage,
 } from "@/services/kitchen.service";
-import { useGetWarehousesQuery, useGetWarehousesByBranchQuery } from "@/services/warehouse.service";
+import { useGetWarehousesByBranchQuery } from "@/services/warehouse.service";
 import { useGetActiveItemsQuery } from "@/services/item.service";
 import { useGetActiveUnitsQuery } from "@/services/unit.service";
 import { useSelectedFiscalYear } from "@/config/company-context";
@@ -43,7 +38,6 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/services/error-handler";
-import { cn } from "@/lib/utils";
 
 const WASTAGE_REASONS = [
   { value: "SPOILAGE", label: "Spoilage" },
@@ -333,7 +327,7 @@ export default function KitchenWastagePage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {lines.map((line, index) => (
+                  {lines.map((line) => (
                     <TableRow key={line.id}>
                       <TableCell>
                         <Select

@@ -11,7 +11,6 @@ import {
   useGetActiveUnitsQuery,
   UNIT_DIMENSIONS,
   UNIT_DIMENSION_LABELS,
-  DEFAULT_DECIMAL_BY_DIMENSION,
   type Unit,
 } from "@/services/unit.service";
 import { getApiErrorMessage } from "@/services/error-handler";
@@ -41,7 +40,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 
 const editUnitSchema = z.object({
   name: z

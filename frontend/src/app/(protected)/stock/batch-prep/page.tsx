@@ -6,7 +6,6 @@ import {
   Loader2,
   AlertCircle,
   ChevronDown,
-  ChevronUp,
   HelpCircle,
 } from "lucide-react";
 import {
@@ -41,7 +40,6 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/services/error-handler";
-import { cn } from "@/lib/utils";
 
 interface BatchPrepForm {
   finishedItemId: number | null;

@@ -113,22 +113,22 @@ export default function FinancialReportsPage() {
 
   // Queries
   const reportParams = { companyId: companyId ?? 0, fiscalYearId: fiscalYearId ?? 0, ...branchParams };
-  const { data: tb, isLoading: isTbLoading, isError: isTbError, error: tbError, refetch: refetchTb } = useGetTrialBalanceQuery(
+  const { data: tb, isLoading: isTbLoading, error: tbError, refetch: refetchTb } = useGetTrialBalanceQuery(
     { ...reportParams, asOfDate },
     { skip: activeTab !== "trial-balance" || !reportScopeReady || !asOfDate || isAsOfDateOutsideFiscalYear }
   );
 
-  const { data: pl, isLoading: isPlLoading, isError: isPlError, error: plError, refetch: refetchPl } = useGetProfitLossQuery(
+  const { data: pl, isLoading: isPlLoading, error: plError, refetch: refetchPl } = useGetProfitLossQuery(
     { ...reportParams, fromDate, toDate },
     { skip: activeTab !== "profit-loss" || !reportScopeReady || isDateRangeInvalid || !fromDate || !toDate }
   );
 
-  const { data: bs, isLoading: isBsLoading, isError: isBsError, error: bsError, refetch: refetchBs } = useGetBalanceSheetQuery(
+  const { data: bs, isLoading: isBsLoading, error: bsError, refetch: refetchBs } = useGetBalanceSheetQuery(
     { ...reportParams, asOfDate },
     { skip: activeTab !== "balance-sheet" || !reportScopeReady || !asOfDate || isAsOfDateOutsideFiscalYear }
   );
 
-  const { data: cf, isLoading: isCfLoading, isError: isCfError, error: cfError, refetch: refetchCf } = useGetCashFlowStatementQuery(
+  const { data: cf, isLoading: isCfLoading, error: cfError, refetch: refetchCf } = useGetCashFlowStatementQuery(
     { ...reportParams, fromDate, toDate },
     { skip: activeTab !== "cash-flow" || !reportScopeReady || isDateRangeInvalid || !fromDate || !toDate }
   );

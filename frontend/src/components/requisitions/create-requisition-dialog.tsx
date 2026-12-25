@@ -853,7 +853,7 @@ export function CreateRequisitionDialog({
                   </TableHeader>
                    <TableBody>
                      {fields.map((field, index) => {
-                         const { net, tax, total: lineTotal } = calculateLineTotals(
+                         const { total: lineTotal } = calculateLineTotals(
                            form.watch(`lines.${index}.quantity`) || 0,
                            form.watch(`lines.${index}.estimatedUnitPrice`) || 0,
                            form.watch(`lines.${index}.taxRate`) || 0

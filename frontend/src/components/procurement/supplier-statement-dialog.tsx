@@ -44,7 +44,6 @@ export function SupplierStatementDialog({
 }: SupplierStatementDialogProps) {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [advancePickerOpen, setAdvancePickerOpen] = useState(false);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
 
   const { data: statement, isLoading, isFetching } = useGetSupplierStatementQuery(

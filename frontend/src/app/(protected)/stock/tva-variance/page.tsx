@@ -4,16 +4,10 @@ import * as React from "react";
 import {
   Download,
   Filter,
-  X,
   ChevronDown,
-  ChevronUp,
-  AlertTriangle,
-  TrendingUp,
-  TrendingDown,
 } from "lucide-react";
 import {
   useGetTvaVarianceReportQuery,
-  type TvaVarianceLineDto,
   type TvaVarianceQueryParams,
 } from "@/services/kitchen.service";
 import { useGetWarehousesByBranchQuery } from "@/services/warehouse.service";
@@ -180,8 +174,6 @@ export default function TvaVariancePage() {
     window.URL.revokeObjectURL(url);
     toast.success("CSV exported successfully");
   };
-
-  const hasVariance = (line: TvaVarianceLineDto) => line.totalVarianceQty !== 0;
 
   return (
     <div className="space-y-6 p-4 sm:p-6 lg:p-8">

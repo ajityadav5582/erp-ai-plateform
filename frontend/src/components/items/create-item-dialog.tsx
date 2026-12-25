@@ -3,7 +3,7 @@
 import { useEffect, useId } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, Package, X, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { Loader2, Package, X, Check } from "lucide-react";
 import { toast } from "sonner";
 import { useCreateItemMutation } from "@/services/item.service";
 import { useSaveRecipeMutation } from "@/services/recipe.service";
@@ -29,7 +29,6 @@ import {
 } from "@/components/ui/dialog";
 import { Form } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 
 interface CreateItemDialogProps {
   open: boolean;

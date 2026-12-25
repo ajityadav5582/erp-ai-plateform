@@ -22,7 +22,7 @@ import {
   TAXABILITY_LABELS,
 } from "@/services/item.service";
 import { useGetActiveCategoriesQuery } from "@/services/category.service";
-import { useGetActiveUnitsQuery } from "@/services/unit.service";
+import { useGetActiveUnitsQuery, type Unit } from "@/services/unit.service";
 import {
   useGetActiveBrandsQuery,
   useCreateBrandMutation,
@@ -61,6 +61,64 @@ import { RecipeBuilderSection, type RecipeIngredientRow } from "@/components/ite
 
 const NO_CATEGORY = "__none__";
 const NO_BRAND = "__none__";
+
+interface UomSelectFieldProps {
+  control: Control<ItemFormValues>;
+  units: Unit[];
+  disabled: boolean;
+}
+
+function UomSelectField({ control, units, disabled }: UomSelectFieldProps) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const filteredUnits = units.filter(
+    (unit) =>
+      unit.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      unit.code.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <FormField
+      control={control}
+      name="uomId"
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel className="text-xs font-medium">
+            Unit of Measure (UOM) <span className="text-destructive">*</span>
+          </FormLabel>
+          <Select
+            value={field.value ?? ""}
+            onValueChange={field.onChange}
+            disabled={disabled}
+          >
+            <FormControl>
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue placeholder="Select Unit (Pcs, Plate, Kg, Strip, Box…)" />
+              </SelectTrigger>
+            </FormControl>
+            <SelectContent className="max-h-56">
+              <div className="p-2 border-b border-border">
+                <Input
+                  type="search"
+                  placeholder="Search units..."
+                  className="h-8 text-xs"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                />
+              </div>
+              {filteredUnits.map((unit) => (
+                <SelectItem key={unit.id} value={String(unit.id)}>
+                  {unit.name} ({unit.code})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
 
 interface ItemFormFieldsProps {
   control: Control<ItemFormValues>;
@@ -101,7 +159,6 @@ export function ItemFormFields({
   const isSellable = watch("isSellable");
   const _isPurchasable = watch("isPurchasable");
   const sellingPrice = watch("sellingPrice");
-  const purchasePrice = watch("purchasePrice");
   const yieldQty = watch("yieldQty");
   const yieldUomId = watch("yieldUomId");
 
@@ -409,53 +466,7 @@ export function ItemFormFields({
           />
 
           {/* Primary Unit (UOM) */}
-          <FormField
-            control={control}
-            name="uomId"
-            render={({ field }) => {
-              const [searchQuery, setSearchQuery] = React.useState("");
-              const filteredUnits = units.filter((unit) =>
-                unit.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                unit.code.toLowerCase().includes(searchQuery.toLowerCase())
-              );
-              return (
-                <FormItem>
-                  <FormLabel className="text-xs font-medium">
-                    Unit of Measure (UOM) <span className="text-destructive">*</span>
-                  </FormLabel>
-                  <Select
-                    value={field.value ?? ""}
-                    onValueChange={field.onChange}
-                    disabled={disabled}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue placeholder="Select Unit (Pcs, Plate, Kg, Strip, Box…)" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent className="max-h-56">
-                      <div className="p-2 border-b border-border">
-                        <Input
-                          type="search"
-                          placeholder="Search units..."
-                          className="h-8 text-xs"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          onKeyDown={(e) => e.stopPropagation()}
-                        />
-                      </div>
-                      {filteredUnits.map((unit) => (
-                        <SelectItem key={unit.id} value={String(unit.id)}>
-                          {unit.name} ({unit.code})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              );
-            }}
-          />
+          <UomSelectField control={control} units={units} disabled={disabled} />
 
           {/* Category */}
           <FormField

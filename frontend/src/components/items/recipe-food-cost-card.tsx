@@ -3,8 +3,6 @@
 import * as React from "react";
 import {
   useGetRecipeByItemQuery,
-  type Recipe,
-  type RecipeLine,
 } from "@/services/recipe.service";
 import { useGetActiveItemsQuery } from "@/services/item.service";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +17,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
 
 interface RecipeFoodCostCardProps {
   itemId: number;
