@@ -4,6 +4,7 @@ import com.erp.platform.data.audit.AuditingConfig;
 import com.erp.platform.security.aspect.PermissionAspect;
 import com.erp.platform.security.context.DefaultSecurityContext;
 import com.erp.platform.security.web.SecurityExceptionHandler;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.domain.EntityScan;
@@ -20,6 +21,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -68,16 +70,20 @@ public class ErpMonolithApplication {
 
     @Configuration
     public static class MonolithCorsConfig implements WebMvcConfigurer {
+        @Value("${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,https://*.erpai.internal}")
+        private String allowedOrigins;
+
+        private List<String> resolvedAllowedOrigins() {
+            return Arrays.stream(allowedOrigins.split(","))
+                    .map(String::trim)
+                    .filter(origin -> !origin.isEmpty())
+                    .toList();
+        }
+
         @Override
         public void addCorsMappings(CorsRegistry registry) {
             registry.addMapping("/**")
-                    .allowedOriginPatterns(
-                            "http://localhost:3000",
-                            "http://127.0.0.1:3000",
-                            "http://localhost:8080",
-                            "http://127.0.0.1:8080",
-                            "https://*.erpai.internal"
-                    )
+                    .allowedOriginPatterns(resolvedAllowedOrigins().toArray(String[]::new))
                     .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD")
                     .allowedHeaders("*")
                     .exposedHeaders(
@@ -97,13 +103,7 @@ public class ErpMonolithApplication {
         @Bean
         public CorsConfigurationSource corsConfigurationSource() {
             CorsConfiguration configuration = new CorsConfiguration();
-            configuration.setAllowedOriginPatterns(List.of(
-                    "http://localhost:3000",
-                    "http://127.0.0.1:3000",
-                    "http://localhost:8080",
-                    "http://127.0.0.1:8080",
-                    "https://*.erpai.internal"
-            ));
+            configuration.setAllowedOriginPatterns(resolvedAllowedOrigins());
             configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
             configuration.setAllowedHeaders(List.of("*"));
             configuration.setExposedHeaders(List.of(

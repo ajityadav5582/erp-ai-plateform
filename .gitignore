@@ -3,7 +3,7 @@
 
 # Build outputs
 build/
-out/
+/out/
 target/
 bin/
 *.class
