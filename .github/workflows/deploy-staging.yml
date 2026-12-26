@@ -1,0 +1,69 @@
+name: Deploy Staging
+
+on:
+  push:
+    branches:
+      - staging
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to KodbizVM Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          username: ${{ secrets.STAGING_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          port: ${{ secrets.STAGING_PORT || 22 }}
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+
+            cd /opt/erp-staging
+
+            echo "==> Pulling latest staging branch..."
+            git fetch origin staging
+            git checkout staging
+            git reset --hard origin/staging
+
+            echo "==> Building and restarting staging containers..."
+            docker compose -f docker-compose.staging.yml up -d --build --remove-orphans
+
+            echo "==> Waiting for backend health check..."
+            for i in $(seq 1 30); do
+              if curl -sf http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
+                echo "Backend is UP!"
+                break
+              fi
+              if [ "$i" -eq 30 ]; then
+                echo "ERROR: Backend failed to become healthy within 150s."
+                docker compose -f docker-compose.staging.yml logs --tail=80 backend
+                exit 1
+              fi
+              sleep 5
+            done
+
+            echo "==> Reloading Caddy..."
+            systemctl reload caddy || true
+
+            echo "==> Verifying public staging endpoints..."
+            curl -sf -o /dev/null -w "Frontend HTTP: %{http_code}\n" https://staging.kodbiz.com
+            curl -sf https://api-staging.kodbiz.com/actuator/health
+            echo ""
+
+            echo "==> Pruning dangling Docker images..."
+            docker image prune -f
+
+            echo "==> Staging deployment complete!"
