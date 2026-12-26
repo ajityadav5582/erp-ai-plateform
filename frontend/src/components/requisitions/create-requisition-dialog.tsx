@@ -14,6 +14,7 @@ import {
   Warehouse,
   Package,
   AlertCircle,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -47,6 +48,7 @@ import { ItemCombobox } from "@/components/requisitions/item-combobox";
 
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -81,14 +83,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 
 interface CreateRequisitionDialogProps {
@@ -414,30 +408,46 @@ export function CreateRequisitionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[92vh] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-4xl lg:max-w-5xl">
+      <DialogContent
+        showCloseButton={false}
+        className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl"
+      >
         {/* Header */}
-        <DialogHeader className="shrink-0 border-b border-border/80 bg-muted/20 px-4 py-3.5 sm:px-6 sm:py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <FileText className="size-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <DialogTitle className="text-base sm:text-lg">
-                  {editing ? `Edit Requisition` : "New Purchase Requisition"}
-                </DialogTitle>
-                {editing ? (
-                  <Badge variant="outline" className="font-mono text-xs font-semibold">
-                    {editing.prNumber}
-                  </Badge>
-                ) : null}
+        <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <FileText className="size-4" />
               </div>
-              <DialogDescription className="text-xs sm:text-sm">
-                {editing
-                  ? "Update lines, estimated prices, or delivery site before submitting."
-                  : "Raise branch purchase demand. No supplier is needed until approval."}
-              </DialogDescription>
+              <div className="min-w-0 flex-1 space-y-0.5 pr-2 text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left">
+                    {editing ? "Edit Requisition" : "New Purchase Requisition"}
+                  </DialogTitle>
+                  {editing ? (
+                    <Badge variant="outline" className="font-mono text-xs font-semibold">
+                      {editing.prNumber}
+                    </Badge>
+                  ) : null}
+                </div>
+                <DialogDescription className="text-xs sm:text-sm text-muted-foreground">
+                  {editing
+                    ? "Update lines, estimated prices, or delivery site before submitting."
+                    : "Raise branch purchase demand. No supplier is needed until approval."}
+                </DialogDescription>
+              </div>
             </div>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                aria-label="Close"
+              >
+                <X className="size-4" />
+              </Button>
+            </DialogClose>
           </div>
         </DialogHeader>
 
@@ -446,21 +456,21 @@ export function CreateRequisitionDialog({
           <form
             id="purchase-requisition-form"
             onSubmit={form.handleSubmit(onSubmit)}
-            className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4"
           >
             {/* Section 1: Scope & Origin */}
-            <div className="rounded-xl border border-border/70 bg-card/60 p-3.5 sm:p-4.5 space-y-3.5">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 <Building2 className="size-3.5 text-primary" />
                 <span>Scope & Origin</span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField
                   control={form.control}
                   name="branchId"
                   render={({ field }) => (
-                    <FormItem>
+                    <FormItem className="min-w-0">
                       <FormLabel className="text-xs font-medium">
                         Branch <span className="text-destructive">*</span>
                       </FormLabel>
@@ -476,7 +486,7 @@ export function CreateRequisitionDialog({
                         disabled={isLoading || isEditing}
                       >
                         <FormControl>
-                          <SelectTrigger className="h-9">
+                          <SelectTrigger className="h-9 w-full min-w-0">
                             <SelectValue placeholder="Select a branch" />
                           </SelectTrigger>
                         </FormControl>
@@ -508,7 +518,7 @@ export function CreateRequisitionDialog({
                   control={form.control}
                   name="departmentId"
                   render={({ field }) => (
-                    <FormItem>
+                    <FormItem className="min-w-0">
                       <FormLabel className="text-xs font-medium">Department</FormLabel>
                       <Select
                         value={field.value || undefined}
@@ -516,7 +526,7 @@ export function CreateRequisitionDialog({
                         disabled={isLoading || isEditing || !selectedBranchId}
                       >
                         <FormControl>
-                          <SelectTrigger className="h-9">
+                          <SelectTrigger className="h-9 w-full min-w-0">
                             <SelectValue
                               placeholder={
                                 selectedBranchId
@@ -550,9 +560,9 @@ export function CreateRequisitionDialog({
             </div>
 
             {/* Section 2: Schedule & Priority */}
-            <div className="rounded-xl border border-border/70 bg-card/60 p-3.5 sm:p-4.5 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <Calendar className="size-3.5 text-primary" />
                   <span>Timeline & Urgency</span>
                 </div>
@@ -563,12 +573,12 @@ export function CreateRequisitionDialog({
                 ) : null}
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField
                   control={form.control}
                   name="requestDate"
                   render={({ field }) => (
-                    <FormItem>
+                    <FormItem className="min-w-0">
                       <FormLabel className="text-xs font-medium">Request Date (AD)</FormLabel>
                       <FormControl>
                         <Input
@@ -576,7 +586,7 @@ export function CreateRequisitionDialog({
                           value={field.value ?? ""}
                           onChange={(e) => setRequestDateAd(e.target.value)}
                           disabled={isLoading}
-                          className="h-9 text-xs sm:text-sm"
+                          className="h-9 w-full min-w-0 text-xs sm:text-sm"
                         />
                       </FormControl>
                       {requestDate ? (
@@ -593,14 +603,16 @@ export function CreateRequisitionDialog({
                   control={form.control}
                   name="requestDateNp"
                   render={({ field }) => (
-                    <FormItem>
+                    <FormItem className="min-w-0">
                       <FormLabel className="text-xs font-medium">Request Date (BS)</FormLabel>
                       <FormControl>
-                        <BsDateField
-                          value={field.value ?? ""}
-                          onChange={setRequestDateNp}
-                          disabled={isLoading}
-                        />
+                        <div className="w-full min-w-0">
+                          <BsDateField
+                            value={field.value ?? ""}
+                            onChange={setRequestDateNp}
+                            disabled={isLoading}
+                          />
+                        </div>
                       </FormControl>
                       {requestDateNp ? (
                         <p className="truncate font-nepali text-[11px] text-muted-foreground">
@@ -616,17 +628,19 @@ export function CreateRequisitionDialog({
                   control={form.control}
                   name="requiredByDate"
                   render={({ field }) => (
-                    <FormItem>
+                    <FormItem className="min-w-0">
                       <FormLabel className="text-xs font-medium">
                         Required By <span className="text-[10px] text-muted-foreground font-normal">(Optional)</span>
                       </FormLabel>
                       <FormControl>
-                        <NepaliDatePicker
-                          value={field.value ?? ""}
-                          onChange={field.onChange}
-                          disabled={isLoading}
-                          placeholder="Select deadline"
-                        />
+                        <div className="w-full min-w-0">
+                          <NepaliDatePicker
+                            value={field.value ?? ""}
+                            onChange={field.onChange}
+                            disabled={isLoading}
+                            placeholder="Select deadline"
+                          />
+                        </div>
                       </FormControl>
                       {requiredByBs ? (
                         <p className="truncate text-[11px] text-muted-foreground font-nepali">
@@ -642,7 +656,7 @@ export function CreateRequisitionDialog({
                   control={form.control}
                   name="priority"
                   render={({ field }) => (
-                    <FormItem>
+                    <FormItem className="min-w-0">
                       <FormLabel className="text-xs font-medium">Priority Level</FormLabel>
                       <Select
                         value={field.value}
@@ -650,7 +664,7 @@ export function CreateRequisitionDialog({
                         disabled={isLoading}
                       >
                         <FormControl>
-                          <SelectTrigger className="h-9">
+                          <SelectTrigger className="h-9 w-full min-w-0">
                             <SelectValue placeholder="Select priority" />
                           </SelectTrigger>
                         </FormControl>
@@ -689,18 +703,18 @@ export function CreateRequisitionDialog({
             </div>
 
             {/* Section 3: Receiving & Notes */}
-            <div className="rounded-xl border border-border/70 bg-card/60 p-3.5 sm:p-4.5 space-y-3.5">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 <Warehouse className="size-3.5 text-primary" />
                 <span>Destination & Justification</span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField
                   control={form.control}
                   name="warehouseId"
                   render={({ field }) => (
-                    <FormItem className="sm:col-span-1">
+                    <FormItem className="min-w-0">
                       <FormLabel className="text-xs font-medium">
                         Nominated Warehouse{" "}
                         <span className="text-[10px] text-muted-foreground font-normal">(Optional)</span>
@@ -711,7 +725,7 @@ export function CreateRequisitionDialog({
                         disabled={isLoading}
                       >
                         <FormControl>
-                          <SelectTrigger className="h-9">
+                          <SelectTrigger className="h-9 w-full min-w-0">
                             <SelectValue placeholder="Decide upon delivery" />
                           </SelectTrigger>
                         </FormControl>
@@ -732,7 +746,7 @@ export function CreateRequisitionDialog({
                   control={form.control}
                   name="justification"
                   render={({ field }) => (
-                    <FormItem className="sm:col-span-2">
+                    <FormItem className="min-w-0">
                       <FormLabel className="text-xs font-medium">
                         Justification
                         {priority === "HIGH" || priority === "URGENT" ? (
@@ -751,7 +765,7 @@ export function CreateRequisitionDialog({
                           value={field.value ?? ""}
                           onChange={field.onChange}
                           disabled={isLoading}
-                          className="h-9 text-xs sm:text-sm"
+                          className="h-9 w-full min-w-0 text-xs sm:text-sm"
                         />
                       </FormControl>
                       <FormMessage />
@@ -764,7 +778,7 @@ export function CreateRequisitionDialog({
                 control={form.control}
                 name="notes"
                 render={({ field }) => (
-                  <FormItem>
+                  <FormItem className="min-w-0">
                     <FormLabel className="text-xs font-medium">
                       Internal Notes{" "}
                       <span className="text-[10px] text-muted-foreground font-normal">(Optional)</span>
@@ -775,7 +789,7 @@ export function CreateRequisitionDialog({
                         value={field.value ?? ""}
                         onChange={field.onChange}
                         disabled={isLoading}
-                        className="h-9 text-xs sm:text-sm"
+                        className="h-9 w-full min-w-0 text-xs sm:text-sm"
                       />
                     </FormControl>
                     <FormMessage />
@@ -785,19 +799,19 @@ export function CreateRequisitionDialog({
             </div>
 
             {/* Section 4: Demand Items */}
-            <div className="space-y-3">
+            <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                    <Package className="size-4 text-primary" />
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <Package className="size-3.5 text-primary" />
                     <span>Requested Items</span>
                   </div>
-                  <Badge variant="secondary" className="font-mono text-xs font-semibold">
+                  <Badge variant="secondary" className="font-mono text-[10px] font-semibold">
                     {fields.length}
                   </Badge>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <Button
                     type="button"
                     variant="outline"
@@ -834,188 +848,7 @@ export function CreateRequisitionDialog({
                 </div>
               </div>
 
-              {/* Tablet & Desktop View: Clean Table */}
-              <div className="hidden rounded-xl border border-border/80 bg-card overflow-hidden md:block shadow-2xs">
-                <Table>
-                  <TableHeader className="bg-muted/40">
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead className="w-10 text-center text-xs font-semibold">#</TableHead>
-                      <TableHead className="min-w-[240px] text-xs font-semibold">
-                        Item Description (Code & Name)
-                      </TableHead>
-                      <TableHead className="w-28 text-xs font-semibold">Quantity</TableHead>
-                      <TableHead className="w-32 text-xs font-semibold">Est. Unit Price</TableHead>
-                      <TableHead className="w-20 text-xs font-semibold">Tax %</TableHead>
-                      <TableHead className="w-40 text-xs font-semibold">Remarks</TableHead>
-                      <TableHead className="w-28 text-right text-xs font-semibold">Line Total</TableHead>
-                      <TableHead className="w-10" />
-                    </TableRow>
-                  </TableHeader>
-                   <TableBody>
-                     {fields.map((field, index) => {
-                         const { total: lineTotal } = calculateLineTotals(
-                           form.watch(`lines.${index}.quantity`) || 0,
-                           form.watch(`lines.${index}.estimatedUnitPrice`) || 0,
-                           form.watch(`lines.${index}.taxRate`) || 0
-                         );
-
-                      return (
-                        <TableRow key={field.id} className="hover:bg-muted/20">
-                          <TableCell className="text-center font-mono text-xs text-muted-foreground">
-                            {index + 1}
-                          </TableCell>
-
-                          <TableCell>
-                            <FormField
-                              control={form.control}
-                              name={`lines.${index}.itemId`}
-                              render={({ field: itemField }) => (
-                                <FormItem>
-                                  <FormControl>
-                                    <ItemCombobox
-                                      value={itemField.value}
-                                      items={items}
-                                      disabled={isLoading}
-                                      fallbackSnapshot={itemSnapshot.get(Number(itemField.value))}
-                                      onSelect={(selectedItem) =>
-                                        handleItemSelect(index, itemField, selectedItem)
-                                      }
-                                      error={Boolean(
-                                        form.formState.errors.lines?.[index]?.itemId
-                                      )}
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                          </TableCell>
-
-                          <TableCell>
-                            <FormField
-                              control={form.control}
-                              name={`lines.${index}.quantity`}
-                              render={({ field: qtyField }) => (
-                                <FormItem>
-                                  <FormControl>
-                                    <Input
-                                      type="number"
-                                      step="0.000001"
-                                      min="0"
-                                      placeholder="0"
-                                      value={qtyField.value}
-                                      onChange={qtyField.onChange}
-                                      disabled={isLoading}
-                                      className="h-9 font-mono text-xs sm:text-sm"
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                          </TableCell>
-
-                          <TableCell>
-                            <FormField
-                              control={form.control}
-                              name={`lines.${index}.estimatedUnitPrice`}
-                              render={({ field: priceField }) => (
-                                <FormItem>
-                                  <FormControl>
-                                    <Input
-                                      type="number"
-                                      step="0.0001"
-                                      min="0"
-                                      placeholder="0.00"
-                                      value={priceField.value}
-                                      onChange={priceField.onChange}
-                                      disabled={isLoading}
-                                      className="h-9 font-mono text-xs sm:text-sm"
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                          </TableCell>
-
-                          <TableCell>
-                            <FormField
-                              control={form.control}
-                              name={`lines.${index}.taxRate`}
-                              render={({ field: taxField }) => (
-                                <FormItem>
-                                  <FormControl>
-                                    <Input
-                                      type="number"
-                                      step="0.01"
-                                      min="0"
-                                      max="100"
-                                      placeholder="13"
-                                      value={taxField.value}
-                                      onChange={taxField.onChange}
-                                      disabled={isLoading}
-                                      className="h-9 font-mono text-xs sm:text-sm"
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                          </TableCell>
-
-                          <TableCell>
-                            <FormField
-                              control={form.control}
-                              name={`lines.${index}.remarks`}
-                              render={({ field: remarksField }) => (
-                                <FormItem>
-                                  <FormControl>
-                                    <Input
-                                      placeholder="Optional note…"
-                                      value={remarksField.value ?? ""}
-                                      onChange={remarksField.onChange}
-                                      disabled={isLoading}
-                                      className="h-9 text-xs"
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                          </TableCell>
-
-                          <TableCell className="text-right font-mono text-xs font-semibold text-foreground">
-                            {Number.isNaN(lineTotal) || lineTotal <= 0
-                              ? "—"
-                              : lineTotal.toLocaleString(undefined, {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                          </TableCell>
-
-                          <TableCell>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
-                              onClick={() => remove(index)}
-                              disabled={isLoading || fields.length === 1}
-                              title="Delete row"
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
-
-              {/* Mobile View: Touch-Friendly Responsive Cards */}
-              <div className="space-y-3 md:hidden">
+              <div className="space-y-3">
                 {fields.map((field, index) => {
                   const { total: lineTotal } = calculateLineTotals(
                     form.watch(`lines.${index}.quantity`) || 0,
@@ -1028,12 +861,12 @@ export function CreateRequisitionDialog({
                   return (
                     <div
                       key={field.id}
-                      className="rounded-xl border border-border/80 bg-card p-3.5 space-y-3 shadow-2xs"
+                      className="rounded-md border border-border/80 bg-background p-3 space-y-3"
                     >
                       {/* Card Header */}
-                      <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="flex size-5.5 items-center justify-center rounded-md bg-primary/10 font-mono text-xs font-bold text-primary">
+                      <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="flex size-5 shrink-0 items-center justify-center rounded bg-primary/10 font-mono text-[11px] font-semibold text-primary">
                             {index + 1}
                           </span>
                           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -1041,8 +874,8 @@ export function CreateRequisitionDialog({
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-foreground">
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
                             {Number.isNaN(lineTotal) || lineTotal <= 0
                               ? "—"
                               : `रू ${lineTotal.toLocaleString(undefined, {
@@ -1058,6 +891,7 @@ export function CreateRequisitionDialog({
                             className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                             onClick={() => remove(index)}
                             disabled={isLoading || fields.length === 1}
+                            aria-label={`Remove line ${index + 1}`}
                           >
                             <Trash2 className="size-3.5" />
                           </Button>
@@ -1069,7 +903,7 @@ export function CreateRequisitionDialog({
                         control={form.control}
                         name={`lines.${index}.itemId`}
                         render={({ field: itemField }) => (
-                          <FormItem className="space-y-1">
+                          <FormItem className="min-w-0 space-y-1">
                             <FormLabel className="text-xs font-medium">
                               Select Item <span className="text-destructive">*</span>
                             </FormLabel>
@@ -1085,6 +919,7 @@ export function CreateRequisitionDialog({
                                 error={Boolean(
                                   form.formState.errors.lines?.[index]?.itemId
                                 )}
+                                className="w-full min-w-0"
                               />
                             </FormControl>
                             <FormMessage />
@@ -1093,12 +928,12 @@ export function CreateRequisitionDialog({
                       />
 
                       {/* Quantity & Unit Price */}
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <FormField
                           control={form.control}
                           name={`lines.${index}.quantity`}
                           render={({ field: qtyField }) => (
-                            <FormItem className="space-y-1">
+                            <FormItem className="min-w-0 space-y-1">
                               <FormLabel className="text-xs font-medium">
                                 Quantity {currentSnapshot?.uom ? `(${currentSnapshot.uom})` : ""}
                               </FormLabel>
@@ -1111,7 +946,7 @@ export function CreateRequisitionDialog({
                                   value={qtyField.value}
                                   onChange={qtyField.onChange}
                                   disabled={isLoading}
-                                  className="h-9 font-mono text-xs"
+                                  className="h-9 w-full min-w-0 font-mono text-xs sm:text-sm"
                                 />
                               </FormControl>
                               <FormMessage />
@@ -1123,7 +958,7 @@ export function CreateRequisitionDialog({
                           control={form.control}
                           name={`lines.${index}.estimatedUnitPrice`}
                           render={({ field: priceField }) => (
-                            <FormItem className="space-y-1">
+                            <FormItem className="min-w-0 space-y-1">
                               <FormLabel className="text-xs font-medium">Est. Unit Price</FormLabel>
                               <FormControl>
                                 <Input
@@ -1134,7 +969,7 @@ export function CreateRequisitionDialog({
                                   value={priceField.value}
                                   onChange={priceField.onChange}
                                   disabled={isLoading}
-                                  className="h-9 font-mono text-xs"
+                                  className="h-9 w-full min-w-0 font-mono text-xs sm:text-sm"
                                 />
                               </FormControl>
                               <FormMessage />
@@ -1144,12 +979,12 @@ export function CreateRequisitionDialog({
                       </div>
 
                       {/* Tax Rate & Remarks */}
-                      <div className="grid grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <FormField
                           control={form.control}
                           name={`lines.${index}.taxRate`}
                           render={({ field: taxField }) => (
-                            <FormItem className="col-span-1 space-y-1">
+                            <FormItem className="min-w-0 space-y-1">
                               <FormLabel className="text-xs font-medium">Tax %</FormLabel>
                               <FormControl>
                                 <Input
@@ -1161,7 +996,7 @@ export function CreateRequisitionDialog({
                                   value={taxField.value}
                                   onChange={taxField.onChange}
                                   disabled={isLoading}
-                                  className="h-9 font-mono text-xs"
+                                  className="h-9 w-full min-w-0 font-mono text-xs sm:text-sm"
                                 />
                               </FormControl>
                               <FormMessage />
@@ -1173,7 +1008,7 @@ export function CreateRequisitionDialog({
                           control={form.control}
                           name={`lines.${index}.remarks`}
                           render={({ field: remarksField }) => (
-                            <FormItem className="col-span-2 space-y-1">
+                            <FormItem className="min-w-0 space-y-1">
                               <FormLabel className="text-xs font-medium">Remarks</FormLabel>
                               <FormControl>
                                 <Input
@@ -1181,7 +1016,7 @@ export function CreateRequisitionDialog({
                                   value={remarksField.value ?? ""}
                                   onChange={remarksField.onChange}
                                   disabled={isLoading}
-                                  className="h-9 text-xs"
+                                  className="h-9 w-full min-w-0 text-xs sm:text-sm"
                                 />
                               </FormControl>
                               <FormMessage />
@@ -1203,21 +1038,20 @@ export function CreateRequisitionDialog({
             </div>
 
             {/* Financial Summary Breakdown */}
-            <div className="flex flex-col gap-4 rounded-xl border border-border/80 bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1 text-xs text-muted-foreground">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-foreground">Currency:</span>
-                  <Badge variant="outline" className="font-mono text-[11px] font-bold">
-                    {form.watch("currency") || "NPR"}
-                  </Badge>
-                </div>
-                <p>Line totals include item-specific VAT rates.</p>
+            <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Estimated Summary
+                </h3>
+                <Badge variant="outline" className="font-mono text-[11px] font-bold">
+                  {form.watch("currency") || "NPR"}
+                </Badge>
               </div>
 
-              <div className="space-y-1.5 text-right">
-                <div className="flex justify-between gap-6 text-xs sm:justify-end">
-                  <span className="text-muted-foreground">Subtotal (Net):</span>
-                  <span className="font-mono font-medium text-foreground">
+              <div className="rounded-md border border-border/70 bg-muted/30 p-3 space-y-2">
+                <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+                  <span>Subtotal (Net)</span>
+                  <span className="font-mono font-medium text-foreground tabular-nums">
                     {estimatedBreakdown.net.toLocaleString(undefined, {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
@@ -1225,9 +1059,9 @@ export function CreateRequisitionDialog({
                   </span>
                 </div>
 
-                <div className="flex justify-between gap-6 text-xs sm:justify-end">
-                  <span className="text-muted-foreground">Est. Tax:</span>
-                  <span className="font-mono font-medium text-foreground">
+                <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+                  <span>Est. Tax</span>
+                  <span className="font-mono font-medium text-foreground tabular-nums">
                     {estimatedBreakdown.tax.toLocaleString(undefined, {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
@@ -1235,9 +1069,9 @@ export function CreateRequisitionDialog({
                   </span>
                 </div>
 
-                <div className="flex justify-between gap-6 border-t border-border/80 pt-1.5 text-sm font-bold sm:justify-end">
-                  <span className="text-foreground">Estimated Total:</span>
-                  <span className="font-mono text-base font-bold text-primary">
+                <div className="flex justify-between gap-3 border-t border-border/80 pt-2 text-sm font-bold">
+                  <span className="text-foreground">Estimated Total</span>
+                  <span className="font-mono text-sm sm:text-base font-bold text-primary tabular-nums">
                     {form.watch("currency") || "NPR"}{" "}
                     {estimatedBreakdown.total.toLocaleString(undefined, {
                       minimumFractionDigits: 2,
@@ -1251,30 +1085,47 @@ export function CreateRequisitionDialog({
         </Form>
 
         {/* Pinned Responsive Dialog Footer */}
-        <DialogFooter className="shrink-0 border-t border-border/80 bg-muted/20 px-4 py-3.5 sm:px-6 sm:py-4 flex-col-reverse sm:flex-row gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={isLoading}
-            className="w-full sm:w-auto h-9"
-          >
-            Cancel
-          </Button>
+        <DialogFooter className="shrink-0 border-t bg-background px-4 py-3 sm:px-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs text-muted-foreground sm:text-sm min-w-0">
+            <span className="font-medium text-foreground">
+              {fields.length} {fields.length === 1 ? "item" : "items"}
+            </span>
+            {" · "}
+            Est.{" "}
+            <span className="font-semibold text-foreground tabular-nums">
+              {form.watch("currency") || "NPR"}{" "}
+              {estimatedBreakdown.total.toLocaleString(undefined, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </span>
+          </div>
 
-          <Button
-            type="submit"
-            form="purchase-requisition-form"
-            disabled={isLoading || !selectedCompany}
-            className="w-full sm:w-auto h-9 font-semibold"
-          >
-            {isLoading && <Loader2 className="mr-2 size-4 animate-spin" />}
-            {isLoading
-              ? "Saving..."
-              : editing
-                ? "Save Changes"
-                : "Create Requisition"}
-          </Button>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full sm:w-auto">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isLoading}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
+
+            <Button
+              type="submit"
+              form="purchase-requisition-form"
+              disabled={isLoading || !selectedCompany}
+              className="w-full sm:w-auto font-semibold"
+            >
+              {isLoading && <Loader2 className="mr-2 size-4 animate-spin" />}
+              {isLoading
+                ? "Saving..."
+                : editing
+                  ? "Save Changes"
+                  : "Create Requisition"}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

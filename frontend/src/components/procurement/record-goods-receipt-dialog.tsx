@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Minus, Plus, Truck } from "lucide-react";
+import { Loader2, Minus, Plus, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   useRecordGoodsReceiptMutation,
@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -341,86 +342,143 @@ export function RecordGoodsReceiptDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex w-full max-w-full flex-col gap-0 overflow-hidden p-0 max-h-[92dvh] sm:max-h-[85vh] sm:max-w-2xl max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-2xl">
+      <DialogContent
+        showCloseButton={false}
+        className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl"
+      >
         {/* Sticky Header */}
-        <DialogHeader className="shrink-0 border-b border-border bg-background px-4 py-3.5 pr-12 text-left sm:px-6 sm:py-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <DialogTitle className="text-base font-semibold sm:text-lg">
-              Record goods receipt
-            </DialogTitle>
-            {order && (
-              <Badge variant="secondary" className="font-mono text-xs">
-                {order.poNumber}
-              </Badge>
-            )}
+        <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Truck className="size-4" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left">
+                    Record goods receipt
+                  </DialogTitle>
+                  {order && (
+                    <Badge variant="secondary" className="font-mono text-xs">
+                      {order.poNumber}
+                    </Badge>
+                  )}
+                </div>
+                <DialogDescription className="text-xs sm:text-sm text-muted-foreground">
+                  {order
+                    ? "Confirm received quantities and receiving warehouse."
+                    : "Select a purchase order to record a delivery."}
+                </DialogDescription>
+              </div>
+            </div>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                aria-label="Close"
+              >
+                <X className="size-4" />
+              </Button>
+            </DialogClose>
           </div>
-          <DialogDescription className="text-xs text-muted-foreground">
-            {order
-              ? "Confirm received quantities and receiving warehouse."
-              : "Select a purchase order to record a delivery."}
-          </DialogDescription>
         </DialogHeader>
 
         {/* Scrollable Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4">
           {order && outstandingLines.length === 0 ? (
-            <div className="rounded-md border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+            <div className="rounded-lg border bg-card p-3 sm:p-4 text-sm text-muted-foreground">
               Every line on {order.poNumber} has already been received. There is nothing
               left to post against this order.
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Receiving Warehouse */}
-              <div className="space-y-1.5">
-                <Label htmlFor="grn-warehouse" className="text-sm font-medium">
-                  Receiving warehouse
-                </Label>
-                <Select value={warehouseId} onValueChange={handleWarehouseChange}>
-                  <SelectTrigger id="grn-warehouse" className="w-full">
-                    <SelectValue placeholder="Select warehouse" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {warehouses.map((warehouse) => (
-                      <SelectItem key={warehouse.id} value={String(warehouse.id)}>
-                        {warehouse.name} ({warehouse.code})
-                        {warehouse.type &&
-                          NON_RECEIVING_WAREHOUSE_TYPES.includes(warehouse.type) && (
-                            <span className="text-muted-foreground">
-                              {" · "}
-                              {formatWarehouseType(warehouse.type)}
-                            </span>
-                          )}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {poHasNoWarehouse && (
-                  <p className="text-xs text-muted-foreground">
-                    {warehouseId
-                      ? "No warehouse nominated on PO — defaulted to branch primary."
-                      : "No warehouse nominated on PO — select where goods arrived."}
-                  </p>
-                )}
+              {/* Card 1: Warehouse & Delivery */}
+              <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  Warehouse & Delivery
+                </h3>
+
+                <div className="min-w-0 space-y-1.5">
+                  <Label htmlFor="grn-warehouse" className="text-xs font-medium">
+                    Receiving warehouse
+                  </Label>
+                  <Select value={warehouseId} onValueChange={handleWarehouseChange}>
+                    <SelectTrigger id="grn-warehouse" className="w-full min-w-0">
+                      <SelectValue placeholder="Select warehouse" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {warehouses.map((warehouse) => (
+                        <SelectItem key={warehouse.id} value={String(warehouse.id)}>
+                          {warehouse.name} ({warehouse.code})
+                          {warehouse.type &&
+                            NON_RECEIVING_WAREHOUSE_TYPES.includes(warehouse.type) && (
+                              <span className="text-muted-foreground">
+                                {" · "}
+                                {formatWarehouseType(warehouse.type)}
+                              </span>
+                            )}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {poHasNoWarehouse && (
+                    <p className="text-xs text-muted-foreground">
+                      {warehouseId
+                        ? "No warehouse nominated on PO — defaulted to branch primary."
+                        : "No warehouse nominated on PO — select where goods arrived."}
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="grn-date" className="text-xs font-medium">
+                      Receipt date
+                    </Label>
+                    <Input
+                      id="grn-date"
+                      type="date"
+                      value={receiptDate}
+                      onChange={(e) => setReceiptDate(e.target.value)}
+                      className="w-full min-w-0"
+                    />
+                  </div>
+
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="grn-challan" className="text-xs font-medium">
+                      Delivery challan / gate pass
+                    </Label>
+                    <Input
+                      id="grn-challan"
+                      value={deliveryChallanNo}
+                      onChange={(e) => setDeliveryChallanNo(e.target.value)}
+                      placeholder="Supplier delivery reference"
+                      className="w-full min-w-0"
+                    />
+                  </div>
+                </div>
               </div>
 
-              {/* Outstanding Lines */}
-              <div className="overflow-hidden rounded-lg border border-border">
-                <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2">
-                  <span className="text-xs font-semibold text-foreground">
+              {/* Card 2: Outstanding Lines */}
+              <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                     Items to receive ({selectedLines.length}/{outstandingLines.length} selected)
-                  </span>
+                  </h3>
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={toggleSelectAll}
-                    className="h-7 px-2 text-xs"
+                    className="h-7 shrink-0 px-2 text-xs"
                   >
                     {allSelected ? "Clear" : "Select all"}
                   </Button>
                 </div>
 
-                <ul className="divide-y divide-border">
+                <ul className="divide-y divide-border rounded-md border border-border overflow-hidden">
                   {outstandingLines.map((line) => {
                     const checked = selectedLines.includes(line.lineNumber);
                     const outstanding = outstandingQuantity(line);
@@ -445,7 +503,7 @@ export function RecordGoodsReceiptDialog({
                             />
                           </div>
                           <div className="min-w-0 flex-1 space-y-0.5">
-                            <p className="text-sm font-medium leading-snug text-foreground">
+                            <p className="text-sm font-medium leading-snug text-foreground break-words">
                               {line.lineNumber}. {line.itemName}
                             </p>
                             <p className="text-xs text-muted-foreground">
@@ -471,7 +529,7 @@ export function RecordGoodsReceiptDialog({
                                 >
                                   <SelectTrigger
                                     id={`grn-line-warehouse-${line.lineNumber}`}
-                                    className="mt-1 h-8 text-xs"
+                                    className="mt-1 h-8 w-full min-w-0 text-xs"
                                   >
                                     <SelectValue placeholder="Same as receiving warehouse" />
                                   </SelectTrigger>
@@ -491,7 +549,7 @@ export function RecordGoodsReceiptDialog({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-3 pl-8 sm:shrink-0 sm:justify-end sm:pl-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pl-8 sm:shrink-0 sm:flex-nowrap sm:justify-end sm:gap-3 sm:pl-0">
                           <div className="flex items-center gap-1">
                             <Button
                               type="button"
@@ -520,7 +578,7 @@ export function RecordGoodsReceiptDialog({
                               disabled={!checked}
                               value={quantities[line.lineNumber] ?? ""}
                               onChange={(e) => setQuantity(line.lineNumber, e.target.value)}
-                              className="h-8 w-24 text-right tabular-nums"
+                              className="h-8 w-20 sm:w-24 min-w-0 text-right tabular-nums"
                               aria-label={`Quantity arriving on line ${line.lineNumber}, ${line.itemName}`}
                             />
                             <Button
@@ -536,7 +594,7 @@ export function RecordGoodsReceiptDialog({
                             </Button>
                           </div>
 
-                          <div className="min-w-[84px] text-right text-xs">
+                          <div className="min-w-[72px] text-right text-xs">
                             <p className="text-muted-foreground tabular-nums">
                               of {formatQuantity(outstanding)}
                             </p>
@@ -549,80 +607,59 @@ export function RecordGoodsReceiptDialog({
                     );
                   })}
                 </ul>
+
+                {receivedLines.length > 0 && (
+                  <details className="rounded-md border border-border">
+                    <summary className="cursor-pointer px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {receivedLines.length} line
+                      {receivedLines.length === 1 ? "" : "s"} already complete
+                    </summary>
+                    <ul className="divide-y divide-border border-t border-border">
+                      {receivedLines.map((line) => (
+                        <li
+                          key={line.id}
+                          className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                        >
+                          <span className="text-muted-foreground min-w-0 truncate">
+                            {line.lineNumber}. {line.itemName}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {formatQuantity(line.receivedQuantity)} {line.uomCode}{" "}
+                            received
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </div>
 
-              {receivedLines.length > 0 && (
-                <details className="rounded-md border border-border">
-                  <summary className="cursor-pointer px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    {receivedLines.length} line
-                    {receivedLines.length === 1 ? "" : "s"} already complete
-                  </summary>
-                  <ul className="divide-y divide-border border-t border-border">
-                    {receivedLines.map((line) => (
-                      <li
-                        key={line.id}
-                        className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
-                      >
-                        <span className="text-muted-foreground">
-                          {line.lineNumber}. {line.itemName}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatQuantity(line.receivedQuantity)} {line.uomCode}{" "}
-                          received
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-
-              {/* Receipt Date & Challan */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="grn-date" className="text-sm font-medium">
-                    Receipt date
+              {/* Card 3: Notes */}
+              <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  Notes
+                </h3>
+                <div className="min-w-0 space-y-1.5">
+                  <Label htmlFor="grn-notes" className="text-xs font-medium">
+                    Arrival remarks <span className="font-normal text-muted-foreground">(optional)</span>
                   </Label>
-                  <Input
-                    id="grn-date"
-                    type="date"
-                    value={receiptDate}
-                    onChange={(e) => setReceiptDate(e.target.value)}
+                  <Textarea
+                    id="grn-notes"
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Condition on arrival, shortages, damage…"
+                    className="w-full min-w-0"
                   />
                 </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="grn-challan" className="text-sm font-medium">
-                    Delivery challan / gate pass
-                  </Label>
-                  <Input
-                    id="grn-challan"
-                    value={deliveryChallanNo}
-                    onChange={(e) => setDeliveryChallanNo(e.target.value)}
-                    placeholder="Supplier delivery reference"
-                  />
-                </div>
-              </div>
-
-              {/* Notes */}
-              <div className="space-y-1.5">
-                <Label htmlFor="grn-notes" className="text-sm font-medium">
-                  Notes <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
-                <Textarea
-                  id="grn-notes"
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Condition on arrival, shortages, damage…"
-                />
               </div>
             </div>
           )}
         </div>
 
         {/* Sticky Footer */}
-        <DialogFooter className="shrink-0 flex-col gap-3 border-t border-border bg-background px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-3.5">
-          <div className="text-xs text-muted-foreground sm:text-sm">
+        <DialogFooter className="shrink-0 border-t bg-background px-4 py-3 sm:px-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs text-muted-foreground sm:text-sm min-w-0">
             Receiving{" "}
             <span className="font-medium text-foreground">
               {selectedLines.length} item{selectedLines.length === 1 ? "" : "s"}
@@ -633,7 +670,7 @@ export function RecordGoodsReceiptDialog({
             </span>
           </div>
 
-          <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full sm:w-auto">
             <Button
               type="button"
               variant="outline"

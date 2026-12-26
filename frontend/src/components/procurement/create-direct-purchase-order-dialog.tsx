@@ -8,6 +8,7 @@ import {
   Plus,
   ShoppingCart,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -38,6 +39,7 @@ import { todayISO, safeAdToBsISO } from "@/lib/nepali-date";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -386,141 +388,172 @@ export function CreateDirectPurchaseOrderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] sm:max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[1400px] overflow-y-auto p-4 sm:p-6 lg:p-7 xl:p-8">
-        <DialogHeader className="border-b pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <ShoppingCart className="size-5" />
+      <DialogContent
+        showCloseButton={false}
+        className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl"
+      >
+        <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <ShoppingCart className="size-4" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left">
+                  Create Direct Purchase Order
+                </DialogTitle>
+                <DialogDescription className="text-xs sm:text-sm text-muted-foreground">
+                  Issue a direct commercial order to a vendor.
+                </DialogDescription>
+              </div>
             </div>
-            <div>
-              <DialogTitle className="text-lg font-bold sm:text-xl">
-                Create Direct Purchase Order
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                Issue a direct commercial order to a vendor without requiring an upstream requisition.
-              </DialogDescription>
-            </div>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                aria-label="Close"
+              >
+                <X className="size-4" />
+              </Button>
+            </DialogClose>
           </div>
         </DialogHeader>
 
-        <div className="space-y-6 pt-2">
-          {/* Section 1: Header Details */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {/* Supplier Selector */}
-            <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
-              <Label className="text-xs font-semibold">
-                Supplier <span className="text-destructive">*</span>
-              </Label>
-              <SupplierCombobox
-                value={selectedSupplier?.id ?? null}
-                suppliers={suppliers}
-                isLoading={suppliersLoading}
-                onSelect={(s) => {
-                  setSelectedSupplier(s);
-                  if (errors.supplier) {
-                    setErrors((prev) => {
-                      const next = { ...prev };
-                      delete next.supplier;
-                      return next;
-                    });
-                  }
-                }}
-                error={!!errors.supplier}
-                placeholder="Search vendor / supplier…"
-              />
-              {errors.supplier && (
-                <p className="text-[11px] text-destructive">{errors.supplier}</p>
-              )}
-            </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4">
+          {/* Card 1: Supplier & Scope */}
+          <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+            <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Supplier & Scope
+            </h3>
 
-            {/* Warehouse Destination */}
-            <div className="space-y-1.5 sm:col-span-1 lg:col-span-1">
-              <Label className="text-xs font-semibold">Destination Warehouse</Label>
-              <Select
-                value={warehouseId}
-                onValueChange={(value) => {
-                  hasManualWarehouseRef.current = true;
-                  setWarehouseId(value);
-                }}
-              >
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Select warehouse…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {warehouses.map((w) => (
-                    <SelectItem key={w.id} value={String(w.id)} className="text-xs">
-                      {w.name} ({w.code})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Supplier Selector */}
+              <div className="min-w-0 space-y-1.5 sm:col-span-2">
+                <Label className="text-xs font-medium">
+                  Supplier <span className="text-destructive">*</span>
+                </Label>
+                <SupplierCombobox
+                  value={selectedSupplier?.id ?? null}
+                  suppliers={suppliers}
+                  isLoading={suppliersLoading}
+                  onSelect={(s) => {
+                    setSelectedSupplier(s);
+                    if (errors.supplier) {
+                      setErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.supplier;
+                        return next;
+                      });
+                    }
+                  }}
+                  error={!!errors.supplier}
+                  placeholder="Search vendor / supplier…"
+                  className="w-full min-w-0"
+                />
+                {errors.supplier && (
+                  <p className="text-[11px] text-destructive">{errors.supplier}</p>
+                )}
+              </div>
 
-            {/* Branch */}
-            <div className="space-y-1.5 sm:col-span-1 lg:col-span-1">
-              <Label className="text-xs font-semibold">Issuing Branch</Label>
-              <Select value={branchId} onValueChange={setBranchId}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder="Select branch…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {branches.map((b) => (
-                    <SelectItem key={b.id} value={String(b.id)} className="text-xs">
-                      {b.branchName} ({b.branchCode})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+              {/* Branch */}
+              <div className="min-w-0 space-y-1.5">
+                <Label className="text-xs font-medium">Issuing Branch</Label>
+                <Select value={branchId} onValueChange={setBranchId}>
+                  <SelectTrigger className="w-full min-w-0 text-xs">
+                    <SelectValue placeholder="Select branch…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {branches.map((b) => (
+                      <SelectItem key={b.id} value={String(b.id)} className="text-xs">
+                        {b.branchName} ({b.branchCode})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-            {/* Order Date (AD & BS) */}
-            <div className="space-y-1.5 sm:col-span-1 lg:col-span-1">
-              <Label className="text-xs font-semibold">
-                Order Date <span className="text-destructive">*</span>
-              </Label>
-              <div className="flex flex-col gap-1">
+              {/* Warehouse Destination */}
+              <div className="min-w-0 space-y-1.5">
+                <Label className="text-xs font-medium">Destination Warehouse</Label>
+                <Select
+                  value={warehouseId}
+                  onValueChange={(value) => {
+                    hasManualWarehouseRef.current = true;
+                    setWarehouseId(value);
+                  }}
+                >
+                  <SelectTrigger className="w-full min-w-0 text-xs">
+                    <SelectValue placeholder="Select warehouse…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {warehouses.map((w) => (
+                      <SelectItem key={w.id} value={String(w.id)} className="text-xs">
+                        {w.name} ({w.code})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Dates & Reference */}
+          <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+            <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Dates & Reference
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Order Date (AD & BS) */}
+              <div className="min-w-0 space-y-1.5">
+                <Label className="text-xs font-medium">
+                  Order Date <span className="text-destructive">*</span>
+                </Label>
                 <Input
                   type="date"
                   value={orderDate}
                   onChange={(e) => setOrderDate(e.target.value)}
-                  className="text-xs"
+                  className="w-full min-w-0 text-xs"
                 />
-                <span className="text-[10px] text-muted-foreground font-mono">
+                <p className="text-[10px] text-muted-foreground font-mono">
                   BS: {safeAdToBsISO(orderDate) || "—"}
-                </span>
+                </p>
               </div>
-            </div>
 
-            {/* Expected Delivery Date */}
-            <div className="space-y-1.5 sm:col-span-1 lg:col-span-1">
-              <Label className="text-xs font-semibold">Expected Delivery</Label>
-              <Input
-                type="date"
-                value={expectedDeliveryDate}
-                onChange={(e) => setExpectedDeliveryDate(e.target.value)}
-                className="text-xs"
-              />
-            </div>
+              {/* Expected Delivery Date */}
+              <div className="min-w-0 space-y-1.5">
+                <Label className="text-xs font-medium">Expected Delivery</Label>
+                <Input
+                  type="date"
+                  value={expectedDeliveryDate}
+                  onChange={(e) => setExpectedDeliveryDate(e.target.value)}
+                  className="w-full min-w-0 text-xs"
+                />
+              </div>
 
-            {/* External Reference */}
-            <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
-              <Label className="text-xs font-semibold">Quotation / Ref No.</Label>
-              <Input
-                placeholder="e.g. QUOTE-2026-99"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                className="text-xs"
-              />
+              {/* External Reference */}
+              <div className="min-w-0 space-y-1.5 sm:col-span-2">
+                <Label className="text-xs font-medium">Quotation / Ref No.</Label>
+                <Input
+                  placeholder="e.g. QUOTE-2026-99"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  className="w-full min-w-0 text-xs"
+                />
+              </div>
             </div>
           </div>
 
-          {/* Section 2: Line Items */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Package className="size-4 text-primary" />
-                <h3 className="text-sm font-bold text-foreground">Order Line Items</h3>
-                <Badge variant="secondary" className="text-[10px]">
+          {/* Card 3: Line Items */}
+          <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  Line Items
+                </h3>
+                <Badge variant="secondary" className="text-[10px] font-mono">
                   {lines.length} {lines.length === 1 ? "Item" : "Items"}
                 </Badge>
               </div>
@@ -529,209 +562,213 @@ export function CreateDirectPurchaseOrderDialog({
                 variant="outline"
                 size="sm"
                 onClick={handleAddLine}
-                className="h-8 gap-1.5 text-xs text-primary hover:text-primary"
+                className="h-8 shrink-0 gap-1.5 text-xs text-primary hover:text-primary"
               >
                 <Plus className="size-3.5" />
                 <span>Add Item</span>
               </Button>
             </div>
 
-            {/* Responsive Table / Card View */}
-            <div className="overflow-hidden rounded-xl border border-border bg-card">
-              <div className="overflow-x-auto">
-                <table className="min-w-[760px] lg:min-w-full w-full text-left text-xs">
-                  <thead className="border-b bg-muted/60 text-[11px] font-semibold uppercase text-muted-foreground">
-                    <tr>
-                      <th className="py-2.5 pl-3 pr-2 w-[35%] min-w-[260px]">Item *</th>
-                      <th className="py-2.5 px-2 w-[13%] min-w-[90px]">Quantity *</th>
-                      <th className="py-2.5 px-2 w-[15%] min-w-[110px]">Unit Price ({currency}) *</th>
-                      <th className="py-2.5 px-2 w-[11%] min-w-[80px]">Disc %</th>
-                      <th className="py-2.5 px-2 w-[10%] min-w-[80px]">VAT %</th>
-                      <th className="py-2.5 px-2 w-[12%] min-w-[110px] text-right">Total</th>
-                      <th className="py-2.5 pl-1 pr-3 w-[4%] min-w-[40px] text-center"></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {lines.map((line, idx) => {
-                      const comp = calculations.computedLines[idx];
-                      const itemErr = errors[`line_${idx}_item`];
-                      const qtyErr = errors[`line_${idx}_qty`];
-                      const priceErr = errors[`line_${idx}_price`];
+            <div className="space-y-3">
+              {lines.map((line, idx) => {
+                const comp = calculations.computedLines[idx];
+                const itemErr = errors[`line_${idx}_item`];
+                const qtyErr = errors[`line_${idx}_qty`];
+                const priceErr = errors[`line_${idx}_price`];
 
-                      return (
-                        <tr key={line.id} className="hover:bg-muted/20 transition-colors">
-                          {/* Item Combobox */}
-                          <td className="py-2 pl-3 pr-2 align-top">
-                            <ItemCombobox
-                              value={line.itemId ? String(line.itemId) : ""}
-                              items={items}
-                              onSelect={(item) => handleSelectItem(idx, item)}
-                              error={!!itemErr}
-                              placeholder="Search item SKU / name…"
-                              className="text-xs"
-                            />
-                            {itemErr && (
-                              <p className="mt-0.5 text-[10px] text-destructive">{itemErr}</p>
-                            )}
-                            {line.item && (
-                              <div className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                                <span>UOM: {line.item.uomCode || "PCS"}</span>
-                                {line.item.taxabilityType && (
-                                  <span>• Tax: {line.item.taxabilityType}</span>
-                                )}
-                              </div>
-                            )}
-                          </td>
+                return (
+                  <div
+                    key={line.id}
+                    className="rounded-md border border-border/80 bg-background p-3 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="flex size-5 shrink-0 items-center justify-center rounded bg-primary/10 font-mono text-[11px] font-semibold text-primary">
+                          {idx + 1}
+                        </span>
+                        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                          Line #{idx + 1}
+                        </span>
+                      </div>
 
-                          {/* Quantity */}
-                          <td className="py-2 px-2 align-top">
-                            <Input
-                              type="number"
-                              min="0.001"
-                              step="any"
-                              value={line.quantity}
-                              onChange={(e) =>
-                                handleUpdateLine(
-                                  idx,
-                                  "quantity",
-                                  e.target.value === "" ? "" : Number(e.target.value)
-                                )
-                              }
-                              className="h-8 text-xs font-mono"
-                            />
-                            {qtyErr && (
-                              <p className="mt-0.5 text-[10px] text-destructive">{qtyErr}</p>
-                            )}
-                          </td>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right font-mono text-xs font-semibold text-foreground tabular-nums">
+                          {formatMoney(comp ? comp.lineTotal : 0, currency)}
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleRemoveLine(idx)}
+                          className="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          aria-label={`Remove line ${idx + 1}`}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
 
-                          {/* Unit Price */}
-                          <td className="py-2 px-2 align-top">
-                            <Input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={line.unitPrice}
-                              onChange={(e) =>
-                                handleUpdateLine(
-                                  idx,
-                                  "unitPrice",
-                                  e.target.value === "" ? "" : Number(e.target.value)
-                                )
-                              }
-                              className="h-8 text-xs font-mono"
-                              placeholder="0.00"
-                            />
-                            {priceErr && (
-                              <p className="mt-0.5 text-[10px] text-destructive">{priceErr}</p>
-                            )}
-                          </td>
+                    <div className="min-w-0 space-y-1">
+                      <Label className="text-xs font-medium">
+                        Item <span className="text-destructive">*</span>
+                      </Label>
+                      <ItemCombobox
+                        value={line.itemId ? String(line.itemId) : ""}
+                        items={items}
+                        onSelect={(item) => handleSelectItem(idx, item)}
+                        error={!!itemErr}
+                        placeholder="Search item SKU / name…"
+                        className="w-full min-w-0 text-xs"
+                      />
+                      {itemErr && (
+                        <p className="text-[10px] text-destructive">{itemErr}</p>
+                      )}
+                      {line.item && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                          <span>UOM: {line.item.uomCode || "PCS"}</span>
+                          {line.item.taxabilityType && (
+                            <span>• Tax: {line.item.taxabilityType}</span>
+                          )}
+                          {comp && comp.discountAmount > 0 && (
+                            <span>• Net: {formatMoney(comp.netAmount, currency)}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
 
-                          {/* Discount % */}
-                          <td className="py-2 px-2 align-top">
-                            <Input
-                              type="number"
-                              min="0"
-                              max="100"
-                              value={line.discountPercentage}
-                              onChange={(e) =>
-                                handleUpdateLine(
-                                  idx,
-                                  "discountPercentage",
-                                  e.target.value === "" ? "" : Number(e.target.value)
-                                )
-                              }
-                              className="h-8 text-xs font-mono"
-                              placeholder="0"
-                            />
-                          </td>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <Label className="text-xs font-medium">
+                          Quantity <span className="text-destructive">*</span>
+                        </Label>
+                        <Input
+                          type="number"
+                          min="0.001"
+                          step="any"
+                          value={line.quantity}
+                          onChange={(e) =>
+                            handleUpdateLine(
+                              idx,
+                              "quantity",
+                              e.target.value === "" ? "" : Number(e.target.value)
+                            )
+                          }
+                          className="h-8 w-full min-w-0 text-xs font-mono"
+                        />
+                        {qtyErr && (
+                          <p className="text-[10px] text-destructive">{qtyErr}</p>
+                        )}
+                      </div>
 
-                          {/* Tax Rate % */}
-                          <td className="py-2 px-2 align-top">
-                            <Input
-                              type="number"
-                              min="0"
-                              max="100"
-                              value={line.taxRate}
-                              onChange={(e) =>
-                                handleUpdateLine(
-                                  idx,
-                                  "taxRate",
-                                  e.target.value === "" ? "" : Number(e.target.value)
-                                )
-                              }
-                              className="h-8 text-xs font-mono"
-                              placeholder="13"
-                            />
-                          </td>
+                      <div className="min-w-0 space-y-1">
+                        <Label className="text-xs font-medium">
+                          Price ({currency}) <span className="text-destructive">*</span>
+                        </Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={line.unitPrice}
+                          onChange={(e) =>
+                            handleUpdateLine(
+                              idx,
+                              "unitPrice",
+                              e.target.value === "" ? "" : Number(e.target.value)
+                            )
+                          }
+                          className="h-8 w-full min-w-0 text-xs font-mono"
+                          placeholder="0.00"
+                        />
+                        {priceErr && (
+                          <p className="text-[10px] text-destructive">{priceErr}</p>
+                        )}
+                      </div>
 
-                          {/* Computed Line Total */}
-                          <td className="py-2 px-2 text-right align-middle font-mono text-xs font-semibold text-foreground">
-                            <div>{formatMoney(comp ? comp.lineTotal : 0, currency)}</div>
-                            {comp && comp.discountAmount > 0 ? (
-                              <div className="text-[10px] font-normal text-muted-foreground">
-                                Net: {formatMoney(comp.netAmount, currency)}
-                              </div>
-                            ) : null}
-                          </td>
+                      <div className="min-w-0 space-y-1">
+                        <Label className="text-xs font-medium">Disc %</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={line.discountPercentage}
+                          onChange={(e) =>
+                            handleUpdateLine(
+                              idx,
+                              "discountPercentage",
+                              e.target.value === "" ? "" : Number(e.target.value)
+                            )
+                          }
+                          className="h-8 w-full min-w-0 text-xs font-mono"
+                          placeholder="0"
+                        />
+                      </div>
 
-                          {/* Delete Action */}
-                          <td className="py-2 pl-1 pr-3 text-center align-middle">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleRemoveLine(idx)}
-                              className="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                      <div className="min-w-0 space-y-1">
+                        <Label className="text-xs font-medium">VAT %</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={line.taxRate}
+                          onChange={(e) =>
+                            handleUpdateLine(
+                              idx,
+                              "taxRate",
+                              e.target.value === "" ? "" : Number(e.target.value)
+                            )
+                          }
+                          className="h-8 w-full min-w-0 text-xs font-mono"
+                          placeholder="13"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          {/* Section 3: Notes & Financial Totals Summary */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="space-y-1.5 lg:col-span-7 xl:col-span-8">
-              <Label className="text-xs font-semibold">Notes / Terms & Conditions</Label>
+          {/* Card 4: Notes & Totals */}
+          <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+            <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Notes & Summary
+            </h3>
+
+            <div className="min-w-0 space-y-1.5">
+              <Label className="text-xs font-medium">Notes / Terms & Conditions</Label>
               <Textarea
                 placeholder="Commercial terms, payment agreements, or delivery instructions…"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                rows={4}
-                className="text-xs"
+                rows={2}
+                className="w-full min-w-0 text-xs"
               />
             </div>
 
-            <div className="rounded-xl border border-border/70 bg-muted/30 p-4 space-y-2.5 lg:col-span-5 xl:col-span-4">
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Subtotal (Gross):</span>
-                <span className="font-mono text-foreground font-medium">
+            <div className="rounded-md border border-border/70 bg-muted/30 p-3 space-y-2">
+              <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+                <span>Subtotal (Gross)</span>
+                <span className="font-mono text-foreground font-medium tabular-nums">
                   {formatMoney(calculations.subtotal, currency)}
                 </span>
               </div>
               {calculations.totalDiscount > 0 && (
-                <div className="flex justify-between text-xs text-emerald-600 dark:text-emerald-400">
-                  <span>Discount:</span>
-                  <span className="font-mono font-medium">
+                <div className="flex justify-between gap-3 text-xs text-emerald-600 dark:text-emerald-400">
+                  <span>Discount</span>
+                  <span className="font-mono font-medium tabular-nums">
                     -{formatMoney(calculations.totalDiscount, currency)}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Tax / VAT:</span>
-                <span className="font-mono text-foreground font-medium">
+              <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+                <span>Tax / VAT</span>
+                <span className="font-mono text-foreground font-medium tabular-nums">
                   +{formatMoney(calculations.totalTax, currency)}
                 </span>
               </div>
-              <div className="border-t border-border/80 pt-2.5 flex justify-between text-sm font-bold text-foreground">
-                <span>Grand Total:</span>
-                <span className="font-mono text-primary text-base font-bold">
+              <div className="border-t border-border/80 pt-2 flex justify-between gap-3 text-sm font-bold text-foreground">
+                <span>Grand Total</span>
+                <span className="font-mono text-primary text-sm sm:text-base font-bold tabular-nums">
                   {formatMoney(calculations.grandTotal, currency)}
                 </span>
               </div>
@@ -739,45 +776,58 @@ export function CreateDirectPurchaseOrderDialog({
           </div>
         </div>
 
-        <DialogFooter className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end border-t pt-4">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={isSaving}
-            className="text-xs"
-          >
-            Cancel
-          </Button>
+        <DialogFooter className="shrink-0 border-t bg-background px-4 py-3 sm:px-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs text-muted-foreground sm:text-sm min-w-0">
+            <span className="font-medium text-foreground">
+              {lines.length} {lines.length === 1 ? "item" : "items"}
+            </span>
+            {" · "}
+            Total{" "}
+            <span className="font-semibold text-foreground tabular-nums">
+              {formatMoney(calculations.grandTotal, currency)}
+            </span>
+          </div>
 
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => handleSave(false)}
-            disabled={isSaving}
-            className="text-xs gap-1.5"
-          >
-            {isCreating && !isSubmitting ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Package className="size-3.5" />
-            )}
-            <span>Save as Draft</span>
-          </Button>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full sm:w-auto">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isSaving}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
 
-          <Button
-            type="button"
-            onClick={() => handleSave(true)}
-            disabled={isSaving}
-            className="text-xs gap-1.5 bg-primary text-primary-foreground"
-          >
-            {isSubmitting ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <CheckCircle2 className="size-3.5" />
-            )}
-            <span>Save & Submit Order</span>
-          </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => handleSave(false)}
+              disabled={isSaving}
+              className="w-full sm:w-auto gap-1.5"
+            >
+              {isCreating && !isSubmitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Package className="size-4" />
+              )}
+              <span>Save as Draft</span>
+            </Button>
+
+            <Button
+              type="button"
+              onClick={() => handleSave(true)}
+              disabled={isSaving}
+              className="w-full sm:w-auto gap-1.5 bg-primary text-primary-foreground"
+            >
+              {isSubmitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="size-4" />
+              )}
+              <span>Create Purchase Order</span>
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

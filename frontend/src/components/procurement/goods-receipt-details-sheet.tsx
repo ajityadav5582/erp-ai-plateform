@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Receipt } from "lucide-react";
+import { PackageCheck, Receipt, X } from "lucide-react";
 import { toast } from "sonner";
 import { useGetGoodsReceiptQuery, useRetryGoodsReceiptStockPostMutation } from "@/services/goods-receipt.service";
 import {
@@ -12,14 +12,16 @@ import {
   formatTimestamp,
 } from "@/lib/procurement-format";
 
+import { Badge } from "@/components/ui/badge";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetFooter,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,11 +42,11 @@ interface GoodsReceiptDetailsSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
+function DetailItem({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-border py-2 last:border-0">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-right text-sm font-medium text-foreground">{value}</span>
+    <div className="min-w-0 space-y-0.5">
+      <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
+      <div className="text-sm font-medium text-foreground break-words">{value}</div>
     </div>
   );
 }
@@ -103,117 +105,192 @@ export function GoodsReceiptDetailsSheet({
 
   return (
     <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
-          <SheetHeader className="sticky top-0 z-10 border-b border-border bg-background">
-            <SheetTitle>
-              {receipt ? `Goods receipt ${receipt.grnNumber}` : "Goods receipt"}
-            </SheetTitle>
-            <SheetDescription>
-              {receipt
-                ? `Against purchase order ${receipt.poNumber}`
-                : "Loading the receipt…"}
-            </SheetDescription>
-          </SheetHeader>
-
-          {isLoading && (
-            <div className="space-y-3 px-4 py-4">
-              <Skeleton className="h-6 w-48" />
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-32 w-full" />
-            </div>
-          )}
-
-          {!isLoading && error && (
-            <div className="py-8 text-center">
-              <p className="text-sm text-muted-foreground">
-                This receipt could not be loaded. It may belong to another company or may
-                have been deleted.
-              </p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={refetch}>
-                Try again
-              </Button>
-            </div>
-          )}
-
-          {!isLoading && !error && receipt && (
-            <div className="px-4 pb-6">
-              <div className="mb-4 flex flex-wrap gap-2">
-                <GoodsReceiptStatusBadge status={receipt.status} />
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          showCloseButton={false}
+          className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl"
+        >
+          {/* Sticky Header */}
+          <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <PackageCheck className="size-4" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left">
+                      Goods Receipt
+                    </DialogTitle>
+                    {receipt && (
+                      <Badge variant="secondary" className="font-mono text-xs">
+                        {receipt.grnNumber}
+                      </Badge>
+                    )}
+                    {receipt && <GoodsReceiptStatusBadge status={receipt.status} />}
+                  </div>
+                  <DialogDescription className="text-xs sm:text-sm text-muted-foreground">
+                    {receipt
+                      ? `Against purchase order ${receipt.poNumber}`
+                      : "Loading receipt details…"}
+                  </DialogDescription>
+                </div>
               </div>
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                  aria-label="Close"
+                >
+                  <X className="size-4" />
+                </Button>
+              </DialogClose>
+            </div>
+          </DialogHeader>
 
-              {receipt.stockPostStatus === "FAILED" && (
-                <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
-                  <p className="font-medium text-destructive">Stock post failed</p>
-                  {receipt.stockPostError && (
-                    <p className="mt-1 text-xs text-muted-foreground">{receipt.stockPostError}</p>
-                  )}
-                  <Button
-                    size="sm"
-                    className="mt-2"
-                    onClick={handleRetryStockPost}
-                    disabled={isRetrying}
-                  >
-                    {isRetrying ? "Retrying…" : "Retry stock post"}
-                  </Button>
-                </div>
-              )}
+          {/* Scrollable Body */}
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4">
+            {isLoading && (
+              <div className="space-y-3">
+                <Skeleton className="h-24 w-full rounded-lg" />
+                <Skeleton className="h-36 w-full rounded-lg" />
+              </div>
+            )}
 
-              <div className="space-y-4 py-2">
-                <div>
-                  <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Receipt
-                  </h4>
-                  <DetailRow
-                    label="Receipt date"
-                    value={formatDate(receipt.receiptDate)}
-                  />
-                  <DetailRow
-                    label="Purchase order"
-                    value={receipt.poNumber}
-                  />
-                  <DetailRow
-                    label="Supplier"
-                    value={`${receipt.supplierCode} — ${receipt.supplierName}`}
-                  />
-                  <DetailRow
-                    label="Received into"
-                    value={
-                      receipt.warehouseName
-                        ? `${receipt.warehouseName} (${receipt.warehouseCode})`
-                        : "—"
-                    }
-                  />
-                  <DetailRow
-                    label="Delivery challan"
-                    value={receipt.deliveryChallanNo ?? "—"}
-                  />
-                  <DetailRow
-                    label="Received value"
-                    value={
-                      <span className="text-base">
-                        {formatMoney(receipt.receivedAmount, receipt.currency)}
-                      </span>
-                    }
-                  />
-                  <DetailRow
-                    label="Posted"
-                    value={formatTimestamp(receipt.postedAt)}
-                  />
-                  <DetailRow label="Posted by" value={receipt.postedBy ?? "—"} />
-                  {receipt.cancellationReason && (
-                    <DetailRow
-                      label="Cancellation reason"
-                      value={receipt.cancellationReason}
+            {!isLoading && error && (
+              <div className="rounded-lg border bg-card p-4 text-center space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  This receipt could not be loaded. It may belong to another company or may
+                  have been deleted.
+                </p>
+                <Button variant="outline" size="sm" onClick={refetch}>
+                  Try again
+                </Button>
+              </div>
+            )}
+
+            {!isLoading && !error && receipt && (
+              <>
+                {receipt.stockPostStatus === "FAILED" && (
+                  <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 sm:p-4 text-sm space-y-2">
+                    <p className="font-medium text-destructive">Stock post failed</p>
+                    {receipt.stockPostError && (
+                      <p className="text-xs text-muted-foreground">{receipt.stockPostError}</p>
+                    )}
+                    <Button
+                      size="sm"
+                      onClick={handleRetryStockPost}
+                      disabled={isRetrying}
+                    >
+                      {isRetrying ? "Retrying…" : "Retry stock post"}
+                    </Button>
+                  </div>
+                )}
+
+                {/* Card 1: Receipt Details */}
+                <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                  <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Receipt Details
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <DetailItem
+                      label="Receipt date"
+                      value={formatDate(receipt.receiptDate)}
                     />
-                  )}
+                    <DetailItem
+                      label="Purchase order"
+                      value={<span className="font-mono">{receipt.poNumber}</span>}
+                    />
+                    <DetailItem
+                      label="Supplier"
+                      value={`${receipt.supplierCode} — ${receipt.supplierName}`}
+                    />
+                    <DetailItem
+                      label="Received into"
+                      value={
+                        receipt.warehouseName
+                          ? `${receipt.warehouseName} (${receipt.warehouseCode})`
+                          : "—"
+                      }
+                    />
+                    <DetailItem
+                      label="Delivery challan"
+                      value={receipt.deliveryChallanNo ?? "—"}
+                    />
+                    <DetailItem
+                      label="Received value"
+                      value={
+                        <span className="font-semibold tabular-nums">
+                          {formatMoney(receipt.receivedAmount, receipt.currency)}
+                        </span>
+                      }
+                    />
+                    <DetailItem
+                      label="Posted"
+                      value={formatTimestamp(receipt.postedAt)}
+                    />
+                    <DetailItem
+                      label="Posted by"
+                      value={receipt.postedBy ?? "—"}
+                    />
+                    {receipt.cancellationReason && (
+                      <div className="sm:col-span-2">
+                        <DetailItem
+                          label="Cancellation reason"
+                          value={receipt.cancellationReason}
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div>
-                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Lines received
-                  </h4>
-                  <div className="overflow-hidden rounded-lg border border-border">
+                {/* Card 2: Lines Received */}
+                <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Lines Received
+                    </h3>
+                    <Badge variant="secondary" className="font-mono text-[10px]">
+                      {receipt.lines.length} {receipt.lines.length === 1 ? "Line" : "Lines"}
+                    </Badge>
+                  </div>
+
+                  {/* Mobile cards (< sm) */}
+                  <ul className="divide-y divide-border rounded-md border border-border sm:hidden">
+                    {receipt.lines.map((line) => (
+                      <li key={line.id} className="p-3 space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-foreground break-words">
+                              {line.lineNumber}. {line.itemName}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {line.itemCode} · {line.uomCode}
+                            </p>
+                          </div>
+                          <span className="shrink-0 font-mono text-xs font-semibold text-foreground tabular-nums">
+                            {formatAmount(line.lineAmount)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                          <span>
+                            Qty: {formatQuantity(line.receivedQuantity)} {line.uomCode}
+                          </span>
+                          <span>@ {formatAmount(line.unitPrice)}</span>
+                        </div>
+                        {line.warehouseId !== receipt.warehouseId && (
+                          <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                            Split delivery — received elsewhere
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+
+                  {/* Desktop table (>= sm) */}
+                  <div className="hidden overflow-hidden rounded-md border border-border sm:block">
                     <Table>
                       <TableHeader className="bg-muted/40">
                         <TableRow>
@@ -230,33 +307,26 @@ export function GoodsReceiptDetailsSheet({
                             <TableCell className="text-muted-foreground">
                               {line.lineNumber}
                             </TableCell>
-                            <TableCell>
-                              <span className="block font-medium text-foreground">
+                            <TableCell className="max-w-[240px]">
+                              <span className="block font-medium text-foreground break-words">
                                 {line.itemName}
                               </span>
                               <span className="block text-xs text-muted-foreground">
                                 {line.itemCode} · {line.uomCode}
                               </span>
-                              {/*
-                                A line whose warehouse differs from the note's means
-                                one challan was offloaded at two sites. It is called out
-                                rather than silently absorbed: stock has landed in two
-                                places, and a balance report will not reconcile until
-                                somebody knows that happened.
-                              */}
                               {line.warehouseId !== receipt.warehouseId && (
                                 <span className="block text-xs font-medium text-amber-600 dark:text-amber-400">
                                   Split delivery — received elsewhere
                                 </span>
                               )}
                             </TableCell>
-                            <TableCell className="text-right">
+                            <TableCell className="text-right tabular-nums">
                               {formatQuantity(line.receivedQuantity)}
                             </TableCell>
-                            <TableCell className="text-right">
+                            <TableCell className="text-right tabular-nums">
                               {formatAmount(line.unitPrice)}
                             </TableCell>
-                            <TableCell className="text-right font-medium">
+                            <TableCell className="text-right font-medium tabular-nums">
                               {formatAmount(line.lineAmount)}
                             </TableCell>
                           </TableRow>
@@ -266,43 +336,72 @@ export function GoodsReceiptDetailsSheet({
                   </div>
                 </div>
 
+                {/* Card 3: Notes */}
                 {receipt.notes && (
-                  <div>
-                    <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-2">
+                    <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Notes
-                    </h4>
-                    <p className="whitespace-pre-wrap text-sm text-foreground">
+                    </h3>
+                    <p className="whitespace-pre-wrap text-sm text-foreground break-words">
                       {receipt.notes}
                     </p>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
+              </>
+            )}
+          </div>
 
-           {!isLoading && !error && receipt && receipt.status === "POSTED" && !receipt.invoiceNumber && (
-             <SheetFooter className="border-t border-border pt-4">
-               <Button
-                 size="sm"
-                 onClick={() => setInvoiceTarget({ receiptId: receipt.id })}
-               >
-                 <Receipt className="mr-2 size-4" aria-hidden="true" />
-                 Record supplier invoice
-               </Button>
-               <p className="text-xs text-muted-foreground">
-                 An invoice is raised against a delivery, so it needs this receipt.
-               </p>
-             </SheetFooter>
-           )}
-           {!isLoading && !error && receipt && receipt.invoiceNumber && (
-             <SheetFooter className="border-t border-border pt-4">
-               <p className="text-xs text-muted-foreground">
-                 Already invoiced as {receipt.invoiceNumber}.
-               </p>
-             </SheetFooter>
-           )}
-        </SheetContent>
-      </Sheet>
+          {/* Sticky Footer */}
+          <DialogFooter className="shrink-0 border-t bg-background px-4 py-3 sm:px-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs text-muted-foreground sm:text-sm min-w-0">
+              {receipt ? (
+                receipt.invoiceNumber ? (
+                  <span>
+                    Invoiced as{" "}
+                    <span className="font-medium text-foreground font-mono">
+                      {receipt.invoiceNumber}
+                    </span>{" "}
+                    · Total{" "}
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatMoney(receipt.receivedAmount, receipt.currency)}
+                    </span>
+                  </span>
+                ) : (
+                  <span>
+                    {receipt.lines.length} line{receipt.lines.length === 1 ? "" : "s"} · Total{" "}
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatMoney(receipt.receivedAmount, receipt.currency)}
+                    </span>
+                  </span>
+                )
+              ) : (
+                <span>Goods receipt details</span>
+              )}
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full sm:w-auto">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                className="w-full sm:w-auto"
+              >
+                Close
+              </Button>
+              {!isLoading && !error && receipt && receipt.status === "POSTED" && !receipt.invoiceNumber && (
+                <Button
+                  type="button"
+                  onClick={() => setInvoiceTarget({ receiptId: receipt.id })}
+                  className="w-full sm:w-auto"
+                >
+                  <Receipt className="mr-2 size-4" aria-hidden="true" />
+                  Record supplier invoice
+                </Button>
+              )}
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {invoiceTarget && (
         <RecordPurchaseInvoiceDialog
