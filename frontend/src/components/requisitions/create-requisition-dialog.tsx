@@ -323,10 +323,15 @@ export function CreateRequisitionDialog({
   }, []);
 
   // Estimated breakdown - uses the same logic as the table line totals and backend
+  const watchedLinesKey = JSON.stringify(watchedLines ?? []);
   const estimatedBreakdown = useMemo(() => {
-    const lines = (watchedLines ?? []) as Array<{ quantity: string | number; estimatedUnitPrice: string | number; taxRate: string | number }>;
+    const lines: Array<{
+      quantity: string | number;
+      estimatedUnitPrice: string | number;
+      taxRate: string | number;
+    }> = watchedLinesKey ? JSON.parse(watchedLinesKey) : [];
     return calculateEstimatedBreakdown(lines);
-  }, [JSON.stringify(watchedLines)]);
+  }, [watchedLinesKey]);
 
   // Handle inline item selection with intelligent defaults auto-fill
   const handleItemSelect = (

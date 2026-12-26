@@ -87,15 +87,17 @@ export function SessionCloseModal({
   const [directAmount, setDirectAmount] = React.useState<string>("");
   const [closeNotes, setCloseNotes] = React.useState<string>("");
 
-  // Reset form when opened for a new session
+  const sessionId = session?.id;
+
+  // Reset form when opened for a new session (keyed on sessionId so background polling doesn't clear counts)
   React.useEffect(() => {
-    if (open && session) {
+    if (open && sessionId != null) {
       setCounts(INITIAL_COUNTS);
       setDirectAmount("");
       setCloseNotes("");
       setMode("denominations");
     }
-  }, [open, session?.id]);
+  }, [open, sessionId]);
 
   if (!session) return null;
 

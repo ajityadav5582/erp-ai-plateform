@@ -229,7 +229,10 @@ export default function Customer360Page() {
     skip: posReceiptId === null,
   });
 
-  const invoices = invoicesData?.content ?? [];
+  const invoices = React.useMemo(
+    () => invoicesData?.content ?? [],
+    [invoicesData?.content]
+  );
   const receipts = receiptsData?.content ?? [];
   const posTransactions = posData?.content ?? [];
   const unpaidInvoices = React.useMemo(

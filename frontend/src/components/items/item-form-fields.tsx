@@ -149,9 +149,9 @@ export function ItemFormFields({
   const [newBrandCode, setNewBrandCode] = useState("");
 
   const currentType = watch("itemType") ?? "GOODS";
-  const initialType = React.useMemo(() => watch("itemType") ?? "GOODS", []);
-  const initialTracked = React.useMemo(() => watch("isInventoryTracked") ?? false, []);
-  const initialManufactured = React.useMemo(() => watch("isManufactured") ?? false, []);
+  const initialType = React.useMemo(() => watch("itemType") ?? "GOODS", [watch]);
+  const initialTracked = React.useMemo(() => watch("isInventoryTracked") ?? false, [watch]);
+  const initialManufactured = React.useMemo(() => watch("isManufactured") ?? false, [watch]);
 
   const _taxabilityType = watch("taxabilityType");
   const isInventoryTracked = watch("isInventoryTracked");

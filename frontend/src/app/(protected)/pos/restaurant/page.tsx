@@ -1093,6 +1093,8 @@ export default function RestaurantPosTerminalPage() {
         handleSwitchOrderMode("takeaway");
       }
     }
+    // Intentionally triggered only when settings flags change so active mode/table switches don't re-run fallback logic
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.dineIn, settings.takeaway, settings.delivery]);
 
   React.useEffect(() => {

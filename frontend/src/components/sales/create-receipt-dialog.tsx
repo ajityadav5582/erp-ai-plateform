@@ -103,13 +103,17 @@ export function CreateReceiptDialog({
     return result;
   }, [amountValue, customerInvoices]);
 
+  const manualAllocationsKey = JSON.stringify(manualAllocations);
   const liveAmounts = React.useMemo(() => {
+    const parsedManual: Record<string, string> = manualAllocationsKey
+      ? JSON.parse(manualAllocationsKey)
+      : {};
     const currentAllocations = autoAllocate
       ? Object.values(fifoAllocations)
-      : Object.values(manualAllocations).map((value) => Number(value) || 0);
+      : Object.values(parsedManual).map((value) => Number(value) || 0);
     const totalAllocated = currentAllocations.reduce((sum, value) => sum + value, 0);
     return { totalAllocated, unallocated: Math.max(0, amountValue - totalAllocated) };
-  }, [autoAllocate, fifoAllocations, manualAllocations, amountValue, JSON.stringify(manualAllocations)]);
+  }, [autoAllocate, fifoAllocations, manualAllocationsKey, amountValue]);
 
   const isPostDated = paymentMethod === "CHEQUE" && !!chequeDate && chequeDate > receiptDate;
 

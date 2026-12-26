@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -486,7 +487,14 @@ export function QuickItemFormDialog({
                         />
                       </FormControl>
                       {field.value && (
-                        <img src={field.value} alt="preview" className="mt-2 h-16 w-16 rounded-md object-cover" />
+                        <Image
+                          src={field.value}
+                          alt="preview"
+                          width={64}
+                          height={64}
+                          unoptimized
+                          className="mt-2 h-16 w-16 rounded-md object-cover"
+                        />
                       )}
                       <FormMessage />
                     </FormItem>
@@ -531,7 +539,14 @@ export function QuickItemFormDialog({
                   style={{ backgroundColor: watched.imageMode === "image" && watched.imageData ? undefined : previewColor }}
                 >
                   {watched.imageMode === "image" && watched.imageData ? (
-                    <img src={watched.imageData} alt="tile" className="h-full w-full rounded-lg object-cover" />
+                    <Image
+                      src={watched.imageData}
+                      alt="tile"
+                      width={96}
+                      height={96}
+                      unoptimized
+                      className="h-full w-full rounded-lg object-cover"
+                    />
                   ) : (
                     <>
                       <div className="flex w-full items-start justify-between gap-1">

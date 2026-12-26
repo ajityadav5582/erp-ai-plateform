@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- Print/thermal receipt template requires native <img> for reliable browser printing and PDF export */
 
 import * as React from "react";
 import { CheckCircle2, Printer } from "lucide-react";

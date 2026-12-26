@@ -101,5 +101,3 @@ function branch(
     "null company falls back to base storage key"
   );
 }
-
-console.log("branch-selection.test: all assertions passed");

@@ -94,7 +94,10 @@ export default function PosQuickItemsPage() {
     });
   }, [serverItems, activeTabId]);
 
-  const items = tabItems[activeTabId] ?? [];
+  const items = React.useMemo(
+    () => tabItems[activeTabId] ?? [],
+    [tabItems, activeTabId]
+  );
 
   const catalogById = React.useMemo(() => {
     const m = new Map<number, { sellingPrice?: number | null }>();
