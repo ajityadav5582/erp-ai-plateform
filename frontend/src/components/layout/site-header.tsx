@@ -6,7 +6,7 @@ import { siteConfig } from "@/config/site";
 const navigation = [
   { label: "Dashboard", href: "/" },
   { label: "Finance", href: "/finance" },
-  { label: "Inventory", href: "/inventory" },
+  { label: "Inventory", href: "/stock" },
   { label: "Reports", href: "/reports" },
 ] as const;
 

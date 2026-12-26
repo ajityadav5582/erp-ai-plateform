@@ -87,6 +87,7 @@ interface NavSubItem {
 interface NavItem {
   title: string;
   href?: string;
+  prefetch?: boolean;
   icon?: React.ComponentType<{ className?: string }>;
   isActive?: boolean;
   children?: NavSubItem[];
@@ -509,6 +510,7 @@ const navigation: NavItem[] = [
   {
     title: "Manufacturing",
     href: "/manufacturing",
+    prefetch: false,
     requiredPermission: "MANUFACTURING_VIEW",
     icon: ({ className }) => (
       <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -609,6 +611,7 @@ const navigation: NavItem[] = [
   {
     title: "HR",
     href: "/hr",
+    prefetch: false,
     requiredPermission: "HR_VIEW",
     icon: ({ className }) => (
       <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1173,7 +1176,7 @@ const AppSidebar = React.memo(function AppSidebar({
                 return (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton asChild isActive={isActive} tooltip={item.title}>
-                      <Link href={item.href!}>
+                      <Link href={item.href!} prefetch={item.prefetch}>
                         {item.icon && <item.icon className="h-4 w-4" />}
                         <span>{item.title}</span>
                       </Link>

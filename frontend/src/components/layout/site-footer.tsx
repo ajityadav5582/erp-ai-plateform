@@ -13,18 +13,21 @@ export function SiteFooter() {
         <nav aria-label="Footer" className="flex items-center gap-4 sm:gap-6">
           <Link
             href="/privacy"
+            prefetch={false}
             className="text-xs text-slate-300 transition-colors hover:text-white sm:text-sm"
           >
             Privacy
           </Link>
           <Link
             href="/terms"
+            prefetch={false}
             className="text-xs text-slate-300 transition-colors hover:text-white sm:text-sm"
           >
             Terms
           </Link>
           <Link
             href="/status"
+            prefetch={false}
             className="text-xs text-slate-300 transition-colors hover:text-white sm:text-sm"
           >
             Status
