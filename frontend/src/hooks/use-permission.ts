@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useAppSelector } from "@/store/hooks";
 
-const ADMIN_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER", "ADMIN"]);
+export const ADMIN_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER", "ADMIN"]);
+const EMPTY_STRINGS: string[] = [];
 
 export function checkPermissionMatch(userPermissions: string[], permission: string): boolean {
   if (!permission) return true;
@@ -109,4 +110,36 @@ export function useHasAllPermissions(permissions: string[]): boolean {
     if (permissions.length === 0) return true;
     return permissions.every((p) => checkPermissionMatch(userPermissions, p));
   }, [userPermissions, roles, permissions]);
+}
+
+/**
+ * Returns whether the current authenticated user holds a tenant/system admin role.
+ */
+export function useIsAdmin(): boolean {
+  const roles = useAppSelector((state) => state.auth.user?.roles ?? EMPTY_STRINGS);
+  return useMemo(() => roles.some((role) => ADMIN_ROLES.has(role)), [roles]);
+}
+
+/**
+ * Returns a memoized permission predicate shared by navigation and route guards.
+ */
+export function usePermissionChecker(): {
+  isAdmin: boolean;
+  hasPermission: (permission?: string) => boolean;
+} {
+  const userPermissions = useAppSelector(
+    (state) => state.auth.user?.permissions ?? EMPTY_STRINGS
+  );
+  const isAdmin = useIsAdmin();
+
+  const hasPermission = useCallback(
+    (permission?: string) => {
+      if (isAdmin) return true;
+      if (!permission) return true;
+      return checkPermissionMatch(userPermissions, permission);
+    },
+    [isAdmin, userPermissions]
+  );
+
+  return { isAdmin, hasPermission };
 }

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Building2, ChevronDown, Lock } from "lucide-react";
+import { Building2, ChevronDown, Lock, Menu, X } from "lucide-react";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { Breadcrumb } from "@/components/layout/breadcrumb";
 import { NotificationArea } from "@/components/layout/notification-area";
@@ -26,6 +26,7 @@ import {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -53,13 +54,10 @@ import { useGetSalesMenuQuery, getSalesIcon } from "@/services/sales-menu.servic
 import { useGetPosMenuQuery, getPosIcon } from "@/services/pos-menu.service";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
-import { checkPermissionMatch } from "@/hooks/use-permission";
+import { useIsAdmin, usePermissionChecker } from "@/hooks/use-permission";
 
 const PETROL_PUMP_ROUTES_ENABLED =
   process.env.NEXT_PUBLIC_ENABLE_PETROL_PUMP === "true";
-
-/** Stable empty-array reference so the userRoles selector never allocates a new array on re-render. */
-const EMPTY_ROLES: string[] = [];
 
 function getQueryHttpStatus(error: unknown): number | undefined {
   if (!error || typeof error !== "object") return undefined;
@@ -873,9 +871,11 @@ const navigation: NavItem[] = [
 const CollapsibleNavItem = React.memo(function CollapsibleNavItem({
   item,
   pathname,
+  onNavigate,
 }: {
   item: NavItem;
   pathname: string;
+  onNavigate?: () => void;
 }) {
   const isChildActive = React.useMemo(() => {
     return (
@@ -920,7 +920,7 @@ const CollapsibleNavItem = React.memo(function CollapsibleNavItem({
             return (
               <SidebarMenuSubItem key={child.href}>
                 <SidebarMenuSubButton asChild isActive={isSubActive}>
-                  <Link href={child.href}>
+                  <Link href={child.href} onClick={onNavigate}>
                     {child.icon && <child.icon className="h-3.5 w-3.5" />}
                     <span>{child.title}</span>
                   </Link>
@@ -940,6 +940,21 @@ const AppSidebar = React.memo(function AppSidebar({
   selection: ActiveFiscalSelection;
 }) {
   const pathname = usePathname();
+  const { isMobile, setOpenMobile } = useSidebar();
+
+  const closeMobileSidebar = React.useCallback(() => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  }, [isMobile, setOpenMobile]);
+
+  // Auto-close the mobile drawer whenever navigation finishes to a new route.
+  React.useEffect(() => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  }, [pathname, isMobile, setOpenMobile]);
+
   const isModuleEnabled = React.useCallback(
     (moduleName: string) => {
       const activeModules = selection?.enabledModules;
@@ -962,23 +977,7 @@ const AppSidebar = React.memo(function AppSidebar({
   const { data: posMenu } = useGetPosMenuQuery(undefined, {
     skip: !selection || !isPosEnabled,
   });
-  const userPermissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
-  const userRoles = useAppSelector((state) => state.auth.user?.roles ?? []);
-
-  // Backend treats any administrative role as holding every permission, so
-  // mirror that here to keep module visibility in sync for tenant admins.
-  const ADMIN_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER", "ADMIN"]);
-  const isAdmin = userRoles.some((role) => ADMIN_ROLES.has(role));
-
-  // Check if user has a specific permission
-  const hasPermission = React.useCallback(
-    (permission: string | undefined) => {
-      if (isAdmin) return true;
-      if (!permission) return true;
-      return checkPermissionMatch(userPermissions, permission);
-    },
-    [userPermissions, isAdmin]
-  );
+  const { hasPermission } = usePermissionChecker();
 
   const activeBusinessType = selection?.businessType ?? null;
 
@@ -1139,16 +1138,29 @@ const AppSidebar = React.memo(function AppSidebar({
   return (
     <Sidebar collapsible="icon" variant="inset">
       <SidebarHeader>
-        <div className="flex items-center gap-2 px-2 py-1.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <span className="text-sm font-bold">E</span>
+        <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <span className="text-sm font-bold">E</span>
+            </div>
+            <span className="truncate text-sm font-semibold group-data-[collapsible=icon]:hidden">
+              {siteConfig.shortName}
+            </span>
           </div>
-          <span className="text-sm font-semibold group-data-[collapsible=icon]:hidden">
-            {siteConfig.shortName}
-          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={closeMobileSidebar}
+            className="size-8 shrink-0 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground md:hidden"
+            aria-label="Close navigation menu"
+          >
+            <X className="size-4" />
+          </Button>
         </div>
         <Link
           href={`/companies/${selection.companyId}/fiscal-years`}
+          onClick={closeMobileSidebar}
           className="group-data-[collapsible=icon]:hidden mx-2 mt-2 flex min-w-0 flex-col border-t border-sidebar-border px-1 pt-3 transition-colors hover:text-white"
           title={`${selection.companyName} · ${selection.fiscalYearName}`}
         >
@@ -1169,6 +1181,7 @@ const AppSidebar = React.memo(function AppSidebar({
                       key={item.title}
                       item={item}
                       pathname={pathname}
+                      onNavigate={closeMobileSidebar}
                     />
                   );
                 }
@@ -1176,7 +1189,7 @@ const AppSidebar = React.memo(function AppSidebar({
                 return (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton asChild isActive={isActive} tooltip={item.title}>
-                      <Link href={item.href!} prefetch={item.prefetch}>
+                      <Link href={item.href!} prefetch={item.prefetch} onClick={closeMobileSidebar}>
                         {item.icon && <item.icon className="h-4 w-4" />}
                         <span>{item.title}</span>
                       </Link>
@@ -1488,12 +1501,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   const branchLoaded = useAppSelector((state) => state.branch.loaded);
   const branchError = useAppSelector((state) => state.branch.error);
   const branchCompanyId = useAppSelector((state) => state.branch.activeCompanyId ?? null);
-  const userRoles = useAppSelector((state) => state.auth.user?.roles ?? EMPTY_ROLES);
-
-  // Backend treats any administrative role as holding every permission, so
-  // mirror that here to keep module visibility in sync for tenant admins.
-  const ADMIN_ROLES = new Set(["SUPER_ADMIN", "TENANT_ADMIN", "OWNER", "ADMIN"]);
-  const isAdmin = userRoles.some((role) => ADMIN_ROLES.has(role));
+  const isAdmin = useIsAdmin();
 
   React.useEffect(() => {
     if (!shouldResolveFiscalYears || !branchLoaded) return;
@@ -1740,10 +1748,33 @@ function SiteHeaderWithControls({
   fiscalYearLocked?: boolean;
   canSwitchCompany?: boolean;
 }) {
+  const { setOpenMobile } = useSidebar();
+
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-[#29445f] bg-[#102a43] px-3 text-white shadow-sm sm:h-16 sm:px-6 lg:px-8">
-      <div className="flex min-w-0 items-center gap-2">
-        <SidebarTrigger className="size-11 shrink-0 text-white hover:bg-white/10 hover:text-white sm:size-9" />
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={() => setOpenMobile(true)}
+          aria-label="Open navigation menu"
+          data-sidebar="mobile-trigger"
+          className="size-9 shrink-0 border border-white/15 bg-white/10 text-white hover:bg-white/20 hover:text-white md:hidden"
+        >
+          <Menu className="size-5" />
+        </Button>
+
+        <Link
+          href="/"
+          className="flex min-w-0 items-center gap-1.5 font-semibold text-white md:hidden"
+        >
+          <span className="truncate text-sm">
+            {breadcrumbs?.[breadcrumbs.length - 1]?.label || siteConfig.shortName}
+          </span>
+        </Link>
+
+        <SidebarTrigger className="hidden size-9 shrink-0 text-white hover:bg-white/10 hover:text-white md:inline-flex" />
         <div className="hidden min-w-0 items-center gap-2 truncate text-sm text-slate-200 md:flex">
           <span className="max-w-48 truncate font-medium">{selection.companyName}</span>
           <span className="text-slate-400">/</span>
@@ -1764,14 +1795,14 @@ function SiteHeaderWithControls({
           <Link
             href="/companies"
             title="Switch company"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-200 transition-colors hover:bg-white/10 hover:text-white sm:h-9 sm:w-auto sm:gap-2 sm:px-3"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-200 transition-colors hover:bg-white/10 hover:text-white sm:w-auto sm:gap-2 sm:px-3"
           >
             <Building2 className="size-4" />
             <span className="hidden text-sm font-medium sm:inline">Switch company</span>
           </Link>
         )}
         <BranchSwitcher />
-        <NotificationArea />
+        <NotificationArea className="size-9 shrink-0 text-white hover:bg-white/10 hover:text-white" />
         <ThemeToggle />
         <UserMenu />
       </div>

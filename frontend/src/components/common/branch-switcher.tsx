@@ -38,13 +38,17 @@ export function BranchSwitcher() {
   };
 
   if (loading) {
-    return <span className="text-sm text-slate-300">Loading branches...</span>;
+    return (
+      <span className="max-w-[92px] truncate text-xs text-slate-300 sm:max-w-none sm:text-sm">
+        Loading branches...
+      </span>
+    );
   }
 
   if (error) {
     return (
-      <div className="flex items-center gap-2 text-sm text-red-200">
-        <span>Branches unavailable</span>
+      <div className="flex items-center gap-1.5 text-xs text-red-200 sm:gap-2 sm:text-sm">
+        <span className="hidden sm:inline">Branches unavailable</span>
         <button
           type="button"
           className="rounded border border-white/20 px-2 py-1 text-xs text-white hover:bg-white/10"
@@ -57,16 +61,21 @@ export function BranchSwitcher() {
   }
 
   if (availableBranches.length === 0) {
-    return <span className="text-sm text-slate-300">No branches assigned</span>;
+    return (
+      <span className="max-w-[92px] truncate text-xs text-slate-300 sm:max-w-none sm:text-sm">
+        No branches
+      </span>
+    );
   }
 
   return (
-    <label className="flex items-center gap-2 text-sm text-slate-200">
+    <label className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
       <span className="hidden sm:inline">Branch</span>
       <select
         value={activeBranchId ?? ""}
         onChange={handleChange}
-        className="h-9 rounded-md border border-white/20 bg-white/10 px-2 text-sm text-white outline-none focus:border-white/40"
+        aria-label="Active branch"
+        className="h-9 max-w-[96px] truncate rounded-md border border-white/20 bg-white/10 px-2 text-xs text-white outline-none focus:border-white/40 sm:max-w-44 sm:text-sm md:max-w-52"
       >
         {activeBranchId === null && (
           <option value="" disabled>
@@ -74,7 +83,7 @@ export function BranchSwitcher() {
           </option>
         )}
         {availableBranches.map((branch) => (
-          <option key={branch.id} value={branch.id}>
+          <option key={branch.id} value={branch.id} className="bg-background text-foreground">
             {branch.branchName} ({branch.branchCode})
           </option>
         ))}
