@@ -47,6 +47,7 @@ import {
   VolumeX,
   AlertTriangle,
   ExternalLink,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -64,6 +65,7 @@ import {
 } from "@/components/ui/select";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -4094,172 +4096,252 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Hospitality Bill Settlement Dialog */}
       <Dialog open={isPaymentOpen} onOpenChange={setIsPaymentOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto border-slate-700 bg-slate-900 text-slate-100 sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-lg">
-              <Receipt className="h-5 w-5 text-emerald-400" />
-              Settle Bill ({selectedTable
-                ? `Table ${selectedTable.tableNumber}`
-                : orderMode === "dine-in"
-                  ? "Dine-in"
-                  : orderMode === "takeaway"
-                    ? "Takeaway"
-                    : "Delivery"})
-            </DialogTitle>
-            <DialogDescription className="text-slate-400">
-              {!isCompanyVatRegistered
-                ? "Restaurant Cash Bill (नगद बिल - Non-VAT Business)"
-                : customerPan.trim().length === 9
-                  ? "Official B2B Tax Invoice (कर बिजक)"
-                  : "Abbreviated Restaurant Cash Bill (संक्षिप्त कर बिजक)"}
-            </DialogDescription>
+        <DialogContent
+          showCloseButton={false}
+          className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl border-slate-700 bg-slate-900 text-slate-100"
+        >
+          <DialogHeader className="shrink-0 border-b border-slate-800 px-4 py-3 sm:px-6 sm:py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
+                  <Receipt className="size-4" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left text-slate-100">
+                      Checkout
+                    </DialogTitle>
+                    <Badge
+                      variant="secondary"
+                      className="border-slate-700 bg-slate-800 font-mono text-xs text-slate-200"
+                    >
+                      {selectedTable
+                        ? `Table ${selectedTable.tableNumber}`
+                        : orderMode === "dine-in"
+                          ? "Dine-in"
+                          : orderMode === "takeaway"
+                            ? "Takeaway"
+                            : "Delivery"}
+                    </Badge>
+                  </div>
+                  <DialogDescription className="text-xs sm:text-sm text-slate-400">
+                    {!isCompanyVatRegistered
+                      ? "Restaurant Cash Bill (नगद बिल - Non-VAT Business)"
+                      : customerPan.trim().length === 9
+                        ? "Official B2B Tax Invoice (कर बिजक)"
+                        : "Abbreviated Restaurant Cash Bill (संक्षिप्त कर बिजक)"}
+                  </DialogDescription>
+                </div>
+              </div>
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0 -mr-1 -mt-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  aria-label="Close"
+                >
+                  <X className="size-4" />
+                </Button>
+              </DialogClose>
+            </div>
           </DialogHeader>
 
-          <div className="space-y-4 py-2 text-sm">
-            <div className="grid grid-cols-2 gap-3">
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4 text-sm">
             {/* Customer & PAN Selection */}
-            <div className="border-slate-750 col-span-2 grid grid-cols-2 gap-3 rounded-lg border bg-slate-800/60 p-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label className={cn("text-xs", requiresRegisteredCustomer && !hasRegisteredCustomer ? "font-semibold text-amber-300" : "text-slate-300")}>Customer</Label>
-                  <Button type="button" size="sm" variant="outline"
-                    className="h-auto rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-xs text-emerald-400 hover:bg-slate-700 hover:text-emerald-300"
-                    onClick={() => { setQuickAddOpen((open) => !open); setQuickAddError(null); }}>
-                    <UserPlus className="mr-1 size-3.5" />New Customer
-                  </Button>
-                </div>
-                <Select
-                  value={settlementCustomerId}
-                  onValueChange={(val) => {
-                    setSettlementCustomerId(val);
-                    const cust = visibleCustomers.find((c) => String(c.id) === val);
-                    setCustomerPan(cust?.panNumber ?? "");
-                  }}
-                >
-                  <SelectTrigger className={cn("h-9 bg-slate-900 text-xs text-slate-100",
-                    requiresRegisteredCustomer && !hasRegisteredCustomer
-                      ? "border-amber-400 ring-1 ring-amber-400"
-                      : "border-slate-700")}>
-                    <SelectValue placeholder="Walk-in Customer" />
-                  </SelectTrigger>
-                  <SelectContent className="border-slate-700 bg-slate-900 text-slate-100">
-                    <SelectItem value="walk-in">Walk-in Customer</SelectItem>
-                    {visibleCustomers.map((c) => (
-                      <SelectItem key={c.id} value={String(c.id)}>
-                        {c.name} {c.panNumber ? `(${c.panNumber})` : ""}
-                      </SelectItem>
-                    ))}
-                    <div className="border-t border-slate-700 p-1">
-                      <button type="button" className="flex w-full items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-xs text-emerald-400 hover:bg-slate-700"
-                        onPointerDown={(event) => event.preventDefault()}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setQuickAddOpen(true);
-                          setQuickAddError(null);
-                        }}>
-                        <UserPlus className="mr-2 size-3.5" />+ New Customer
-                      </button>
+            <div className="rounded-lg border border-slate-750 bg-slate-800/60 p-3 sm:p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className={cn("text-xs", requiresRegisteredCustomer && !hasRegisteredCustomer ? "font-semibold text-amber-300" : "text-slate-300")}>
+                      Customer
+                    </Label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-auto shrink-0 rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-xs text-emerald-400 hover:bg-slate-700 hover:text-emerald-300"
+                      onClick={() => { setQuickAddOpen((open) => !open); setQuickAddError(null); }}
+                    >
+                      <UserPlus className="mr-1 size-3.5" />New Customer
+                    </Button>
+                  </div>
+                  <Select
+                    value={settlementCustomerId}
+                    onValueChange={(val) => {
+                      setSettlementCustomerId(val);
+                      const cust = visibleCustomers.find((c) => String(c.id) === val);
+                      setCustomerPan(cust?.panNumber ?? "");
+                    }}
+                  >
+                    <SelectTrigger
+                      className={cn(
+                        "h-9 w-full min-w-0 bg-slate-900 text-xs text-slate-100",
+                        requiresRegisteredCustomer && !hasRegisteredCustomer
+                          ? "border-amber-400 ring-1 ring-amber-400"
+                          : "border-slate-700"
+                      )}
+                    >
+                      <SelectValue placeholder="Walk-in Customer" />
+                    </SelectTrigger>
+                    <SelectContent className="border-slate-700 bg-slate-900 text-slate-100">
+                      <SelectItem value="walk-in">Walk-in Customer</SelectItem>
+                      {visibleCustomers.map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                          {c.name} {c.panNumber ? `(${c.panNumber})` : ""}
+                        </SelectItem>
+                      ))}
+                      <div className="border-t border-slate-700 p-1">
+                        <button
+                          type="button"
+                          className="flex w-full items-center rounded border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-xs text-emerald-400 hover:bg-slate-700"
+                          onPointerDown={(event) => event.preventDefault()}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setQuickAddOpen(true);
+                            setQuickAddError(null);
+                          }}
+                        >
+                          <UserPlus className="mr-2 size-3.5" />+ New Customer
+                        </button>
+                      </div>
+                    </SelectContent>
+                  </Select>
+                  {requiresRegisteredCustomer && !hasRegisteredCustomer && (
+                    <p className="text-[11px] font-medium text-amber-300">
+                      Select a registered customer for Credit / Due billing
+                    </p>
+                  )}
+                  {requiresRegisteredCustomer && hasRegisteredCustomer && (
+                    <div className="rounded border border-blue-500/30 bg-blue-500/10 p-2 text-[11px] text-blue-200">
+                      Credit Limit: {customerCreditLimit == null ? "Not configured" : `Rs. ${Number(customerCreditLimit).toFixed(2)}`}
+                      {customerCreditLimit != null && <> · Available Credit: {isCustomerStatementLoading ? "Checking…" : `Rs. ${availableCredit?.toFixed(2)}`}</>}
                     </div>
-                  </SelectContent>
-                </Select>
-                {requiresRegisteredCustomer && !hasRegisteredCustomer && (
-                  <p className="text-[11px] font-medium text-amber-300">Select a registered customer for Credit / Due billing</p>
-                )}
-                {requiresRegisteredCustomer && hasRegisteredCustomer && (
-                  <div className="rounded border border-blue-500/30 bg-blue-500/10 p-2 text-[11px] text-blue-200">
-                    Credit Limit: {customerCreditLimit == null ? "Not configured" : `Rs. ${Number(customerCreditLimit).toFixed(2)}`}
-                    {customerCreditLimit != null && <> · Available Credit: {isCustomerStatementLoading ? "Checking…" : `Rs. ${availableCredit?.toFixed(2)}`}</>}
-                  </div>
-                )}
+                  )}
+                </div>
+
+                <div className="min-w-0 space-y-1.5">
+                  <Label htmlFor="cust-pan" className="block text-xs text-slate-300">
+                    Buyer PAN (9 Digits{isCompanyVatRegistered ? " for Tax Invoice" : ""})
+                  </Label>
+                  <Input
+                    id="cust-pan"
+                    value={customerPan}
+                    onChange={(e) => setCustomerPan(e.target.value)}
+                    placeholder="e.g. 601234567"
+                    maxLength={9}
+                    className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 text-xs text-slate-100"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="cust-pan" className="text-xs text-slate-300">
-                  Buyer PAN (9 Digits{isCompanyVatRegistered ? " for Tax Invoice" : ""})
-                </Label>
-                <Input
-                  id="cust-pan"
-                  value={customerPan}
-                  onChange={(e) => setCustomerPan(e.target.value)}
-                  placeholder="e.g. 601234567"
-                  maxLength={9}
-                  className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
-                />
-              </div>
-            </div>
-
-            {quickAddOpen && (
-              <div className="col-span-2 space-y-2 rounded-md border border-emerald-500/40 bg-slate-900/90 p-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold text-emerald-300">Quick Add Customer</p>
-                  <button type="button" onClick={() => { setQuickAddOpen(false); setQuickAddError(null); }}
-                    className="text-[11px] text-slate-400 hover:text-white">Close</button>
+              {quickAddOpen && (
+                <div className="space-y-2 rounded-md border border-emerald-500/40 bg-slate-900/90 p-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-emerald-300">Quick Add Customer</p>
+                    <button
+                      type="button"
+                      onClick={() => { setQuickAddOpen(false); setQuickAddError(null); }}
+                      className="text-[11px] text-slate-400 hover:text-white"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="min-w-0 space-y-1">
+                      <Label htmlFor="pos-quick-customer-name" className="text-[11px] text-slate-300">Name *</Label>
+                      <Input
+                        id="pos-quick-customer-name"
+                        value={quickAddName}
+                        maxLength={255}
+                        onChange={(event) => setQuickAddName(event.target.value)}
+                        placeholder="Customer name"
+                        className="h-8 w-full min-w-0 border-slate-700 bg-slate-950 text-xs"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <Label htmlFor="pos-quick-customer-phone" className="text-[11px] text-slate-300">Phone *</Label>
+                      <Input
+                        id="pos-quick-customer-phone"
+                        value={quickAddPhone}
+                        maxLength={32}
+                        onChange={(event) => setQuickAddPhone(event.target.value)}
+                        placeholder="Phone number"
+                        className="h-8 w-full min-w-0 border-slate-700 bg-slate-950 text-xs"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <Label htmlFor="pos-quick-customer-pan" className="text-[11px] text-slate-300">PAN / VAT Number</Label>
+                      <Input
+                        id="pos-quick-customer-pan"
+                        value={quickAddPan}
+                        maxLength={9}
+                        inputMode="numeric"
+                        onChange={(event) => setQuickAddPan(event.target.value.replace(/\D/g, "").slice(0, 9))}
+                        placeholder="9 digits, optional"
+                        className="h-8 w-full min-w-0 border-slate-700 bg-slate-950 text-xs"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <Label htmlFor="pos-quick-customer-credit" className="text-[11px] text-slate-300">Credit Limit</Label>
+                      <Input
+                        id="pos-quick-customer-credit"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={quickAddCreditLimit}
+                        onChange={(event) => setQuickAddCreditLimit(event.target.value)}
+                        placeholder="Optional"
+                        className="h-8 w-full min-w-0 border-slate-700 bg-slate-950 text-xs"
+                      />
+                    </div>
+                  </div>
+                  {quickAddPan && quickAddPan.length === 9 && (
+                    <p className="text-[10px] text-slate-400">PAN will be copied to Buyer PAN on this bill.</p>
+                  )}
+                  {quickAddError && <p className="text-[11px] text-red-300" role="alert">{quickAddError}</p>}
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isCreatingCustomer || !quickAddName.trim() || !quickAddPhone.trim()}
+                      onClick={handleQuickAddCustomer}
+                      className="h-8 bg-emerald-600 text-xs hover:bg-emerald-700"
+                    >
+                      {isCreatingCustomer ? <><Loader2 className="mr-1.5 size-3.5 animate-spin" />Saving…</> : "Save & Select"}
+                    </Button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label htmlFor="pos-quick-customer-name" className="text-[11px] text-slate-300">Name *</Label>
-                    <Input id="pos-quick-customer-name" value={quickAddName} maxLength={255}
-                      onChange={(event) => setQuickAddName(event.target.value)} placeholder="Customer name"
-                      className="h-8 border-slate-700 bg-slate-950 text-xs" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="pos-quick-customer-phone" className="text-[11px] text-slate-300">Phone *</Label>
-                    <Input id="pos-quick-customer-phone" value={quickAddPhone} maxLength={32}
-                      onChange={(event) => setQuickAddPhone(event.target.value)} placeholder="Phone number"
-                      className="h-8 border-slate-700 bg-slate-950 text-xs" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="pos-quick-customer-pan" className="text-[11px] text-slate-300">PAN / VAT Number</Label>
-                    <Input id="pos-quick-customer-pan" value={quickAddPan} maxLength={9} inputMode="numeric"
-                      onChange={(event) => setQuickAddPan(event.target.value.replace(/\D/g, "").slice(0, 9))}
-                      placeholder="9 digits, optional" className="h-8 border-slate-700 bg-slate-950 text-xs" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="pos-quick-customer-credit" className="text-[11px] text-slate-300">Credit Limit</Label>
-                    <Input id="pos-quick-customer-credit" type="number" min="0" step="0.01"
-                      value={quickAddCreditLimit} onChange={(event) => setQuickAddCreditLimit(event.target.value)}
-                      placeholder="Optional" className="h-8 border-slate-700 bg-slate-950 text-xs" />
-                  </div>
-                </div>
-                {quickAddPan && quickAddPan.length === 9 && (
-                  <p className="text-[10px] text-slate-400">PAN will be copied to Buyer PAN on this bill.</p>
-                )}
-                {quickAddError && <p className="text-[11px] text-red-300" role="alert">{quickAddError}</p>}
-                <div className="flex justify-end">
-                  <Button type="button" size="sm" disabled={isCreatingCustomer || !quickAddName.trim() || !quickAddPhone.trim()}
-                    onClick={handleQuickAddCustomer} className="h-8 bg-emerald-600 text-xs hover:bg-emerald-700">
-                    {isCreatingCustomer ? <><Loader2 className="mr-1.5 size-3.5 animate-spin" />Saving…</> : "Save & Select"}
-                  </Button>
-                </div>
-              </div>
-            )}
+              )}
             </div>
 
             {/* Bill Calculation Breakdown Card */}
-            <div className="border-slate-750 space-y-2 rounded-lg border bg-slate-800/40 p-3 text-xs">
-              <div className="flex justify-between text-slate-300">
-                <span>Food & Drink Subtotal</span>
-                <span className="font-mono">Rs. {rawSubtotal.toFixed(2)}</span>
+            <div className="space-y-2.5 rounded-lg border border-slate-750 bg-slate-800/40 p-3 sm:p-4 text-xs">
+              <div className="flex items-center justify-between gap-2 text-slate-300">
+                <span className="min-w-0">Food & Drink Subtotal</span>
+                <span className="shrink-0 font-mono tabular-nums text-right">
+                  Rs. {rawSubtotal.toFixed(2)}
+                </span>
               </div>
 
               {/* Discount Selector */}
               <div className="space-y-2 border-t border-slate-800 pt-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <span className="font-semibold text-slate-300">Hospitality Discount:</span>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {(["NONE", "5%", "10%", "15%", "CUSTOM"] as const).map((t) => (
                       <button
                         key={t}
                         type="button"
                         onClick={() => setDiscountType(t)}
-                        className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                        className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
                           discountType === t
                             ? "bg-blue-600 font-bold text-white"
                             : "border border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700"
                         }`}
                       >
-                        {t === "NONE" ? "0%" : t}
+                        {t === "NONE" ? "0%" : t === "CUSTOM" ? "Custom" : t}
                       </button>
                     ))}
                   </div>
@@ -4275,27 +4357,29 @@ export default function RestaurantPosTerminalPage() {
                       value={customDiscountValue}
                       onChange={(e) => setCustomDiscountValue(e.target.value)}
                       placeholder="Amount"
-                      className="h-7 w-28 border-slate-700 bg-slate-900 text-xs text-slate-100"
+                      className="h-8 w-28 min-w-0 border-slate-700 bg-slate-900 text-xs text-slate-100"
                     />
                   </div>
                 )}
 
                 {computedDiscount > 0 && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
                     <Label className="shrink-0 text-[11px] text-slate-400">Discount Reason:</Label>
                     <Input
                       value={discountReason}
                       onChange={(e) => setDiscountReason(e.target.value)}
                       placeholder="e.g. Staff Courtesy, VIP Guest, Manager Discretion"
-                      className="h-7 flex-1 border-slate-700 bg-slate-900 text-xs text-slate-100"
+                      className="h-8 w-full min-w-0 flex-1 border-slate-700 bg-slate-900 text-xs text-slate-100"
                     />
                   </div>
                 )}
 
                 {computedDiscount > 0 && (
-                  <div className="flex justify-between pt-1 font-medium text-amber-400">
-                    <span>Discount Applied ({discountType})</span>
-                    <span className="font-mono">- Rs. {computedDiscount.toFixed(2)}</span>
+                  <div className="flex items-center justify-between gap-2 pt-1 font-medium text-amber-400">
+                    <span className="min-w-0">Discount Applied ({discountType})</span>
+                    <span className="shrink-0 font-mono tabular-nums text-right">
+                      - Rs. {computedDiscount.toFixed(2)}
+                    </span>
                   </div>
                 )}
               </div>
@@ -4303,60 +4387,67 @@ export default function RestaurantPosTerminalPage() {
               {/* Service Charge & VAT Checkboxes */}
               <div className="space-y-2 border-t border-slate-800 pt-2">
                 {configuredScPercent > 0 && (
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-start space-x-2">
                       <Checkbox
                         id="sc-toggle"
                         checked={applyServiceCharge}
                         onCheckedChange={(c) => setApplyServiceCharge(!!c)}
+                        className="mt-0.5 shrink-0"
                       />
-                      <Label htmlFor="sc-toggle" className="cursor-pointer text-xs text-slate-300">
+                      <Label
+                        htmlFor="sc-toggle"
+                        className="min-w-0 cursor-pointer text-xs leading-tight text-slate-300"
+                      >
                         Nepal Hospitality Service Charge ({configuredScPercent}%)
                       </Label>
                     </div>
-                    <span className="font-mono text-slate-300">
+                    <span className="shrink-0 font-mono tabular-nums text-right text-slate-300">
                       + Rs. {serviceChargeAmount.toFixed(2)}
                     </span>
                   </div>
                 )}
 
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-start space-x-2">
                     <Checkbox
                       id="vat-toggle"
                       checked={applyVat && isCompanyVatRegistered && taxableSubtotal > 0}
                       disabled={!isCompanyVatRegistered || taxableSubtotal === 0}
                       onCheckedChange={(c) => setApplyVat(!!c)}
+                      className="mt-0.5 shrink-0"
                     />
                     <Label
                       htmlFor="vat-toggle"
                       className={cn(
-                        "cursor-pointer text-xs text-slate-300",
+                        "min-w-0 flex-wrap cursor-pointer text-xs leading-tight text-slate-300",
                         (!isCompanyVatRegistered || taxableSubtotal === 0) &&
                           "cursor-not-allowed opacity-60",
                       )}
                     >
-                      Nepal Value Added Tax (13% VAT)
+                      <span>Nepal Value Added Tax (13% VAT)</span>
                       {!isCompanyVatRegistered && (
-                        <span className="ml-1 text-[10px] font-normal text-amber-400">
+                        <span className="ml-1 inline-block text-[10px] font-normal text-amber-400">
                           (Non-VAT Business)
                         </span>
                       )}
                       {isCompanyVatRegistered && taxableSubtotal === 0 && (
-                        <span className="ml-1 text-[10px] font-normal text-sky-400">
+                        <span className="ml-1 inline-block text-[10px] font-normal text-sky-400">
                           (Zero-Rated / Exempt Items)
                         </span>
                       )}
                     </Label>
                   </div>
-                  <span className="font-mono text-slate-300">+ Rs. {vatAmount.toFixed(2)}</span>
+                  <span className="shrink-0 font-mono tabular-nums text-right text-slate-300">
+                    + Rs. {vatAmount.toFixed(2)}
+                  </span>
                 </div>
               </div>
 
               {orderMode === "delivery" && effectiveDeliveryCharge > 0 && (
-                <div className="flex justify-between border-t border-slate-800 pt-1 text-xs text-slate-300">
-                  <span>Delivery Charge ({deliveryPartner})</span>
-                  <span className="font-mono text-slate-300">
+                <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-1 text-xs text-slate-300">
+                  <span className="min-w-0">Delivery Charge ({deliveryPartner})</span>
+                  <span className="shrink-0 font-mono tabular-nums text-right text-slate-300">
                     + Rs. {effectiveDeliveryCharge.toFixed(2)}
                   </span>
                 </div>
@@ -4364,16 +4455,16 @@ export default function RestaurantPosTerminalPage() {
 
               {/* Grand Total */}
               {applyCashRounding && cashRoundingDifference !== 0 && (
-                <div className="flex justify-between border-t border-slate-800 pt-1 text-xs text-slate-400">
-                  <span>Cash Rounding (Paisa adjustment)</span>
-                  <span className="font-mono">
+                <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-1 text-xs text-slate-400">
+                  <span className="min-w-0">Cash Rounding (Paisa adjustment)</span>
+                  <span className="shrink-0 font-mono tabular-nums text-right">
                     {cashRoundingDifference > 0 ? "+" : ""}Rs. {cashRoundingDifference.toFixed(2)}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-slate-700 pt-2 text-sm font-bold text-slate-100">
-                <span className="text-base text-emerald-400">Grand Total Due</span>
-                <span className="font-mono text-lg text-emerald-400">
+              <div className="flex items-center justify-between gap-2 border-t border-slate-700 pt-2 text-sm font-bold text-slate-100">
+                <span className="min-w-0 text-sm sm:text-base text-emerald-400">Grand Total Due</span>
+                <span className="shrink-0 font-mono text-base sm:text-lg text-emerald-400 tabular-nums text-right">
                   Rs. {finalPayableTotal.toFixed(2)}
                 </span>
               </div>
@@ -4381,10 +4472,10 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Payment Mode Selector Tabs */}
             <div className="space-y-2">
-              <Label className="text-xs font-semibold tracking-wider text-slate-300 uppercase">
+              <Label className="text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
                 Select Payment Mode
               </Label>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {availablePaymentMethods.map((m) => {
                   const Icon = m.icon;
                   const isSelected = selectedPaymentMethod === m.id;
@@ -4393,14 +4484,14 @@ export default function RestaurantPosTerminalPage() {
                       key={m.id}
                       type="button"
                       onClick={() => setSelectedPaymentMethod(m.id)}
-                      className={`flex flex-col items-center justify-center rounded-lg border p-2.5 text-center transition-all ${
+                      className={`flex w-full min-w-0 flex-col items-center justify-center rounded-lg border p-2.5 text-center transition-all ${
                         isSelected
                           ? "border-blue-400 bg-blue-600 text-white shadow-md ring-1 ring-blue-400"
                           : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
                       }`}
                     >
-                      <Icon className="mb-1 h-5 w-5" />
-                      <span className="text-[11px] font-semibold">{m.label}</span>
+                      <Icon className="mb-1 h-5 w-5 shrink-0" />
+                      <span className="w-full truncate text-[11px] font-semibold">{m.label}</span>
                     </button>
                   );
                 })}
@@ -4409,12 +4500,12 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Cash Tender & Change Mode */}
             {selectedPaymentMethod === "CASH" && (
-              <div className="border-slate-750 space-y-2.5 rounded-lg border bg-slate-800/60 p-3">
-                <div className="flex items-center justify-between">
+              <div className="space-y-2.5 rounded-lg border border-slate-750 bg-slate-800/60 p-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <Label htmlFor="tender-input" className="text-xs font-medium text-slate-300">
                     Cash Tendered from Customer (Rs.)
                   </Label>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {[Math.ceil(finalPayableTotal), 500, 1000, 2000].map((amt) => (
                       <button
                         key={amt}
@@ -4436,21 +4527,21 @@ export default function RestaurantPosTerminalPage() {
                   value={amountTenderedInput}
                   onChange={(e) => setAmountTenderedInput(e.target.value)}
                   placeholder={`Exact: Rs. ${finalPayableTotal.toFixed(2)}`}
-                  className="h-11 border-slate-700 bg-slate-900 font-mono text-lg text-slate-100"
+                  className="h-11 w-full min-w-0 border-slate-700 bg-slate-900 font-mono text-lg text-slate-100"
                 />
 
                 {hasTendered && (
                   <div
-                    className={`flex justify-between rounded p-2 text-xs font-semibold ${
+                    className={`flex items-center justify-between gap-2 rounded p-2 text-xs font-semibold ${
                       isCashShort
                         ? "border border-red-500/30 bg-red-500/20 text-red-300"
                         : "border border-emerald-500/30 bg-emerald-500/20 text-emerald-300"
                     }`}
                   >
-                    <span>
+                    <span className="min-w-0">
                       {isCashShort ? "⚠ Short Cash Tendered:" : "Change to Return to Guest:"}
                     </span>
-                    <span className="font-mono text-sm">
+                    <span className="shrink-0 font-mono text-sm tabular-nums text-right">
                       Rs.{" "}
                       {isCashShort
                         ? (finalPayableTotal - tenderedVal).toFixed(2)
@@ -4463,15 +4554,15 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Digital Wallet / QR Mode */}
             {selectedPaymentMethod === "DIGITAL_WALLET" && (
-              <div className="border-slate-750 space-y-2 rounded-lg border bg-slate-800/60 p-3 text-xs">
+              <div className="space-y-2 rounded-lg border border-slate-750 bg-slate-800/60 p-3 text-xs">
                 <div className="rounded-md border border-slate-700 bg-slate-900 p-3 text-center">
                   <p className="font-semibold text-emerald-400">Fonepay / Dynamic QR Ready</p>
                   <p className="mt-0.5 text-[11px] text-slate-400">
                     Scan to Pay Exactly{" "}
-                    <span className="font-bold text-white">Rs. {finalPayableTotal.toFixed(2)}</span>
+                    <span className="font-bold text-white tabular-nums">Rs. {finalPayableTotal.toFixed(2)}</span>
                   </p>
                 </div>
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <Label htmlFor="qr-ref" className="text-xs text-slate-300">
                     Payment Reference / Trace ID (Optional)
                   </Label>
@@ -4480,7 +4571,7 @@ export default function RestaurantPosTerminalPage() {
                     value={settlementRef}
                     onChange={(e) => setSettlementRef(e.target.value)}
                     placeholder="e.g. Fonepay Txn / Trace #12948"
-                    className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
+                    className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 text-xs text-slate-100"
                   />
                 </div>
               </div>
@@ -4488,8 +4579,8 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Card Swipe Mode */}
             {selectedPaymentMethod === "CARD" && (
-              <div className="border-slate-750 space-y-2 rounded-lg border bg-slate-800/60 p-3 text-xs">
-                <div className="space-y-1">
+              <div className="space-y-2 rounded-lg border border-slate-750 bg-slate-800/60 p-3 text-xs">
+                <div className="min-w-0 space-y-1">
                   <Label htmlFor="card-ref" className="text-xs text-slate-300">
                     POS Machine Auth / Slip Reference
                   </Label>
@@ -4498,7 +4589,7 @@ export default function RestaurantPosTerminalPage() {
                     value={settlementRef}
                     onChange={(e) => setSettlementRef(e.target.value)}
                     placeholder="e.g. Visa/Mastercard Auth #847291"
-                    className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
+                    className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 text-xs text-slate-100"
                   />
                 </div>
               </div>
@@ -4508,14 +4599,14 @@ export default function RestaurantPosTerminalPage() {
             {selectedPaymentMethod === "ROOM_CHARGE" && (
               <div className="space-y-3 rounded-lg border border-amber-500/30 bg-slate-800/60 p-3 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-amber-300">
-                  <Building2 className="h-4 w-4" />
+                  <Building2 className="h-4 w-4 shrink-0" />
                   <span>Hotel Guest Room Charge</span>
                 </div>
                 <p className="text-[11px] text-slate-400">
                   This bill will be charged to the guest room folio and settled upon room checkout.
                 </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="min-w-0 space-y-1">
                     <Label htmlFor="room-no" className="text-xs text-slate-300">
                       Room Number *
                     </Label>
@@ -4525,10 +4616,10 @@ export default function RestaurantPosTerminalPage() {
                       onChange={(e) => setRoomNumber(e.target.value)}
                       placeholder="e.g. 204, Suite-1"
                       required
-                      className="h-9 border-slate-700 bg-slate-900 text-xs font-semibold text-slate-100"
+                      className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 text-xs font-semibold text-slate-100"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <Label htmlFor="guest-name" className="text-xs text-slate-300">
                       Guest Name
                     </Label>
@@ -4537,7 +4628,7 @@ export default function RestaurantPosTerminalPage() {
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                       placeholder="e.g. Ramesh Thapa"
-                      className="h-9 border-slate-700 bg-slate-900 text-xs text-slate-100"
+                      className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 text-xs text-slate-100"
                     />
                   </div>
                 </div>
@@ -4552,13 +4643,13 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Split Payment Mode */}
             {selectedPaymentMethod === "SPLIT" && (
-              <div className="border-slate-750 space-y-3 rounded-lg border bg-slate-800/60 p-3 text-xs">
+              <div className="space-y-3 rounded-lg border border-slate-750 bg-slate-800/60 p-3 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-blue-300">
-                  <Split className="h-4 w-4" />
+                  <Split className="h-4 w-4 shrink-0" />
                   <span>Split Tender Payment</span>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <Label htmlFor="split-cash" className="text-xs text-slate-300">
                       Cash Amount (Rs.)
                     </Label>
@@ -4570,10 +4661,10 @@ export default function RestaurantPosTerminalPage() {
                       value={splitCash}
                       onChange={(e) => setSplitCash(e.target.value)}
                       placeholder="e.g. 500"
-                      className="h-9 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
+                      className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <Label htmlFor="split-qr" className="text-xs text-slate-300">
                       Fonepay / QR (Rs.)
                     </Label>
@@ -4585,10 +4676,10 @@ export default function RestaurantPosTerminalPage() {
                       value={splitQr}
                       onChange={(e) => setSplitQr(e.target.value)}
                       placeholder="e.g. 300"
-                      className="h-9 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
+                      className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <Label htmlFor="split-card" className="text-xs text-slate-300">
                       Card (Rs.)
                     </Label>
@@ -4600,13 +4691,13 @@ export default function RestaurantPosTerminalPage() {
                       value={splitCard}
                       onChange={(e) => setSplitCard(e.target.value)}
                       placeholder="e.g. 200"
-                      className="h-9 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
+                      className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
                     />
                   </div>
                 </div>
-                <div className="flex items-center justify-between rounded border border-slate-700 bg-slate-900/70 p-2">
-                  <span className="text-slate-300">Credit / Due remainder</span>
-                  <span className={cn("font-mono font-semibold", splitCreditRemainder > 0 ? "text-amber-300" : "text-emerald-300")}>
+                <div className="flex items-center justify-between gap-2 rounded border border-slate-700 bg-slate-900/70 p-2">
+                  <span className="min-w-0 text-slate-300">Credit / Due remainder</span>
+                  <span className={cn("shrink-0 font-mono font-semibold tabular-nums text-right", splitCreditRemainder > 0 ? "text-amber-300" : "text-emerald-300")}>
                     Rs. {splitCreditRemainder.toFixed(2)}
                   </span>
                 </div>
@@ -4617,35 +4708,43 @@ export default function RestaurantPosTerminalPage() {
             )}
           </div>
 
-          <DialogFooter className="flex items-center justify-between pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsPaymentOpen(false)}
-              className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={
-                checkingOut ||
-                isCashShort ||
-                (selectedPaymentMethod === "ROOM_CHARGE" && !roomNumber.trim()) ||
-                (requiresRegisteredCustomer && !hasRegisteredCustomer) ||
-                (selectedPaymentMethod === "SPLIT" && (splitTenderExceedsTotal || splitTenderNegative))
-              }
-              onClick={handleExecuteCheckout}
-              className="bg-emerald-600 font-semibold text-white hover:bg-emerald-700"
-            >
-              {checkingOut
-                ? "Settling Bill…"
-                : selectedPaymentMethod === "CREDIT"
-                  ? "Record Credit Bill"
-                  : isCompanyVatRegistered
-                    ? "Settle & Print Tax Invoice"
-                    : "Settle & Print Cash Bill"}
-            </Button>
+          <DialogFooter className="shrink-0 border-t border-slate-800 bg-slate-900 px-4 py-3 sm:px-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center justify-between gap-2 text-xs sm:text-sm min-w-0">
+              <span className="font-medium text-slate-400">Grand Total Due</span>
+              <span className="font-mono text-base font-bold text-emerald-400 tabular-nums sm:ml-2">
+                Rs. {finalPayableTotal.toFixed(2)}
+              </span>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full sm:w-auto">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsPaymentOpen(false)}
+                className="w-full sm:w-auto border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  checkingOut ||
+                  isCashShort ||
+                  (selectedPaymentMethod === "ROOM_CHARGE" && !roomNumber.trim()) ||
+                  (requiresRegisteredCustomer && !hasRegisteredCustomer) ||
+                  (selectedPaymentMethod === "SPLIT" && (splitTenderExceedsTotal || splitTenderNegative))
+                }
+                onClick={handleExecuteCheckout}
+                className="w-full sm:w-auto bg-emerald-600 font-semibold text-white hover:bg-emerald-700"
+              >
+                {checkingOut
+                  ? "Settling Bill…"
+                  : selectedPaymentMethod === "CREDIT"
+                    ? "Record Credit Bill"
+                    : isCompanyVatRegistered
+                      ? "Settle & Print Tax Invoice"
+                      : "Settle & Print Cash Bill"}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
