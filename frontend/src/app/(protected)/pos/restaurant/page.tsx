@@ -118,6 +118,7 @@ import {
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useGetSellableItemsQuery } from "@/services/item.service";
 import { useGetCompanyQuery } from "@/services/company.service";
+import { PrintPortal, usePrintDocument } from "@/components/print/print-portal";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -845,6 +846,7 @@ export default function RestaurantPosTerminalPage() {
   // Customer Receipt Print State
   const [completedTx, setCompletedTx] = React.useState<CompletedReceiptState | null>(null);
   const [isReceiptDialogOpen, setIsReceiptDialogOpen] = React.useState<boolean>(false);
+  const { triggerPrint, isPrinting } = usePrintDocument();
 
   const { data: quickItems } = useGetPosQuickItemGridQuery(session?.registerId ?? 0);
   const { data: catalogData } = useGetSellableItemsQuery({ size: 200 });
@@ -4750,229 +4752,318 @@ export default function RestaurantPosTerminalPage() {
       </Dialog>
 
       {/* Customer 80mm Printable Tax Invoice Receipt Dialog */}
-      <Dialog open={isReceiptDialogOpen} onOpenChange={setIsReceiptDialogOpen}>
-        <DialogContent className="border-slate-700 bg-slate-900 text-slate-100 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
-              Settlement Completed
-            </DialogTitle>
-            <DialogDescription className="text-slate-400">
-              Printable 80mm customer tax invoice receipt.
-            </DialogDescription>
-          </DialogHeader>
+      {(() => {
+        const receiptSlipContent = completedTx ? (
+          <>
+            <div className="mb-2 border-b border-dashed border-slate-400 pb-2 text-center">
+              <h3 className="text-sm font-bold tracking-wider uppercase">
+                {selectedCompany?.name || "RESTAURANT & CAFE"}
+              </h3>
+              <p className="text-[10px] text-slate-600">Kathmandu, Nepal</p>
+              <p className="text-[10px] font-bold text-slate-600">
+                Hospitality POS · Nepal IRD Compliant
+              </p>
+              <p className="mt-1 text-[11px] font-bold text-slate-800">
+                {isCompanyVatRegistered
+                  ? completedTx.paymentMethod === "CREDIT"
+                    ? "*** CREDIT TAX INVOICE (उधारो कर विजक) ***"
+                    : "*** TAX INVOICE (कर विजक) ***"
+                  : completedTx.paymentMethod === "CREDIT"
+                    ? "*** CREDIT BILL (उधारो बिल) ***"
+                    : completedTx.paymentMethod === "SPLIT" && (completedTx.splitCreditRemainder ?? 0) > 0
+                      ? "*** SPLIT BILL (आंशिक नगद / उधारो बिल) ***"
+                      : "*** CASH BILL (नगद बिल) ***"}
+              </p>
+              {completedTx.printCount && completedTx.printCount > 1 && (
+                <p className="mt-0.5 text-[10px] font-bold tracking-wider text-red-600 uppercase print:text-black">
+                  *** प्रतिलिपि / COPY (Copy #{completedTx.printCount - 1}) ***
+                </p>
+              )}
+            </div>
 
-          {completedTx && (
-            <div className="rounded-lg bg-white p-4 font-mono text-xs text-slate-950 shadow-inner">
-              <div className="mb-2 border-b border-dashed border-slate-400 pb-2 text-center">
-                <h3 className="text-sm font-bold tracking-wider uppercase">
-                  {selectedCompany?.name || "RESTAURANT & CAFE"}
-                </h3>
-                <p className="text-[10px] text-slate-600">Kathmandu, Nepal</p>
-                <p className="text-[10px] font-bold text-slate-600">
-                  Hospitality POS · Nepal IRD Compliant
-                </p>
-                <p className="mt-1 text-[11px] font-bold text-slate-800">
-                  {isCompanyVatRegistered
-                    ? completedTx.paymentMethod === "CREDIT"
-                      ? "*** CREDIT TAX INVOICE (उधारो कर विजक) ***"
-                      : "*** TAX INVOICE (कर विजक) ***"
-                    : completedTx.paymentMethod === "CREDIT"
-                      ? "*** CREDIT BILL (उधारो बिल) ***"
-                      : completedTx.paymentMethod === "SPLIT" && (completedTx.splitCreditRemainder ?? 0) > 0
-                        ? "*** SPLIT BILL (आंशिक नगद / उधारो बिल) ***"
-                        : "*** CASH BILL (नगद बिल) ***"}
-                </p>
-                {completedTx.printCount && completedTx.printCount > 1 && (
-                  <p className="mt-0.5 text-[10px] font-bold tracking-wider text-red-600 uppercase print:text-black">
-                    *** प्रतिलिपि / COPY (Copy #{completedTx.printCount - 1}) ***
-                  </p>
-                )}
+            <div className="mb-2 space-y-1 border-b border-dashed border-slate-400 pb-2 text-[10px]">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="shrink-0 text-slate-600">Invoice #:</span>
+                <span className="min-w-0 text-right font-bold break-all tabular-nums">
+                  {completedTx.transactionNumber}
+                </span>
               </div>
-
-              <div className="mb-2 grid grid-cols-2 gap-1 border-b border-dashed border-slate-400 pb-2 text-[10px]">
-                <p>
-                  Invoice #: <span className="font-bold">{completedTx.transactionNumber}</span>
-                </p>
-                <p>
-                  Date: <span>{new Date().toLocaleDateString()}</span>
-                </p>
-                <p>
-                  Order Type:{" "}
-                  <span className="font-bold">
-                    {completedTx.orderType || (completedTx.tableNumber ? "DINE_IN" : "TAKEAWAY")}
-                  </span>
-                </p>
-                <p>
-                  Time: <span>{new Date().toLocaleTimeString()}</span>
-                </p>
-                <p>
-                  Table: <span className="font-bold">{completedTx.tableNumber || "—"}</span>
-                </p>
-                <p>
-                  Waiter: <span>{completedTx.waiter || "—"}</span>
-                </p>
-                <p>
-                  BS Date: <span>{completedTx.transactionDateNp || "—"}</span>
-                </p>
-                {completedTx.tokenNumber && (
-                  <p className="col-span-2 my-0.5 rounded border border-slate-300 bg-slate-100 p-1 text-center text-xs font-black">
-                    TOKEN #: {completedTx.tokenNumber}
-                  </p>
-                )}
-                {completedTx.orderType === "DELIVERY" && (
-                  <div className="col-span-2 my-0.5 space-y-0.5 rounded border border-slate-200 bg-slate-50 p-1">
-                    <p>
-                      Platform / Rider:{" "}
-                      <span className="font-bold">
-                        {completedTx.deliveryPartner || "In-House Rider"}
-                      </span>
-                    </p>
-                    {completedTx.customerPhone && (
-                      <p>
-                        Customer Phone:{" "}
-                        <span className="font-bold">{completedTx.customerPhone}</span>
-                      </p>
-                    )}
-                    {completedTx.deliveryAddress && (
-                      <p>
-                        Drop Address:{" "}
-                        <span className="font-bold">{completedTx.deliveryAddress}</span>
-                      </p>
-                    )}
-                  </div>
-                )}
-                {completedTx.customerName && completedTx.customerName !== "Walk-in Customer" && (
-                  <p className="col-span-2">
-                    Customer: <span className="font-bold">{completedTx.customerName}</span>
-                  </p>
-                )}
-                {completedTx.customerPanNumber && (
-                  <p className="col-span-2">
-                    Buyer PAN: <span className="font-bold">{completedTx.customerPanNumber}</span>
-                  </p>
-                )}
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="shrink-0 text-slate-600">Date:</span>
+                <span className="text-right whitespace-nowrap tabular-nums">
+                  {new Date().toLocaleDateString()}
+                  {completedTx.transactionDateNp ? ` (${completedTx.transactionDateNp})` : ""}
+                </span>
               </div>
-
-              {/* Line Items */}
-              <div className="mb-2 space-y-1 border-b border-dashed border-slate-400 pb-2">
-                <div className="flex justify-between border-b border-slate-300 pb-1 text-[10px] font-bold">
-                  <span>QTY ITEM</span>
-                  <span>AMOUNT</span>
-                </div>
-                {(completedTx.orderedLinesSnapshot ?? []).map((l: OrderLine, i: number) => {
-                  const effectivePrice = l.price + (l.modifierPrice || 0);
-                  const lineTotal = effectivePrice * l.qty;
-                  return (
-                    <div key={i}>
-                      <div className="flex justify-between font-semibold">
-                        <span>
-                          {l.qty}x {l.name}
-                        </span>
-                        <span>Rs. {lineTotal.toFixed(2)}</span>
-                      </div>
-                      {l.modifiers && (
-                        <p className="pl-4 font-sans text-[9px] text-slate-600 italic">
-                          ↳ {l.modifiers}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="shrink-0 text-slate-600">Time:</span>
+                <span className="text-right whitespace-nowrap tabular-nums">
+                  {new Date().toLocaleTimeString()}
+                </span>
               </div>
-
-              {/* Totals Breakdown */}
-              <div className="mb-2 space-y-1 border-b border-dashed border-slate-400 pb-2 text-[11px]">
-                <div className="flex justify-between">
-                  <span>Subtotal:</span>
-                  <span>Rs. {(completedTx.subtotalAmount ?? rawSubtotal).toFixed(2)}</span>
-                </div>
-                {(completedTx.discountAmount ?? 0) > 0 && (
-                  <div className="flex justify-between text-slate-700">
-                    <span>Discount ({completedTx.discountReason || "Special"}):</span>
-                    <span>- Rs. {Number(completedTx.discountAmount).toFixed(2)}</span>
-                  </div>
-                )}
-                {(completedTx.serviceChargeAmount ?? 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span>Service Charge:</span>
-                    <span>+ Rs. {Number(completedTx.serviceChargeAmount).toFixed(2)}</span>
-                  </div>
-                )}
-                {(completedTx.vatAmount ?? 0) > 0 ? (
-                  <div className="flex justify-between">
-                    <span>VAT (13%):</span>
-                    <span>+ Rs. {Number(completedTx.vatAmount).toFixed(2)}</span>
-                  </div>
-                ) : (
-                  <div className="flex justify-between text-[10px] text-slate-500">
-                    <span>
-                      Tax ({isCompanyVatRegistered ? "Zero-Rated / Exempt 0%" : "Non-VAT 0%"}):
-                    </span>
-                    <span>Rs. 0.00</span>
-                  </div>
-                )}
-                {(completedTx.deliveryCharge ?? 0) > 0 && (
-                  <div className="flex justify-between">
-                    <span>Delivery Charge ({completedTx.deliveryPartner || "Rider"}):</span>
-                    <span>+ Rs. {Number(completedTx.deliveryCharge).toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between border-t border-slate-300 pt-1 text-xs font-bold">
-                  <span>GRAND TOTAL:</span>
-                  <span>Rs. {Number(completedTx.totalAmount ?? finalPayableTotal).toFixed(2)}</span>
-                </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="shrink-0 text-slate-600">Order Type:</span>
+                <span className="text-right font-bold whitespace-nowrap">
+                  {completedTx.orderType || (completedTx.tableNumber ? "DINE_IN" : "TAKEAWAY")}
+                </span>
               </div>
-
-              {/* Payment Details */}
-              <div className="mb-2 border-b border-dashed border-slate-400 pb-2 text-[10px]">
-                <p className="font-semibold uppercase">Payment Mode: {completedTx.paymentMethod}</p>
-                {completedTx.paymentMethod === "CASH" && (
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="shrink-0 text-slate-600">Table / Waiter:</span>
+                <span className="min-w-0 text-right">
+                  <span className="font-bold">{completedTx.tableNumber || "—"}</span>
+                  {completedTx.waiter ? ` · ${completedTx.waiter}` : ""}
+                </span>
+              </div>
+              {completedTx.tokenNumber && (
+                <p className="my-0.5 rounded border border-slate-300 bg-slate-100 p-1 text-center text-xs font-black">
+                  TOKEN #: {completedTx.tokenNumber}
+                </p>
+              )}
+              {completedTx.orderType === "DELIVERY" && (
+                <div className="my-0.5 space-y-0.5 rounded border border-slate-200 bg-slate-50 p-1">
                   <p>
-                    Tendered: Rs. {Number(completedTx.amountTendered).toFixed(2)} | Change: Rs.{" "}
-                    {Number(completedTx.changeAmount).toFixed(2)}
+                    Platform / Rider:{" "}
+                    <span className="font-bold">
+                      {completedTx.deliveryPartner || "In-House Rider"}
+                    </span>
                   </p>
-                )}
-                {completedTx.paymentMethod === "ROOM_CHARGE" && (
-                  <p className="font-bold text-amber-800">
-                    Charged to Room #{completedTx.roomNumber} ({completedTx.guestName || "Guest"})
-                  </p>
-                )}
-                {completedTx.paymentMethod === "DIGITAL_WALLET" && completedTx.paymentReference && (
-                  <p>Ref: {completedTx.paymentReference}</p>
-                )}
-                {completedTx.paymentMethod === "SPLIT" && <p>{completedTx.splitPaymentDetails}</p>}
-              </div>
+                  {completedTx.customerPhone && (
+                    <p>
+                      Customer Phone:{" "}
+                      <span className="font-bold">{completedTx.customerPhone}</span>
+                    </p>
+                  )}
+                  {completedTx.deliveryAddress && (
+                    <p>
+                      Drop Address:{" "}
+                      <span className="font-bold">{completedTx.deliveryAddress}</span>
+                    </p>
+                  )}
+                </div>
+              )}
+              {completedTx.customerName && completedTx.customerName !== "Walk-in Customer" && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="shrink-0 text-slate-600">Customer:</span>
+                  <span className="min-w-0 text-right font-bold break-words">
+                    {completedTx.customerName}
+                  </span>
+                </div>
+              )}
+              {completedTx.customerPanNumber && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="shrink-0 text-slate-600">Buyer PAN:</span>
+                  <span className="text-right font-bold whitespace-nowrap tabular-nums">
+                    {completedTx.customerPanNumber}
+                  </span>
+                </div>
+              )}
+            </div>
 
-              <div className="pt-1 text-center text-[10px] text-slate-500">
-                *** THANK YOU! PLEASE VISIT AGAIN ***
+            {/* Line Items */}
+            <div className="mb-2 space-y-1 border-b border-dashed border-slate-400 pb-2">
+              <div className="flex justify-between gap-2 border-b border-slate-300 pb-1 text-[10px] font-bold">
+                <span>QTY ITEM</span>
+                <span className="shrink-0">AMOUNT</span>
+              </div>
+              {(completedTx.orderedLinesSnapshot ?? []).map((l: OrderLine, i: number) => {
+                const effectivePrice = l.price + (l.modifierPrice || 0);
+                const lineTotal = effectivePrice * l.qty;
+                return (
+                  <div key={i}>
+                    <div className="flex items-baseline justify-between gap-2 font-semibold">
+                      <span className="min-w-0 break-words">
+                        {l.qty}x {l.name}
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap tabular-nums">
+                        Rs. {lineTotal.toFixed(2)}
+                      </span>
+                    </div>
+                    {l.modifiers && (
+                      <p className="pl-4 font-sans text-[9px] text-slate-600 italic">
+                        ↳ {l.modifiers}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Totals Breakdown */}
+            <div className="mb-2 space-y-1 border-b border-dashed border-slate-400 pb-2 text-[11px]">
+              <div className="flex justify-between gap-2">
+                <span className="min-w-0">Subtotal:</span>
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                  Rs. {(completedTx.subtotalAmount ?? rawSubtotal).toFixed(2)}
+                </span>
+              </div>
+              {(completedTx.discountAmount ?? 0) > 0 && (
+                <div className="flex justify-between gap-2 text-slate-700">
+                  <span className="min-w-0">Discount ({completedTx.discountReason || "Special"}):</span>
+                  <span className="shrink-0 whitespace-nowrap tabular-nums">
+                    - Rs. {Number(completedTx.discountAmount).toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {(completedTx.serviceChargeAmount ?? 0) > 0 && (
+                <div className="flex justify-between gap-2">
+                  <span className="min-w-0">Service Charge:</span>
+                  <span className="shrink-0 whitespace-nowrap tabular-nums">
+                    + Rs. {Number(completedTx.serviceChargeAmount).toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {(completedTx.vatAmount ?? 0) > 0 ? (
+                <div className="flex justify-between gap-2">
+                  <span className="min-w-0">VAT (13%):</span>
+                  <span className="shrink-0 whitespace-nowrap tabular-nums">
+                    + Rs. {Number(completedTx.vatAmount).toFixed(2)}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex justify-between gap-2 text-[10px] text-slate-500">
+                  <span className="min-w-0">
+                    Tax ({isCompanyVatRegistered ? "Zero-Rated / Exempt 0%" : "Non-VAT 0%"}):
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap tabular-nums">Rs. 0.00</span>
+                </div>
+              )}
+              {(completedTx.deliveryCharge ?? 0) > 0 && (
+                <div className="flex justify-between gap-2">
+                  <span className="min-w-0">Delivery Charge ({completedTx.deliveryPartner || "Rider"}):</span>
+                  <span className="shrink-0 whitespace-nowrap tabular-nums">
+                    + Rs. {Number(completedTx.deliveryCharge).toFixed(2)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between gap-2 border-t border-slate-300 pt-1 text-xs font-bold">
+                <span className="min-w-0">GRAND TOTAL:</span>
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                  Rs. {Number(completedTx.totalAmount ?? finalPayableTotal).toFixed(2)}
+                </span>
               </div>
             </div>
-          )}
 
-          <DialogFooter className="flex items-center justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setIsReceiptDialogOpen(false);
-                setCompletedTx(null);
-              }}
-              className="border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
-            >
-              Done / Return
-            </Button>
-            <Button
-              type="button"
-              className="bg-emerald-600 hover:bg-emerald-700"
-              onClick={() => window.print()}
-            >
-              <Printer className="mr-1.5 h-3.5 w-3.5" />
-              Print Invoice Slip
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            {/* Payment Details */}
+            <div className="mb-2 space-y-1 border-b border-dashed border-slate-400 pb-2 text-[10px]">
+              <div className="flex justify-between gap-2 font-semibold uppercase">
+                <span>Payment Mode:</span>
+                <span className="shrink-0 whitespace-nowrap">{completedTx.paymentMethod}</span>
+              </div>
+              {completedTx.paymentMethod === "CASH" && (
+                <>
+                  <div className="flex justify-between gap-2">
+                    <span>Tendered:</span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums">
+                      Rs. {Number(completedTx.amountTendered).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span>Change:</span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums">
+                      Rs. {Number(completedTx.changeAmount).toFixed(2)}
+                    </span>
+                  </div>
+                </>
+              )}
+              {completedTx.paymentMethod === "ROOM_CHARGE" && (
+                <p className="font-bold text-amber-800 print:text-black">
+                  Charged to Room #{completedTx.roomNumber} ({completedTx.guestName || "Guest"})
+                </p>
+              )}
+              {completedTx.paymentMethod === "DIGITAL_WALLET" && completedTx.paymentReference && (
+                <p className="break-all">Ref: {completedTx.paymentReference}</p>
+              )}
+              {completedTx.paymentMethod === "SPLIT" && (
+                <p className="break-words">{completedTx.splitPaymentDetails}</p>
+              )}
+            </div>
+
+            <div className="pt-1 text-center text-[10px] text-slate-500">
+              *** THANK YOU! PLEASE VISIT AGAIN ***
+            </div>
+          </>
+        ) : null;
+
+        return (
+          <>
+            <Dialog open={isReceiptDialogOpen} onOpenChange={setIsReceiptDialogOpen}>
+              <DialogContent
+                showCloseButton={false}
+                className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-md sm:max-w-md max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl border-slate-700 bg-slate-900 text-slate-100"
+              >
+                <DialogHeader className="shrink-0 border-b border-slate-800 px-4 py-3 print:hidden">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                      <div className="min-w-0 flex-1 text-left">
+                        <DialogTitle className="text-base font-semibold leading-snug text-slate-100">
+                          Settlement Completed
+                        </DialogTitle>
+                        <DialogDescription className="truncate text-xs text-slate-400">
+                          Printable 80mm customer tax invoice receipt.
+                        </DialogDescription>
+                      </div>
+                    </div>
+                    <DialogClose asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0 -mr-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                        aria-label="Close"
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </DialogClose>
+                  </div>
+                </DialogHeader>
+
+                <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-3">
+                  {receiptSlipContent && (
+                    <div className="mx-auto w-full max-w-[320px] rounded-lg bg-white p-4 font-mono text-xs text-slate-950 shadow-inner">
+                      {receiptSlipContent}
+                    </div>
+                  )}
+                </div>
+
+                <DialogFooter className="shrink-0 border-t border-slate-800 bg-slate-900 px-4 py-3 print:hidden flex flex-col-reverse sm:flex-row sm:justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setIsReceiptDialogOpen(false);
+                      setCompletedTx(null);
+                    }}
+                    className="w-full sm:w-auto border-slate-700 bg-slate-800 font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
+                  >
+                    Done / Return
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={isPrinting || !completedTx}
+                    className="w-full sm:w-auto bg-emerald-600 text-white hover:bg-emerald-700"
+                    onClick={() => triggerPrint({ variant: "thermal-80mm", delayMs: 80 })}
+                  >
+                    <Printer className="mr-1.5 h-3.5 w-3.5" />
+                    {isPrinting ? "Preparing Slip…" : "Print Invoice Slip"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+
+            <PrintPortal variant="thermal-80mm" enabled={isReceiptDialogOpen && !!completedTx}>
+              {receiptSlipContent && (
+                <div
+                  id="thermal-receipt-print"
+                  className="mx-auto w-[76mm] bg-white p-[4mm] font-mono text-xs text-black"
+                >
+                  {receiptSlipContent}
+                </div>
+              )}
+            </PrintPortal>
+          </>
+        );
+      })()}
 
       {/* Food Modifiers & Add-ons Dialog */}
       <Dialog open={isModifierDialogOpen} onOpenChange={setIsModifierDialogOpen}>
