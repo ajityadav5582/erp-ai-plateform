@@ -8,7 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
+import {
+  ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
+  dispatchActiveFiscalSelectionChanged,
+} from "@/config/company-context";
 import { api } from "@/services/api";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useAppDispatch } from "@/store/hooks";
@@ -149,7 +152,7 @@ export default function CompaniesPage() {
               vatRegistered: createdCompany.vatRegistered,
             })
           );
-          window.dispatchEvent(new Event("storage"));
+          dispatchActiveFiscalSelectionChanged();
           dispatch(
             setActiveCompanyContext({
               companyId: createdCompany.id,
@@ -160,8 +163,10 @@ export default function CompaniesPage() {
           router.push("/");
           return;
         }
-      } catch {
-        // Fallback to fiscal years page if needed
+      } catch (fyError) {
+        toast.error("Could not load fiscal years for the new company", {
+          description: getApiErrorMessage(fyError),
+        });
       }
       router.push(`/companies/${createdCompany.id}/fiscal-years`);
     } catch (cause) {
@@ -187,7 +192,7 @@ export default function CompaniesPage() {
             vatRegistered: targetCompany.vatRegistered,
           })
         );
-        window.dispatchEvent(new Event("storage"));
+        dispatchActiveFiscalSelectionChanged();
         dispatch(
           setActiveCompanyContext({
             companyId: targetCompany.id,
@@ -199,8 +204,10 @@ export default function CompaniesPage() {
         router.push("/");
         return;
       }
-    } catch {
-      // Fallback
+    } catch (cause) {
+      toast.error("Could not load fiscal years for selected company", {
+        description: getApiErrorMessage(cause),
+      });
     }
     router.push(`/companies/${targetCompany.id}/fiscal-years`);
   };

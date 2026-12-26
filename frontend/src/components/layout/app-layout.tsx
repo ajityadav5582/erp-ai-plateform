@@ -1396,7 +1396,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     }
 
     setActiveFiscalSelection(selection);
-    if (!selection && pathname !== "/companies") {
+    if (!selection && !isCompanySetupPage) {
       router.replace("/companies");
     }
   }, [
