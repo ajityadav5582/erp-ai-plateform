@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { MoreVertical, Eye, Send, X, Plus, Receipt, Coins, Printer, Undo, Zap, Sparkles } from "lucide-react";
+import { MoreVertical, Eye, Send, X, Plus, Receipt, Coins, Printer, Undo, Zap, Sparkles, Ban } from "lucide-react";
 import {
   useGetInvoicesQuery,
   useGetInvoicedOrderIdsQuery,
@@ -18,9 +18,9 @@ import {
 } from "@/services/sales-order.service";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -367,40 +367,84 @@ export default function SalesInvoicesPage() {
       />
 
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Cancel Tax Invoice</DialogTitle>
-            <DialogDescription>
-              Enter a reason for cancelling invoice. This will zero the balance and void the
-              receivable. A void event is queued to IRD CBMS.
-            </DialogDescription>
+        <DialogContent
+          showCloseButton={false}
+          className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl"
+        >
+          <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive mt-0.5">
+                  <Ban className="size-4" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                  <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left">
+                    Cancel Tax Invoice
+                  </DialogTitle>
+                  <DialogDescription className="text-xs sm:text-sm text-muted-foreground text-left">
+                    Zeroes the receivable balance and queues a void event to IRD CBMS.
+                  </DialogDescription>
+                </div>
+              </div>
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                  aria-label="Close"
+                >
+                  <X className="size-4" />
+                </Button>
+              </DialogClose>
+            </div>
           </DialogHeader>
-          <div className="space-y-2">
-            <Label>Cancellation Reason (Required)</Label>
-            <Textarea
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="e.g. Duplicate entry, wrong customer, cancelled by customer"
-              className="min-h-[100px]"
-            />
-            {cancelReason.trim() === "" && (
-              <p className="text-xs text-red-600">A reason is required to cancel.</p>
-            )}
+
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4">
+            <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+              <h4 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                Cancellation Details
+              </h4>
+              <div className="space-y-1.5">
+                <Label htmlFor="cancel-invoice-reason">Cancellation Reason (Required)</Label>
+                <Textarea
+                  id="cancel-invoice-reason"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Duplicate entry, wrong customer, cancelled by customer"
+                  className="w-full min-w-0 min-h-[100px]"
+                />
+                {cancelReason.trim() === "" && (
+                  <p className="text-xs text-destructive">A reason is required to cancel.</p>
+                )}
+              </div>
+            </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCancelOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                if (!cancelReason.trim() || !cancelInvoiceId) return;
-                handleCancelInvoice(cancelInvoiceId, cancelReason.trim());
-              }}
-              disabled={!cancelReason.trim() || !cancelInvoiceId}
-            >
-              Confirm Cancel
-            </Button>
-          </DialogFooter>
+
+          <div className="shrink-0 border-t bg-background px-4 py-3 sm:px-6">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCancelOpen(false)}
+                className="w-full sm:w-auto"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => {
+                  if (!cancelReason.trim() || !cancelInvoiceId) return;
+                  handleCancelInvoice(cancelInvoiceId, cancelReason.trim());
+                }}
+                disabled={!cancelReason.trim() || !cancelInvoiceId}
+                className="w-full sm:w-auto"
+              >
+                Confirm Cancel
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 

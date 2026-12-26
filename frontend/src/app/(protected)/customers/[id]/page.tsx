@@ -20,6 +20,7 @@ import {
   RefreshCw,
   ShoppingBag,
   Wallet,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/sales-format";
@@ -69,9 +70,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -1179,35 +1180,79 @@ export default function Customer360Page() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Bounce PDC Cheque</DialogTitle>
-            <DialogDescription>
-              Mark receipt {bounceTarget?.receiptNumber} as bounced and reverse allocations.
-            </DialogDescription>
+        <DialogContent
+          showCloseButton={false}
+          className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl"
+        >
+          <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive mt-0.5">
+                  <Ban className="size-4" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                  <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left">
+                    Bounce PDC Cheque
+                  </DialogTitle>
+                  <DialogDescription className="text-xs sm:text-sm text-muted-foreground text-left">
+                    Mark receipt {bounceTarget?.receiptNumber} as bounced and reverse allocations.
+                  </DialogDescription>
+                </div>
+              </div>
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                  aria-label="Close"
+                >
+                  <X className="size-4" />
+                </Button>
+              </DialogClose>
+            </div>
           </DialogHeader>
-          <div className="space-y-2 py-2">
-            <Label htmlFor="bounce-reason">Bounce Reason</Label>
-            <Input
-              id="bounce-reason"
-              placeholder="e.g., Insufficient funds / Signature mismatch"
-              value={bounceReason}
-              onChange={(e) => setBounceReason(e.target.value)}
-            />
+
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4">
+            <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+              <h4 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                Bounce Details
+              </h4>
+              <div className="space-y-1.5">
+                <Label htmlFor="bounce-reason">Bounce Reason</Label>
+                <Input
+                  id="bounce-reason"
+                  placeholder="e.g., Insufficient funds / Signature mismatch"
+                  value={bounceReason}
+                  onChange={(e) => setBounceReason(e.target.value)}
+                  className="w-full min-w-0"
+                />
+              </div>
+            </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBounceTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={!bounceReason.trim() || bouncing}
-              onClick={handleBounceSubmit}
-            >
-              {bouncing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Confirm Bounce
-            </Button>
-          </DialogFooter>
+
+          <div className="shrink-0 border-t bg-background px-4 py-3 sm:px-6">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setBounceTarget(null)}
+                className="w-full sm:w-auto"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={!bounceReason.trim() || bouncing}
+                onClick={handleBounceSubmit}
+                className="w-full sm:w-auto"
+              >
+                {bouncing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Confirm Bounce
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -1216,46 +1261,107 @@ export default function Customer360Page() {
         open={posReceiptId !== null}
         onOpenChange={(open) => !open && setPosReceiptId(null)}
       >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>POS Receipt</DialogTitle>
-          </DialogHeader>
-          {posReceipt && (
-            <div className="space-y-2 text-sm">
-              <div className="text-center">
-                <p className="text-lg font-bold font-mono">
-                  {posReceipt.transaction.transactionNumber}
-                </p>
-                <p className="text-muted-foreground">
-                  {posReceipt.transaction.transactionDateNp} · {posReceipt.registerName} (
-                  {posReceipt.registerCode})
-                </p>
-                <p className="text-muted-foreground">
-                  Session {posReceipt.sessionNumber} · {posReceipt.transaction.cashierName}
-                </p>
+        <DialogContent
+          showCloseButton={false}
+          className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl"
+        >
+          <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary mt-0.5">
+                  <Receipt className="size-4" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                  <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left">
+                    POS Receipt
+                  </DialogTitle>
+                  <DialogDescription className="text-xs sm:text-sm text-muted-foreground text-left truncate">
+                    {posReceipt
+                      ? `${posReceipt.transaction.transactionNumber} · ${posReceipt.registerName}`
+                      : "Loading receipt details"}
+                  </DialogDescription>
+                </div>
               </div>
-              <Separator />
-              <ul className="space-y-1">
-                {posReceipt.transaction.lines.map((line) => (
-                  <li key={line.id} className="flex justify-between gap-2">
-                    <span className="min-w-0 truncate">
-                      {line.quantity} × {line.itemName}
-                    </span>
-                    <span className="shrink-0 font-mono">
-                      {formatMoney(line.lineAmount, currency)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <Separator />
-              <div className="flex justify-between font-bold text-base">
-                <span>Total</span>
-                <span className="font-mono">
-                  {formatMoney(posReceipt.transaction.totalAmount, currency)}
-                </span>
-              </div>
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                  aria-label="Close"
+                >
+                  <X className="size-4" />
+                </Button>
+              </DialogClose>
             </div>
-          )}
+          </DialogHeader>
+
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4">
+            {posReceipt && (
+              <>
+                <div className="rounded-lg border bg-card p-3 sm:p-4 text-center space-y-1">
+                  <p className="text-base sm:text-lg font-bold font-mono">
+                    {posReceipt.transaction.transactionNumber}
+                  </p>
+                  <p className="text-xs sm:text-sm text-muted-foreground">
+                    {posReceipt.transaction.transactionDateNp} · {posReceipt.registerName} (
+                    {posReceipt.registerCode})
+                  </p>
+                  <p className="text-xs sm:text-sm text-muted-foreground">
+                    Session {posReceipt.sessionNumber} · {posReceipt.transaction.cashierName}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                  <h4 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Line Items
+                  </h4>
+                  <ul className="space-y-2 text-sm">
+                    {posReceipt.transaction.lines.map((line) => (
+                      <li key={line.id} className="flex items-start justify-between gap-3">
+                        <span className="min-w-0 flex-1 break-words">
+                          {line.quantity} × {line.itemName}
+                        </span>
+                        <span className="shrink-0 font-mono tabular-nums text-right">
+                          {formatMoney(line.lineAmount, currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Separator />
+                  <div className="flex items-center justify-between gap-2 font-bold text-base">
+                    <span>Total</span>
+                    <span className="shrink-0 font-mono tabular-nums text-right">
+                      {formatMoney(posReceipt.transaction.totalAmount, currency)}
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="shrink-0 border-t bg-background px-4 py-3 sm:px-6">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="text-xs sm:text-sm text-muted-foreground">
+                {posReceipt ? (
+                  <span>
+                    Total:{" "}
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatMoney(posReceipt.transaction.totalAmount, currency)}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPosReceiptId(null)}
+                className="w-full sm:w-auto"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -1264,60 +1370,143 @@ export default function Customer360Page() {
         open={posDetailsTarget !== null}
         onOpenChange={(open) => !open && setPosDetailsTarget(null)}
       >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              POS Order {posDetailsTarget?.transactionNumber ?? ""}
-            </DialogTitle>
-          </DialogHeader>
-          {posDetailsTarget && (
-            <div className="space-y-3 text-sm">
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <span className="text-muted-foreground">Date (BS)</span>
-                  <p className="font-mono">{posDetailsTarget.transactionDateNp}</p>
+        <DialogContent
+          showCloseButton={false}
+          className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl sm:max-w-2xl max-h-[92dvh] sm:max-h-[85vh] p-0 gap-0 overflow-hidden overflow-x-hidden rounded-xl"
+        >
+          <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary mt-0.5">
+                  <ShoppingBag className="size-4" />
                 </div>
-                <div>
-                  <span className="text-muted-foreground">Cashier</span>
-                  <p>{posDetailsTarget.cashierName}</p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Warehouse</span>
-                  <p>{posDetailsTarget.warehouseName}</p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Total</span>
-                  <p className="font-mono font-semibold">
-                    {formatMoney(posDetailsTarget.totalAmount, posDetailsTarget.currency)}
-                  </p>
+                <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                  <DialogTitle className="text-base sm:text-lg font-semibold leading-snug text-left">
+                    POS Order {posDetailsTarget?.transactionNumber ?? ""}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs sm:text-sm text-muted-foreground text-left">
+                    {posDetailsTarget
+                      ? `${posDetailsTarget.transactionDateNp} · ${posDetailsTarget.warehouseName}`
+                      : "Point of sale order summary"}
+                  </DialogDescription>
                 </div>
               </div>
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Item</TableHead>
-                      <TableHead className="text-right">Qty</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {posDetailsTarget.lines.map((line) => (
-                      <TableRow key={line.id}>
-                        <TableCell className="text-xs">{line.itemName}</TableCell>
-                        <TableCell className="text-right text-xs font-mono">
-                          {line.quantity} {line.uomCode}
-                        </TableCell>
-                        <TableCell className="text-right text-xs font-mono">
-                          {formatMoney(line.lineAmount, posDetailsTarget.currency)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                  aria-label="Close"
+                >
+                  <X className="size-4" />
+                </Button>
+              </DialogClose>
             </div>
-          )}
+          </DialogHeader>
+
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 space-y-4">
+            {posDetailsTarget && (
+              <>
+                <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                  <h4 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Order Summary
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+                    <div className="min-w-0">
+                      <span className="text-muted-foreground block text-xs">Date (BS)</span>
+                      <p className="font-mono">{posDetailsTarget.transactionDateNp}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-muted-foreground block text-xs">Cashier</span>
+                      <p className="truncate">{posDetailsTarget.cashierName}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-muted-foreground block text-xs">Warehouse</span>
+                      <p className="truncate">{posDetailsTarget.warehouseName}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-muted-foreground block text-xs">Total</span>
+                      <p className="font-mono font-semibold tabular-nums">
+                        {formatMoney(posDetailsTarget.totalAmount, posDetailsTarget.currency)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                  <h4 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Items ({posDetailsTarget.lines.length})
+                  </h4>
+                  <div className="space-y-2 sm:hidden">
+                    {posDetailsTarget.lines.map((line) => (
+                      <div
+                        key={line.id}
+                        className="rounded-md border bg-muted/20 p-2.5 flex items-start justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium break-words">{line.itemName}</div>
+                          <div className="text-muted-foreground font-mono mt-0.5">
+                            {line.quantity} {line.uomCode}
+                          </div>
+                        </div>
+                        <div className="shrink-0 font-mono font-semibold tabular-nums text-right">
+                          {formatMoney(line.lineAmount, posDetailsTarget.currency)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden sm:block rounded-md border overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Item</TableHead>
+                          <TableHead className="text-right">Qty</TableHead>
+                          <TableHead className="text-right">Amount</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {posDetailsTarget.lines.map((line) => (
+                          <TableRow key={line.id}>
+                            <TableCell className="text-xs">{line.itemName}</TableCell>
+                            <TableCell className="text-right text-xs font-mono tabular-nums">
+                              {line.quantity} {line.uomCode}
+                            </TableCell>
+                            <TableCell className="text-right text-xs font-mono tabular-nums">
+                              {formatMoney(line.lineAmount, posDetailsTarget.currency)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="shrink-0 border-t bg-background px-4 py-3 sm:px-6">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="text-xs sm:text-sm text-muted-foreground">
+                {posDetailsTarget ? (
+                  <span>
+                    {posDetailsTarget.lines.length} item(s) · Total{" "}
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatMoney(posDetailsTarget.totalAmount, posDetailsTarget.currency)}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPosDetailsTarget(null)}
+                className="w-full sm:w-auto"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
