@@ -135,9 +135,11 @@ export function setupInterceptors(): void {
     async (error: AxiosError) => {
       const originalRequest = error.config as AuthRequestConfig | undefined;
 
+      const isAuthEndpoint = isPublicAuthPath(originalRequest?.url ?? "");
       const isUnauthorized = error.response?.status === 401;
       const canRetry =
         !!originalRequest &&
+        !isAuthEndpoint &&
         !originalRequest._retry &&
         !originalRequest._skipAuthRefresh;
 

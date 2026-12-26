@@ -124,6 +124,31 @@ export function readPersistedBranchSelection(companyId?: number | null): BranchS
   }
 }
 
+function clearAllPersistedBranchSelections(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keysToRemove: string[] = [];
+    if (typeof window.localStorage.key === "function") {
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i);
+        if (
+          key &&
+          (key === ACTIVE_BRANCH_SELECTION_STORAGE_KEY ||
+            key.startsWith(`${ACTIVE_BRANCH_SELECTION_STORAGE_KEY}.`))
+        ) {
+          keysToRemove.push(key);
+        }
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+    window.localStorage.removeItem(ACTIVE_BRANCH_SELECTION_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors (private mode / quota / restricted environment).
+  }
+}
+
 function persistSelection(selection: BranchSelection, companyId?: number | null): void {
   if (typeof window === "undefined") return;
   const key = branchSelectionStorageKey(companyId);
@@ -217,18 +242,22 @@ const branchSlice = createSlice({
       state.error = null;
     },
 
-    /** Clear the branch selection (logout / session expiry / invalid branch). */
+    /** Clear the selected branch without regressing `loaded` back to false. */
     clearBranchSelection: (state) => {
       const companyId = state.activeCompanyId;
       state.activeBranchId = null;
       state.activeBranchName = null;
-      state.availableBranches = [];
-      state.loaded = false;
       state.error = null;
       if (typeof window !== "undefined") {
         window.localStorage.removeItem(branchSelectionStorageKey(companyId));
         window.localStorage.removeItem(ACTIVE_BRANCH_SELECTION_STORAGE_KEY);
       }
+    },
+
+    /** Full session wipe used on logout or unauthenticated cleanup. */
+    wipeBranchSession: () => {
+      clearAllPersistedBranchSelections();
+      return { ...initialState };
     },
   },
   extraReducers: (builder) => {
@@ -283,7 +312,12 @@ const branchSlice = createSlice({
   },
 });
 
-export const { setBranchSelection, restoreBranchSelection, resetBranchState, clearBranchSelection } =
-  branchSlice.actions;
+export const {
+  setBranchSelection,
+  restoreBranchSelection,
+  resetBranchState,
+  clearBranchSelection,
+  wipeBranchSession,
+} = branchSlice.actions;
 
 export default branchSlice.reducer;

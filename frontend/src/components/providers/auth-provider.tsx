@@ -15,8 +15,8 @@ import {
   type AuthStatus,
   type AuthUser,
 } from "@/store/slices/auth.slice";
-import { clearBranchSelection } from "@/store/slices/branch.slice";
-import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
+import { wipeBranchSession } from "@/store/slices/branch.slice";
+import { clearActiveFiscalSelection } from "@/config/company-context";
 import {
   useLoginMutation,
   useLogoutMutation,
@@ -178,6 +178,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loginMutation] = useLoginMutation();
   const [logoutMutation] = useLogoutMutation();
 
+  const clearClientSession = React.useCallback(() => {
+    cancelProactiveRefresh();
+    clearTokenSnapshot();
+    clearAuthCookies();
+    clearCachedUser();
+    clearActiveFiscalSelection();
+    dispatch(wipeBranchSession());
+    dispatch(logoutAction());
+    dispatch(api.util.resetApiState());
+  }, [dispatch]);
+
   // Register the interceptor handlers (refresh + session expiry) once.
   React.useEffect(() => {
     registerRefreshHandler(async (): Promise<string | null> => {
@@ -204,12 +215,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     registerUnauthenticatedHandler(() => {
-      dispatch(logoutAction());
-      dispatch(clearBranchSelection());
-      clearTokenSnapshot();
-      clearAuthCookies();
-      clearCachedUser();
-      cancelProactiveRefresh();
+      clearClientSession();
       if (typeof window !== "undefined") {
         // Soft navigation instead of `window.location.assign`, which forced a
         // full document reload (re-download + re-parse of the whole bundle) and
@@ -221,7 +227,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     // `router` is stable for the lifetime of the app shell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dispatch]);
+  }, [clearClientSession]);
 
   // Restore and validate any existing session on first mount.
   React.useEffect(() => {
@@ -272,11 +278,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setAuthCookies(currentAccess, data.refreshToken, tenant ?? "");
         } catch {
           if (active) {
-            dispatch(logoutAction());
-            clearTokenSnapshot();
-            clearAuthCookies();
-            clearCachedUser();
-            cancelProactiveRefresh();
+            clearClientSession();
             dispatch(finishInitialization());
             return;
           }
@@ -311,11 +313,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           scheduleProactiveRefresh(data.accessToken);
         } catch {
           if (active) {
-            dispatch(logoutAction());
-            clearTokenSnapshot();
-            clearAuthCookies();
-            clearCachedUser();
-            cancelProactiveRefresh();
+            clearClientSession();
           }
         }
       } finally {
@@ -330,7 +328,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [dispatch]);
+  }, [dispatch, clearClientSession]);
 
   const login = React.useCallback(
     async (
@@ -408,7 +406,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = React.useCallback(async (): Promise<void> => {
-    cancelProactiveRefresh();
     const refreshToken = getRefreshToken();
 
     // Clear the local session first so the sign-out toast and the
@@ -416,22 +413,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // the server round-trip before touching the UI, so a slow (or
     // hung) backend left the app stuck on "Signing out…" — with no
     // popup and no redirect — for up to the 30s Axios timeout.
-    dispatch(logoutAction());
-    dispatch(clearBranchSelection());
-    // Clear the persisted company/fiscal-year selection so a shared device does
-    // not leak the previous user's organizational context after sign-out.
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
-    }
-    // Wipe the RTK Query cache along with the session. The cache
-    // lives in the Redux store and survives client-side navigation,
-    // so without this the next login (possibly a different user on a
-    // shared device) would briefly see the previous user's cached
-    // responses now that `refetchOnMountOrArgChange` is off.
-    dispatch(api.util.resetApiState());
-    clearTokenSnapshot();
-    clearAuthCookies();
-    clearCachedUser();
+    clearClientSession();
 
     toast.success("You have been signed out.", {
       description: "See you next time!",
@@ -452,7 +434,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Local session is already cleared; nothing left to do.
         });
     }
-  }, [dispatch, logoutMutation, router]);
+  }, [clearClientSession, logoutMutation, router]);
 
   const refresh = React.useCallback(async (): Promise<boolean> => {
     const currentRefresh = getRefreshToken();

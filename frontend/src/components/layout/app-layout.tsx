@@ -43,7 +43,7 @@ import { api } from "@/services/api";
 import { clearAuthCookies } from "@/lib/auth";
 import { clearTokenSnapshot } from "@/services/token-store";
 import { logout as logoutAction } from "@/store/slices/auth.slice";
-import { clearBranchSelection, fetchMyBranches, resetBranchState, restoreBranchSelection } from "@/store/slices/branch.slice";
+import { clearBranchSelection, fetchMyBranches, resetBranchState, restoreBranchSelection, wipeBranchSession } from "@/store/slices/branch.slice";
 import { useAppDispatch } from "@/store/hooks";
 import { store } from "@/store";
 import { useAuthContext } from "@/components/providers/auth-provider";
@@ -1209,7 +1209,9 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   const pathname = usePathname();
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const isAuthPage = pathname === "/login" ||
+  const isAuthPage =
+    pathname === "/login" ||
+    pathname.startsWith("/register") ||
     pathname.startsWith("/forgot-password") ||
     pathname.startsWith("/reset-password");
   const isCompanySetupPage = pathname === "/companies" || pathname.startsWith("/companies/");
@@ -1252,6 +1254,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
 
   const {
     data: contextCompanies = [],
+    isSuccess: isCompaniesSuccess,
     isError: isCompaniesError,
     error: companiesError,
   } = useGetCompaniesQuery(undefined, {
@@ -1260,6 +1263,8 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   });
   const {
     data: contextFiscalYears = [],
+    isError: isFiscalYearsError,
+    error: fiscalYearsError,
   } = useGetCompanyFiscalYearsQuery(
     activeFiscalSelection?.companyId ?? 0,
     {
@@ -1269,7 +1274,18 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   );
 
   const companiesStatus = isCompaniesError ? getQueryHttpStatus(companiesError) : undefined;
-  const isContextAuthFailure = companiesStatus === 401 || companiesStatus === 403;
+  const fiscalYearsStatus = isFiscalYearsError ? getQueryHttpStatus(fiscalYearsError) : undefined;
+  const isStaleCompanySelection =
+    activeFiscalSelection !== null &&
+    ((isCompaniesSuccess &&
+      (contextCompanies.length === 0 ||
+        !contextCompanies.some((c) => c.id === activeFiscalSelection.companyId))) ||
+      fiscalYearsStatus === 404);
+  const isContextAuthFailure =
+    companiesStatus === 401 ||
+    companiesStatus === 403 ||
+    fiscalYearsStatus === 401 ||
+    (fiscalYearsStatus === 403 && !isStaleCompanySelection);
 
   React.useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -1284,14 +1300,14 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   React.useEffect(() => {
     if (!mounted || !isAuthReady) return;
 
-    // Public auth routes (/login, /forgot-password, /reset-password) must
-    // never trigger bootstrap redirects or API-driven logout flows. Clear any
+    // Public auth routes (/login, /register, /forgot-password, /reset-password)
+    // must never trigger bootstrap redirects or API-driven logout flows. Clear any
     // stale auth state silently once and return.
     if (isAuthPage) {
       if (!authRedirectTriggeredRef.current) {
         authRedirectTriggeredRef.current = true;
         clearActiveFiscalSelection();
-        dispatch(clearBranchSelection());
+        dispatch(wipeBranchSession());
         dispatch(logoutAction());
         dispatch(api.util.resetApiState());
         clearTokenSnapshot();
@@ -1306,11 +1322,28 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
       return;
     }
 
+    // Reset redirect latch once authenticated outside auth pages so future
+    // context auth failures are never swallowed.
+    if (isAuthenticated) {
+      authRedirectTriggeredRef.current = false;
+    }
+
+    // When unauthenticated on a non-auth route, clear any stale company
+    // selection and let <ProtectedRoute> redirect straight to /login without
+    // bouncing through /companies or blocking on !branchLoaded.
+    if (!isAuthenticated) {
+      if (readActiveFiscalSelection() !== null) {
+        clearActiveFiscalSelection();
+      }
+      setActiveFiscalSelection(null);
+      return;
+    }
+
     if (isContextAuthFailure) {
       if (authRedirectTriggeredRef.current) return;
       authRedirectTriggeredRef.current = true;
       clearActiveFiscalSelection();
-      dispatch(clearBranchSelection());
+      dispatch(wipeBranchSession());
       dispatch(logoutAction());
       dispatch(api.util.resetApiState());
       clearTokenSnapshot();
@@ -1328,6 +1361,24 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     }
 
     const selection = readActiveFiscalSelection();
+
+    const staleCompany =
+      selection !== null &&
+      ((isCompaniesSuccess &&
+        (contextCompanies.length === 0 ||
+          !contextCompanies.some((c) => c.id === selection.companyId))) ||
+        fiscalYearsStatus === 404);
+
+    if (staleCompany) {
+      clearActiveFiscalSelection();
+      dispatch(wipeBranchSession());
+      setActiveFiscalSelection(null);
+      if (!isCompanySetupPage) {
+        router.replace("/companies");
+      }
+      return;
+    }
+
     setActiveFiscalSelection(selection);
     if (!selection && pathname !== "/companies") {
       router.replace("/companies");
@@ -1338,11 +1389,14 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     isAuthenticated,
     isContextAuthFailure,
     isAuthPage,
+    isCompanySetupPage,
+    isCompaniesSuccess,
+    contextCompanies,
+    fiscalYearsStatus,
     pathname,
     router,
     dispatch,
     storageSyncTick,
-    authRedirectTriggeredRef,
   ]);
 
   React.useEffect(() => {
@@ -1481,8 +1535,19 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     );
   }
 
+  if (!isAuthenticated) {
+    return <>{children}</>;
+  }
+
   if (isContextAuthFailure) {
-    return null;
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4 p-8">
+          <div className="animate-spin rounded-full h-10 w-10 border-3 border-primary border-t-transparent" />
+          <p className="text-sm text-muted-foreground">Redirecting to sign in…</p>
+        </div>
+      </div>
+    );
   }
 
   const isBootstrapping = isAuthenticated && (!mounted || !isAuthReady);
