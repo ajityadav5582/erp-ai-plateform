@@ -40,6 +40,9 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  MoreVertical,
   Volume2,
   VolumeX,
   AlertTriangle,
@@ -67,6 +70,13 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   posRestaurantService,
   type PosTable,
@@ -283,6 +293,7 @@ export default function RestaurantPosTerminalPage() {
   });
   const [activeTab, setActiveTab] = React.useState<"floor" | "menu" | "kds">("floor");
   const [mobileSection, setMobileSection] = React.useState<"tables" | "menu" | "cart">("menu");
+  const [mobileMetaExpanded, setMobileMetaExpanded] = React.useState(false);
   const [tables, setTables] = React.useState<PosTable[]>([]);
   const [loadingTables, setLoadingTables] = React.useState(false);
   const [selectedTable, setSelectedTable] = React.useState<PosTable | null>(null);
@@ -1921,6 +1932,68 @@ export default function RestaurantPosTerminalPage() {
     }
   };
 
+  const handleFireKot = async () => {
+    if (sendingKot || pendingLines.length === 0) return;
+    if (orderMode === "dine-in" && !selectedTable) return;
+    setSendingKot(true);
+    const lines = pendingLines.map((l) => ({
+      itemId: l.itemId,
+      itemName: l.name,
+      quantity: l.qty,
+      notes: orderNotes.trim() || null,
+      course: l.course || 1,
+      station: l.station || undefined,
+      modifiers: l.modifiers || null,
+      modifierPrice: l.modifierPrice || 0,
+    }));
+    try {
+      if (orderMode === "takeaway" || orderMode === "delivery") {
+        const res = await posRestaurantService.fireGeneralKitchenOrder(
+          waiter || null,
+          lines,
+          {
+            orderType: orderMode.toUpperCase(),
+            tokenNumber: tokenNumber.trim() || undefined,
+            deliveryPartner:
+              orderMode === "delivery" ? deliveryPartner : undefined,
+            customerPhone: customerPhone.trim() || undefined,
+          },
+        );
+        if (res.data?.tokenNumber) {
+          setTokenNumber(res.data.tokenNumber);
+        }
+        setOrderLines((prev) => prev.map((l) => ({ ...l, isExistingKot: true })));
+        if (res.data?.id) {
+          handleViewTicket(res.data.id);
+        }
+      } else if (selectedTable) {
+        const res = await posRestaurantService.fireKitchenOrder(
+          selectedTable.id,
+          waiter || null,
+          lines,
+        );
+        await posRestaurantService.markOrdered(selectedTable.id);
+        await loadKitchenOrders(selectedTable.id);
+        await loadCurrentBill(selectedTable.id);
+        if (res.data?.id) {
+          handleViewTicket(res.data.id);
+        }
+      }
+      toast.success(`Fired KOT with ${pendingLines.length} item(s)`);
+      setOrderNotes("");
+      await loadTables();
+    } catch (err: unknown) {
+      const msg =
+        (err as { data?: { message?: string }; message?: string })?.data
+          ?.message ||
+        (err as { message?: string })?.message ||
+        "Failed to send order to kitchen";
+      toast.error(msg);
+    } finally {
+      setSendingKot(false);
+    }
+  };
+
   const handleOpenSettlement = () => {
     if (orderLines.length === 0) {
       toast.error("Add at least one item before checkout");
@@ -2149,17 +2222,167 @@ export default function RestaurantPosTerminalPage() {
     );
   }
 
+  const totalCartItems = orderLines.reduce((acc, l) => acc + l.qty, 0);
+
   return (
     <div
       className={cn(
-        "dark flex flex-col bg-slate-950 text-slate-100 transition-all duration-150 selection:bg-blue-600 selection:text-white",
+        "dark flex flex-col overflow-x-hidden bg-slate-950 text-slate-100 transition-all duration-150 selection:bg-blue-600 selection:text-white",
         isFullscreen
           ? "fixed inset-0 z-50 h-screen w-screen overflow-hidden"
-          : "h-[calc(100dvh-3.5rem)] overflow-hidden",
+          : "h-[calc(100dvh-3.5rem)] sm:h-[calc(100dvh-4rem)] overflow-hidden",
       )}
     >
-      {/* Top Navbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 sm:flex-nowrap sm:px-4">
+      {/* Mobile Single-Row Compact Toolbar (< md) */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 md:hidden">
+        <div className="flex min-w-0 items-center gap-2">
+          {activeTab === "kds" ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab("floor")}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back</span>
+            </button>
+          ) : mobileSection === "cart" ? (
+            <button
+              type="button"
+              onClick={() => setMobileSection("menu")}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Menu</span>
+            </button>
+          ) : settings.tableManagement ? (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("floor");
+                setMobileSection(mobileSection === "tables" ? "menu" : "tables");
+              }}
+              className={cn(
+                "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                mobileSection === "tables"
+                  ? "bg-blue-600 text-white"
+                  : "border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white",
+              )}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>Floor View</span>
+            </button>
+          ) : (
+            <Link
+              href="/pos/registers"
+              onClick={handleBackOffice}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-700 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back</span>
+            </Link>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {session ? (
+            <button
+              type="button"
+              onClick={() => setIsCloseSessionOpen(true)}
+              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-950/40 px-2.5 text-xs font-medium whitespace-nowrap text-emerald-400 hover:border-emerald-400 hover:bg-emerald-900/50"
+            >
+              <span className="flex h-2 w-2 rounded-full bg-emerald-400" />
+              <span>Shift #{session.id}</span>
+            </button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setIsSessionModalOpen(true)}
+              className="h-8 border-amber-500/60 bg-amber-500/10 px-2.5 text-xs font-medium whitespace-nowrap text-amber-300 hover:bg-amber-500/20"
+            >
+              <DoorOpen className="mr-1 h-3.5 w-3.5 text-amber-400" />
+              Open Shift
+            </Button>
+          )}
+
+          <DropdownMenu modal>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                aria-label="More POS actions"
+                className="size-8 shrink-0 border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white"
+              >
+                <MoreVertical className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52 bg-slate-900 text-slate-100 border-slate-800">
+              <DropdownMenuItem asChild className="focus:bg-slate-800 focus:text-white">
+                <Link href="/pos/registers" onClick={handleBackOffice}>
+                  <ArrowLeft className="mr-2 size-4 text-slate-400" />
+                  Back Office
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setActiveTab("menu");
+                  setMobileSection("menu");
+                }}
+                className="focus:bg-slate-800 focus:text-white"
+              >
+                <Store className="mr-2 size-4 text-slate-400" />
+                Menu &amp; Categories
+              </DropdownMenuItem>
+              {settings.kds && (
+                <DropdownMenuItem
+                  onClick={() => setActiveTab("kds")}
+                  className="focus:bg-slate-800 focus:text-white"
+                >
+                  <ChefHat className="mr-2 size-4 text-slate-400" />
+                  Kitchen Display (KDS)
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onClick={toggleFullscreen}
+                className="focus:bg-slate-800 focus:text-white"
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="mr-2 size-4 text-blue-400" />
+                    Exit Fullscreen
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="mr-2 size-4 text-amber-400" />
+                    Fullscreen
+                  </>
+                )}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator className="bg-slate-800" />
+              <DropdownMenuItem
+                onClick={handleOpenAddTable}
+                className="focus:bg-slate-800 focus:text-white"
+              >
+                <Plus className="mr-2 size-4 text-blue-400" />
+                Add Table / Order
+              </DropdownMenuItem>
+              {tables.length === 0 && (
+                <DropdownMenuItem
+                  onClick={handleBootstrapTables}
+                  className="focus:bg-slate-800 focus:text-white"
+                >
+                  <Sparkles className="mr-2 size-4 text-amber-400" />
+                  Bootstrap Tables
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {/* Desktop Top Navbar (>= md) */}
+      <div className="hidden shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 md:flex sm:px-4">
         <div className="flex min-w-0 scrollbar-none items-center gap-1.5 overflow-x-auto sm:gap-2">
           <Link
             href="/pos/registers"
@@ -2295,21 +2518,26 @@ export default function RestaurantPosTerminalPage() {
 
       {/* Mobile Segmented Navigation Tab Bar */}
       {(activeTab === "floor" || activeTab === "menu") && (
-        <div className="z-10 flex shrink-0 items-center gap-1.5 border-b border-slate-800 bg-slate-900/95 px-3 py-1.5 lg:hidden">
+        <div
+          className={cn(
+            "z-10 grid shrink-0 gap-1.5 border-b border-slate-800 bg-slate-900/95 px-3 py-1.5 lg:hidden",
+            settings.tableManagement && activeTab === "floor" ? "grid-cols-3" : "grid-cols-2",
+          )}
+        >
           {settings.tableManagement && activeTab === "floor" && (
             <button
               type="button"
               onClick={() => setMobileSection("tables")}
               className={cn(
-                "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all",
+                "flex h-9 min-w-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium whitespace-nowrap transition-all",
                 mobileSection === "tables"
                   ? "bg-blue-600 text-white shadow-xs"
                   : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200",
               )}
             >
-              <LayoutGrid className="h-3.5 w-3.5" />
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">
-                Tables {selectedTable ? `(${selectedTable.tableNumber})` : ""}
+                {selectedTable ? selectedTable.tableNumber : "Tables"}
               </span>
             </button>
           )}
@@ -2317,32 +2545,29 @@ export default function RestaurantPosTerminalPage() {
             type="button"
             onClick={() => setMobileSection("menu")}
             className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all",
+              "flex h-9 min-w-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium whitespace-nowrap transition-all",
               mobileSection === "menu"
                 ? "bg-blue-600 text-white shadow-xs"
                 : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200",
             )}
           >
-            <Store className="h-3.5 w-3.5" />
-            <span>Menu Items</span>
+            <Store className="h-3.5 w-3.5 shrink-0" />
+            <span>Menu</span>
           </button>
           <button
             type="button"
             onClick={() => setMobileSection("cart")}
             className={cn(
-              "relative flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all",
+              "flex h-9 min-w-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium whitespace-nowrap transition-all",
               mobileSection === "cart"
                 ? "bg-blue-600 text-white shadow-xs"
                 : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200",
             )}
           >
-            <ShoppingCart className="h-3.5 w-3.5" />
-            <span>Cart</span>
-            {orderLines.length > 0 && (
-              <span className="ml-1 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
-                {orderLines.reduce((acc, l) => acc + l.qty, 0)}
-              </span>
-            )}
+            <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Cart{totalCartItems > 0 ? ` (${totalCartItems})` : ""}
+            </span>
           </button>
         </div>
       )}
@@ -2783,12 +3008,12 @@ export default function RestaurantPosTerminalPage() {
           {/* Right: Current Order / Live Table Bill */}
           <aside
             className={cn(
-              "flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-t border-slate-800 bg-slate-900 lg:w-[380px] lg:border-t-0 lg:border-l xl:w-[420px] 2xl:w-[460px]",
+              "flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden overflow-x-hidden border-t border-slate-800 bg-slate-900 lg:w-[380px] lg:border-t-0 lg:border-l xl:w-[420px] 2xl:w-[460px]",
               mobileSection !== "cart" && "hidden lg:flex",
             )}
           >
             {/* Cart Header */}
-            <div className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/95 p-3 pb-2.5 sm:p-3.5">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/95 px-3 py-2 sm:p-3.5">
               <div className="flex min-w-0 items-center gap-2">
                 {/* Mobile Back Button to Menu */}
                 <button
@@ -2852,8 +3077,193 @@ export default function RestaurantPosTerminalPage() {
               </div>
             </div>
 
-            {/* Upper Config / Mode Strip */}
-            <div className="max-h-[30vh] shrink-0 space-y-2 overflow-y-auto border-b border-slate-800/80 bg-slate-900/60 px-3 py-2.5 sm:px-4">
+            {/* Mobile Collapsible Order Mode & Table Meta Strip (< md) */}
+            <div className="shrink-0 space-y-2 border-b border-slate-800/80 bg-slate-900/60 px-3 py-2 md:hidden">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-1 rounded-md border border-slate-800 bg-slate-950 p-0.5">
+                  {settings.dineIn !== false && (
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchOrderMode("dine-in")}
+                      className={cn(
+                        "flex flex-1 items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-all",
+                        orderMode === "dine-in"
+                          ? "bg-blue-600 text-white"
+                          : "text-slate-400 hover:text-slate-200",
+                      )}
+                    >
+                      <UtensilsCrossed className="h-3 w-3 shrink-0" />
+                      <span>Dine-in</span>
+                    </button>
+                  )}
+                  {settings.takeaway !== false && (
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchOrderMode("takeaway")}
+                      className={cn(
+                        "flex flex-1 items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-all",
+                        orderMode === "takeaway"
+                          ? "bg-blue-600 text-white"
+                          : "text-slate-400 hover:text-slate-200",
+                      )}
+                    >
+                      <ShoppingBag className="h-3 w-3 shrink-0" />
+                      <span>Takeaway</span>
+                    </button>
+                  )}
+                  {settings.delivery === true && (
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchOrderMode("delivery")}
+                      className={cn(
+                        "flex flex-1 items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-all",
+                        orderMode === "delivery"
+                          ? "bg-blue-600 text-white"
+                          : "text-slate-400 hover:text-slate-200",
+                      )}
+                    >
+                      <Bike className="h-3 w-3 shrink-0" />
+                      <span>Delivery</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMobileMetaExpanded((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-800/70 px-2.5 py-1.5 text-left text-xs text-slate-200"
+              >
+                <span className="min-w-0 truncate font-medium">
+                  {orderMode === "dine-in"
+                    ? selectedTable
+                      ? `Table ${selectedTable.tableNumber} · ${guestCount} guests · ${statusLabel(selectedTable.status)}`
+                      : "No table selected"
+                    : orderMode === "takeaway"
+                      ? `Takeaway${tokenNumber ? ` · #${tokenNumber}` : ""}`
+                      : `Delivery · ${deliveryPartner}`}
+                </span>
+                <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-blue-400">
+                  <span>{mobileMetaExpanded ? "Hide" : "Edit details"}</span>
+                  {mobileMetaExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </span>
+              </button>
+
+              {mobileMetaExpanded && (
+                <div className="max-h-44 space-y-2 overflow-y-auto pt-1">
+                  {currentBill && currentBill.lines.length > 0 && (
+                    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200">
+                      <div className="flex items-center justify-between font-semibold">
+                        <span>Accumulated Bill ({currentBill.kotCount} KOT)</span>
+                        <span>Rs. {currentBill.subtotal.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {orderMode === "dine-in" && selectedTable && (
+                    <div className="space-y-2 rounded-md border border-slate-700 bg-slate-800/90 p-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <Users className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <Input
+                          type="number"
+                          min={1}
+                          value={guestCount}
+                          onChange={(e) => setGuestCount(Number(e.target.value) || 1)}
+                          className="h-7 w-16 border-slate-700 bg-slate-900 font-mono text-slate-100"
+                        />
+                        <span className="text-slate-400">guests</span>
+                      </div>
+                      {settings.waiterAssignment && (
+                        <Input
+                          value={waiter}
+                          onChange={(e) => setWaiter(e.target.value)}
+                          placeholder="Waiter Name"
+                          className="h-7 w-full border-slate-700 bg-slate-900 text-slate-100"
+                        />
+                      )}
+                      {settings.orderNotes && (
+                        <Input
+                          value={orderNotes}
+                          onChange={(e) => setOrderNotes(e.target.value)}
+                          placeholder="Order / Kitchen notes"
+                          className="h-7 w-full border-slate-700 bg-slate-900 text-slate-100"
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {orderMode === "takeaway" && (
+                    <div className="grid grid-cols-2 gap-2 rounded-md border border-slate-700 bg-slate-800/90 p-2 text-xs">
+                      <Input
+                        value={tokenNumber}
+                        onChange={(e) => setTokenNumber(e.target.value)}
+                        placeholder="Token # (e.g. TK-012)"
+                        className="h-7 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
+                      />
+                      <Input
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="Phone (98...)"
+                        className="h-7 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
+                      />
+                    </div>
+                  )}
+
+                  {orderMode === "delivery" && (
+                    <div className="space-y-2 rounded-md border border-slate-700 bg-slate-800/90 p-2 text-xs">
+                      <div className="flex flex-wrap gap-1">
+                        {["Pathao Food", "Foodmandu", "Bhojdeals", "In-House Rider", "Other"].map(
+                          (partner) => (
+                            <button
+                              key={partner}
+                              type="button"
+                              onClick={() => setDeliveryPartner(partner)}
+                              className={cn(
+                                "rounded px-2 py-0.5 text-[10px] font-medium",
+                                deliveryPartner === partner
+                                  ? "bg-emerald-600 text-white"
+                                  : "border border-slate-700 bg-slate-900 text-slate-400",
+                              )}
+                            >
+                              {partner}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          placeholder="Customer Phone"
+                          className="h-7 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
+                        />
+                        <Input
+                          type="number"
+                          min={0}
+                          value={deliveryCharge || ""}
+                          onChange={(e) => setDeliveryCharge(Number(e.target.value) || 0)}
+                          placeholder="Delivery Fee"
+                          className="h-7 border-slate-700 bg-slate-900 font-mono text-xs text-slate-100"
+                        />
+                      </div>
+                      <Input
+                        value={deliveryAddress}
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                        placeholder="Drop Address / Landmark"
+                        className="h-7 border-slate-700 bg-slate-900 text-xs text-slate-100"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Upper Config / Mode Strip (>= md) */}
+            <div className="hidden max-h-[30vh] shrink-0 space-y-2 overflow-y-auto border-b border-slate-800/80 bg-slate-900/60 px-3 py-2.5 md:block sm:px-4">
               {/* Order Mode Selector */}
               <div className="flex gap-1.5 rounded-lg border border-slate-800 bg-slate-950 p-1">
                 {settings.dineIn !== false && (
@@ -3193,8 +3603,107 @@ export default function RestaurantPosTerminalPage() {
               )}
             </div>
 
-            {/* Hospitality Summary & Actions Footer (PINNED TO BOTTOM) */}
-            <div className="shrink-0 space-y-2.5 border-t border-slate-800 bg-slate-900/95 p-3 shadow-lg sm:p-4">
+            {/* Mobile Sticky Compact Footer Summary & Actions (< md) */}
+            <div className="shrink-0 space-y-2 border-t border-slate-800 bg-slate-900 p-3 shadow-lg md:hidden">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-slate-400">
+                  <span>
+                    Subtotal <span className="font-mono text-slate-300">Rs. {rawSubtotal.toFixed(2)}</span>
+                    {configuredScPercent > 0 && (
+                      <>
+                        {" · "}S/C <span className="font-mono text-slate-300">Rs. {serviceChargeAmount.toFixed(2)}</span>
+                      </>
+                    )}
+                  </span>
+                  <span>
+                    Tax{" "}
+                    <span className="font-mono text-slate-300">
+                      Rs. {isCompanyVatRegistered && taxableSubtotal > 0 && applyVat ? vatAmount.toFixed(2) : "0.00"}
+                    </span>
+                  </span>
+                </div>
+
+                <div className="flex items-baseline justify-between border-t border-slate-800 pt-1.5">
+                  <span className="text-xs font-bold tracking-wide text-slate-300 uppercase">
+                    Total Payable
+                  </span>
+                  <span className="font-mono text-base font-bold text-emerald-400 tabular-nums">
+                    Rs. {finalPayableTotal.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              {!session && (
+                <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                  <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
+                    <DoorOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span className="truncate">Register Session Closed</span>
+                  </span>
+                  <span className="shrink-0 text-[10px] text-amber-300/90">Shift required</span>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                {!session ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setIsSessionModalOpen(true)}
+                    className="h-9 flex-1 bg-amber-600 text-xs font-semibold text-white hover:bg-amber-700"
+                  >
+                    <DoorOpen className="mr-1.5 h-3.5 w-3.5" />
+                    Open Shift
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={orderLines.length === 0 || checkingOut}
+                    onClick={handleOpenSettlement}
+                    className="h-9 flex-1 bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-500"
+                  >
+                    <Receipt className="mr-1.5 h-3.5 w-3.5" />
+                    Checkout
+                  </Button>
+                )}
+
+                {settings.kot && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={
+                      pendingLines.length === 0 ||
+                      sendingKot ||
+                      (orderMode === "dine-in" && !selectedTable)
+                    }
+                    onClick={handleFireKot}
+                    className="h-9 shrink-0 bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-500"
+                  >
+                    <UtensilsCrossed className="mr-1 h-3.5 w-3.5" />
+                    {sendingKot
+                      ? "Firing…"
+                      : pendingLines.length > 0
+                        ? `Send KOT (${pendingLines.length})`
+                        : "Send KOT"}
+                  </Button>
+                )}
+
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  disabled={orderLines.length === 0}
+                  onClick={handleClearCurrentCart}
+                  aria-label="Clear Cart"
+                  className="size-9 shrink-0 border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-red-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Desktop Hospitality Summary & Actions Footer (>= md) */}
+            <div className="hidden shrink-0 space-y-2.5 border-t border-slate-800 bg-slate-900/95 p-3 shadow-lg md:block sm:p-4">
               <div className="space-y-1 text-xs">
                 <div className="flex justify-between text-slate-400">
                   <span>Food & Drink Subtotal</span>
@@ -3284,67 +3793,7 @@ export default function RestaurantPosTerminalPage() {
                       sendingKot ||
                       (orderMode === "dine-in" && !selectedTable)
                     }
-                    onClick={async () => {
-                      if (sendingKot || pendingLines.length === 0) return;
-                      if (orderMode === "dine-in" && !selectedTable) return;
-                      setSendingKot(true);
-                      const lines = pendingLines.map((l) => ({
-                        itemId: l.itemId,
-                        itemName: l.name,
-                        quantity: l.qty,
-                        notes: orderNotes.trim() || null,
-                        course: l.course || 1,
-                        station: l.station || undefined,
-                        modifiers: l.modifiers || null,
-                        modifierPrice: l.modifierPrice || 0,
-                      }));
-                      try {
-                        if (orderMode === "takeaway" || orderMode === "delivery") {
-                          const res = await posRestaurantService.fireGeneralKitchenOrder(
-                            waiter || null,
-                            lines,
-                            {
-                              orderType: orderMode.toUpperCase(),
-                              tokenNumber: tokenNumber.trim() || undefined,
-                              deliveryPartner:
-                                orderMode === "delivery" ? deliveryPartner : undefined,
-                              customerPhone: customerPhone.trim() || undefined,
-                            },
-                          );
-                          if (res.data?.tokenNumber) {
-                            setTokenNumber(res.data.tokenNumber);
-                          }
-                          setOrderLines((prev) => prev.map((l) => ({ ...l, isExistingKot: true })));
-                          if (res.data?.id) {
-                            handleViewTicket(res.data.id);
-                          }
-                        } else if (selectedTable) {
-                          const res = await posRestaurantService.fireKitchenOrder(
-                            selectedTable.id,
-                            waiter || null,
-                            lines,
-                          );
-                          await posRestaurantService.markOrdered(selectedTable.id);
-                          await loadKitchenOrders(selectedTable.id);
-                          await loadCurrentBill(selectedTable.id);
-                          if (res.data?.id) {
-                            handleViewTicket(res.data.id);
-                          }
-                        }
-                        toast.success(`Fired KOT with ${pendingLines.length} item(s)`);
-                        setOrderNotes("");
-                        await loadTables();
-                      } catch (err: unknown) {
-                        const msg =
-                          (err as { data?: { message?: string }; message?: string })?.data
-                            ?.message ||
-                          (err as { message?: string })?.message ||
-                          "Failed to send order to kitchen";
-                        toast.error(msg);
-                      } finally {
-                        setSendingKot(false);
-                      }
-                    }}
+                    onClick={handleFireKot}
                   >
                     <UtensilsCrossed className="h-4 w-4" />
                     {sendingKot
