@@ -374,7 +374,7 @@ const navigation: NavItem[] = [
     ),
     children: [
       {
-        title: "Nozzles",
+        title: "Tanks & Nozzles",
         href: "/fuel/nozzles",
         requiredPermission: "INVENTORY_VIEW",
         businessTypes: ["PETROL_PUMP"],
