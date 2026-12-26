@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Loader2,
@@ -24,7 +24,7 @@ import {
   type ItemListResponse,
 } from "@/services/item.service";
 import { useAppSelector } from "@/store/hooks";
-import { useGetBranchesQuery } from "@/services/branch.service";
+import { useGetBranchesQuery, useGetBranchQuery } from "@/services/branch.service";
 import {
   useGetWarehousesQuery,
   NON_RECEIVING_WAREHOUSE_TYPES,
@@ -136,6 +136,7 @@ export function CreateDirectPurchaseOrderDialog({
   const [currency] = useState<string>("NPR");
   const [lines, setLines] = useState<OrderLineState[]>([createInitialLine()]);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const hasManualWarehouseRef = useRef(false);
 
   // Mutations
   const [createDirectOrder, { isLoading: isCreating }] = useCreateDirectPurchaseOrderMutation();
@@ -144,25 +145,61 @@ export function CreateDirectPurchaseOrderDialog({
   const isSaving = isCreating || isSubmitting;
   const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
   const availableBranches = useAppSelector((state) => state.branch.availableBranches);
+  const effectiveBranchId = branchId ? Number(branchId) : activeBranchId;
+  const { data: branchDetail } = useGetBranchQuery(effectiveBranchId ?? 0, {
+    skip: !open || !effectiveBranchId,
+  });
 
-  // Reset form when opened
+  // Reset form only when dialog opens
   useEffect(() => {
-    if (open) {
-      setSelectedSupplier(null);
-      const preferred =
-        (activeBranchId != null && availableBranches.find((b) => b.id === activeBranchId)) ||
-        (activeBranchId != null && branches.find((b) => b.id === activeBranchId)) ||
-        availableBranches[0];
-      setBranchId(preferred ? String(preferred.id) : "");
-      setWarehouseId(warehouses.length > 0 && warehouses[0] ? String(warehouses[0].id) : "");
-      setOrderDate(todayISO());
-      setExpectedDeliveryDate("");
-      setReference("");
-      setNotes("");
-      setLines([createInitialLine()]);
-      setErrors({});
+    if (!open) return;
+    hasManualWarehouseRef.current = false;
+    setSelectedSupplier(null);
+    setBranchId("");
+    setWarehouseId("");
+    setOrderDate(todayISO());
+    setExpectedDeliveryDate("");
+    setReference("");
+    setNotes("");
+    setLines([createInitialLine()]);
+    setErrors({});
+  }, [open]);
+
+  // Seed default branch once branch options resolve
+  useEffect(() => {
+    if (!open || branchId) return;
+    const preferred =
+      (activeBranchId != null && availableBranches.find((b) => b.id === activeBranchId)) ||
+      (activeBranchId != null && branches.find((b) => b.id === activeBranchId)) ||
+      availableBranches[0] ||
+      branches[0];
+    if (preferred) {
+      setBranchId(String(preferred.id));
     }
-  }, [open, branches, availableBranches, warehouses, activeBranchId]);
+  }, [open, branchId, branches, availableBranches, activeBranchId]);
+
+  // Auto-select branch primary/default warehouse once warehouses resolve
+  useEffect(() => {
+    if (!open || hasManualWarehouseRef.current || warehouses.length === 0) return;
+    const branchDefaultId = branchDetail?.defaultWarehouseId;
+    const resolvedBranchId = branchId ? Number(branchId) : activeBranchId;
+    const preferred =
+      (branchDefaultId != null
+        ? warehouses.find((w) => w.id === branchDefaultId)
+        : undefined) ??
+      (resolvedBranchId != null
+        ? warehouses.find((w) => w.branchId === resolvedBranchId && w.isDefault)
+        : undefined) ??
+      warehouses.find((w) => w.isDefault) ??
+      (resolvedBranchId != null
+        ? warehouses.find((w) => w.branchId === resolvedBranchId)
+        : undefined) ??
+      warehouses[0];
+
+    if (preferred) {
+      setWarehouseId(String(preferred.id));
+    }
+  }, [open, warehouses, branchDetail?.defaultWarehouseId, branchId, activeBranchId]);
 
   // Derived financial computations
   const calculations = useMemo(() => {
@@ -291,6 +328,10 @@ export function CreateDirectPurchaseOrderDialog({
     if (!validateForm()) return;
     if (!selectedSupplier) return;
 
+    const selectedWarehouse = warehouseId
+      ? warehouses.find((w) => String(w.id) === warehouseId)
+      : undefined;
+
     const payload = {
       supplierId: selectedSupplier.id,
       supplierCode: selectedSupplier.code,
@@ -298,7 +339,9 @@ export function CreateDirectPurchaseOrderDialog({
       orderDate,
       expectedDeliveryDate: expectedDeliveryDate || undefined,
       branchId: branchId ? Number(branchId) : undefined,
-      warehouseId: warehouseId ? Number(warehouseId) : undefined,
+      warehouseId: selectedWarehouse ? selectedWarehouse.id : warehouseId ? Number(warehouseId) : undefined,
+      warehouseCode: selectedWarehouse?.code,
+      warehouseName: selectedWarehouse?.name,
       currency,
       reference: reference.trim() || undefined,
       notes: notes.trim() || undefined,
@@ -393,7 +436,13 @@ export function CreateDirectPurchaseOrderDialog({
             {/* Warehouse Destination */}
             <div className="space-y-1.5 sm:col-span-1 lg:col-span-1">
               <Label className="text-xs font-semibold">Destination Warehouse</Label>
-              <Select value={warehouseId} onValueChange={setWarehouseId}>
+              <Select
+                value={warehouseId}
+                onValueChange={(value) => {
+                  hasManualWarehouseRef.current = true;
+                  setWarehouseId(value);
+                }}
+              >
                 <SelectTrigger className="text-xs">
                   <SelectValue placeholder="Select warehouse…" />
                 </SelectTrigger>
