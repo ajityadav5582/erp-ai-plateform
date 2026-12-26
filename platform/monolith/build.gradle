@@ -63,6 +63,9 @@ dependencies {
 
     implementation project(':business:reports:application')
 
+    implementation project(':business:fuel:domain')
+    implementation project(':business:fuel:application')
+
     // Integration
     implementation project(':integration')
 
