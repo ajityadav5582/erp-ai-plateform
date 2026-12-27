@@ -8,13 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
-  dispatchActiveFiscalSelectionChanged,
-} from "@/config/company-context";
-import { api } from "@/services/api";
+import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
 import { getApiErrorMessage } from "@/services/error-handler";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useAppDispatch } from "@/store/hooks";
 import { setActiveCompanyContext } from "@/store/slices/auth.slice";
 import {
   useCreateCompanyMutation,
@@ -40,7 +36,6 @@ import {
 export default function CompaniesPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const previousActiveCompanyId = useAppSelector((state) => state.auth.activeCompanyId);
   const { data: companies = [], isLoading, isError, refetch } = useGetCompaniesQuery();
   const [createCompany, { isLoading: isCreating }] = useCreateCompanyMutation();
   const [fetchFiscalYears] = useLazyGetCompanyFiscalYearsQuery();
@@ -153,16 +148,12 @@ export default function CompaniesPage() {
               vatRegistered: createdCompany.vatRegistered,
             })
           );
-          dispatchActiveFiscalSelectionChanged();
           dispatch(
             setActiveCompanyContext({
               companyId: createdCompany.id,
               businessType: createdCompany.businessType ?? null,
             })
           );
-          if (previousActiveCompanyId !== null && previousActiveCompanyId !== createdCompany.id) {
-            dispatch(api.util.resetApiState());
-          }
           if (typeof window !== "undefined") {
             window.location.assign(
               `/?companyId=${createdCompany.id}&fiscalYearId=${activeYear.id}`
@@ -210,16 +201,12 @@ export default function CompaniesPage() {
           vatRegistered: targetCompany.vatRegistered,
         })
       );
-      dispatchActiveFiscalSelectionChanged();
       dispatch(
         setActiveCompanyContext({
           companyId: targetCompany.id,
           businessType: targetCompany.businessType ?? null,
         })
       );
-      if (previousActiveCompanyId !== null && previousActiveCompanyId !== targetCompany.id) {
-        dispatch(api.util.resetApiState());
-      }
       toast.success(`Switched to ${targetCompany.companyName}`);
       if (typeof window !== "undefined") {
         window.location.assign(

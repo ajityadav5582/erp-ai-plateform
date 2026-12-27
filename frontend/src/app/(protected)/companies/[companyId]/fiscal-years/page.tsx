@@ -62,7 +62,7 @@ export default function CompanyFiscalYearsPage() {
           </div>
           <Button
             className="gap-2 shrink-0 self-start sm:self-auto shadow-xs"
-            onClick={() => router.push("/")}
+            onClick={() => window.location.assign("/")}
           >
             <LayoutDashboard className="size-4" />
             Go to Dashboard
@@ -73,7 +73,7 @@ export default function CompanyFiscalYearsPage() {
         <CompanyFiscalYearsPanel
           companyId={companyId}
           company={company}
-          onActivated={() => router.push("/")}
+          onActivated={() => window.location.assign("/")}
         />
       </div>
     </main>
