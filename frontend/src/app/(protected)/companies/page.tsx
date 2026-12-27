@@ -209,6 +209,9 @@ export default function CompaniesPage() {
         router.push("/");
         return;
       }
+      toast.info(`No fiscal year configured for ${targetCompany.companyName}`, {
+        description: "Create or activate a fiscal year to continue.",
+      });
     } catch (cause) {
       toast.error("Could not load fiscal years for selected company", {
         description: getApiErrorMessage(cause),

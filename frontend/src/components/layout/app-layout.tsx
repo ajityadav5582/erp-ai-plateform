@@ -1272,6 +1272,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   const {
     data: contextCompanies = [],
     isSuccess: isCompaniesSuccess,
+    isFetching: isCompaniesFetching,
     isError: isCompaniesError,
     error: companiesError,
   } = useGetCompaniesQuery(undefined, {
@@ -1295,8 +1296,9 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   const isStaleCompanySelection =
     activeFiscalSelection !== null &&
     ((isCompaniesSuccess &&
+      !isCompaniesFetching &&
       (contextCompanies.length === 0 ||
-        !contextCompanies.some((c) => c.id === activeFiscalSelection.companyId))) ||
+        !contextCompanies.some((c) => Number(c.id) === Number(activeFiscalSelection.companyId)))) ||
       fiscalYearsStatus === 404);
   const isContextAuthFailure =
     companiesStatus === 401 ||
@@ -1394,8 +1396,9 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     const staleCompany =
       selection !== null &&
       ((isCompaniesSuccess &&
+        !isCompaniesFetching &&
         (contextCompanies.length === 0 ||
-          !contextCompanies.some((c) => c.id === selection.companyId))) ||
+          !contextCompanies.some((c) => Number(c.id) === Number(selection.companyId)))) ||
         fiscalYearsStatus === 404);
 
     if (staleCompany) {
@@ -1420,6 +1423,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     isAuthPage,
     isCompanySetupPage,
     isCompaniesSuccess,
+    isCompaniesFetching,
     contextCompanies,
     fiscalYearsStatus,
     pathname,
