@@ -114,8 +114,10 @@ function CompanySettingsContent() {
   const requestedTab = searchParams?.get("tab") ?? "";
   const initialTab = VALID_SETTINGS_TABS.has(requestedTab) ? requestedTab : "profile";
   const [activeTab, setActiveTab] = useState(initialTab);
+  const isNavigatingRef = useRef(false);
 
   useEffect(() => {
+    if (isNavigatingRef.current) return;
     const next = searchParams?.get("tab") ?? "";
     const resolved = VALID_SETTINGS_TABS.has(next) ? next : "profile";
     setActiveTab(resolved);
@@ -123,6 +125,7 @@ function CompanySettingsContent() {
 
   const handleTabChange = useCallback(
     (nextTab: string) => {
+      if (isNavigatingRef.current) return;
       if (!VALID_SETTINGS_TABS.has(nextTab)) return;
       setActiveTab(nextTab);
       const nextParams = new URLSearchParams(searchParams?.toString() ?? "");
@@ -163,6 +166,7 @@ function CompanySettingsContent() {
   const mobileTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
+    if (isNavigatingRef.current) return;
     const activeButton = mobileTabRefs.current[activeTab];
     if (activeButton) {
       activeButton.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
@@ -184,12 +188,23 @@ function CompanySettingsContent() {
   }, [companyId]);
 
   const handleSelectAndProceed = async () => {
-    if (!company) return;
+    if (!company || isNavigatingRef.current) return;
     setIsSelecting(true);
     try {
       const years = await fetchFiscalYears(company.id).unwrap();
       const activeYear = years.find((y) => y.active) || years[0];
       if (activeYear) {
+        let previousCompanyId: number | null = null;
+        try {
+          const prevRaw = window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
+          if (prevRaw) {
+            previousCompanyId = Number(JSON.parse(prevRaw)?.companyId) || null;
+          }
+        } catch {
+          previousCompanyId = null;
+        }
+
+        isNavigatingRef.current = true;
         window.localStorage.setItem(
           ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
           JSON.stringify({
@@ -208,8 +223,12 @@ function CompanySettingsContent() {
             businessType: company.businessType ?? null,
           })
         );
-        dispatch(api.util.resetApiState());
         dispatchActiveFiscalSelectionChanged();
+        if (previousCompanyId !== null && previousCompanyId !== company.id) {
+          queueMicrotask(() => {
+            dispatch(api.util.resetApiState());
+          });
+        }
         toast.success(`Active company set to ${company.companyName}. Proceeding to dashboard...`);
         router.push("/");
         return;
@@ -217,10 +236,13 @@ function CompanySettingsContent() {
       toast.info("No active fiscal year found. Please configure or activate a fiscal year first.");
       handleTabChange("fiscal");
     } catch (err) {
+      isNavigatingRef.current = false;
       toast.error(getApiErrorMessage(err, "Failed to load fiscal years"));
       router.push(`/companies/${company.id}/fiscal-years`);
     } finally {
-      setIsSelecting(false);
+      if (!isNavigatingRef.current) {
+        setIsSelecting(false);
+      }
     }
   };
 
