@@ -841,7 +841,7 @@ const navigation: NavItem[] = [
         ),
       },
       {
-        title: "Company Settings (Books)",
+        title: "Company Settings",
         href: "/administrations/company-settings/books",
         requiredPermission: "COMPANY_UPDATE",
         icon: ({ className }) => (
@@ -893,9 +893,13 @@ const CollapsibleNavItem = React.memo(function CollapsibleNavItem({
 }) {
   const isChildActive = React.useMemo(() => {
     return (
-      item.children?.some(
-        (child) => pathname === child.href || pathname.startsWith(child.href + "/")
-      ) ?? false
+      item.children?.some((child) => {
+        const childPath = child.href.split("?")[0];
+        if (childPath === "/companies") {
+          return pathname === "/companies";
+        }
+        return pathname === childPath || pathname.startsWith(childPath + "/");
+      }) ?? false
     );
   }, [item.children, pathname]);
 
@@ -927,10 +931,11 @@ const CollapsibleNavItem = React.memo(function CollapsibleNavItem({
       {isOpen && item.children && (
         <SidebarMenuSub>
           {item.children.map((child) => {
+            const childPath = child.href.split("?")[0];
             const isSubActive =
-              child.href === "/pos" || child.href === "/reports"
-                ? pathname === child.href
-                : pathname === child.href || pathname.startsWith(child.href + "/");
+              childPath === "/pos" || childPath === "/reports" || childPath === "/companies"
+                ? pathname === childPath
+                : pathname === childPath || pathname.startsWith(childPath + "/");
             return (
               <SidebarMenuSubItem key={child.href}>
                 <SidebarMenuSubButton asChild isActive={isSubActive}>
@@ -1063,12 +1068,24 @@ const AppSidebar = React.memo(function AppSidebar({
       .map((item) => {
         let children = item.children;
         if (item.title === "Administrations" || item.title === "Administration") {
-          children = children?.filter((child) => {
-            if (child.href === "/administrations/company-settings/pos") {
-              return isRestaurantOrHospitality;
-            }
-            return hasPermission(child.requiredPermission);
-          });
+          children = children
+            ?.filter((child) => {
+              if (child.href === "/administrations/company-settings/pos") {
+                return isRestaurantOrHospitality;
+              }
+              return hasPermission(child.requiredPermission);
+            })
+            .map((child) => {
+              if (child.href === "/administrations/company-settings/books") {
+                return {
+                  ...child,
+                  href: selection?.companyId
+                    ? `/companies/${selection.companyId}/settings?tab=books`
+                    : "/companies",
+                };
+              }
+              return child;
+            });
         } else if (item.title === "Procurement" && procurementMenu?.items) {
           children = procurementMenu.items
             .map((menuItem) => ({
@@ -1147,7 +1164,7 @@ const AppSidebar = React.memo(function AppSidebar({
         return item;
       })
       .filter((item): item is NavItem => item !== null);
-  }, [filteredNavigation, procurementMenu, salesMenu, posMenu, isRestaurantOrHospitality, hasPermission, selection?.vatRegistered]);
+  }, [filteredNavigation, procurementMenu, salesMenu, posMenu, isRestaurantOrHospitality, hasPermission, selection.companyId, selection?.vatRegistered]);
 
   return (
     <Sidebar collapsible="icon" variant="inset">

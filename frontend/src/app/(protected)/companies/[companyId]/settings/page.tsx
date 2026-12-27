@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { Suspense, useEffect, useState, useMemo, useRef, useCallback } from "react";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { skipToken } from "@reduxjs/toolkit/query";
 import {
@@ -22,6 +22,7 @@ import {
   CreditCard,
   LayoutDashboard,
   Landmark,
+  Lock,
   Plus,
   Store,
   FileText,
@@ -59,11 +60,36 @@ import {
   type DistrictListResponse,
   type LocalLevelListResponse,
 } from "@/services/geography.service";
+import { useIsAdmin } from "@/hooks/use-permission";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { setActiveCompanyContext } from "@/store/slices/auth.slice";
 import PosRestaurantSettingsTab from "@/components/companies/pos-restaurant-settings-tab";
 import { CompanyFiscalYearsPanel } from "@/components/companies/company-fiscal-years-panel";
 import { CompanyBooksDatesFields } from "@/components/companies/company-books-dates-fields";
+
+const VALID_SETTINGS_TABS = new Set([
+  "profile",
+  "address",
+  "contact",
+  "regional",
+  "tax",
+  "banking",
+  "fiscal",
+  "books",
+  "pos",
+  "invoice-design",
+  "ird",
+]);
+
+const SAVEABLE_FORM_TABS = new Set([
+  "profile",
+  "address",
+  "contact",
+  "regional",
+  "tax",
+  "banking",
+  "books",
+]);
 
 const COMPANY_TYPES: { value: CompanyType; label: string }[] = [
   { value: "PRIVATE_LIMITED", label: "Private Limited (Pvt. Ltd.)" },
@@ -75,21 +101,49 @@ const COMPANY_TYPES: { value: CompanyType; label: string }[] = [
   { value: "GOVERNMENT_ENTITY", label: "Government Entity" },
 ];
 
-export default function CompanySettingsPage() {
+function CompanySettingsContent() {
   const params = useParams();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const dispatch = useAppDispatch();
+  const isAdmin = useIsAdmin();
   const companyId = Number(params?.companyId);
   const tenantId = useAppSelector((s) => s.auth.tenantId);
 
-  // Directly fetch target company
+  const requestedTab = searchParams?.get("tab") ?? "";
+  const initialTab = VALID_SETTINGS_TABS.has(requestedTab) ? requestedTab : "profile";
+  const [activeTab, setActiveTab] = useState(initialTab);
+
+  useEffect(() => {
+    const next = searchParams?.get("tab") ?? "";
+    const resolved = VALID_SETTINGS_TABS.has(next) ? next : "profile";
+    setActiveTab(resolved);
+  }, [searchParams]);
+
+  const handleTabChange = useCallback(
+    (nextTab: string) => {
+      if (!VALID_SETTINGS_TABS.has(nextTab)) return;
+      setActiveTab(nextTab);
+      const nextParams = new URLSearchParams(searchParams?.toString() ?? "");
+      nextParams.set("tab", nextTab);
+      const qs = nextParams.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+
+  // Directly fetch target company strictly scoped by route companyId
   const { data: company, isLoading, error: companyLoadError } = useGetCompanyQuery(companyId, {
     skip: !companyId || isNaN(companyId),
   });
 
   const [updateCompany, { isLoading: isSaving }] = useUpdateCompanyMutation();
   const [fetchFiscalYears, { isLoading: isFetchingFiscalYears }] = useLazyGetCompanyFiscalYearsQuery();
-  const { data: coaAccounts } = useGetAccountsQuery({ activeOnly: true });
+  const { data: coaAccounts } = useGetAccountsQuery(
+    { activeOnly: true },
+    { skip: activeTab !== "banking" }
+  );
 
   const companyBankAccounts = useMemo(() => {
     if (!coaAccounts || !Array.isArray(coaAccounts)) return [];
@@ -103,10 +157,17 @@ export default function CompanySettingsPage() {
     });
   }, [coaAccounts]);
 
-  const [activeTab, setActiveTab] = useState("profile");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
   const [isCurrentlyActive, setIsCurrentlyActive] = useState(false);
+  const mobileTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    const activeButton = mobileTabRefs.current[activeTab];
+    if (activeButton) {
+      activeButton.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     try {
@@ -154,7 +215,7 @@ export default function CompanySettingsPage() {
         return;
       }
       toast.info("No active fiscal year found. Please configure or activate a fiscal year first.");
-      setActiveTab("fiscal");
+      handleTabChange("fiscal");
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to load fiscal years"));
       router.push(`/companies/${company.id}/fiscal-years`);
@@ -185,13 +246,15 @@ export default function CompanySettingsPage() {
   const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
 
-  // Tax & VAT
+  // Tax & VAT + Books Dates
   const [vatRegistered, setVatRegistered] = useState(false);
   const [vatRegistrationNumber, setVatRegistrationNumber] = useState("");
   const [vatEffectiveFrom, setVatEffectiveFrom] = useState("");
   const [vatEffectiveTo, setVatEffectiveTo] = useState("");
   const [booksStartDate, setBooksStartDate] = useState("");
   const [booksLockDate, setBooksLockDate] = useState("");
+  const [clearBooksStartDate, setClearBooksStartDate] = useState(false);
+  const [clearBooksLockDate, setClearBooksLockDate] = useState(false);
 
   // Bank & Payment QR
   const [bankName, setBankName] = useState("");
@@ -228,6 +291,8 @@ export default function CompanySettingsPage() {
       setVatEffectiveTo(company.vatEffectiveTo ?? "");
       setBooksStartDate(company.booksStartDate ?? "");
       setBooksLockDate(company.booksLockDate ?? "");
+      setClearBooksStartDate(false);
+      setClearBooksLockDate(false);
 
       setBankName(company.bankName ?? "");
       setBankAccountName(company.bankAccountName ?? "");
@@ -270,6 +335,7 @@ export default function CompanySettingsPage() {
           { key: "tax", label: "Tax & VAT Registration", icon: Receipt },
           { key: "banking", label: "Bank Details & Payment QR", icon: CreditCard },
           { key: "fiscal", label: "Fiscal Years", icon: Calendar },
+          { key: "books", label: "Books & Lock Dates", icon: Lock },
         ],
       },
     ];
@@ -365,8 +431,10 @@ export default function CompanySettingsPage() {
           vatEffectiveTo: vatRegistered && vatEffectiveTo ? vatEffectiveTo : undefined,
           booksStartDate: booksStartDate || undefined,
           booksLockDate: booksLockDate || undefined,
-          clearBooksStartDate: !booksStartDate && Boolean(company?.booksStartDate),
-          clearBooksLockDate: !booksLockDate && Boolean(company?.booksLockDate),
+          clearBooksStartDate:
+            clearBooksStartDate || (!booksStartDate && Boolean(company?.booksStartDate)),
+          clearBooksLockDate:
+            clearBooksLockDate || (!booksLockDate && Boolean(company?.booksLockDate)),
           bankName: bankName.trim() || undefined,
           bankAccountName: bankAccountName.trim() || undefined,
           bankAccountNumber: bankAccountNumber.trim() || undefined,
@@ -404,6 +472,8 @@ export default function CompanySettingsPage() {
         // Ignore storage sync failure
       }
 
+      setClearBooksStartDate(false);
+      setClearBooksLockDate(false);
       toast.success("Company settings updated successfully!");
     } catch (cause) {
       const msg = getApiErrorMessage(cause);
@@ -452,16 +522,16 @@ export default function CompanySettingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-muted/30 pb-24 md:pb-12">
-      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
+    <main className="min-h-screen overflow-x-hidden bg-muted/30 pb-10 md:pb-12">
+      <div className="mx-auto max-w-6xl px-4 py-4 sm:px-8 sm:py-8">
         {/* Top Header */}
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
-          <div className="space-y-1">
+        <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b pb-4">
+          <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2">
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-8 px-2 text-muted-foreground hover:text-foreground"
+                className="h-9 px-2 text-muted-foreground hover:text-foreground"
                 onClick={() => router.push("/companies")}
               >
                 <ChevronLeft className="size-4 mr-0.5" />
@@ -472,24 +542,14 @@ export default function CompanySettingsPage() {
                 Settings
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl text-foreground">
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <h1 className="text-xl font-bold tracking-tight sm:text-3xl text-foreground break-words">
                 {companyName || company.companyName}
               </h1>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="size-3" />
                 {company.status}
               </span>
-              {panNumber && (
-                <span className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                  PAN: {panNumber}
-                </span>
-              )}
-              {company.companyCode && (
-                <span className="rounded-md border bg-background px-2 py-0.5 text-xs font-mono text-muted-foreground">
-                  {company.companyCode}
-                </span>
-              )}
               {isCurrentlyActive && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
                   <LayoutDashboard className="size-3" />
@@ -499,10 +559,10 @@ export default function CompanySettingsPage() {
             </div>
           </div>
 
-          <div className="hidden sm:flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              className="gap-1.5 shadow-xs"
+              className="h-11 sm:h-9 gap-1.5 shadow-xs text-xs sm:text-sm"
               onClick={handleSelectAndProceed}
               disabled={isSelecting || isFetchingFiscalYears}
             >
@@ -516,31 +576,39 @@ export default function CompanySettingsPage() {
             <Button
               type="button"
               variant={activeTab === "fiscal" ? "secondary" : "outline"}
-              onClick={() => setActiveTab("fiscal")}
+              className="h-11 sm:h-9 text-xs sm:text-sm"
+              onClick={() => handleTabChange("fiscal")}
             >
               <Calendar className="size-4 mr-1.5" />
               Fiscal Years
             </Button>
-            <Button variant="outline" onClick={handleSave} disabled={isSaving}>
-              {isSaving ? (
-                <>
-                  <Loader2 className="size-4 mr-1.5 animate-spin" />
-                  Saving…
-                </>
-              ) : (
-                <>
-                  <Save className="size-4 mr-1.5" />
-                  Save Changes
-                </>
-              )}
-            </Button>
+            {SAVEABLE_FORM_TABS.has(activeTab) && (
+              <Button
+                variant="outline"
+                className="h-11 sm:h-9 text-xs sm:text-sm"
+                onClick={handleSave}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="size-4 mr-1.5 animate-spin" />
+                    Saving…
+                  </>
+                ) : (
+                  <>
+                    <Save className="size-4 mr-1.5" />
+                    Save Changes
+                  </>
+                )}
+              </Button>
+            )}
           </div>
         </div>
 
         {errorMessage && (
           <div
             role="alert"
-            className="mb-6 flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-3.5 text-sm text-destructive"
+            className="mb-5 flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-3.5 text-sm text-destructive"
           >
             <Info className="size-5 shrink-0 mt-0.5" />
             <div className="flex-1 font-medium">{errorMessage}</div>
@@ -548,23 +616,27 @@ export default function CompanySettingsPage() {
         )}
 
         {/* Mobile Tab Scroller (< md) */}
-        <div className="md:hidden mb-6 -mx-4 px-4 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1.5 min-w-max pb-1">
+        <div className="md:hidden sticky top-0 z-20 mb-5 -mx-4 border-b bg-muted/95 px-4 py-2.5 backdrop-blur overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-2 min-w-max">
             {navGroups.flatMap((group) => group.items).map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.key;
               return (
                 <button
                   key={item.key}
+                  ref={(el) => {
+                    mobileTabRefs.current[item.key] = el;
+                  }}
                   type="button"
-                  onClick={() => setActiveTab(item.key)}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition-all ${
+                  onClick={() => handleTabChange(item.key)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-all ${
                     isActive
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "bg-background border text-muted-foreground hover:bg-muted"
                   }`}
                 >
-                  <Icon className="size-3.5" />
+                  <Icon className="size-3.5 shrink-0" />
                   <span>{item.label}</span>
                 </button>
               );
@@ -591,7 +663,7 @@ export default function CompanySettingsPage() {
                           <button
                             key={item.key}
                             type="button"
-                            onClick={() => setActiveTab(item.key)}
+                            onClick={() => handleTabChange(item.key)}
                             className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
                               isActive
                                 ? "bg-primary text-primary-foreground shadow-xs"
@@ -611,7 +683,25 @@ export default function CompanySettingsPage() {
           </aside>
 
           {/* Settings Panel Content */}
-          <section className="flex-1 min-w-0">
+          <section className="flex-1 min-w-0 space-y-4">
+            {/* Active Company Context Badge */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3.5 py-2.5 text-xs shadow-2xs">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <Building2 className="size-4 text-primary shrink-0" />
+                <span className="font-semibold text-foreground truncate">
+                  {companyName || company.companyName}
+                </span>
+                <span className="text-muted-foreground">•</span>
+                <span className="font-mono text-muted-foreground">
+                  PAN {panNumber || "Not set"}
+                </span>
+              </div>
+              {company.companyCode && (
+                <Badge variant="outline" className="font-mono text-[11px]">
+                  {company.companyCode}
+                </Badge>
+              )}
+            </div>
             {/* Tab: Company Profile */}
             {activeTab === "profile" && (
               <Card>
@@ -1088,12 +1178,24 @@ export default function CompanySettingsPage() {
                     </div>
                   )}
 
-                  <CompanyBooksDatesFields
-                    booksStartDate={booksStartDate}
-                    booksLockDate={booksLockDate}
-                    onBooksStartDateChange={setBooksStartDate}
-                    onBooksLockDateChange={setBooksLockDate}
-                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3.5 text-xs">
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-foreground">Books Start &amp; Lock Date Controls</p>
+                      <p className="text-muted-foreground">
+                        Configure IRD opening and period lock dates under the dedicated Books &amp; Lock Dates tab.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9"
+                      onClick={() => handleTabChange("books")}
+                    >
+                      <Lock className="size-3.5 mr-1.5" />
+                      Open Books &amp; Lock Dates
+                    </Button>
+                  </div>
 
                   <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300 space-y-1">
                     <p className="font-semibold flex items-center gap-1.5">
@@ -1386,6 +1488,38 @@ export default function CompanySettingsPage() {
               <CompanyFiscalYearsPanel companyId={companyId} company={company} />
             )}
 
+            {/* Tab: Books & Lock Dates */}
+            {activeTab === "books" && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-xl">
+                    <Lock className="size-5 text-primary" />
+                    Books &amp; Lock Dates
+                  </CardTitle>
+                  <CardDescription>
+                    Control accounting start cut-offs and lock finalized periods against backdated sales invoices for{" "}
+                    <span className="font-medium text-foreground">{companyName || company.companyName}</span>.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <CompanyBooksDatesFields
+                    booksStartDate={booksStartDate}
+                    booksLockDate={booksLockDate}
+                    onBooksStartDateChange={setBooksStartDate}
+                    onBooksLockDateChange={setBooksLockDate}
+                    clearBooksStartDate={clearBooksStartDate}
+                    clearBooksLockDate={clearBooksLockDate}
+                    onClearBooksStartDateChange={setClearBooksStartDate}
+                    onClearBooksLockDateChange={setClearBooksLockDate}
+                    lockDateReadOnly={!isAdmin}
+                    onSave={handleSave}
+                    onCancel={() => router.push("/companies")}
+                    isSaving={isSaving}
+                  />
+                </CardContent>
+              </Card>
+            )}
+
             {/* Tab: IRD / CBMS Configuration */}
             {activeTab === "ird" && (
               <Card>
@@ -1423,89 +1557,72 @@ export default function CompanySettingsPage() {
               </Card>
             )}
 
-            {/* Bottom Actions (Desktop & Tablet) */}
-            <div className="mt-6 hidden sm:flex items-center justify-between border-t pt-4">
-              <Button
-                type="button"
-                className="gap-1.5 shadow-xs"
-                onClick={handleSelectAndProceed}
-                disabled={isSelecting || isFetchingFiscalYears}
-              >
-                {isSelecting || isFetchingFiscalYears ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <LayoutDashboard className="size-4" />
-                )}
-                {isCurrentlyActive ? "Go to Dashboard" : "Select & Go to Dashboard"}
-              </Button>
-              <div className="flex items-center gap-3">
-                <Button type="button" variant="outline" onClick={() => router.push("/companies")}>
-                  Cancel
-                </Button>
-                <Button onClick={handleSave} disabled={isSaving}>
-                  {isSaving ? (
-                    <>
-                      <Loader2 className="size-4 mr-1.5 animate-spin" />
-                      Saving…
-                    </>
+            {/* Bottom Actions for saveable form tabs (except Books tab, which renders its own sticky mobile bar) */}
+            {SAVEABLE_FORM_TABS.has(activeTab) && activeTab !== "books" && (
+              <div className="sticky bottom-0 z-30 -mx-4 sm:mx-0 bg-background/95 backdrop-blur border-t p-3 md:static md:border-0 md:bg-transparent md:p-0 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-3 md:pt-4 md:border-t">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="hidden md:inline-flex gap-1.5"
+                  onClick={handleSelectAndProceed}
+                  disabled={isSelecting || isFetchingFiscalYears}
+                >
+                  {isSelecting || isFetchingFiscalYears ? (
+                    <Loader2 className="size-4 animate-spin" />
                   ) : (
-                    <>
-                      <Save className="size-4 mr-1.5" />
-                      Save Changes
-                    </>
+                    <LayoutDashboard className="size-4" />
                   )}
+                  {isCurrentlyActive ? "Go to Dashboard" : "Select & Go to Dashboard"}
                 </Button>
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:gap-3 w-full md:w-auto sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 min-h-[44px] sm:h-10 w-full sm:w-auto"
+                    onClick={() => router.push("/companies")}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    className="h-11 min-h-[44px] sm:h-10 w-full sm:w-auto"
+                    onClick={handleSave}
+                    disabled={isSaving}
+                  >
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="size-4 mr-1.5 animate-spin" />
+                        Saving…
+                      </>
+                    ) : (
+                      <>
+                        <Save className="size-4 mr-1.5" />
+                        Save Changes
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
-            </div>
+            )}
           </section>
         </div>
       </div>
-
-      {/* Sticky Bottom Action Bar for Mobile (< sm) */}
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 backdrop-blur-md p-3.5 shadow-lg flex items-center justify-between gap-2">
-        <Button
-          type="button"
-          size="sm"
-          className="flex-1 text-xs gap-1"
-          onClick={handleSelectAndProceed}
-          disabled={isSelecting || isFetchingFiscalYears}
-        >
-          {isSelecting || isFetchingFiscalYears ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <LayoutDashboard className="size-3.5" />
-          )}
-          Dashboard
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="flex-1 text-xs"
-          onClick={() => router.push("/companies")}
-        >
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="flex-1 text-xs"
-          onClick={handleSave}
-          disabled={isSaving}
-        >
-          {isSaving ? (
-            <>
-              <Loader2 className="size-3.5 mr-1 animate-spin" />
-              Saving…
-            </>
-          ) : (
-            <>
-              <Save className="size-3.5 mr-1" />
-              Save
-            </>
-          )}
-        </Button>
-      </div>
     </main>
+  );
+}
+
+export default function CompanySettingsPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-muted/30">
+          <div className="mx-auto flex max-w-6xl items-center justify-center px-4 py-32">
+            <Loader2 className="size-8 animate-spin text-primary" />
+          </div>
+        </main>
+      }
+    >
+      <CompanySettingsContent />
+    </Suspense>
   );
 }
