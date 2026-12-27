@@ -164,7 +164,9 @@ export default function CompaniesPage() {
             dispatch(api.util.resetApiState());
           }
           if (typeof window !== "undefined") {
-            window.location.assign("/");
+            window.location.assign(
+              `/?companyId=${createdCompany.id}&fiscalYearId=${activeYear.id}`
+            );
           } else {
             router.push("/");
           }
@@ -220,7 +222,9 @@ export default function CompaniesPage() {
       }
       toast.success(`Switched to ${targetCompany.companyName}`);
       if (typeof window !== "undefined") {
-        window.location.assign("/");
+        window.location.assign(
+          `/?companyId=${targetCompany.id}&fiscalYearId=${activeYear.id}`
+        );
       } else {
         router.push("/");
       }

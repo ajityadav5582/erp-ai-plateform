@@ -1222,6 +1222,43 @@ interface AppLayoutProps {
   noShell?: boolean;
 }
 
+function readPendingUrlCompanySelection(): { companyId: number; fiscalYearId: number } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const companyId = Number(params.get("companyId"));
+    const fiscalYearId = Number(params.get("fiscalYearId"));
+    if (
+      Number.isInteger(companyId) &&
+      companyId > 0 &&
+      Number.isInteger(fiscalYearId) &&
+      fiscalYearId > 0
+    ) {
+      return { companyId, fiscalYearId };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function stripCompanySelectionParamsFromUrl(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("companyId") && !url.searchParams.has("fiscalYearId")) {
+      return;
+    }
+    url.searchParams.delete("companyId");
+    url.searchParams.delete("fiscalYearId");
+    const nextSearch = url.searchParams.toString();
+    const cleanUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ""}${url.hash}`;
+    window.history.replaceState(null, "", cleanUrl);
+  } catch {
+    // Ignore history API errors.
+  }
+}
+
 export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayoutProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -1395,6 +1432,11 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     }
 
     const selection = readActiveFiscalSelection();
+    const pendingUrlSelection = !isCompanySetupPage ? readPendingUrlCompanySelection() : null;
+
+    if (selection !== null && pendingUrlSelection !== null) {
+      stripCompanySelectionParamsFromUrl();
+    }
 
     const staleCompany =
       selection !== null &&
@@ -1427,6 +1469,39 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
         router.replace("/companies");
       }
       return;
+    }
+
+    if (!selection && !isCompanySetupPage && pendingUrlSelection !== null) {
+      if (!isCompaniesSuccess || isCompaniesFetching) {
+        return;
+      }
+      const matchedCompany = Array.isArray(contextCompanies)
+        ? contextCompanies.find((c) => Number(c.id) === pendingUrlSelection.companyId)
+        : undefined;
+      if (matchedCompany) {
+        const recoveredSelection: ActiveFiscalSelection = {
+          companyId: matchedCompany.id,
+          fiscalYearId: pendingUrlSelection.fiscalYearId,
+          companyName: matchedCompany.companyName,
+          fiscalYearName: "Active fiscal year",
+          businessType: matchedCompany.businessType ?? null,
+          enabledModules: matchedCompany.enabledModules,
+          vatRegistered: matchedCompany.vatRegistered,
+        };
+        try {
+          window.localStorage.setItem(
+            ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
+            JSON.stringify(recoveredSelection)
+          );
+        } catch {
+          // Proceed with in-memory selection if storage write fails.
+        }
+        setActiveFiscalSelection(recoveredSelection);
+        stripCompanySelectionParamsFromUrl();
+        companyRedirectTriggeredRef.current = false;
+        return;
+      }
+      stripCompanySelectionParamsFromUrl();
     }
 
     setActiveFiscalSelection(selection);
@@ -1626,6 +1701,16 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   }
 
   if (!activeFiscalSelection && !isCompanySetupPage) {
+    if (mounted && readPendingUrlCompanySelection() !== null) {
+      return (
+        <div className="min-h-screen bg-background flex items-center justify-center">
+          <div className="flex flex-col items-center gap-4 p-8">
+            <div className="animate-spin rounded-full h-10 w-10 border-3 border-primary border-t-transparent" />
+            <p className="text-sm text-muted-foreground">Loading company context…</p>
+          </div>
+        </div>
+      );
+    }
     return null;
   }
 
