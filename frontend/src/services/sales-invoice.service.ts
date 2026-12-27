@@ -191,6 +191,19 @@ export interface InvoiceDecisionRequest {
   reason: string;
 }
 
+export interface InvoiceDateConstraints {
+  today: string;
+  fiscalYearStartDate: string | null;
+  fiscalYearEndDate: string | null;
+  fiscalYearLocked: boolean;
+  fiscalYearCode: string | null;
+  booksStartDate: string | null;
+  booksLockDate: string | null;
+  lastIssuedInvoiceDate: string | null;
+  effectiveMinDate: string | null;
+  effectiveMaxDate: string | null;
+}
+
 export interface GetInvoicesParams {
   page?: number;
   size?: number;
@@ -271,6 +284,18 @@ export const salesInvoiceApi = api.injectEndpoints({
       query: (id) => ({ url: `${BASE_URL}/${id}/reprint`, method: "POST" }),
       invalidatesTags: (_r, _e, id) => [{ type: "SalesInvoice", id }],
     }),
+
+    getInvoiceDateConstraints: build.query<
+      InvoiceDateConstraints,
+      { branchId?: number; fiscalYearId?: number } | void
+    >({
+      query: (params) => ({
+        url: `${BASE_URL}/date-constraints`,
+        method: "GET",
+        params: params ?? {},
+      }),
+      providesTags: ["SalesInvoice"],
+    }),
   }),
 });
 
@@ -285,4 +310,5 @@ export const {
   useIssueInvoiceMutation,
   useCancelInvoiceMutation,
   useReprintInvoiceMutation,
+  useGetInvoiceDateConstraintsQuery,
 } = salesInvoiceApi;

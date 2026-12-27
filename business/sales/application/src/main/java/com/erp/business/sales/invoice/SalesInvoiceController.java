@@ -3,6 +3,7 @@ package com.erp.business.sales.invoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.dto.CreateInvoiceRequest;
 import com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest;
+import com.erp.business.sales.invoice.dto.InvoiceDateConstraintsResponse;
 import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
 import com.erp.business.sales.invoice.dto.SalesInvoiceReprintResponse;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
@@ -181,5 +182,13 @@ public class SalesInvoiceController {
     public ResponseEntity<SalesInvoiceReprintResponse> reprintInvoice(@PathVariable Long id) {
         return ResponseEntity.ok(salesInvoiceService.reprintInvoice(
                 context.getTenantId(), context.getCompanyId(), id));
+    }
+
+    @GetMapping("/date-constraints")
+    public ResponseEntity<InvoiceDateConstraintsResponse> getInvoiceDateConstraints(
+            @RequestParam(value = "branchId", required = false) Long branchId,
+            @RequestParam(value = "fiscalYearId", required = false) Long fiscalYearId) {
+        return ResponseEntity.ok(salesInvoiceService.getInvoiceDateConstraints(
+                context.getTenantId(), context.getCompanyId(), branchId, fiscalYearId));
     }
 }

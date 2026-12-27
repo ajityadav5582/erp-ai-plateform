@@ -67,6 +67,7 @@ export default function SalesInvoicesPage() {
   const [cancelOpen, setCancelOpen] = React.useState(false);
   const [cancelInvoiceId, setCancelInvoiceId] = React.useState<number | null>(null);
   const [cancelReason, setCancelReason] = React.useState<string>("");
+  const [issueError, setIssueError] = React.useState<string | null>(null);
 
   const { data, isLoading, isFetching } = useGetInvoicesQuery({ page, size: 20, sort: "createdAt,desc" });
   const { data: openOrders, isLoading: ordersLoading } = useGetOpenSalesOrdersQuery();
@@ -75,12 +76,15 @@ export default function SalesInvoicesPage() {
   const [cancel] = useCancelInvoiceMutation();
 
   const handleIssueInvoice = async (id: number) => {
+    setIssueError(null);
     try {
       const issued = await issue(id).unwrap();
       toast.success(`Tax invoice ${issued.invoiceNumber} issued successfully and queued for IRD CBMS sync`);
       if (selected?.id === id) setSelected(null);
     } catch (err) {
-      toast.error("Cannot issue invoice", { description: getApiErrorMessage(err) });
+      const message = getApiErrorMessage(err);
+      setIssueError(message);
+      toast.error("Cannot issue invoice", { description: message });
     }
   };
 
@@ -184,6 +188,25 @@ export default function SalesInvoicesPage() {
           </TabsList>
         </Tabs>
       </div>
+
+      {issueError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <span>{issueError}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 shrink-0 text-destructive hover:text-destructive"
+            onClick={() => setIssueError(null)}
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
 
       {activeTab === "invoices" ? (
         <>

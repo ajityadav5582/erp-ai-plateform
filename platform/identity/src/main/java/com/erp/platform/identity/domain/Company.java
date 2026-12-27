@@ -97,6 +97,14 @@ public class Company extends OptimisticLock<Long> {
     @Column(name = "books_closed_up_to")
     private LocalDate booksClosedUpTo;
 
+    /** Earliest transaction date allowed in accounting books for this company. */
+    @Column(name = "books_start_date")
+    private LocalDate booksStartDate;
+
+    /** Books lock date: invoices cannot be created or issued on or before this date. */
+    @Column(name = "books_lock_date")
+    private LocalDate booksLockDate;
+
     /**
      * Authoritative IRD tax scheme for this company. Replaces the legacy
      * {@code vatRegistered} boolean; kept in sync with it during the
@@ -309,6 +317,14 @@ public class Company extends OptimisticLock<Long> {
 
     public void updateBooksClosedUpTo(LocalDate booksClosedUpTo) {
         this.booksClosedUpTo = booksClosedUpTo;
+    }
+
+    public void updateBooksStartDate(LocalDate booksStartDate) {
+        this.booksStartDate = booksStartDate;
+    }
+
+    public void updateBooksLockDate(LocalDate booksLockDate) {
+        this.booksLockDate = booksLockDate;
     }
 
     public void updateBankDetails(String bankName, String bankAccountName, String bankAccountNumber, String bankBranch, String qrCodeUrl) {

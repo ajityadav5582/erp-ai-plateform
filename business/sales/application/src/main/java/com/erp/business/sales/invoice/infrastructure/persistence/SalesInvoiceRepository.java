@@ -186,4 +186,19 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
                                            @Param("customerId") Long customerId,
                                            @Param("branchId") Long branchId,
                                            Pageable pageable);
+
+    @Query("SELECT MAX(i.invoiceDate) FROM SalesInvoice i "
+            + "WHERE i.companyId = :companyId "
+            + "AND ((:branchId IS NULL AND i.branchId IS NULL) OR i.branchId = :branchId) "
+            + "AND ((:fiscalYearId IS NULL AND i.fiscalYearId IS NULL) OR i.fiscalYearId = :fiscalYearId) "
+            + "AND i.status IN ("
+            + "  com.erp.business.sales.invoice.domain.SalesInvoiceStatus.ISSUED, "
+            + "  com.erp.business.sales.invoice.domain.SalesInvoiceStatus.PARTIALLY_PAID, "
+            + "  com.erp.business.sales.invoice.domain.SalesInvoiceStatus.PAID"
+            + ") "
+            + "AND i.invoiceNumber IS NOT NULL")
+    Optional<java.time.LocalDate> findMaxIssuedInvoiceDate(
+            @Param("companyId") Long companyId,
+            @Param("branchId") Long branchId,
+            @Param("fiscalYearId") Long fiscalYearId);
 }

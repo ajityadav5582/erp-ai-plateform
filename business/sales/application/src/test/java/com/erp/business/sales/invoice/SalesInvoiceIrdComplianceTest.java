@@ -410,6 +410,38 @@ class SalesInvoiceIrdComplianceTest {
         verify(invoiceRepository).findByTenantIdAndCompanyIdAndIdForUpdate(TENANT_ID, COMPANY_ID, 801L);
     }
 
+    @Test
+    @DisplayName("issueInvoice blocks issuing an older draft after sequence lock if a newer invoice was issued")
+    void issueInvoiceRejectsOutOfOrderDraftChronologically() {
+        LocalDate draftDate = LocalDate.now(ZoneId.of("Asia/Kathmandu")).minusDays(3);
+        LocalDate newerIssuedDate = LocalDate.now(ZoneId.of("Asia/Kathmandu")).minusDays(1);
+
+        SalesInvoice olderDraft = SalesInvoice.draft(
+                SalesInvoice.newDraftNumber(), 201L, "SO-201", null, null,
+                1L, "C-1", "Buyer", "601234567", draftDate, null,
+                true, SalesInvoiceType.TAX_INVOICE, "NPR", 1L, 1L, null);
+        olderDraft.assignScope(TENANT_ID, COMPANY_ID);
+        olderDraft.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("1000.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, null));
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndIdForUpdate(TENANT_ID, COMPANY_ID, 802L))
+                .thenReturn(Optional.of(olderDraft));
+        when(documentNumberService.nextFormattedNumber(
+                any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL000002-HO-082/83");
+        when(invoiceRepository.findMaxIssuedInvoiceDate(COMPANY_ID, 1L, 1L))
+                .thenReturn(Optional.of(newerIssuedDate));
+
+        assertThatThrownBy(() -> service.issueInvoice(TENANT_ID, COMPANY_ID, 802L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Chronological order violation")
+                .hasMessageContaining(newerIssuedDate.toString());
+
+        verify(invoiceRepository, never()).save(any());
+    }
+
     private SalesInvoice sampleIssuedInvoice(LocalDate invoiceDate) {
         SalesInvoice invoice = SalesInvoice.draft(
                 "SL-900", null, null, null, null,

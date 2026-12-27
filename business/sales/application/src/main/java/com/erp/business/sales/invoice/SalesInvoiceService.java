@@ -3,6 +3,7 @@ package com.erp.business.sales.invoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.dto.CreateInvoiceRequest;
 import com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest;
+import com.erp.business.sales.invoice.dto.InvoiceDateConstraintsResponse;
 import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
 import com.erp.business.sales.invoice.dto.SalesInvoiceReprintResponse;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
@@ -94,4 +95,13 @@ public interface SalesInvoiceService {
      * Records a print or reprint of an invoice for Nepal IRD copy-of-original tracking.
      */
     SalesInvoiceReprintResponse reprintInvoice(Long tenantId, Long companyId, Long id);
+
+    /**
+     * Returns effective date constraints (min/max, books start/lock dates, last issued invoice date)
+     * for invoice creation and issuance UI/API callers.
+     */
+    default InvoiceDateConstraintsResponse getInvoiceDateConstraints(Long tenantId, Long companyId,
+                                                                     Long branchId, Long fiscalYearId) {
+        throw new UnsupportedOperationException("Not implemented");
+    }
 }

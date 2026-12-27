@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FileText, Loader2 } from "lucide-react";
 import {
   useCreateInvoiceMutation,
+  useGetInvoiceDateConstraintsQuery,
   useGetInvoicedOrderIdsQuery,
   type CreateInvoiceRequest,
   type InvoiceLineRequest,
@@ -27,6 +28,7 @@ import {
   type SalesOrderLine,
 } from "@/services/sales-order.service";
 import { formatMoney } from "@/lib/sales-format";
+import { safeAdToBsISO, todayISO } from "@/lib/nepali-date";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useSelectedCompany } from "@/config/company-context";
 
@@ -78,7 +80,7 @@ export function CreateInvoiceDialog({
   }, [openOrders, invoicedSet]);
 
   const [selectedOrderId, setSelectedOrderId] = React.useState<string>("");
-  const [invoiceDate, setInvoiceDate] = React.useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [invoiceDate, setInvoiceDate] = React.useState<string>(() => todayISO());
   const [dueDate, setDueDate] = React.useState<string>("");
   const [notes, setNotes] = React.useState<string>("");
   const [lines, setLines] = React.useState<SelectedInvoiceLine[]>([]);
@@ -94,6 +96,22 @@ export function CreateInvoiceDialog({
     }
     return undefined;
   }, [order, selectedOrderId, availableOrders]);
+
+  const { data: dateConstraints } = useGetInvoiceDateConstraintsQuery(
+    activeOrder?.branchId ? { branchId: activeOrder.branchId } : undefined,
+    { skip: !open },
+  );
+  const minInvoiceDate = dateConstraints?.effectiveMinDate ?? undefined;
+  const maxInvoiceDate = dateConstraints?.effectiveMaxDate ?? dateConstraints?.today ?? todayISO();
+
+  React.useEffect(() => {
+    if (!open || !dateConstraints) return;
+    setInvoiceDate((prev) => {
+      if (minInvoiceDate && prev < minInvoiceDate) return minInvoiceDate;
+      if (maxInvoiceDate && prev > maxInvoiceDate) return maxInvoiceDate;
+      return prev;
+    });
+  }, [open, dateConstraints, minInvoiceDate, maxInvoiceDate]);
 
   const initLines = React.useCallback((orderLines: SalesOrderLine[]) => {
     const mapped: SelectedInvoiceLine[] = orderLines.map((l) => ({
@@ -291,12 +309,26 @@ export function CreateInvoiceDialog({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label>Invoice Date (AD) *</Label>
-              <Input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
+              <Input
+                type="date"
+                min={minInvoiceDate}
+                max={maxInvoiceDate}
+                value={invoiceDate}
+                onChange={(e) => setInvoiceDate(e.target.value)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                BS: {safeAdToBsISO(invoiceDate) || "—"}
+                {minInvoiceDate ? ` · Min: ${minInvoiceDate}` : ""}
+                {maxInvoiceDate ? ` · Max: ${maxInvoiceDate}` : ""}
+                {dateConstraints?.lastIssuedInvoiceDate
+                  ? ` (Last issued: ${dateConstraints.lastIssuedInvoiceDate})`
+                  : ""}
+              </p>
             </div>
 
             <div className="grid gap-1.5">
               <Label>Due Date</Label>
-              <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <Input type="date" min={invoiceDate} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             </div>
           </div>
 

@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import {
   useCreateDirectInvoiceMutation,
+  useGetInvoiceDateConstraintsQuery,
   type SalesInvoice,
   type VatType,
   VAT_TYPES,
@@ -83,6 +84,9 @@ export function CreateDirectSalesInvoiceDialog({
   const selectedCompany = useSelectedCompany();
   const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered);
   const [createDirectInvoice, { isLoading }] = useCreateDirectInvoiceMutation();
+  const { data: dateConstraints } = useGetInvoiceDateConstraintsQuery(undefined, { skip: !open });
+  const minInvoiceDate = dateConstraints?.effectiveMinDate ?? undefined;
+  const maxInvoiceDate = dateConstraints?.effectiveMaxDate ?? dateConstraints?.today ?? todayISO();
 
   const { data: customers = [] } = useGetActiveCustomersQuery(undefined, { skip: !open });
   const { data: itemsPage } = useGetActiveItemsQuery(
@@ -136,6 +140,15 @@ export function CreateDirectSalesInvoiceDialog({
       setWarehouseId(String(warehouses[0].id));
     }
   }, [warehouses, warehouseId]);
+
+  React.useEffect(() => {
+    if (!open || !dateConstraints) return;
+    setInvoiceDate((prev) => {
+      if (minInvoiceDate && prev < minInvoiceDate) return minInvoiceDate;
+      if (maxInvoiceDate && prev > maxInvoiceDate) return maxInvoiceDate;
+      return prev;
+    });
+  }, [open, dateConstraints, minInvoiceDate, maxInvoiceDate]);
 
   const nepaliDate = React.useMemo(() => safeAdToBsISO(invoiceDate), [invoiceDate]);
 
@@ -420,11 +433,15 @@ export function CreateDirectSalesInvoiceDialog({
                 <Input
                   type="date"
                   className="h-8 text-xs"
+                  min={minInvoiceDate}
+                  max={maxInvoiceDate}
                   value={invoiceDate}
                   onChange={(e) => setInvoiceDate(e.target.value)}
                 />
                 <p className="text-[10px] text-muted-foreground font-mono">
-                  Bikram Sambat: {nepaliDate || "—"}
+                  BS: {nepaliDate || "—"}
+                  {minInvoiceDate ? ` · Min: ${minInvoiceDate}` : ""}
+                  {maxInvoiceDate ? ` · Max: ${maxInvoiceDate}` : ""}
                 </p>
               </div>
 

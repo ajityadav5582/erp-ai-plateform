@@ -15,6 +15,7 @@ import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
 import com.erp.business.sales.invoice.dto.CreateDirectSalesInvoiceRequest;
 import com.erp.business.sales.invoice.dto.CreateInvoiceRequest;
 import com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest;
+import com.erp.business.sales.invoice.dto.InvoiceDateConstraintsResponse;
 import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
 import com.erp.business.sales.invoice.dto.InvoiceLineRequest;
 import com.erp.business.sales.invoice.dto.SalesInvoiceReprintResponse;
@@ -30,6 +31,7 @@ import com.erp.platform.identity.application.BranchService;
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.domain.District;
 import com.erp.platform.identity.domain.LocalLevel;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.identity.infrastructure.persistence.DistrictRepository;
 import com.erp.platform.identity.infrastructure.persistence.LocalLevelRepository;
@@ -112,6 +114,12 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
     @Autowired(required = false)
     private LocalLevelRepository localLevelRepository;
+
+    @Autowired(required = false)
+    private CompanyFiscalYearRepository companyFiscalYearRepository;
+
+    @Autowired(required = false)
+    private InvoiceDateComplianceValidator invoiceDateComplianceValidator;
 
     public SalesInvoiceServiceImpl(SalesInvoiceRepository invoiceRepository,
                                    SalesOrderService salesOrderService,
@@ -220,6 +228,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         if (fiscalYearId != null && fiscalYearId > 0) {
             context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
         }
+        validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
 
         // A tax invoice requires a VAT-registered seller (company) and a buyer PAN.
         // PAN-only companies or abbreviated tax invoices set isTaxInvoice = false.
@@ -293,6 +302,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         if (fiscalYearId != null && fiscalYearId > 0) {
             context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
         }
+        validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
 
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
@@ -336,6 +346,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         String invoiceNumber = allocateSequentialInvoiceNumber(
                 tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
+        validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
         invoice.issue(currentActorDisplay(), invoiceNumber);
 
         SalesInvoice saved = invoiceRepository.save(invoice);
@@ -450,6 +461,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         if (fiscalYearId != null && fiscalYearId > 0) {
             context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
         }
+        validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
 
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
@@ -488,6 +500,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         String invoiceNumber = allocateSequentialInvoiceNumber(
                 tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
+        validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
         invoice.issue(currentActorDisplay(), invoiceNumber);
 
         SalesInvoice saved = invoiceRepository.save(invoice);
@@ -700,6 +713,9 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                         tenantId, companyId, invoice.getBranchId(),
                         invoice.getFiscalYearId(), invoice.getInvoiceDate())
                 : invoice.getInvoiceNumber();
+        validateInvoiceDateCompliance(
+                tenantId, companyId, invoice.getBranchId(),
+                invoice.getFiscalYearId(), invoice.getInvoiceDate());
 
         invoice.issue(currentActorDisplay(), assignedInvoiceNumber);
 
@@ -884,6 +900,38 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         boolean isCopy = newCount > 1;
         int copyNumber = Math.max(0, newCount - 1);
         return new SalesInvoiceReprintResponse(isCopy, copyNumber, newCount, invoice.getFirstPrintedAt());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
+    public InvoiceDateConstraintsResponse getInvoiceDateConstraints(Long tenantId, Long companyId,
+                                                                    Long branchId, Long fiscalYearId) {
+        Long resolvedBranch = branchId;
+        if (resolvedBranch == null) {
+            resolvedBranch = BranchReadScope.resolveReadBranchId();
+        }
+        if (resolvedBranch == null && branchScopeGuard != null) {
+            try {
+                resolvedBranch = branchScopeGuard.resolveAuthorizedReadBranch(null, true);
+            } catch (Exception ignored) {
+                resolvedBranch = null;
+            }
+        }
+        Long resolvedFy = (fiscalYearId != null && fiscalYearId > 0) ? fiscalYearId : context.findFiscalYearId();
+        return resolveValidator().getConstraints(tenantId, companyId, resolvedBranch, resolvedFy);
+    }
+
+    private void validateInvoiceDateCompliance(Long tenantId, Long companyId, Long branchId,
+                                               Long fiscalYearId, java.time.LocalDate invoiceDate) {
+        resolveValidator().validate(tenantId, companyId, branchId, fiscalYearId, invoiceDate);
+    }
+
+    private InvoiceDateComplianceValidator resolveValidator() {
+        if (invoiceDateComplianceValidator != null) {
+            return invoiceDateComplianceValidator;
+        }
+        return new InvoiceDateComplianceValidator(companyRepository, companyFiscalYearRepository, invoiceRepository);
     }
 
     private String resolveCompanyAddress(Company company) {

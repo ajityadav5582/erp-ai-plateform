@@ -63,6 +63,7 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { setActiveCompanyContext } from "@/store/slices/auth.slice";
 import PosRestaurantSettingsTab from "@/components/companies/pos-restaurant-settings-tab";
 import { CompanyFiscalYearsPanel } from "@/components/companies/company-fiscal-years-panel";
+import { CompanyBooksDatesFields } from "@/components/companies/company-books-dates-fields";
 
 const COMPANY_TYPES: { value: CompanyType; label: string }[] = [
   { value: "PRIVATE_LIMITED", label: "Private Limited (Pvt. Ltd.)" },
@@ -189,6 +190,8 @@ export default function CompanySettingsPage() {
   const [vatRegistrationNumber, setVatRegistrationNumber] = useState("");
   const [vatEffectiveFrom, setVatEffectiveFrom] = useState("");
   const [vatEffectiveTo, setVatEffectiveTo] = useState("");
+  const [booksStartDate, setBooksStartDate] = useState("");
+  const [booksLockDate, setBooksLockDate] = useState("");
 
   // Bank & Payment QR
   const [bankName, setBankName] = useState("");
@@ -223,6 +226,8 @@ export default function CompanySettingsPage() {
       setVatRegistrationNumber(company.vatRegistrationNumber ?? "");
       setVatEffectiveFrom(company.vatEffectiveFrom ?? "");
       setVatEffectiveTo(company.vatEffectiveTo ?? "");
+      setBooksStartDate(company.booksStartDate ?? "");
+      setBooksLockDate(company.booksLockDate ?? "");
 
       setBankName(company.bankName ?? "");
       setBankAccountName(company.bankAccountName ?? "");
@@ -327,6 +332,13 @@ export default function CompanySettingsPage() {
       return;
     }
 
+    if (booksStartDate && booksLockDate && booksLockDate < booksStartDate) {
+      const msg = `Books Lock Date (${booksLockDate}) cannot be earlier than Books Start Date (${booksStartDate}).`;
+      setErrorMessage(msg);
+      toast.error(msg);
+      return;
+    }
+
     try {
       const updated = await updateCompany({
         id: companyId,
@@ -351,6 +363,10 @@ export default function CompanySettingsPage() {
           vatRegistrationNumber: vatRegistered && vatRegistrationNumber.trim() ? vatRegistrationNumber.trim() : undefined,
           vatEffectiveFrom: vatRegistered && vatEffectiveFrom ? vatEffectiveFrom : undefined,
           vatEffectiveTo: vatRegistered && vatEffectiveTo ? vatEffectiveTo : undefined,
+          booksStartDate: booksStartDate || undefined,
+          booksLockDate: booksLockDate || undefined,
+          clearBooksStartDate: !booksStartDate && Boolean(company?.booksStartDate),
+          clearBooksLockDate: !booksLockDate && Boolean(company?.booksLockDate),
           bankName: bankName.trim() || undefined,
           bankAccountName: bankAccountName.trim() || undefined,
           bankAccountNumber: bankAccountNumber.trim() || undefined,
@@ -1071,6 +1087,13 @@ export default function CompanySettingsPage() {
                       </div>
                     </div>
                   )}
+
+                  <CompanyBooksDatesFields
+                    booksStartDate={booksStartDate}
+                    booksLockDate={booksLockDate}
+                    onBooksStartDateChange={setBooksStartDate}
+                    onBooksLockDateChange={setBooksLockDate}
+                  />
 
                   <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300 space-y-1">
                     <p className="font-semibold flex items-center gap-1.5">

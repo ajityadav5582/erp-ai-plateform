@@ -29,6 +29,8 @@ export interface Company {
   bankBranch?: string | null;
   qrCodeUrl?: string | null;
   booksClosedUpTo?: string | null;
+  booksStartDate?: string | null;
+  booksLockDate?: string | null;
   enabledModules?: string[];
   status: "ACTIVE" | "INACTIVE";
 }
@@ -207,6 +209,10 @@ export interface CreateCompanyRequest {
   bankAccountNumber?: string;
   bankBranch?: string;
   qrCodeUrl?: string;
+  booksStartDate?: string;
+  booksLockDate?: string;
+  clearBooksStartDate?: boolean;
+  clearBooksLockDate?: boolean;
 }
 
 export interface UpdateCompanyRequest {
@@ -235,6 +241,10 @@ export interface UpdateCompanyRequest {
   bankAccountNumber?: string;
   bankBranch?: string;
   qrCodeUrl?: string;
+  booksStartDate?: string;
+  booksLockDate?: string;
+  clearBooksStartDate?: boolean;
+  clearBooksLockDate?: boolean;
 }
 
 export interface CompanyFiscalYear {
