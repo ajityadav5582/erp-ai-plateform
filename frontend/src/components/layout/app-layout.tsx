@@ -1293,12 +1293,17 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
 
   const companiesStatus = isCompaniesError ? getQueryHttpStatus(companiesError) : undefined;
   const fiscalYearsStatus = isFiscalYearsError ? getQueryHttpStatus(fiscalYearsError) : undefined;
+  const hasContextCompany =
+    Array.isArray(contextCompanies) &&
+    activeFiscalSelection !== null &&
+    contextCompanies.some((c) => Number(c.id) === Number(activeFiscalSelection.companyId));
   const isStaleCompanySelection =
     activeFiscalSelection !== null &&
     ((isCompaniesSuccess &&
       !isCompaniesFetching &&
-      (contextCompanies.length === 0 ||
-        !contextCompanies.some((c) => Number(c.id) === Number(activeFiscalSelection.companyId)))) ||
+      (!Array.isArray(contextCompanies) ||
+        contextCompanies.length === 0 ||
+        !hasContextCompany)) ||
       fiscalYearsStatus === 404);
   const isContextAuthFailure =
     companiesStatus === 401 ||
@@ -1397,11 +1402,25 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
       selection !== null &&
       ((isCompaniesSuccess &&
         !isCompaniesFetching &&
-        (contextCompanies.length === 0 ||
+        (!Array.isArray(contextCompanies) ||
+          contextCompanies.length === 0 ||
           !contextCompanies.some((c) => Number(c.id) === Number(selection.companyId)))) ||
         fiscalYearsStatus === 404);
 
     if (staleCompany) {
+      if (!isCompanySetupPage) {
+        console.warn("[AppLayout redirect -> /companies]", {
+          reason: "staleCompany",
+          pathname,
+          selection,
+          isCompaniesSuccess,
+          isCompaniesFetching,
+          contextCompanyIds: Array.isArray(contextCompanies)
+            ? contextCompanies.map((c) => c.id)
+            : contextCompanies,
+          fiscalYearsStatus,
+        });
+      }
       clearActiveFiscalSelection();
       dispatch(wipeBranchSession());
       setActiveFiscalSelection(null);
@@ -1413,6 +1432,17 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
 
     setActiveFiscalSelection(selection);
     if (!selection && !isCompanySetupPage) {
+      console.warn("[AppLayout redirect -> /companies]", {
+        reason: "missingSelection",
+        pathname,
+        selection,
+        rawStoredSelection:
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY)
+            : null,
+        isAuthenticated,
+        isAuthReady,
+      });
       router.replace("/companies");
     }
   }, [
