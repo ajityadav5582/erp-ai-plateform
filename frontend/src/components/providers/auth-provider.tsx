@@ -134,6 +134,41 @@ function clearCachedUser(): void {
   }
 }
 
+const APP_DRAFT_STORAGE_PREFIXES = [
+  "pos_restaurant_table_carts_",
+  "pos_retail_cart_",
+  "pos_station_register_id.",
+] as const;
+
+const APP_DRAFT_STORAGE_KEYS = [
+  "pos_retail_cart",
+  "pos_restaurant_fullscreen",
+] as const;
+
+/** Removes all POS/app draft localStorage entries so cross-user/tenant state cannot leak. */
+function clearAppDraftStorage(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keysToRemove: string[] = [...APP_DRAFT_STORAGE_KEYS];
+    if (typeof window.localStorage.key === "function") {
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i);
+        if (
+          key &&
+          APP_DRAFT_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix))
+        ) {
+          keysToRemove.push(key);
+        }
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors (private mode / quota).
+  }
+}
+
 export interface LoginOptions {
   /** Extend the refresh-token lifetime (30 days instead of 7). */
   rememberMe?: boolean;
@@ -183,6 +218,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearTokenSnapshot();
     clearAuthCookies();
     clearCachedUser();
+    clearAppDraftStorage();
     clearActiveFiscalSelection();
     dispatch(wipeBranchSession());
     dispatch(logoutAction());
@@ -338,8 +374,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const result = await loginMutation(credentials).unwrap();
 
-        // Wipe any residual company, branch, or RTK Query state before storing
+        // Wipe any residual company, branch, draft, or RTK Query state before storing
         // the newly signed-in user's credentials so cross-user state can never leak.
+        clearAppDraftStorage();
         clearActiveFiscalSelection();
         dispatch(wipeBranchSession());
         dispatch(api.util.resetApiState());

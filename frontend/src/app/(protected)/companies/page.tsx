@@ -183,48 +183,52 @@ export default function CompaniesPage() {
 
   const handleSelectCompany = async (targetCompany: Company, event?: React.MouseEvent<HTMLButtonElement>) => {
     if (event) event.preventDefault();
+    let years;
     try {
-      const years = await fetchFiscalYears(targetCompany.id).unwrap();
-      const activeYear = years.find((y) => y.active) || years[0];
-      if (activeYear) {
-        window.localStorage.setItem(
-          ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
-          JSON.stringify({
-            companyId: targetCompany.id,
-            fiscalYearId: activeYear.id,
-            companyName: targetCompany.companyName,
-            fiscalYearName: activeYear.name,
-            businessType: targetCompany.businessType ?? null,
-            enabledModules: targetCompany.enabledModules,
-            vatRegistered: targetCompany.vatRegistered,
-          })
-        );
-        dispatchActiveFiscalSelectionChanged();
-        dispatch(
-          setActiveCompanyContext({
-            companyId: targetCompany.id,
-            businessType: targetCompany.businessType ?? null,
-          })
-        );
-        if (previousActiveCompanyId !== null && previousActiveCompanyId !== targetCompany.id) {
-          dispatch(api.util.resetApiState());
-        }
-        toast.success(`Switched to ${targetCompany.companyName}`);
-        if (typeof window !== "undefined") {
-          window.location.assign("/");
-        } else {
-          router.push("/");
-        }
-        return;
-      }
-      toast.info(`No fiscal year configured for ${targetCompany.companyName}`, {
-        description: "Create or activate a fiscal year to continue.",
-      });
+      years = await fetchFiscalYears(targetCompany.id).unwrap();
     } catch (cause) {
       toast.error("Could not load fiscal years for selected company", {
         description: getApiErrorMessage(cause),
       });
+      router.push(`/companies/${targetCompany.id}/fiscal-years`);
+      return;
     }
+
+    const activeYear = years.find((y) => y.active) || years[0];
+    if (activeYear) {
+      window.localStorage.setItem(
+        ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
+        JSON.stringify({
+          companyId: targetCompany.id,
+          fiscalYearId: activeYear.id,
+          companyName: targetCompany.companyName,
+          fiscalYearName: activeYear.name,
+          businessType: targetCompany.businessType ?? null,
+          enabledModules: targetCompany.enabledModules,
+          vatRegistered: targetCompany.vatRegistered,
+        })
+      );
+      dispatchActiveFiscalSelectionChanged();
+      dispatch(
+        setActiveCompanyContext({
+          companyId: targetCompany.id,
+          businessType: targetCompany.businessType ?? null,
+        })
+      );
+      if (previousActiveCompanyId !== null && previousActiveCompanyId !== targetCompany.id) {
+        dispatch(api.util.resetApiState());
+      }
+      toast.success(`Switched to ${targetCompany.companyName}`);
+      if (typeof window !== "undefined") {
+        window.location.assign("/");
+      } else {
+        router.push("/");
+      }
+      return;
+    }
+    toast.info(`No fiscal year configured for ${targetCompany.companyName}`, {
+      description: "Create or activate a fiscal year to continue.",
+    });
     router.push(`/companies/${targetCompany.id}/fiscal-years`);
   };
 

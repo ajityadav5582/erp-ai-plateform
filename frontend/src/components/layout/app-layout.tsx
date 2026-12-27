@@ -1261,6 +1261,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   const [activeFiscalSelection, setActiveFiscalSelection] = React.useState<ActiveFiscalSelection | null>(null);
   const [storageSyncTick, setStorageSyncTick] = React.useState(0);
   const authRedirectTriggeredRef = React.useRef(false);
+  const companyRedirectTriggeredRef = React.useRef(false);
 
   React.useEffect(() => {
     setMounted(true);
@@ -1362,13 +1363,10 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
       authRedirectTriggeredRef.current = false;
     }
 
-    // When unauthenticated on a non-auth route, clear any stale company
-    // selection and let <ProtectedRoute> redirect straight to /login without
-    // bouncing through /companies or blocking on !branchLoaded.
+    // When unauthenticated on a non-auth route, reset in-memory selection state
+    // and let <ProtectedRoute> redirect straight to /login without bouncing
+    // through /companies or wiping persisted localStorage selection prematurely.
     if (!isAuthenticated) {
-      if (readActiveFiscalSelection() !== null) {
-        clearActiveFiscalSelection();
-      }
       setActiveFiscalSelection(null);
       prevCompanyIdRef.current = null;
       prevFiscalYearIdRef.current = null;
@@ -1408,7 +1406,8 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
         fiscalYearsStatus === 404);
 
     if (staleCompany) {
-      if (!isCompanySetupPage) {
+      if (!isCompanySetupPage && !companyRedirectTriggeredRef.current) {
+        companyRedirectTriggeredRef.current = true;
         console.warn("[AppLayout redirect -> /companies]", {
           reason: "staleCompany",
           pathname,
@@ -1432,18 +1431,23 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
 
     setActiveFiscalSelection(selection);
     if (!selection && !isCompanySetupPage) {
-      console.warn("[AppLayout redirect -> /companies]", {
-        reason: "missingSelection",
-        pathname,
-        selection,
-        rawStoredSelection:
-          typeof window !== "undefined"
-            ? window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY)
-            : null,
-        isAuthenticated,
-        isAuthReady,
-      });
-      router.replace("/companies");
+      if (!companyRedirectTriggeredRef.current) {
+        companyRedirectTriggeredRef.current = true;
+        console.warn("[AppLayout redirect -> /companies]", {
+          reason: "missingSelection",
+          pathname,
+          selection,
+          rawStoredSelection:
+            typeof window !== "undefined"
+              ? window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY)
+              : null,
+          isAuthenticated,
+          isAuthReady,
+        });
+        router.replace("/companies");
+      }
+    } else {
+      companyRedirectTriggeredRef.current = false;
     }
   }, [
     mounted,
