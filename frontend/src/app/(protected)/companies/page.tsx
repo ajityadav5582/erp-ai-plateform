@@ -163,7 +163,11 @@ export default function CompaniesPage() {
           if (previousActiveCompanyId !== null && previousActiveCompanyId !== createdCompany.id) {
             dispatch(api.util.resetApiState());
           }
-          router.push("/");
+          if (typeof window !== "undefined") {
+            window.location.assign("/");
+          } else {
+            router.push("/");
+          }
           return;
         }
       } catch (fyError) {
@@ -206,7 +210,11 @@ export default function CompaniesPage() {
           dispatch(api.util.resetApiState());
         }
         toast.success(`Switched to ${targetCompany.companyName}`);
-        router.push("/");
+        if (typeof window !== "undefined") {
+          window.location.assign("/");
+        } else {
+          router.push("/");
+        }
         return;
       }
       toast.info(`No fiscal year configured for ${targetCompany.companyName}`, {
