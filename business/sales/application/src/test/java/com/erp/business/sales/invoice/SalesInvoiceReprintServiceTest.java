@@ -6,6 +6,8 @@ import com.erp.business.inventory.interfaces.tax.TaxRateService;
 import com.erp.business.sales.customer.CustomerCreditService;
 import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
 import com.erp.business.sales.invoice.domain.SalesInvoice;
+import com.erp.business.sales.invoice.domain.SalesInvoiceLine;
+import com.erp.business.sales.invoice.domain.VatType;
 import com.erp.business.sales.invoice.dto.SalesInvoiceReprintResponse;
 import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
 import com.erp.business.sales.invoice.mapper.SalesInvoiceMapper;
@@ -22,11 +24,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -82,7 +88,7 @@ class SalesInvoiceReprintServiceTest {
                 stockMovementService,
                 customerCreditService
         );
-        when(context.getUserId()).thenReturn("42");
+        lenient().when(context.getUserId()).thenReturn("42");
     }
 
     @Test
@@ -95,6 +101,11 @@ class SalesInvoiceReprintServiceTest {
                 1L, null, null
         );
         invoice.assignScope(TENANT_ID, COMPANY_ID);
+        invoice.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("100.00"),
+                BigDecimal.ZERO, VatType.TAXABLE, new BigDecimal("13.00"), null));
+        invoice.issue("42");
 
         when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 55L))
                 .thenReturn(Optional.of(invoice));
@@ -104,6 +115,7 @@ class SalesInvoiceReprintServiceTest {
         assertThat(firstPrint.isCopyOfOriginal()).isFalse();
         assertThat(firstPrint.copyNumber()).isEqualTo(0);
         assertThat(firstPrint.printCount()).isEqualTo(1);
+        assertThat(firstPrint.firstPrintedAt()).isNotNull();
         assertThat(invoice.getFirstPrintedAt()).isNotNull();
         assertThat(invoice.getPrintedBy()).isEqualTo("42");
         assertThat(invoice.getLastPrintedBy()).isEqualTo("42");
@@ -127,5 +139,50 @@ class SalesInvoiceReprintServiceTest {
         assertThat(invoice.getPrintedBy()).isEqualTo("42");
 
         verify(invoiceRepository, org.mockito.Mockito.times(3)).save(invoice);
+    }
+
+    @Test
+    @DisplayName("reprintInvoice blocks DRAFT invoice and leaves printCount at 0")
+    void reprintInvoiceRejectsDraftInvoice() {
+        SalesInvoice draft = SalesInvoice.draft(
+                SalesInvoice.newDraftNumber(), null, null, null, null,
+                100L, "CUST-1", "Acme Buyer", "601234567",
+                LocalDate.of(2026, 12, 23), null, true, "NPR",
+                1L, null, null
+        );
+        draft.assignScope(TENANT_ID, COMPANY_ID);
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 56L))
+                .thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> service.reprintInvoice(TENANT_ID, COMPANY_ID, 56L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("DRAFT");
+
+        assertThat(draft.getPrintCount()).isEqualTo(0);
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("reprintInvoice blocks CANCELLED invoice and leaves printCount unchanged")
+    void reprintInvoiceRejectsCancelledInvoice() {
+        SalesInvoice cancelled = SalesInvoice.draft(
+                "SL-002", null, null, null, null,
+                100L, "CUST-1", "Acme Buyer", "601234567",
+                LocalDate.of(2026, 12, 23), null, true, "NPR",
+                1L, null, null
+        );
+        cancelled.assignScope(TENANT_ID, COMPANY_ID);
+        cancelled.cancel("42", "Wrong entry");
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 57L))
+                .thenReturn(Optional.of(cancelled));
+
+        assertThatThrownBy(() -> service.reprintInvoice(TENANT_ID, COMPANY_ID, 57L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("CANCELLED");
+
+        assertThat(cancelled.getPrintCount()).isEqualTo(0);
+        verify(invoiceRepository, never()).save(any());
     }
 }

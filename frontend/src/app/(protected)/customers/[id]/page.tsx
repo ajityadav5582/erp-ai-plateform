@@ -828,14 +828,16 @@ export default function Customer360Page() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setViewTaxInvoiceId(inv.id)}
-                            title="Print Tax Invoice"
-                          >
-                            <Printer className="h-3.5 w-3.5" />
-                          </Button>
+                          {inv.status !== "CANCELLED" && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setViewTaxInvoiceId(inv.id)}
+                              title={inv.status === "DRAFT" ? "Preview Draft" : "Print Tax Invoice"}
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                           {(inv.status === "ISSUED" || inv.status === "PARTIALLY_PAID") &&
                             inv.balanceAmount > 0 && (
                               <>

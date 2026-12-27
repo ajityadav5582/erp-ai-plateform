@@ -32,6 +32,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Sales invoice aggregate root: the IRD tax invoice the company issues to a
@@ -225,6 +226,9 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 
+    @Column(name = "payment_method", length = 40)
+    private String paymentMethod;
+
     // ---- Workflow stamps: NULL until the transition happens. ----
     @Column(name = "issued_at")
     private Instant issuedAt;
@@ -397,16 +401,42 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     // Lifecycle
     // -----------------------------------------------------------------------
 
+    public static String newDraftNumber() {
+        return "DRAFT-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+    }
+
+    public boolean isDraftNumber() {
+        return this.invoiceNumber == null || this.invoiceNumber.isBlank() || this.invoiceNumber.startsWith("DRAFT-");
+    }
+
+    public void assignPaymentMethod(String paymentMethod) {
+        if (paymentMethod != null && !paymentMethod.isBlank()) {
+            String trimmed = paymentMethod.trim().toUpperCase();
+            this.paymentMethod = trimmed.length() > 40 ? trimmed.substring(0, 40) : trimmed;
+        }
+    }
+
     /** Issues the draft invoice to the customer. Requires at least one line. */
     public void issue(String actor) {
+        issue(actor, null);
+    }
+
+    /**
+     * Transitions a DRAFT invoice to ISSUED, optionally assigning the sequential
+     * fiscal invoice number allocated inside the locked issuing transaction.
+     */
+    public void issue(String actor, String assignedInvoiceNumber) {
         requireDraft("issue");
         if (lines.isEmpty()) {
             throw new IllegalStateException("Cannot issue an invoice with no lines");
         }
         validateAbbreviatedTaxInvoiceRules();
+        if (assignedInvoiceNumber != null && !assignedInvoiceNumber.isBlank()) {
+            this.invoiceNumber = assignedInvoiceNumber.trim();
+        }
         this.status = SalesInvoiceStatus.ISSUED;
         this.issuedAt = Instant.now();
-        this.issuedBy = actor;
+        this.issuedBy = actor != null && actor.length() > 100 ? actor.substring(0, 100) : actor;
     }
 
     /**
@@ -560,6 +590,11 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
      * subsequent prints increment {@code printCount} for "Copy of Original - N" tracking.
      */
     public int recordPrint(String actor) {
+        if (this.status == SalesInvoiceStatus.DRAFT || this.status == SalesInvoiceStatus.CANCELLED) {
+            throw new IllegalStateException(
+                    "Cannot print invoice " + this.invoiceNumber + " in status " + this.status
+                            + ". Only issued invoices may be officially printed.");
+        }
         int nextCount = (this.printCount == null || this.printCount < 0 ? 0 : this.printCount) + 1;
         Instant now = Instant.now();
         String normalizedActor = actor != null && actor.length() > 100 ? actor.substring(0, 100) : actor;

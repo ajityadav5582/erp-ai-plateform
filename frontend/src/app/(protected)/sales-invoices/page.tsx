@@ -35,7 +35,7 @@ import { ApplyAdvanceDialog } from "@/components/sales/apply-advance-dialog";
 import { CustomerLink } from "@/components/sales/customer-link";
 import { TaxInvoiceViewDialog } from "@/components/sales/tax-invoice-view-dialog";
 import { CreateReturnDialog } from "@/components/sales/create-return-dialog";
-import { formatMoney, formatDate } from "@/lib/sales-format";
+import { formatMoney, formatDate, formatDateTime } from "@/lib/sales-format";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -76,8 +76,8 @@ export default function SalesInvoicesPage() {
 
   const handleIssueInvoice = async (id: number) => {
     try {
-      await issue(id).unwrap();
-      toast.success("Tax invoice issued successfully and queued for IRD CBMS sync");
+      const issued = await issue(id).unwrap();
+      toast.success(`Tax invoice ${issued.invoiceNumber} issued successfully and queued for IRD CBMS sync`);
       if (selected?.id === id) setSelected(null);
     } catch (err) {
       toast.error("Cannot issue invoice", { description: getApiErrorMessage(err) });
@@ -103,14 +103,46 @@ export default function SalesInvoicesPage() {
     return openOrders ?? [];
   }, [openOrders]);
 
+  const isDraftSelected = selected?.status === "DRAFT";
+  const isDraftNumSelected = !selected || selected.invoiceNumber.startsWith("DRAFT-");
+  const selectedPaymentMode = selected
+    ? selected.paymentMethod ??
+      (selected.status === "PAID"
+        ? "CASH"
+        : selected.status === "PARTIALLY_PAID"
+          ? "PARTIAL"
+          : "CREDIT")
+    : "—";
+  const selectedPrints = selected?.printCount ?? 0;
+  const selectedPrintedDisplay =
+    selectedPrints <= 0
+      ? "Not yet"
+      : `${selectedPrints === 1 ? "1 time" : `${selectedPrints} times`}${
+          selected?.firstPrintedAt ? ` (1st: ${formatDateTime(selected.firstPrintedAt)})` : ""
+        }`;
+
   const fields: DetailField[] = selected
     ? [
         { label: "Document", value: selected.isTaxInvoice ? "Tax Invoice" : "Invoice" },
+        {
+          label: "Invoice #",
+          value: isDraftSelected && isDraftNumSelected ? "No. assigned when issued" : selected.invoiceNumber,
+        },
         { label: "Customer", value: `${selected.customerName} (${selected.customerCode})` },
         { label: "Buyer PAN", value: selected.customerPanNumber ?? "—" },
         { label: "Invoice date (AD)", value: formatDate(selected.invoiceDate) },
         { label: "Invoice date (BS)", value: selected.invoiceDateNp },
-        { label: "Sales order", value: selected.soNumber },
+        {
+          label: "Transaction date",
+          value: formatDateTime(selected.issuedAt ?? selected.createdAt) || formatDate(selected.invoiceDate),
+        },
+        { label: "Payment mode", value: selectedPaymentMode },
+        {
+          label: "Issued by",
+          value: isDraftSelected ? "Not yet issued" : selected.issuedBy ?? "—",
+        },
+        { label: "Printed", value: selectedPrintedDisplay },
+        { label: "Sales order", value: selected.soNumber ?? "—" },
         { label: "Taxable", value: formatMoney(selected.taxableAmount, selected.currency) },
         { label: "Exempt", value: formatMoney(selected.exemptAmount, selected.currency) },
         { label: "Zero-rated", value: formatMoney(selected.zeroRatedAmount, selected.currency) },
@@ -184,7 +216,15 @@ export default function SalesInvoicesPage() {
                 ) : (
                   invoices.map((i) => (
                     <TableRow key={i.id}>
-                      <TableCell className="font-medium">{i.invoiceNumber}</TableCell>
+                      <TableCell className="font-medium">
+                        {i.status === "DRAFT" || i.invoiceNumber.startsWith("DRAFT-") ? (
+                          <span className="text-muted-foreground italic" title="No. assigned when issued">
+                            Draft
+                          </span>
+                        ) : (
+                          i.invoiceNumber
+                        )}
+                      </TableCell>
                       <TableCell>
                         <CustomerLink customerId={i.customerId} name={i.customerName} />
                       </TableCell>
@@ -198,9 +238,12 @@ export default function SalesInvoicesPage() {
                             <Button variant="ghost" size="icon"><MoreVertical className="h-4 w-4" /></Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => setViewInvoiceId(i.id)}>
-                              <Printer className="mr-2 h-4 w-4" />Print Tax Invoice (अनुसूची ५)
-                            </DropdownMenuItem>
+                            {i.status !== "CANCELLED" && (
+                              <DropdownMenuItem onClick={() => setViewInvoiceId(i.id)}>
+                                <Printer className="mr-2 h-4 w-4" />
+                                {i.status === "DRAFT" ? "Preview Draft" : "Print Tax Invoice (अनुसूची ५)"}
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onClick={() => setSelected(i)}>
                               <Eye className="mr-2 h-4 w-4" />View Details
                             </DropdownMenuItem>
@@ -451,7 +494,13 @@ export default function SalesInvoicesPage() {
       <SalesDetailsSheet
         open={!!selected}
         onOpenChange={(o) => !o && setSelected(null)}
-        title={selected ? `Invoice ${selected.invoiceNumber}` : ""}
+        title={
+          selected
+            ? selected.status === "DRAFT" || selected.invoiceNumber.startsWith("DRAFT-")
+              ? "Draft Invoice (No. assigned when issued)"
+              : `Invoice ${selected.invoiceNumber}`
+            : ""
+        }
         subtitle={selected ? `${selected.customerName} (${selected.customerCode})` : "IRD tax invoice"}
         badge={selected ? <SalesInvoiceStatusBadge status={selected.status} /> : null}
         fields={fields}
@@ -476,13 +525,16 @@ export default function SalesInvoicesPage() {
                 </Button>
               )}
               <div className="flex items-center gap-2 ml-auto">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setViewInvoiceId(selected.id)}
-                >
-                  <Printer className="mr-1.5 h-3.5 w-3.5" />Print Invoice
-                </Button>
+                {selected.status !== "CANCELLED" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setViewInvoiceId(selected.id)}
+                  >
+                    <Printer className="mr-1.5 h-3.5 w-3.5" />
+                    {selected.status === "DRAFT" ? "Preview Draft" : "Print Invoice"}
+                  </Button>
+                )}
                 {selected.status === "DRAFT" && (
                   <Button size="sm" onClick={() => handleIssueInvoice(selected.id)}>
                     <Send className="mr-1.5 h-3.5 w-3.5" />Issue Invoice

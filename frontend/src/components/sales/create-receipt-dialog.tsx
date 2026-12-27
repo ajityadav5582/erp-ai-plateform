@@ -161,6 +161,21 @@ export function CreateReceiptDialog({
     setManualAllocations((current) => ({ ...current, [id]: value }));
   };
 
+  const applyFullAllocation = (row: SalesInvoice) => {
+    setAutoAllocate(false);
+    const fullStr = String(row.balanceAmount);
+    const nextAllocations = { ...manualAllocations, [row.id]: fullStr };
+    setManualAllocations(nextAllocations);
+    const nextTotal = Object.values(nextAllocations).reduce(
+      (sum, val) => sum + (Number(val) || 0),
+      0,
+    );
+    const currentAmt = Number(amount) || 0;
+    if (!amount || currentAmt <= 0 || currentAmt < nextTotal) {
+      setAmount(String(Number(nextTotal.toFixed(2))));
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-5xl max-h-[92vh] overflow-y-auto">
@@ -277,7 +292,7 @@ export function CreateReceiptDialog({
                                 onChange={(event) => setAllocation(row.id, event.target.value)} />
                               <Button type="button" variant="ghost" size="sm" className="h-8 px-2"
                                 disabled={autoAllocate}
-                                onClick={() => setAllocation(row.id, String(row.balanceAmount))}>Full</Button>
+                                onClick={() => applyFullAllocation(row)}>Full</Button>
                             </div>
                           </td>
                         </tr>

@@ -82,7 +82,11 @@ export interface SalesInvoice {
   paidAmount: number;
   balanceAmount: number;
   notes: string | null;
+  paymentMethod?: string | null;
   lines: SalesInvoiceLine[];
+  issuedAt?: string | null;
+  issuedBy?: string | null;
+  createdAt?: string | null;
   printCount?: number;
   firstPrintedAt?: string | null;
   printedBy?: string | null;
@@ -131,12 +135,18 @@ export interface TaxInvoiceView {
   paymentMethod?: string;
   qrPayload: string;
   printCount?: number;
+  firstPrintedAt?: string | null;
+  printedBy?: string | null;
+  issuedAt?: string | null;
+  issuedBy?: string | null;
+  transactionDate?: string | null;
 }
 
 export interface SalesInvoiceReprintResponse {
   isCopyOfOriginal: boolean;
   copyNumber: number;
   printCount: number;
+  firstPrintedAt?: string | null;
 }
 
 export interface InvoiceLineRequest {

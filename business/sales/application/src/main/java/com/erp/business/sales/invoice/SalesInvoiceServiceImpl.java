@@ -220,16 +220,10 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         if (fiscalYearId != null && fiscalYearId > 0) {
             context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
         }
-        String branchCode = resolveBranchCode(tenantId, companyId, branchId);
-        String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
-        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
-                ? "FY" + fiscalYearId : "CY" + request.invoiceDate().getYear();
-        String[] fmt = resolveInvoiceNumberFormat(tenantId, companyId, branchId);
-        String invoiceNumber = documentNumberService.nextFormattedNumber(
-                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
 
         // A tax invoice requires a VAT-registered seller (company) and a buyer PAN.
         // PAN-only companies or abbreviated tax invoices set isTaxInvoice = false.
+        // Drafts receive a temporary DRAFT-* key; sequential fiscal numbering is allocated only when issued.
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
                 .orElse(false);
@@ -241,7 +235,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 && order.customerPanNumber() != null && !order.customerPanNumber().isBlank();
 
         SalesInvoice invoice = SalesInvoice.draft(
-                invoiceNumber, order.id(), order.soNumber(),
+                SalesInvoice.newDraftNumber(), order.id(), order.soNumber(),
                 request.deliveryId(), null,
                 order.customerId(), order.customerCode(), order.customerName(),
                 order.customerPanNumber(), request.invoiceDate(), request.dueDate(),
@@ -299,13 +293,6 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         if (fiscalYearId != null && fiscalYearId > 0) {
             context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
         }
-        String branchCode = resolveBranchCode(tenantId, companyId, branchId);
-        String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
-        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
-                ? "FY" + fiscalYearId : "CY" + request.invoiceDate().getYear();
-        String[] fmt = resolveInvoiceNumberFormat(tenantId, companyId, branchId);
-        String invoiceNumber = documentNumberService.nextFormattedNumber(
-                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
 
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
@@ -318,13 +305,22 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 && customerPan != null && !customerPan.isBlank();
 
         SalesInvoice invoice = SalesInvoice.draft(
-                invoiceNumber, null, null,
+                SalesInvoice.newDraftNumber(), null, null,
                 null, null,
                 request.customerId(), customerCode, customerName,
                 customerPan, request.invoiceDate(), request.dueDate(),
                 isTaxInvoice, invoiceType, "NPR", fiscalYearId, branchId,
                 request.notes());
         invoice.assignScope(tenantId, companyId);
+        if (Boolean.TRUE.equals(request.isSettled())) {
+            invoice.assignPaymentMethod(
+                    request.paymentMethod() != null && !request.paymentMethod().isBlank()
+                            ? request.paymentMethod() : "CASH");
+        } else {
+            invoice.assignPaymentMethod(
+                    request.paymentMethod() != null && !request.paymentMethod().isBlank()
+                            ? request.paymentMethod() : "CREDIT");
+        }
 
         int lineNumber = 1;
         for (InvoiceLineRequest lineRequest : request.lines()) {
@@ -335,11 +331,14 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         if (request.customerId() != null) {
             customerCreditService.validateCreditLimit(tenantId, companyId, request.customerId(),
-                    invoice.getTotalAmount(), "Direct Tax Invoice " + invoice.getInvoiceNumber());
+                    invoice.getTotalAmount(), "Direct Tax Invoice");
         }
 
+        String invoiceNumber = allocateSequentialInvoiceNumber(
+                tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
+        invoice.issue(currentActorDisplay(), invoiceNumber);
+
         SalesInvoice saved = invoiceRepository.save(invoice);
-        saved.issue(currentUser());
 
         // Decrement warehouse inventory atomically if warehouse specified
         if (request.warehouseId() != null && stockMovementService != null) {
@@ -451,13 +450,6 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         if (fiscalYearId != null && fiscalYearId > 0) {
             context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
         }
-        String branchCode = resolveBranchCode(tenantId, companyId, branchId);
-        String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
-        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
-                ? "FY" + fiscalYearId : "CY" + request.invoiceDate().getYear();
-        String[] fmt = resolveInvoiceNumberFormat(tenantId, companyId, branchId);
-        String invoiceNumber = documentNumberService.nextFormattedNumber(
-                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
 
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
@@ -470,7 +462,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 && customerPan != null && !customerPan.isBlank();
 
         SalesInvoice invoice = SalesInvoice.draft(
-                invoiceNumber, null, null,
+                SalesInvoice.newDraftNumber(), null, null,
                 null, null,
                 request.customerId(), customerCode, customerName,
                 customerPan, request.invoiceDate(), null,
@@ -478,6 +470,9 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 request.notes());
         invoice.setPosTransactionId(request.posTransactionId());
         invoice.assignScope(tenantId, companyId);
+        invoice.assignPaymentMethod(
+                request.paymentMethod() != null && !request.paymentMethod().isBlank()
+                        ? request.paymentMethod() : "CASH");
 
         int lineNumber = 1;
         for (InvoiceLineRequest lineRequest : request.lines()) {
@@ -488,11 +483,14 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         if (request.customerId() != null) {
             customerCreditService.validateCreditLimit(tenantId, companyId, request.customerId(),
-                    invoice.getTotalAmount(), "Direct Tax Invoice " + invoice.getInvoiceNumber());
+                    invoice.getTotalAmount(), "Direct Tax Invoice");
         }
 
+        String invoiceNumber = allocateSequentialInvoiceNumber(
+                tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
+        invoice.issue(currentActorDisplay(), invoiceNumber);
+
         SalesInvoice saved = invoiceRepository.save(invoice);
-        saved.issue(currentUser());
         BigDecimal immediatePayment = resolvePosImmediatePayment(request, saved.getTotalAmount());
         if (immediatePayment.signum() > 0) {
             saved.recordPayment(immediatePayment);
@@ -679,7 +677,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @Override
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_ISSUE)
     public SalesInvoiceResponse issueInvoice(Long tenantId, Long companyId, Long id) {
-        SalesInvoice invoice = loadInvoice(tenantId, companyId, id);
+        SalesInvoice invoice = loadInvoiceForUpdate(tenantId, companyId, id);
         assertInvoiceFiscalYearWritable(invoice);
 
         if (invoice.getStatus() != SalesInvoiceStatus.DRAFT) {
@@ -697,7 +695,13 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                     invoice.getTotalAmount(), "Sales Invoice " + invoice.getInvoiceNumber());
         }
 
-        invoice.issue(currentUser());
+        String assignedInvoiceNumber = invoice.isDraftNumber()
+                ? allocateSequentialInvoiceNumber(
+                        tenantId, companyId, invoice.getBranchId(),
+                        invoice.getFiscalYearId(), invoice.getInvoiceDate())
+                : invoice.getInvoiceNumber();
+
+        invoice.issue(currentActorDisplay(), assignedInvoiceNumber);
 
         // IRD CBMS outbox enqueue (only for issued invoices)
         com.erpai.integration.ird.port.FiscalBillCommand command = new com.erpai.integration.ird.port.FiscalBillCommand(
@@ -836,13 +840,20 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         String sellerPan = company != null ? company.getPanNumber() : "";
         String sellerAddress = resolveCompanyAddress(company);
         String fiscalYear = resolveFiscalYearCode(companyId, invoice.getFiscalYearId());
-        return taxInvoiceMapper.toView(invoice, sellerName, sellerPan, sellerAddress, buyerAddress, fiscalYear, null);
+        return taxInvoiceMapper.toView(
+                invoice, sellerName, sellerPan, sellerAddress, buyerAddress,
+                fiscalYear, invoice.getPaymentMethod());
     }
 
     @Override
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public SalesInvoiceReprintResponse reprintInvoice(Long tenantId, Long companyId, Long id) {
         SalesInvoice invoice = loadInvoice(tenantId, companyId, id);
+        if (invoice.getStatus() == SalesInvoiceStatus.DRAFT || invoice.getStatus() == SalesInvoiceStatus.CANCELLED) {
+            throw new IllegalStateException(
+                    "Cannot print invoice " + invoice.getInvoiceNumber() + " in status " + invoice.getStatus()
+                            + ". Only issued invoices may be officially printed.");
+        }
         String actor = currentUser();
         int newCount = invoice.recordPrint(actor);
         invoiceRepository.save(invoice);
@@ -872,7 +883,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         boolean isCopy = newCount > 1;
         int copyNumber = Math.max(0, newCount - 1);
-        return new SalesInvoiceReprintResponse(isCopy, copyNumber, newCount);
+        return new SalesInvoiceReprintResponse(isCopy, copyNumber, newCount, invoice.getFirstPrintedAt());
     }
 
     private String resolveCompanyAddress(Company company) {
@@ -929,7 +940,18 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         SalesInvoice invoice = invoiceRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
                 .orElseThrow(() -> new SalesInvoiceNotFoundException(
                         "Sales invoice not found with ID: " + id));
+        return verifyBranchAccess(id, invoice);
+    }
 
+    private SalesInvoice loadInvoiceForUpdate(Long tenantId, Long companyId, Long id) {
+        SalesInvoice invoice = invoiceRepository.findByTenantIdAndCompanyIdAndIdForUpdate(tenantId, companyId, id)
+                .or(() -> invoiceRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, id))
+                .orElseThrow(() -> new SalesInvoiceNotFoundException(
+                        "Sales invoice not found with ID: " + id));
+        return verifyBranchAccess(id, invoice);
+    }
+
+    private SalesInvoice verifyBranchAccess(Long id, SalesInvoice invoice) {
         Long selectedBranch = BranchReadScope.resolveReadBranchId();
         if (selectedBranch != null && invoice.getBranchId() != null
                 && !selectedBranch.equals(invoice.getBranchId())) {
@@ -941,6 +963,18 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
 
         return invoice;
+    }
+
+    private String allocateSequentialInvoiceNumber(Long tenantId, Long companyId, Long branchId,
+                                                   Long fiscalYearId, java.time.LocalDate invoiceDate) {
+        String branchCode = resolveBranchCode(tenantId, companyId, branchId);
+        String fiscalYearCode = resolveFiscalYearCode(companyId, fiscalYearId);
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + invoiceDate.getYear();
+        String[] fmt = resolveInvoiceNumberFormat(tenantId, companyId, branchId);
+        return documentNumberService.nextFormattedNumber(
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey,
+                fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
     }
 
     private SalesInvoiceLine buildLine(int lineNumber, InvoiceLineRequest request) {
@@ -1035,6 +1069,14 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     private String currentUser() {
         String userId = context.getUserId();
         return (userId == null || userId.isBlank()) ? "pos-integration" : userId;
+    }
+
+    private String currentActorDisplay() {
+        String fullName = context.getCurrentUserFullName();
+        if (fullName != null && !fullName.isBlank()) {
+            return fullName.trim();
+        }
+        return currentUser();
     }
 
     private void publishInvoiceIssuedEvent(SalesInvoice invoice) {

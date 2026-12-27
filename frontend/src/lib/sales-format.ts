@@ -6,8 +6,8 @@
  * the IRD figures (VAT, totals) rendered identically everywhere a user reads them.
  */
 
-import { formatMoney, formatDate } from "./format";
-export { formatMoney, formatDate };
+import { formatMoney, formatDate, formatDateTime } from "./format";
+export { formatMoney, formatDate, formatDateTime };
 
 /** Renders a quantity, keeping up to six decimals and dropping trailing noise. */
 export function formatQty(value: number | null | undefined): string {

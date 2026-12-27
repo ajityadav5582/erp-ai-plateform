@@ -11,13 +11,17 @@ import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import com.erp.business.sales.invoice.domain.VatType;
 import com.erp.business.sales.invoice.dto.CreateDirectSalesInvoiceRequest;
+import com.erp.business.sales.invoice.dto.CreateInvoiceRequest;
 import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
 import com.erp.business.sales.invoice.dto.InvoiceLineRequest;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
+import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
 import com.erp.business.sales.invoice.mapper.SalesInvoiceMapper;
 import com.erp.business.sales.invoice.mapper.TaxInvoiceMapper;
 import com.erp.business.sales.salesorder.SalesOrderService;
+import com.erp.business.sales.salesorder.domain.SalesOrderStatus;
+import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
@@ -120,8 +124,6 @@ class SalesInvoiceIrdComplianceTest {
         when(mockItem.getIsVatInclusive()).thenReturn(false);
         when(itemService.findById(101L)).thenReturn(Optional.of(mockItem));
         when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
-        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
-                .thenReturn("SL-0001");
 
         String body = """
                 {
@@ -151,6 +153,7 @@ class SalesInvoiceIrdComplianceTest {
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("buyer details")));
 
         verify(invoiceRepository, never()).save(any());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
         verify(irdOutboxService, never()).enqueueSalesBill(any(), any(), any(), any(), any());
     }
 
@@ -166,8 +169,6 @@ class SalesInvoiceIrdComplianceTest {
         when(mockItem.getExciseRate()).thenReturn(new BigDecimal("10.00"));
         when(itemService.findById(102L)).thenReturn(Optional.of(mockItem));
         when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
-        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
-                .thenReturn("SL-0002");
 
         String body = """
                 {
@@ -197,6 +198,7 @@ class SalesInvoiceIrdComplianceTest {
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("TAX_INVOICE")));
 
         verify(invoiceRepository, never()).save(any());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -282,6 +284,7 @@ class SalesInvoiceIrdComplianceTest {
                 .hasMessageContaining("Credit Note");
 
         verify(invoiceRepository, never()).save(any());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -305,6 +308,7 @@ class SalesInvoiceIrdComplianceTest {
                 .hasMessageContaining("credit note dated today instead");
 
         verify(invoiceRepository, never()).save(any());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -329,6 +333,81 @@ class SalesInvoiceIrdComplianceTest {
         assertThat(invoice.getStatus()).isEqualTo(SalesInvoiceStatus.CANCELLED);
         assertThat(invoice.getCancellationReason()).isEqualTo("Customer cancelled");
         assertThat(invoice.getBalanceAmount()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    @DisplayName("createInvoice keeps draft placeholder without allocating sequential number until issueInvoice")
+    void createInvoiceDefersSequentialNumberUntilIssue() {
+        SalesOrderResponse order = mock(SalesOrderResponse.class);
+        when(order.id()).thenReturn(200L);
+        when(order.soNumber()).thenReturn("SO-200");
+        when(order.status()).thenReturn(SalesOrderStatus.CONFIRMED);
+        when(order.customerId()).thenReturn(1L);
+        when(order.customerCode()).thenReturn("C-1");
+        when(order.customerName()).thenReturn("Buyer");
+        when(order.customerPanNumber()).thenReturn("601234567");
+        when(order.currency()).thenReturn("NPR");
+        when(order.fiscalYearId()).thenReturn(1L);
+        when(order.branchId()).thenReturn(1L);
+        when(salesOrderService.getOrderById(TENANT_ID, COMPANY_ID, 200L)).thenReturn(order);
+
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(10L);
+        when(mockItem.getSku()).thenReturn("IT-1");
+        when(mockItem.getName()).thenReturn("Item");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(itemService.findById(10L)).thenReturn(Optional.of(mockItem));
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> {
+            SalesInvoice i = inv.getArgument(0);
+            if (i.getId() == null) ReflectionTestUtils.setField(i, "id", 801L);
+            return i;
+        });
+
+        SalesInvoiceMapper realMapper = new SalesInvoiceMapper();
+        when(invoiceMapper.toResponse(any(SalesInvoice.class)))
+                .thenAnswer(inv -> realMapper.toResponse(inv.getArgument(0)));
+
+        InvoiceLineRequest line = new InvoiceLineRequest(
+                10L, "PCS", BigDecimal.ONE, new BigDecimal("1000.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, "Item");
+        SalesInvoiceResponse draftRes = service.createInvoice(
+                TENANT_ID, COMPANY_ID,
+                new CreateInvoiceRequest(200L, null, LocalDate.now(), null, null, List.of(line)));
+
+        assertThat(draftRes.status()).isEqualTo(SalesInvoiceStatus.DRAFT);
+        assertThat(draftRes.invoiceNumber()).startsWith("DRAFT-");
+        verify(documentNumberService, never()).nextFormattedNumber(
+                any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
+
+        SalesInvoice persistedDraft = SalesInvoice.draft(
+                draftRes.invoiceNumber(), 200L, "SO-200", null, null,
+                1L, "C-1", "Buyer", "601234567", LocalDate.now(), null,
+                true, SalesInvoiceType.TAX_INVOICE, "NPR", 1L, 1L, null);
+        persistedDraft.assignScope(TENANT_ID, COMPANY_ID);
+        persistedDraft.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("1000.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, null));
+
+        TaxInvoiceView draftView = new TaxInvoiceMapper().toView(
+                persistedDraft, "Seller Co", "600000001", "Kathmandu", "Lalitpur", "082/83", null);
+        assertThat(draftView.invoiceNumber()).isEqualTo("Draft");
+        assertThat(draftView.qrPayload()).isEmpty();
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndIdForUpdate(TENANT_ID, COMPANY_ID, 801L))
+                .thenReturn(Optional.of(persistedDraft));
+        when(documentNumberService.nextFormattedNumber(
+                any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL000001-HO-082/83");
+        when(context.getCurrentUserFullName()).thenReturn("Sita Adhikari");
+
+        SalesInvoiceResponse issuedRes = service.issueInvoice(TENANT_ID, COMPANY_ID, 801L);
+        assertThat(issuedRes.status()).isEqualTo(SalesInvoiceStatus.ISSUED);
+        assertThat(issuedRes.invoiceNumber()).isEqualTo("SL000001-HO-082/83");
+        assertThat(issuedRes.issuedBy()).isEqualTo("Sita Adhikari");
+        assertThat(issuedRes.issuedAt()).isNotNull();
+        verify(invoiceRepository).findByTenantIdAndCompanyIdAndIdForUpdate(TENANT_ID, COMPANY_ID, 801L);
     }
 
     private SalesInvoice sampleIssuedInvoice(LocalDate invoiceDate) {

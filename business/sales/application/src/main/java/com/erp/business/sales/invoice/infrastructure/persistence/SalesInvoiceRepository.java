@@ -2,9 +2,11 @@ package com.erp.business.sales.invoice.infrastructure.persistence;
 
 import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,6 +22,13 @@ import java.util.Optional;
 public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long> {
 
     Optional<SalesInvoice> findByTenantIdAndCompanyIdAndId(Long tenantId, Long companyId, Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId AND i.id = :id")
+    Optional<SalesInvoice> findByTenantIdAndCompanyIdAndIdForUpdate(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("id") Long id);
 
     Optional<SalesInvoice> findByTenantIdAndCompanyIdAndPosTransactionId(Long tenantId, Long companyId, Long posTransactionId);
 

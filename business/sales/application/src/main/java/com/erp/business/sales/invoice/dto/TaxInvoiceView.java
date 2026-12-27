@@ -4,6 +4,7 @@ import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.domain.VatType;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -55,6 +56,41 @@ public record TaxInvoiceView(
         String fiscalYear,
         String paymentMethod,
         String qrPayload,
-        Integer printCount
+        Integer printCount,
+        Instant firstPrintedAt,
+        String printedBy,
+        Instant issuedAt,
+        String issuedBy,
+        Instant transactionDate
 ) {
+    public TaxInvoiceView(
+            String documentTitle,
+            String sellerName,
+            String sellerPan,
+            String sellerAddress,
+            String buyerName,
+            String buyerPan,
+            String buyerAddress,
+            String invoiceNumber,
+            LocalDate invoiceDateAd,
+            String invoiceDateNp,
+            SalesInvoiceStatus status,
+            String currency,
+            List<TaxInvoiceLineView> lines,
+            BigDecimal subtotal,
+            BigDecimal discountAmount,
+            BigDecimal taxableAmount,
+            BigDecimal exemptAmount,
+            BigDecimal vatAmount,
+            BigDecimal total,
+            String fiscalYear,
+            String paymentMethod,
+            String qrPayload,
+            Integer printCount
+    ) {
+        this(documentTitle, sellerName, sellerPan, sellerAddress, buyerName, buyerPan, buyerAddress,
+                invoiceNumber, invoiceDateAd, invoiceDateNp, status, currency, lines, subtotal,
+                discountAmount, taxableAmount, exemptAmount, vatAmount, total, fiscalYear,
+                paymentMethod, qrPayload, printCount, null, null, null, null, null);
+    }
 }

@@ -7,6 +7,7 @@ import {
   formatMoney,
   formatQty,
   formatDate,
+  formatDateTime,
   amountToWords,
 } from "@/lib/sales-format";
 import { formatCompanyPrintAddress } from "@/components/print/print-document-header";
@@ -30,8 +31,13 @@ export interface InvoiceDocumentData {
   buyerAddress: string | null;
   invoiceDateBs: string;
   invoiceDateAd: string;
+  transactionDate?: string | null;
   fiscalYear: string | null;
   paymentMethod: string | null;
+  issuedBy?: string | null;
+  status?: string | null;
+  totalPrintCount?: number | null;
+  firstPrintedAt?: string | null;
   lines: Array<{
     lineNumber: number;
     hsCode: string | null;
@@ -185,10 +191,30 @@ export function InvoiceDocument({
       districtName: districtName ?? null,
     }) || data.sellerAddress;
 
+  const isDraft = data.status === "DRAFT";
+  const isCancelled = data.status === "CANCELLED";
+  const isDraftNumber = !data.invoiceNumber || data.invoiceNumber === "Draft" || data.invoiceNumber.startsWith("DRAFT-");
+  const displayInvoiceNumber = isDraft && isDraftNumber ? "No. assigned when issued" : data.invoiceNumber;
+  const totalPrints = data.totalPrintCount ?? (printCount > 0 ? printCount + 1 : 0);
+  const printedSummary =
+    totalPrints <= 0
+      ? "Not yet"
+      : `${totalPrints === 1 ? "1 time" : `${totalPrints} times`}${
+          data.firstPrintedAt ? ` (1st: ${formatDateTime(data.firstPrintedAt)})` : ""
+        }`;
+  const issuedByDisplay = isDraft ? "Not yet issued" : data.issuedBy || "—";
+  const transactionDateDisplay = data.transactionDate
+    ? formatDateTime(data.transactionDate)
+    : formatDate(data.invoiceDateAd);
+
   const isReprint = printCount > 0;
-  const copyBadge = isReprint
-    ? `प्रतिलिपि (Copy of Original - ${printCount})`
-    : "सक्कल (ORIGINAL)";
+  const copyBadge = isDraft
+    ? "DRAFT (Not Issued)"
+    : isCancelled
+      ? "CANCELLED / VOID"
+      : isReprint
+        ? `प्रतिलिपि (Copy of Original - ${printCount})`
+        : "सक्कल (ORIGINAL)";
 
   const bannerBackgroundStyle: React.CSSProperties = forPrint
     ? isMinimal
@@ -241,7 +267,7 @@ export function InvoiceDocument({
     return (
       <div
         className={cn(
-          "print-invoice mx-auto font-sans",
+          "print-invoice relative mx-auto font-sans",
           is58mm ? "w-full max-w-[58mm] text-[10px]" : "w-full max-w-[80mm] text-[11px]",
           forPrint
             ? "bg-white text-black p-1 space-y-2"
@@ -249,6 +275,13 @@ export function InvoiceDocument({
         )}
         style={!forPrint ? { borderColor: primaryColor } : undefined}
       >
+        {(isDraft || isCancelled) && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden">
+            <span className="-rotate-30 select-none text-2xl font-black uppercase tracking-widest text-destructive/15">
+              {isDraft ? "DRAFT" : "CANCELLED"}
+            </span>
+          </div>
+        )}
         {/* Thermal Branded Header */}
         <div
           className={cn(
@@ -324,7 +357,7 @@ export function InvoiceDocument({
             <div className="flex justify-between gap-1">
               <span className="font-semibold">Invoice No:</span>
               <span className="font-mono font-bold text-right break-all">
-                {data.invoiceNumber}
+                {displayInvoiceNumber}
               </span>
             </div>
             <div className="flex justify-between gap-1">
@@ -336,12 +369,24 @@ export function InvoiceDocument({
               <span>{data.invoiceDateBs}</span>
             </div>
             <div className="flex justify-between gap-1">
-              <span className="font-semibold">Date (A.D.):</span>
+              <span className="font-semibold">Invoice Date:</span>
               <span>{formatDate(data.invoiceDateAd)}</span>
             </div>
             <div className="flex justify-between gap-1">
-              <span className="font-semibold">Payment:</span>
+              <span className="font-semibold">Txn Date:</span>
+              <span>{transactionDateDisplay}</span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold">Payment Mode:</span>
               <span>{data.paymentMethod || "Credit"}</span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold">Issued By:</span>
+              <span className="text-right break-words">{issuedByDisplay}</span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="font-semibold">Printed:</span>
+              <span className="text-right break-words">{printedSummary}</span>
             </div>
           </div>
 
@@ -470,7 +515,7 @@ export function InvoiceDocument({
           )}
 
           {/* QR Verification */}
-          {showQr && data.qrPayload && (
+          {showQr && !isDraft && data.qrPayload && (
             <div
               className="pt-1.5 border-t border-dashed flex flex-col items-center text-center gap-1"
               style={accentBorderStyle}
@@ -516,7 +561,7 @@ export function InvoiceDocument({
   return (
     <div
       className={cn(
-        "print-invoice",
+        "print-invoice relative",
         isA5 && "max-w-[148mm] mx-auto",
         forPrint
           ? "bg-white text-black space-y-4 text-xs"
@@ -527,6 +572,13 @@ export function InvoiceDocument({
       )}
       style={!forPrint ? { borderColor: primaryColor } : undefined}
     >
+      {(isDraft || isCancelled) && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden">
+          <span className="-rotate-30 select-none text-4xl sm:text-5xl font-black uppercase tracking-widest text-destructive/15">
+            {isDraft ? "DRAFT — NOT A TAX INVOICE" : "CANCELLED / VOID"}
+          </span>
+        </div>
+      )}
       {/* Branded Header Bar / Banner */}
       <div
         className={cn(
@@ -551,15 +603,15 @@ export function InvoiceDocument({
             className={cn(
               "shrink-0 whitespace-nowrap px-2 py-0.5 rounded font-bold uppercase text-[11px] border",
               isMinimal
-                ? isReprint
-                  ? "bg-amber-100 text-amber-800 border-amber-300"
-                  : "bg-emerald-100 text-emerald-800 border-emerald-300"
+                ? isDraft || isCancelled
+                  ? "bg-destructive/10 text-destructive border-destructive/30"
+                  : isReprint
+                    ? "bg-amber-100 text-amber-800 border-amber-300"
+                    : "bg-emerald-100 text-emerald-800 border-emerald-300"
                 : "bg-white/15 border-current/40",
             )}
           >
-            {isReprint
-              ? `प्रतिलिपि (Copy of Original - ${printCount})`
-              : "सक्कल (ORIGINAL)"}
+            {copyBadge}
           </span>
         </div>
 
@@ -620,26 +672,38 @@ export function InvoiceDocument({
         >
           <div className="space-y-1 min-w-0">
             <div className="flex gap-2">
-              <span className="font-semibold w-24 shrink-0">Invoice No:</span>
+              <span className="font-semibold w-28 shrink-0">Invoice No:</span>
               <span className="font-mono font-bold text-sm whitespace-nowrap">
-                {data.invoiceNumber}
+                {displayInvoiceNumber}
               </span>
             </div>
             <div className="flex gap-2">
-              <span className="font-semibold w-24 shrink-0">Fiscal Year:</span>
+              <span className="font-semibold w-28 shrink-0">Fiscal Year:</span>
               <span className="font-medium">{data.fiscalYear || "—"} (आ.व.)</span>
             </div>
             <div className="flex gap-2">
-              <span className="font-semibold w-24 shrink-0">Date (B.S.):</span>
+              <span className="font-semibold w-28 shrink-0">Invoice Date (B.S.):</span>
               <span>{data.invoiceDateBs} वि.सं.</span>
             </div>
             <div className="flex gap-2">
-              <span className="font-semibold w-24 shrink-0">Date (A.D.):</span>
+              <span className="font-semibold w-28 shrink-0">Invoice Date (A.D.):</span>
               <span>{formatDate(data.invoiceDateAd)}</span>
             </div>
             <div className="flex gap-2">
-              <span className="font-semibold w-24 shrink-0">Payment Mode:</span>
+              <span className="font-semibold w-28 shrink-0">Transaction Date:</span>
+              <span>{transactionDateDisplay}</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="font-semibold w-28 shrink-0">Payment Mode:</span>
               <span className="font-medium">{data.paymentMethod || "Credit"}</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="font-semibold w-28 shrink-0">Issued By:</span>
+              <span className="font-medium break-words min-w-0">{issuedByDisplay}</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="font-semibold w-28 shrink-0">Printed:</span>
+              <span className="break-words min-w-0">{printedSummary}</span>
             </div>
           </div>
 
@@ -751,7 +815,7 @@ export function InvoiceDocument({
                 </>
               )}
             </div>
-            {showQr && data.qrPayload && (
+            {showQr && !isDraft && data.qrPayload && (
               <div
                 className="pt-2 border-t mt-2 flex items-center gap-3 text-[11px] text-muted-foreground"
                 style={accentBorderStyle}

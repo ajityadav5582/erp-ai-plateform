@@ -51,7 +51,11 @@ public class SalesInvoiceMapper {
                 invoice.getPaidAmount(),
                 invoice.getBalanceAmount(),
                 invoice.getNotes(),
+                resolvePaymentMethod(invoice),
                 lineResponses,
+                invoice.getIssuedAt(),
+                invoice.getIssuedBy(),
+                invoice.getCreatedAt(),
                 invoice.getPrintCount() != null ? invoice.getPrintCount() : 0,
                 invoice.getFirstPrintedAt(),
                 invoice.getPrintedBy(),
@@ -59,6 +63,19 @@ public class SalesInvoiceMapper {
                 invoice.getLastPrintedBy(),
                 invoice.getVersion()
         );
+    }
+
+    private String resolvePaymentMethod(SalesInvoice invoice) {
+        if (invoice.getPaymentMethod() != null && !invoice.getPaymentMethod().isBlank()) {
+            return invoice.getPaymentMethod();
+        }
+        if (invoice.getStatus() == com.erp.business.sales.invoice.domain.SalesInvoiceStatus.PAID) {
+            return "CASH";
+        }
+        if (invoice.getStatus() == com.erp.business.sales.invoice.domain.SalesInvoiceStatus.PARTIALLY_PAID) {
+            return "PARTIAL";
+        }
+        return "CREDIT";
     }
 
     private SalesInvoiceLineResponse toLineResponse(SalesInvoiceLine line) {

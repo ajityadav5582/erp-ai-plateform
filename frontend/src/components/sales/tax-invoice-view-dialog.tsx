@@ -67,6 +67,7 @@ function formatScheduleLabel(format: InvoiceFormat): string {
 function toInvoiceDocumentData(
   view: TaxInvoiceView,
   fallbackFiscalYear?: string | null,
+  overrides?: { printCount?: number | null; firstPrintedAt?: string | null },
 ): InvoiceDocumentData {
   return {
     invoiceNumber: view.invoiceNumber,
@@ -78,8 +79,13 @@ function toInvoiceDocumentData(
     buyerAddress: view.buyerAddress || null,
     invoiceDateBs: view.invoiceDateNp,
     invoiceDateAd: view.invoiceDateAd.toString(),
+    transactionDate: view.transactionDate ?? view.issuedAt ?? null,
     fiscalYear: view.fiscalYear || fallbackFiscalYear || null,
     paymentMethod: view.paymentMethod || "Credit",
+    issuedBy: view.issuedBy ?? null,
+    status: view.status,
+    totalPrintCount: overrides?.printCount ?? view.printCount ?? 0,
+    firstPrintedAt: overrides?.firstPrintedAt ?? view.firstPrintedAt ?? null,
     lines: view.lines.map((l) => ({
       lineNumber: l.lineNumber,
       hsCode: l.hsCode ?? null,
@@ -121,6 +127,8 @@ export function TaxInvoiceViewDialog({
   const [selectedPaperSize, setSelectedPaperSize] =
     React.useState<PaperSize>("A4");
   const [copyNumber, setCopyNumber] = React.useState(0);
+  const [livePrintCount, setLivePrintCount] = React.useState(0);
+  const [liveFirstPrintedAt, setLiveFirstPrintedAt] = React.useState<string | null>(null);
   const printingLockRef = React.useRef(false);
 
   const districtId = currentCompany?.districtId ?? undefined;
@@ -139,8 +147,10 @@ export function TaxInvoiceViewDialog({
   React.useEffect(() => {
     if (!printingLockRef.current) {
       setCopyNumber(data?.printCount ?? 0);
+      setLivePrintCount(data?.printCount ?? 0);
+      setLiveFirstPrintedAt(data?.firstPrintedAt ?? null);
     }
-  }, [invoiceId, data?.printCount]);
+  }, [invoiceId, data?.printCount, data?.firstPrintedAt]);
 
   React.useEffect(() => {
     if (!open || !currentCompany?.id) return;
@@ -199,8 +209,9 @@ export function TaxInvoiceViewDialog({
     return toInvoiceDocumentData(
       data,
       readActiveFiscalSelection()?.fiscalYearName ?? null,
+      { printCount: livePrintCount, firstPrintedAt: liveFirstPrintedAt },
     );
-  }, [data]);
+  }, [data, livePrintCount, liveFirstPrintedAt]);
 
   const resolvedAddress = React.useMemo(() => {
     if (!data) return null;
@@ -214,9 +225,14 @@ export function TaxInvoiceViewDialog({
     );
   }, [data, currentCompany, municipalityName, districtData?.districtName]);
 
+  const isDraft = data?.status === "DRAFT";
+  const isCancelled = data?.status === "CANCELLED";
+  const canOfficialPrint = Boolean(data && !isDraft && !isCancelled);
+
   const printVariant = paperSizeToPrintVariant(selectedPaperSize);
 
   const handlePrint = async () => {
+    if (!canOfficialPrint) return;
     let activeCopy = copyNumber;
     printingLockRef.current = true;
     if (invoiceId) {
@@ -224,8 +240,13 @@ export function TaxInvoiceViewDialog({
         const res = await reprintInvoice(invoiceId).unwrap();
         activeCopy = res.copyNumber;
         setCopyNumber(res.copyNumber);
+        setLivePrintCount(res.printCount);
+        if (res.firstPrintedAt) {
+          setLiveFirstPrintedAt(res.firstPrintedAt);
+        }
       } catch {
-        // Proceed with local print even if reprint audit fails transiently
+        printingLockRef.current = false;
+        return;
       }
     }
     triggerPrint({
@@ -249,12 +270,18 @@ export function TaxInvoiceViewDialog({
               <div className="min-w-0">
                 <DialogTitle className="text-lg flex items-center gap-2">
                   <Printer className="h-5 w-5 shrink-0 text-primary" />
-                  Nepal IRD Tax Invoice ({formatScheduleLabel(resolvedFormat)} /
-                  अनुसूची ५)
+                  {isDraft
+                    ? "Draft Invoice Preview (Not Issued)"
+                    : isCancelled
+                      ? "Cancelled Invoice View (Void)"
+                      : `Nepal IRD Tax Invoice (${formatScheduleLabel(resolvedFormat)} / अनुसूची ५)`}
                 </DialogTitle>
                 <DialogDescription>
-                  Official legal tax invoice format compliant with Nepal VAT Act,
-                  2052.
+                  {isDraft
+                    ? "Preview only. Official sequential numbering and printing are enabled once issued."
+                    : isCancelled
+                      ? "Voided invoice cannot be officially printed."
+                      : "Official legal tax invoice format compliant with Nepal VAT Act, 2052."}
                 </DialogDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -285,15 +312,17 @@ export function TaxInvoiceViewDialog({
                     </button>
                   ))}
                 </div>
-                <Button
-                  onClick={handlePrint}
-                  size="sm"
-                  className="gap-1.5 shrink-0"
-                  disabled={isLoading || !invoiceDocumentData || isPrinting}
-                >
-                  <Printer className="h-4 w-4" />
-                  Print Invoice
-                </Button>
+                {canOfficialPrint && (
+                  <Button
+                    onClick={handlePrint}
+                    size="sm"
+                    className="gap-1.5 shrink-0"
+                    disabled={isLoading || !invoiceDocumentData || isPrinting}
+                  >
+                    <Printer className="h-4 w-4" />
+                    Print Invoice
+                  </Button>
+                )}
               </div>
             </div>
           </DialogHeader>
@@ -323,7 +352,7 @@ export function TaxInvoiceViewDialog({
         </DialogContent>
       </Dialog>
 
-      <PrintPortal variant={printVariant} enabled={open && !!invoiceDocumentData}>
+      <PrintPortal variant={printVariant} enabled={open && canOfficialPrint && !!invoiceDocumentData}>
         {invoiceDocumentData && (
           <InvoiceDocument
             data={invoiceDocumentData}

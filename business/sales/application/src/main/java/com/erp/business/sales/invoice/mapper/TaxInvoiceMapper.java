@@ -64,7 +64,9 @@ public class TaxInvoiceMapper {
 
         String resolvedPaymentMethod = paymentMethod;
         if (resolvedPaymentMethod == null || resolvedPaymentMethod.isBlank()) {
-            if (invoice.getStatus() == SalesInvoiceStatus.PAID) {
+            if (invoice.getPaymentMethod() != null && !invoice.getPaymentMethod().isBlank()) {
+                resolvedPaymentMethod = invoice.getPaymentMethod();
+            } else if (invoice.getStatus() == SalesInvoiceStatus.PAID) {
                 resolvedPaymentMethod = "CASH";
             } else if (invoice.getStatus() == SalesInvoiceStatus.PARTIALLY_PAID) {
                 resolvedPaymentMethod = "PARTIAL";
@@ -72,6 +74,15 @@ public class TaxInvoiceMapper {
                 resolvedPaymentMethod = "CREDIT";
             }
         }
+
+        boolean isDraft = invoice.getStatus() == SalesInvoiceStatus.DRAFT;
+        String displayInvoiceNumber = isDraft && invoice.isDraftNumber()
+                ? "Draft"
+                : invoice.getInvoiceNumber();
+        String qrPayload = isDraft ? "" : buildQrPayload(invoice, sellerPan);
+        java.time.Instant transactionDate = invoice.getIssuedAt() != null
+                ? invoice.getIssuedAt()
+                : invoice.getCreatedAt();
 
         return new TaxInvoiceView(
                 documentTitle,
@@ -81,7 +92,7 @@ public class TaxInvoiceMapper {
                 invoice.getCustomerName(),
                 nullToEmpty(invoice.getCustomerPanNumber()),
                 nullToEmpty(buyerAddress),
-                invoice.getInvoiceNumber(),
+                displayInvoiceNumber,
                 invoice.getInvoiceDate(),
                 invoice.getInvoiceDateNp(),
                 invoice.getStatus(),
@@ -95,8 +106,13 @@ public class TaxInvoiceMapper {
                 invoice.getTotalAmount(),
                 fiscalYear != null && !fiscalYear.isBlank() ? fiscalYear : "081/82",
                 resolvedPaymentMethod,
-                buildQrPayload(invoice, sellerPan),
-                invoice.getPrintCount() != null ? invoice.getPrintCount() : 0
+                qrPayload,
+                invoice.getPrintCount() != null ? invoice.getPrintCount() : 0,
+                invoice.getFirstPrintedAt(),
+                invoice.getPrintedBy(),
+                invoice.getIssuedAt(),
+                invoice.getIssuedBy(),
+                transactionDate
         );
     }
 
