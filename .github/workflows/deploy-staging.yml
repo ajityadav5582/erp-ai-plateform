@@ -39,13 +39,14 @@ jobs:
             git reset --hard origin/staging
 
             echo "==> Building backend..."
-            docker compose -f <your-compose-file>.yml build backend
+            docker compose -f docker-compose.staging.yml build backend
 
             echo "==> Building frontend..."
-            docker compose -f <your-compose-file>.yml build frontend
+            docker compose -f docker-compose.staging.yml build frontend
 
             echo "==> Restarting staging containers..."
-            docker compose -f <your-compose-file>.yml up -d
+            docker compose -f docker-compose.staging.yml up -d
+
 
 
             echo "==> Waiting for backend health check..."
