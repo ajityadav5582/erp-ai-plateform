@@ -43,7 +43,9 @@ COPY libraries/ libraries/
 
 # Build the application JAR (skip tests for Docker build)
 # This is a multi-module project; build the specific Spring Boot module.
-RUN ./gradlew :platform:monolith:bootJar --no-daemon -x test --stacktrace -Dorg.gradle.java.home=${JAVA_HOME}
+ENV GRADLE_OPTS="-Dorg.gradle.jvmargs='-Xmx1536m -XX:MaxMetaspaceSize=512m' -Dorg.gradle.parallel=false"
+RUN ./gradlew :platform:monolith:bootJar --no-daemon --max-workers=1 -x test --stacktrace -Dorg.gradle.java.home=${JAVA_HOME}
+
 
 # -------------------- Runtime Stage --------------------
 FROM eclipse-temurin:21-jre-jammy AS runtime
