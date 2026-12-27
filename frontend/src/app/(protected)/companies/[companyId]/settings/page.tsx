@@ -190,20 +190,11 @@ function CompanySettingsContent() {
   const handleSelectAndProceed = async () => {
     if (!company || isNavigatingRef.current) return;
     setIsSelecting(true);
+    let didNavigate = false;
     try {
       const years = await fetchFiscalYears(company.id).unwrap();
       const activeYear = years.find((y) => y.active) || years[0];
       if (activeYear) {
-        let previousCompanyId: number | null = null;
-        try {
-          const prevRaw = window.localStorage.getItem(ACTIVE_FISCAL_SELECTION_STORAGE_KEY);
-          if (prevRaw) {
-            previousCompanyId = Number(JSON.parse(prevRaw)?.companyId) || null;
-          }
-        } catch {
-          previousCompanyId = null;
-        }
-
         isNavigatingRef.current = true;
         window.localStorage.setItem(
           ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
@@ -223,14 +214,9 @@ function CompanySettingsContent() {
             businessType: company.businessType ?? null,
           })
         );
-        dispatchActiveFiscalSelectionChanged();
-        if (previousCompanyId !== null && previousCompanyId !== company.id) {
-          queueMicrotask(() => {
-            dispatch(api.util.resetApiState());
-          });
-        }
         toast.success(`Active company set to ${company.companyName}. Proceeding to dashboard...`);
-        router.push("/");
+        didNavigate = true;
+        window.location.assign("/");
         return;
       }
       toast.info("No active fiscal year found. Please configure or activate a fiscal year first.");
@@ -240,7 +226,7 @@ function CompanySettingsContent() {
       toast.error(getApiErrorMessage(err, "Failed to load fiscal years"));
       router.push(`/companies/${company.id}/fiscal-years`);
     } finally {
-      if (!isNavigatingRef.current) {
+      if (!didNavigate) {
         setIsSelecting(false);
       }
     }
