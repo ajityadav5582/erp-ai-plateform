@@ -13,36 +13,42 @@ const modules = [
     description:
       "General ledger, accounts payable/receivable, budgeting, and Nepal-compliant tax reporting.",
     href: "/finance",
+    prefetch: undefined,
   },
   {
     title: "Human Resources",
     description:
       "Employee lifecycle, payroll, leave management, and organizational structure.",
     href: "/hr",
+    prefetch: false as const,
   },
   {
     title: "Inventory",
     description:
       "Stock levels, warehouses, SKU management, and real-time movement tracking.",
     href: "/inventory",
+    prefetch: false as const,
   },
   {
     title: "Manufacturing",
     description:
       "Bill of materials, production planning, and shop-floor execution.",
     href: "/manufacturing",
+    prefetch: false as const,
   },
   {
     title: "Procurement",
     description:
       "Purchase requisitions, supplier management, and purchase orders.",
     href: "/procurement",
+    prefetch: undefined,
   },
   {
     title: "Sales",
     description:
       "Quotations, orders, invoicing, and customer relationship management.",
     href: "/sales",
+    prefetch: false as const,
   },
 ] as const;
 
@@ -60,11 +66,12 @@ export default function HomePage() {
           {siteConfig.description}
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <Link href="/dashboard" className={cn(ctaClass, "bg-primary text-primary-foreground hover:bg-primary/90")}>
+          <Link href="/dashboard" prefetch={false} className={cn(ctaClass, "bg-primary text-primary-foreground hover:bg-primary/90")}>
             Open Dashboard
           </Link>
           <Link
             href="/docs"
+            prefetch={false}
             className={cn(
               ctaClass,
               "border border-border bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground"
@@ -86,6 +93,7 @@ export default function HomePage() {
           <Link
             key={module.href}
             href={module.href}
+            prefetch={module.prefetch}
             className="group rounded-lg border border-border bg-card p-6 transition-colors hover:border-primary hover:bg-accent"
           >
             <h3 className="text-lg font-semibold text-card-foreground">

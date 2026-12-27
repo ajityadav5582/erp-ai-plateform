@@ -34,6 +34,7 @@ import { BranchSwitcher } from "@/components/common/branch-switcher";
 import { siteConfig } from "@/config/site";
 import {
   CompanyProvider,
+  ACTIVE_FISCAL_SELECTION_CHANGED_EVENT,
   ACTIVE_FISCAL_SELECTION_STORAGE_KEY,
   clearActiveFiscalSelection,
   readActiveFiscalSelection,
@@ -1309,8 +1310,15 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
         setStorageSyncTick((tick) => tick + 1);
       }
     };
+    const handleSelectionChanged = () => {
+      setStorageSyncTick((tick) => tick + 1);
+    };
     window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
+    window.addEventListener(ACTIVE_FISCAL_SELECTION_CHANGED_EVENT, handleSelectionChanged);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(ACTIVE_FISCAL_SELECTION_CHANGED_EVENT, handleSelectionChanged);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -1323,6 +1331,9 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
       if (!authRedirectTriggeredRef.current) {
         authRedirectTriggeredRef.current = true;
         clearActiveFiscalSelection();
+        setActiveFiscalSelection(null);
+        prevCompanyIdRef.current = null;
+        prevFiscalYearIdRef.current = null;
         dispatch(wipeBranchSession());
         dispatch(logoutAction());
         dispatch(api.util.resetApiState());
@@ -1352,6 +1363,8 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
         clearActiveFiscalSelection();
       }
       setActiveFiscalSelection(null);
+      prevCompanyIdRef.current = null;
+      prevFiscalYearIdRef.current = null;
       return;
     }
 
@@ -1574,7 +1587,7 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
     );
   }
 
-  if (!activeFiscalSelection && pathname !== "/companies") {
+  if (!activeFiscalSelection && !isCompanySetupPage) {
     return null;
   }
 

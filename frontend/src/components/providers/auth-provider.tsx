@@ -338,6 +338,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const result = await loginMutation(credentials).unwrap();
 
+        // Wipe any residual company, branch, or RTK Query state before storing
+        // the newly signed-in user's credentials so cross-user state can never leak.
+        clearActiveFiscalSelection();
+        dispatch(wipeBranchSession());
+        dispatch(api.util.resetApiState());
+
         // Map the backend TokenResponse to the frontend AuthUser shape.
         const authUser: AuthUser = {
           id: result.userId,
@@ -408,32 +414,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = React.useCallback(async (): Promise<void> => {
     const refreshToken = getRefreshToken();
 
-    // Clear the local session first so the sign-out toast and the
-    // redirect to /login render immediately. The previous flow awaited
-    // the server round-trip before touching the UI, so a slow (or
-    // hung) backend left the app stuck on "Signing out…" — with no
-    // popup and no redirect — for up to the 30s Axios timeout.
+    // Clear all local auth, company, branch, and RTK Query state first.
     clearClientSession();
 
     toast.success("You have been signed out.", {
       description: "See you next time!",
     });
 
-    // `router.replace` keeps the SPA alive; a full reload would
-    // re-download and re-parse the whole bundle.
-    router.replace("/login");
-
-    // Revoke the refresh token server-side in the background. The
-    // endpoint is public (`permitAll`) and authenticates via the
-    // refresh token in the request body, so it works without the
-    // cleared credentials. Never block the redirect on this call.
+    // Revoke the refresh token server-side with a tight timeout so a slow
+    // backend cannot block navigation, then perform a hard navigation to /login
+    // to completely wipe Next.js Router Cache and mounted AppLayout state/refs.
     if (refreshToken) {
-      void logoutMutation({ refreshToken })
-        .unwrap()
-        .catch(() => {
-          // Local session is already cleared; nothing left to do.
-        });
+      await Promise.race([
+        logoutMutation({ refreshToken })
+          .unwrap()
+          .catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 800)),
+      ]);
     }
+
+    if (typeof window !== "undefined") {
+      window.location.assign("/login");
+      return;
+    }
+
+    router.replace("/login");
   }, [clearClientSession, logoutMutation, router]);
 
   const refresh = React.useCallback(async (): Promise<boolean> => {

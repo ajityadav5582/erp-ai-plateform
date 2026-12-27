@@ -14,7 +14,7 @@ import {
 } from "@/config/company-context";
 import { api } from "@/services/api";
 import { getApiErrorMessage } from "@/services/error-handler";
-import { useAppDispatch } from "@/store/hooks";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { setActiveCompanyContext } from "@/store/slices/auth.slice";
 import {
   useCreateCompanyMutation,
@@ -40,6 +40,7 @@ import {
 export default function CompaniesPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
+  const previousActiveCompanyId = useAppSelector((state) => state.auth.activeCompanyId);
   const { data: companies = [], isLoading, isError, refetch } = useGetCompaniesQuery();
   const [createCompany, { isLoading: isCreating }] = useCreateCompanyMutation();
   const [fetchFiscalYears] = useLazyGetCompanyFiscalYearsQuery();
@@ -159,7 +160,9 @@ export default function CompaniesPage() {
               businessType: createdCompany.businessType ?? null,
             })
           );
-          dispatch(api.util.resetApiState());
+          if (previousActiveCompanyId !== null && previousActiveCompanyId !== createdCompany.id) {
+            dispatch(api.util.resetApiState());
+          }
           router.push("/");
           return;
         }
@@ -199,7 +202,9 @@ export default function CompaniesPage() {
             businessType: targetCompany.businessType ?? null,
           })
         );
-        dispatch(api.util.resetApiState());
+        if (previousActiveCompanyId !== null && previousActiveCompanyId !== targetCompany.id) {
+          dispatch(api.util.resetApiState());
+        }
         toast.success(`Switched to ${targetCompany.companyName}`);
         router.push("/");
         return;
