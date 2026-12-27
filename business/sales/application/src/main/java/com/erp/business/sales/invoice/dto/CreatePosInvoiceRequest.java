@@ -1,5 +1,6 @@
 package com.erp.business.sales.invoice.dto;
 
+import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotEmpty;
@@ -29,20 +30,31 @@ public record CreatePosInvoiceRequest(
         Long branchId,
         String paymentMethod,
         BigDecimal splitCashAmount,
-        BigDecimal splitDigitalAmount
+        BigDecimal splitDigitalAmount,
+        SalesInvoiceType invoiceType
 ) {
+    public CreatePosInvoiceRequest(Long posTransactionId, Long customerId, String customerCode, String customerName,
+                                  String customerPanNumber, LocalDate invoiceDate, String notes,
+                                  List<InvoiceLineRequest> lines, BigDecimal discountAmount,
+                                  BigDecimal serviceChargeAmount, BigDecimal deliveryCharge, Long branchId,
+                                  String paymentMethod, BigDecimal splitCashAmount, BigDecimal splitDigitalAmount) {
+        this(posTransactionId, customerId, customerCode, customerName, customerPanNumber, invoiceDate, notes,
+                lines, discountAmount, serviceChargeAmount, deliveryCharge, branchId,
+                paymentMethod, splitCashAmount, splitDigitalAmount, null);
+    }
+
     public CreatePosInvoiceRequest(Long posTransactionId, Long customerId, String customerCode, String customerName,
                                   String customerPanNumber, LocalDate invoiceDate, String notes,
                                   List<InvoiceLineRequest> lines, BigDecimal discountAmount,
                                   BigDecimal serviceChargeAmount, BigDecimal deliveryCharge, Long branchId) {
         this(posTransactionId, customerId, customerCode, customerName, customerPanNumber, invoiceDate, notes,
-                lines, discountAmount, serviceChargeAmount, deliveryCharge, branchId, "CASH", BigDecimal.ZERO, BigDecimal.ZERO);
+                lines, discountAmount, serviceChargeAmount, deliveryCharge, branchId, "CASH", BigDecimal.ZERO, BigDecimal.ZERO, null);
     }
     public CreatePosInvoiceRequest(Long posTransactionId, Long customerId, String customerName,
                                   String customerPanNumber, LocalDate invoiceDate, String notes,
                                   List<InvoiceLineRequest> lines) {
         this(posTransactionId, customerId, null, customerName, customerPanNumber, invoiceDate, notes, lines,
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, "CASH", BigDecimal.ZERO, BigDecimal.ZERO);
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, "CASH", BigDecimal.ZERO, BigDecimal.ZERO, null);
     }
 
     public CreatePosInvoiceRequest(Long posTransactionId, Long customerId, String customerName,
@@ -50,6 +62,6 @@ public record CreatePosInvoiceRequest(
                                   List<InvoiceLineRequest> lines,
                                   BigDecimal discountAmount, BigDecimal serviceChargeAmount, BigDecimal deliveryCharge) {
         this(posTransactionId, customerId, null, customerName, customerPanNumber, invoiceDate, notes, lines,
-                discountAmount, serviceChargeAmount, deliveryCharge, null, "CASH", BigDecimal.ZERO, BigDecimal.ZERO);
+                discountAmount, serviceChargeAmount, deliveryCharge, null, "CASH", BigDecimal.ZERO, BigDecimal.ZERO, null);
     }
 }

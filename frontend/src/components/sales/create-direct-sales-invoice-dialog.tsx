@@ -106,6 +106,7 @@ export function CreateDirectSalesInvoiceDialog({
   const [isSettled, setIsSettled] = React.useState(true);
   const [paymentMethod, setPaymentMethod] = React.useState("CASH");
   const [paymentReference, setPaymentReference] = React.useState("");
+  const [invoiceType, setInvoiceType] = React.useState<"TAX_INVOICE" | "ABBREVIATED_TAX_INVOICE">("TAX_INVOICE");
 
   // Lines State
   const [lines, setLines] = React.useState<DirectInvoiceLine[]>(() => [createEmptyLine(isCompanyVatRegistered)]);
@@ -124,6 +125,7 @@ export function CreateDirectSalesInvoiceDialog({
       setIsSettled(true);
       setPaymentMethod("CASH");
       setPaymentReference("");
+      setInvoiceType("TAX_INVOICE");
       setError(null);
     }
   }, [open, isCompanyVatRegistered]);
@@ -259,6 +261,7 @@ export function CreateDirectSalesInvoiceDialog({
         paymentMethod: isSettled ? paymentMethod : null,
         paymentReference: isSettled ? paymentReference || null : null,
         notes: notes.trim() || null,
+        invoiceType,
         lines: validLines.map((l) => ({
           itemId: l.itemId!,
           uomCode: l.uomCode,
@@ -634,6 +637,22 @@ export function CreateDirectSalesInvoiceDialog({
                   </div>
                 </div>
               )}
+
+              <div className="space-y-1 pt-1">
+                <Label className="text-[11px] text-muted-foreground">Invoice Type (IRD)</Label>
+                <Select
+                  value={invoiceType}
+                  onValueChange={(v) => setInvoiceType(v as "TAX_INVOICE" | "ABBREVIATED_TAX_INVOICE")}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TAX_INVOICE">Full Tax Invoice (Schedule 5)</SelectItem>
+                    <SelectItem value="ABBREVIATED_TAX_INVOICE">Abbreviated Tax Invoice (Schedule 6, &le; 10,000 NPR)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
               <div className="space-y-1 pt-1">
                 <Label className="text-[11px] text-muted-foreground">Notes / Remarks</Label>

@@ -33,8 +33,25 @@ public record UpdateCompanyRequest(
         @Size(max = 150) String bankAccountName,
         @Size(max = 50) String bankAccountNumber,
         @Size(max = 100) String bankBranch,
-        @Size(max = 500) String qrCodeUrl
+        @Size(max = 500) String qrCodeUrl,
+        java.time.LocalDate booksClosedUpTo
 ) {
+    public UpdateCompanyRequest(
+            String companyName, String panNumber, String city, String phone, String email,
+            String legalName, String website, String address, String wardNo, String toleStreet,
+            Short provinceId, Short districtId, Short localLevelId,
+            CompanyType companyType, BusinessType businessType, FiscalYearType fiscalYearType,
+            Boolean vatRegistered, String vatRegistrationNumber,
+            java.time.LocalDate vatEffectiveFrom, java.time.LocalDate vatEffectiveTo,
+            String bankName, String bankAccountName, String bankAccountNumber,
+            String bankBranch, String qrCodeUrl
+    ) {
+        this(companyName, panNumber, city, phone, email, legalName, website, address, wardNo, toleStreet,
+             provinceId, districtId, localLevelId, companyType, businessType, fiscalYearType,
+             vatRegistered, vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo,
+             bankName, bankAccountName, bankAccountNumber, bankBranch, qrCodeUrl, null);
+    }
+
     public UpdateCompanyRequest(
             String companyName, String panNumber, String city, String phone, String email,
             String legalName, String website, String address, String wardNo, String toleStreet,
@@ -46,6 +63,6 @@ public record UpdateCompanyRequest(
         this(companyName, panNumber, city, phone, email, legalName, website, address, wardNo, toleStreet,
              provinceId, districtId, localLevelId, companyType, businessType, fiscalYearType,
              vatRegistered, vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo,
-             null, null, null, null, null);
+             null, null, null, null, null, null);
     }
 }

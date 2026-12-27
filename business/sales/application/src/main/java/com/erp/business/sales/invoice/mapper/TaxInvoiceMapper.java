@@ -3,6 +3,7 @@ package com.erp.business.sales.invoice.mapper;
 import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceLine;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
+import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import com.erp.business.sales.invoice.dto.TaxInvoiceLineView;
 import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import org.springframework.stereotype.Component;
@@ -42,7 +43,9 @@ public class TaxInvoiceMapper {
                 .map(this::toLineView)
                 .toList();
 
-        String documentTitle = Boolean.TRUE.equals(invoice.getIsTaxInvoice())
+        String documentTitle = invoice.getInvoiceType() == SalesInvoiceType.ABBREVIATED_TAX_INVOICE
+                ? "Abbreviated Tax Invoice"
+                : Boolean.TRUE.equals(invoice.getIsTaxInvoice())
                 ? "Tax Invoice" : "Invoice";
 
         BigDecimal totalDiscount = invoice.getLines().stream()

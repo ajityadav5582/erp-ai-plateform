@@ -2,6 +2,7 @@ package com.erp.business.sales.invoice.mapper;
 
 import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceLine;
+import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import com.erp.business.sales.invoice.dto.SalesInvoiceLineResponse;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
 import org.springframework.stereotype.Component;
@@ -38,6 +39,7 @@ public class SalesInvoiceMapper {
                 invoice.getInvoiceDateNp(),
                 invoice.getDueDate(),
                 invoice.getIsTaxInvoice(),
+                invoice.getInvoiceType() != null ? invoice.getInvoiceType() : SalesInvoiceType.TAX_INVOICE,
                 invoice.getCurrency(),
                 invoice.getStatus(),
                 invoice.getSubtotalAmount(),
@@ -51,6 +53,8 @@ public class SalesInvoiceMapper {
                 invoice.getNotes(),
                 lineResponses,
                 invoice.getPrintCount() != null ? invoice.getPrintCount() : 0,
+                invoice.getFirstPrintedAt(),
+                invoice.getPrintedBy(),
                 invoice.getLastPrintedAt(),
                 invoice.getLastPrintedBy(),
                 invoice.getVersion()
@@ -72,6 +76,7 @@ public class SalesInvoiceMapper {
                 line.getVatRate(),
                 line.getLineAmount(),
                 line.vatAmount(),
+                line.getExciseAmount() != null ? line.getExciseAmount() : java.math.BigDecimal.ZERO,
                 line.getDescription()
         );
     }

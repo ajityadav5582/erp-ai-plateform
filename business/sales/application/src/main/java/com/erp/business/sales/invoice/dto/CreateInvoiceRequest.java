@@ -1,5 +1,6 @@
 package com.erp.business.sales.invoice.dto;
 
+import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -32,6 +33,18 @@ public record CreateInvoiceRequest(
 
         @NotEmpty(message = "At least one invoice line is required")
         @Valid
-        List<InvoiceLineRequest> lines
+        List<InvoiceLineRequest> lines,
+
+        SalesInvoiceType invoiceType
 ) {
+    public CreateInvoiceRequest(
+            Long salesOrderId,
+            Long deliveryId,
+            LocalDate invoiceDate,
+            LocalDate dueDate,
+            String notes,
+            List<InvoiceLineRequest> lines
+    ) {
+        this(salesOrderId, deliveryId, invoiceDate, dueDate, notes, lines, null);
+    }
 }

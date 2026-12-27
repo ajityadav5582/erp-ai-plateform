@@ -187,7 +187,7 @@ export function InvoiceDocument({
 
   const isReprint = printCount > 0;
   const copyBadge = isReprint
-    ? `प्रतिलिपि (Copy #${printCount})`
+    ? `प्रतिलिपि (Copy of Original - ${printCount})`
     : "सक्कल (ORIGINAL)";
 
   const bannerBackgroundStyle: React.CSSProperties = forPrint
@@ -558,7 +558,7 @@ export function InvoiceDocument({
             )}
           >
             {isReprint
-              ? `प्रतिलिपि (Copy of Original - Print #${printCount})`
+              ? `प्रतिलिपि (Copy of Original - ${printCount})`
               : "सक्कल (ORIGINAL)"}
           </span>
         </div>

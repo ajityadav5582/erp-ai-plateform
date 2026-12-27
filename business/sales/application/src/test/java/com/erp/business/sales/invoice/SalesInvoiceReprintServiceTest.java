@@ -104,18 +104,27 @@ class SalesInvoiceReprintServiceTest {
         assertThat(firstPrint.isCopyOfOriginal()).isFalse();
         assertThat(firstPrint.copyNumber()).isEqualTo(0);
         assertThat(firstPrint.printCount()).isEqualTo(1);
+        assertThat(invoice.getFirstPrintedAt()).isNotNull();
+        assertThat(invoice.getPrintedBy()).isEqualTo("42");
         assertThat(invoice.getLastPrintedBy()).isEqualTo("42");
         assertThat(invoice.getLastPrintedAt()).isNotNull();
+        var initialFirstPrintedAt = invoice.getFirstPrintedAt();
 
+        when(context.getUserId()).thenReturn("99");
         SalesInvoiceReprintResponse secondPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L);
         assertThat(secondPrint.isCopyOfOriginal()).isTrue();
         assertThat(secondPrint.copyNumber()).isEqualTo(1);
         assertThat(secondPrint.printCount()).isEqualTo(2);
+        assertThat(invoice.getFirstPrintedAt()).isEqualTo(initialFirstPrintedAt);
+        assertThat(invoice.getPrintedBy()).isEqualTo("42");
+        assertThat(invoice.getLastPrintedBy()).isEqualTo("99");
 
         SalesInvoiceReprintResponse thirdPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L);
         assertThat(thirdPrint.isCopyOfOriginal()).isTrue();
         assertThat(thirdPrint.copyNumber()).isEqualTo(2);
         assertThat(thirdPrint.printCount()).isEqualTo(3);
+        assertThat(invoice.getFirstPrintedAt()).isEqualTo(initialFirstPrintedAt);
+        assertThat(invoice.getPrintedBy()).isEqualTo("42");
 
         verify(invoiceRepository, org.mockito.Mockito.times(3)).save(invoice);
     }

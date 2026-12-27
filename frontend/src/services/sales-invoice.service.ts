@@ -23,6 +23,9 @@ export const SALES_INVOICE_STATUS_LABELS: Record<SalesInvoiceStatus, string> = {
 export const VAT_TYPES = ["TAXABLE", "EXEMPT", "ZERO_RATED", "EXPORT"] as const;
 export type VatType = (typeof VAT_TYPES)[number];
 
+export const SALES_INVOICE_TYPES = ["TAX_INVOICE", "ABBREVIATED_TAX_INVOICE"] as const;
+export type SalesInvoiceType = (typeof SALES_INVOICE_TYPES)[number];
+
 export const VAT_TYPE_LABELS: Record<VatType, string> = {
   TAXABLE: "Taxable",
   EXEMPT: "Exempt",
@@ -44,6 +47,7 @@ export interface SalesInvoiceLine {
   vatRate: number;
   lineAmount: number;
   vatAmount: number;
+  exciseAmount?: number;
   description: string | null;
 }
 
@@ -66,6 +70,7 @@ export interface SalesInvoice {
   invoiceDateNp: string;
   dueDate: string | null;
   isTaxInvoice: boolean;
+  invoiceType?: SalesInvoiceType;
   currency: string;
   status: SalesInvoiceStatus;
   subtotalAmount: number;
@@ -79,6 +84,8 @@ export interface SalesInvoice {
   notes: string | null;
   lines: SalesInvoiceLine[];
   printCount?: number;
+  firstPrintedAt?: string | null;
+  printedBy?: string | null;
   lastPrintedAt?: string | null;
   lastPrintedBy?: string | null;
   version: number;
@@ -141,6 +148,7 @@ export interface InvoiceLineRequest {
   vatType: VatType;
   vatRate?: number;
   description?: string;
+  exciseAmount?: number;
 }
 
 export interface CreateInvoiceRequest {
@@ -150,6 +158,7 @@ export interface CreateInvoiceRequest {
   dueDate?: string;
   notes?: string;
   lines: InvoiceLineRequest[];
+  invoiceType?: SalesInvoiceType;
 }
 
 export interface CreateDirectSalesInvoiceRequest {
@@ -165,6 +174,7 @@ export interface CreateDirectSalesInvoiceRequest {
   paymentReference?: string | null;
   notes?: string | null;
   lines: InvoiceLineRequest[];
+  invoiceType?: SalesInvoiceType;
 }
 
 export interface InvoiceDecisionRequest {

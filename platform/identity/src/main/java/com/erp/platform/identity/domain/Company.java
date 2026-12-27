@@ -93,6 +93,10 @@ public class Company extends OptimisticLock<Long> {
     @Column(name = "vat_effective_to")
     private LocalDate vatEffectiveTo;
 
+    /** Book-closing lock date: invoices dated on or before this date cannot be cancelled. */
+    @Column(name = "books_closed_up_to")
+    private LocalDate booksClosedUpTo;
+
     /**
      * Authoritative IRD tax scheme for this company. Replaces the legacy
      * {@code vatRegistered} boolean; kept in sync with it during the
@@ -301,6 +305,10 @@ public class Company extends OptimisticLock<Long> {
         if (effectiveTo != null) {
             this.vatEffectiveTo = effectiveTo;
         }
+    }
+
+    public void updateBooksClosedUpTo(LocalDate booksClosedUpTo) {
+        this.booksClosedUpTo = booksClosedUpTo;
     }
 
     public void updateBankDetails(String bankName, String bankAccountName, String bankAccountNumber, String bankBranch, String qrCodeUrl) {

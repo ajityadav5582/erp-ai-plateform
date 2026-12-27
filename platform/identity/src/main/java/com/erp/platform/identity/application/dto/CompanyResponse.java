@@ -34,9 +34,50 @@ public record CompanyResponse(
         String bankAccountNumber,
         String bankBranch,
         String qrCodeUrl,
+        java.time.LocalDate booksClosedUpTo,
         java.util.List<String> enabledModules,
         CompanyStatus status
 ) {
+    public CompanyResponse(
+            Long id,
+            String companyCode,
+            String companyName,
+            String panNumber,
+            String city,
+            String legalName,
+            String phone,
+            String email,
+            String website,
+            String address,
+            CompanyType companyType,
+            BusinessType businessType,
+            FiscalYearType fiscalYearType,
+            Boolean vatRegistered,
+            String vatRegistrationNumber,
+            java.time.LocalDate vatEffectiveFrom,
+            java.time.LocalDate vatEffectiveTo,
+            String wardNo,
+            String toleStreet,
+            Short provinceId,
+            Short districtId,
+            Short localLevelId,
+            String bankName,
+            String bankAccountName,
+            String bankAccountNumber,
+            String bankBranch,
+            String qrCodeUrl,
+            java.util.List<String> enabledModules,
+            CompanyStatus status
+    ) {
+        this(
+                id, companyCode, companyName, panNumber, city, legalName, phone, email,
+                website, address, companyType, businessType, fiscalYearType, vatRegistered,
+                vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo, wardNo, toleStreet,
+                provinceId, districtId, localLevelId, bankName, bankAccountName,
+                bankAccountNumber, bankBranch, qrCodeUrl, null, enabledModules, status
+        );
+    }
+
     public static CompanyResponse from(Company company) {
         return new CompanyResponse(
                 company.getId(),
@@ -66,6 +107,7 @@ public record CompanyResponse(
                 company.getBankAccountNumber(),
                 company.getBankBranch(),
                 company.getQrCodeUrl(),
+                company.getBooksClosedUpTo(),
                 company.getEnabledModulesList(),
                 company.getStatus()
         );

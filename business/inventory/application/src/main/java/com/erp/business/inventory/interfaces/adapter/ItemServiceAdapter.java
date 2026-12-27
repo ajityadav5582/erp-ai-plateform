@@ -149,6 +149,9 @@ public class ItemServiceAdapter implements ItemService {
             @Override public Boolean getIsComponent() { return internal.isComponent(); }
             @Override public Boolean getIsManufactured() { return internal.isManufactured(); }
             @Override public String getHsCode() { return internal.hsCode(); }
+            @Override public String getExciseType() { return internal.exciseType() != null ? internal.exciseType().name() : null; }
+            @Override public java.math.BigDecimal getExciseRate() { return internal.exciseRate(); }
+            @Override public java.math.BigDecimal getExciseAmount() { return internal.exciseAmount(); }
         };
     }
 

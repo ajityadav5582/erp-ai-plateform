@@ -148,6 +148,9 @@ public interface ItemService {
         default String getSecondaryUomCode() { return null; }
         default BigDecimal getConversionFactor() { return null; }
         default String getHsCode() { return null; }
+        default String getExciseType() { return null; }
+        default BigDecimal getExciseRate() { return null; }
+        default BigDecimal getExciseAmount() { return null; }
     }
 
     /**

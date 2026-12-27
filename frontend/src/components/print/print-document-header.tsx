@@ -127,7 +127,7 @@ export function PrintDocumentHeader({
     copyBadgeText ??
     (copyCount !== undefined
       ? isReprint
-        ? `प्रतिलिपि (Copy of Original - Print #${copyCount})`
+        ? `प्रतिलिपि (Copy of Original - ${copyCount})`
         : "सक्कल (ORIGINAL)"
       : null);
 

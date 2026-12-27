@@ -95,6 +95,7 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     private static final long serialVersionUID = 1L;
 
     private static final int MONEY_SCALE = 4;
+    private static final BigDecimal ABBREVIATED_MAX_GRAND_TOTAL = new BigDecimal("10000");
 
     /**
      * IRD sequential invoice number, allocated by the document counter inside the
@@ -163,6 +164,12 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     @Column(name = "is_tax_invoice", nullable = false)
     @Builder.Default
     private Boolean isTaxInvoice = true;
+
+    @NotNull(message = "Invoice type is required")
+    @Enumerated(EnumType.STRING)
+    @Column(name = "invoice_type", nullable = false, length = 32)
+    @Builder.Default
+    private SalesInvoiceType invoiceType = SalesInvoiceType.TAX_INVOICE;
 
     @NotBlank(message = "Currency is required")
     @Column(name = "currency", nullable = false, length = 3)
@@ -254,6 +261,12 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     @Builder.Default
     private Integer printCount = 0;
 
+    @Column(name = "first_printed_at")
+    private Instant firstPrintedAt;
+
+    @Column(name = "printed_by", length = 100)
+    private String printedBy;
+
     @Column(name = "last_printed_at")
     private Instant lastPrintedAt;
 
@@ -281,7 +294,20 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
                                      String customerPanNumber, LocalDate invoiceDate, LocalDate dueDate,
                                      boolean isTaxInvoice, String currency, Long fiscalYearId,
                                      Long branchId, String notes) {
+        return draft(invoiceNumber, salesOrderId, soNumber, deliveryId, deliveryNumber,
+                customerId, customerCode, customerName, customerPanNumber, invoiceDate, dueDate,
+                isTaxInvoice, SalesInvoiceType.TAX_INVOICE, currency, fiscalYearId, branchId, notes);
+    }
+
+    public static SalesInvoice draft(String invoiceNumber, Long salesOrderId, String soNumber,
+                                     Long deliveryId, String deliveryNumber,
+                                     Long customerId, String customerCode, String customerName,
+                                     String customerPanNumber, LocalDate invoiceDate, LocalDate dueDate,
+                                     boolean isTaxInvoice, SalesInvoiceType invoiceType,
+                                     String currency, Long fiscalYearId,
+                                     Long branchId, String notes) {
         Objects.requireNonNull(invoiceDate, "Invoice date is required");
+        SalesInvoiceType resolvedType = invoiceType != null ? invoiceType : SalesInvoiceType.TAX_INVOICE;
 
         SalesInvoice invoice = SalesInvoice.builder()
                 .invoiceNumber(invoiceNumber)
@@ -296,7 +322,8 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
                 .invoiceDate(invoiceDate)
                 .invoiceDateNp(NepaliDateConverter.format(invoiceDate))
                 .dueDate(dueDate)
-                .isTaxInvoice(isTaxInvoice)
+                .isTaxInvoice(resolvedType == SalesInvoiceType.ABBREVIATED_TAX_INVOICE ? Boolean.FALSE : isTaxInvoice)
+                .invoiceType(resolvedType)
                 .currency(currency != null && !currency.isBlank() ? currency.trim().toUpperCase() : "NPR")
                 .fiscalYearId(fiscalYearId)
                 .branchId(branchId)
@@ -376,9 +403,31 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
         if (lines.isEmpty()) {
             throw new IllegalStateException("Cannot issue an invoice with no lines");
         }
+        validateAbbreviatedTaxInvoiceRules();
         this.status = SalesInvoiceStatus.ISSUED;
         this.issuedAt = Instant.now();
         this.issuedBy = actor;
+    }
+
+    /**
+     * Nepal IRD Schedule 6 restriction: an ABBREVIATED_TAX_INVOICE cannot be issued
+     * when the grand total exceeds 10,000 NPR or when any line carries excise duty.
+     */
+    public void validateAbbreviatedTaxInvoiceRules() {
+        if (this.invoiceType != SalesInvoiceType.ABBREVIATED_TAX_INVOICE) {
+            return;
+        }
+        if (this.totalAmount != null && this.totalAmount.compareTo(ABBREVIATED_MAX_GRAND_TOTAL) > 0) {
+            throw new IllegalArgumentException(
+                    "ABBREVIATED_TAX_INVOICE cannot be issued when grand total ("
+                            + this.totalAmount.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                            + " NPR) exceeds 10,000 NPR. Please issue a full TAX_INVOICE with buyer details (name, address, and PAN).");
+        }
+        if (this.lines != null && this.lines.stream().anyMatch(SalesInvoiceLine::hasExciseDuty)) {
+            throw new IllegalArgumentException(
+                    "ABBREVIATED_TAX_INVOICE cannot be issued when any line has excise duty. "
+                            + "Please issue a full TAX_INVOICE with buyer details (name, address, and PAN).");
+        }
     }
 
     /**
@@ -507,14 +556,22 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
 
     /**
      * Records an official print or reprint of this sales invoice.
-     * Increments {@code printCount} from 0 to 1 on initial print (original),
-     * and >= 2 on subsequent reprints (copy of original).
+     * First print sets {@code printCount = 1}, {@code firstPrintedAt}, and {@code printedBy};
+     * subsequent prints increment {@code printCount} for "Copy of Original - N" tracking.
      */
     public int recordPrint(String actor) {
         int nextCount = (this.printCount == null || this.printCount < 0 ? 0 : this.printCount) + 1;
+        Instant now = Instant.now();
+        String normalizedActor = actor != null && actor.length() > 100 ? actor.substring(0, 100) : actor;
+        if (nextCount == 1 && this.firstPrintedAt == null) {
+            this.firstPrintedAt = now;
+        }
+        if (nextCount == 1 && (this.printedBy == null || this.printedBy.isBlank())) {
+            this.printedBy = normalizedActor;
+        }
         this.printCount = nextCount;
-        this.lastPrintedAt = Instant.now();
-        this.lastPrintedBy = actor != null && actor.length() > 100 ? actor.substring(0, 100) : actor;
+        this.lastPrintedAt = now;
+        this.lastPrintedBy = normalizedActor;
         return nextCount;
     }
 

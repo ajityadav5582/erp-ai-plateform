@@ -49,8 +49,26 @@ public record InvoiceLineRequest(
         @Size(max = 500, message = "Description must not exceed 500 characters")
         String description,
 
-        Boolean priceIncludesVat
+        Boolean priceIncludesVat,
+
+        @DecimalMin(value = "0", message = "Excise amount must not be negative")
+        @Digits(integer = 13, fraction = 4, message = "Excise amount has too many digits")
+        BigDecimal exciseAmount
 ) {
+    public InvoiceLineRequest(
+            Long itemId,
+            String uomCode,
+            BigDecimal quantity,
+            BigDecimal unitPrice,
+            BigDecimal discountPercentage,
+            VatType vatType,
+            BigDecimal vatRate,
+            String description,
+            Boolean priceIncludesVat
+    ) {
+        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate, description, priceIncludesVat, null);
+    }
+
     public InvoiceLineRequest(
             Long itemId,
             String uomCode,
@@ -61,6 +79,6 @@ public record InvoiceLineRequest(
             BigDecimal vatRate,
             String description
     ) {
-        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate, description, null);
+        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate, description, null, null);
     }
 }

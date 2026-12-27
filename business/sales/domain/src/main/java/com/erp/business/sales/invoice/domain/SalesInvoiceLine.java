@@ -115,6 +115,10 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
     @Column(name = "line_amount", nullable = false, precision = 19, scale = 4)
     private BigDecimal lineAmount;
 
+    @Column(name = "excise_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal exciseAmount = BigDecimal.ZERO.setScale(MONEY_SCALE);
+
     @Column(name = "description", length = 500)
     private String description;
 
@@ -133,8 +137,20 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
                                           String uomCode, BigDecimal quantity, BigDecimal unitPrice,
                                           BigDecimal discountPercentage, VatType vatType,
                                           BigDecimal vatRate, String description, String hsCode) {
+        return create(lineNumber, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
+                discountPercentage, vatType, vatRate, description, hsCode, BigDecimal.ZERO);
+    }
+
+    public static SalesInvoiceLine create(int lineNumber, Long itemId, String itemCode, String itemName,
+                                          String uomCode, BigDecimal quantity, BigDecimal unitPrice,
+                                          BigDecimal discountPercentage, VatType vatType,
+                                          BigDecimal vatRate, String description, String hsCode,
+                                          BigDecimal exciseAmount) {
         VatType type = Objects.requireNonNull(vatType, "VAT type is required");
         BigDecimal rate = resolveRate(type, vatRate);
+        BigDecimal resolvedExcise = exciseAmount != null
+                ? exciseAmount.max(BigDecimal.ZERO).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO.setScale(MONEY_SCALE);
         SalesInvoiceLine line = SalesInvoiceLine.builder()
                 .lineNumber(lineNumber)
                 .itemId(Objects.requireNonNull(itemId, "Item is required"))
@@ -147,10 +163,15 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
                 .discountPercentage(discountPercentage == null ? BigDecimal.ZERO : discountPercentage)
                 .vatType(type)
                 .vatRate(rate)
+                .exciseAmount(resolvedExcise)
                 .description(description)
                 .build();
         line.recalculateAmount();
         return line;
+    }
+
+    public boolean hasExciseDuty() {
+        return exciseAmount != null && exciseAmount.compareTo(BigDecimal.ZERO) > 0;
     }
 
     public static SalesInvoiceLine create(int lineNumber, Long itemId, String itemCode, String itemName,

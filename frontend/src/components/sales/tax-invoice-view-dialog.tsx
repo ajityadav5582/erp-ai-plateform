@@ -121,6 +121,7 @@ export function TaxInvoiceViewDialog({
   const [selectedPaperSize, setSelectedPaperSize] =
     React.useState<PaperSize>("A4");
   const [copyNumber, setCopyNumber] = React.useState(0);
+  const printingLockRef = React.useRef(false);
 
   const districtId = currentCompany?.districtId ?? undefined;
   const { data: districtData } = useGetDistrictByIdQuery(districtId!, {
@@ -136,7 +137,9 @@ export function TaxInvoiceViewDialog({
   const { triggerPrint, isPrinting } = usePrintDocument();
 
   React.useEffect(() => {
-    setCopyNumber(data?.printCount ?? 0);
+    if (!printingLockRef.current) {
+      setCopyNumber(data?.printCount ?? 0);
+    }
   }, [invoiceId, data?.printCount]);
 
   React.useEffect(() => {
@@ -164,6 +167,12 @@ export function TaxInvoiceViewDialog({
 
   const resolvedFormat = React.useMemo<InvoiceFormat>(() => {
     if (!data) return "SCHEDULE_5";
+    if (
+      data.documentTitle === "Abbreviated Tax Invoice" &&
+      !(data.buyerPan && data.buyerPan.trim())
+    ) {
+      return "SCHEDULE_6";
+    }
     return companyInvoiceSettingsService.resolveFormat(
       invoiceSettings,
       data.buyerPan ?? null,
@@ -209,6 +218,7 @@ export function TaxInvoiceViewDialog({
 
   const handlePrint = async () => {
     let activeCopy = copyNumber;
+    printingLockRef.current = true;
     if (invoiceId) {
       try {
         const res = await reprintInvoice(invoiceId).unwrap();
@@ -221,7 +231,10 @@ export function TaxInvoiceViewDialog({
     triggerPrint({
       variant: printVariant,
       delayMs: 80,
-      onAfterPrint: () => setCopyNumber(activeCopy + 1),
+      onAfterPrint: () => {
+        printingLockRef.current = false;
+        setCopyNumber(activeCopy + 1);
+      },
     });
   };
 

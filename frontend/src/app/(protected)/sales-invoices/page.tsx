@@ -224,7 +224,7 @@ export default function SalesInvoicesPage() {
                                 <Undo className="mr-2 h-4 w-4 text-amber-600" />Sales Return (क्रेडिट नोट)
                               </DropdownMenuItem>
                             )}
-                            {i.status === "DRAFT" && (
+                            {(i.status === "DRAFT" || (i.status === "ISSUED" && i.paidAmount === 0)) && (
                               <>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem className="text-red-600" onClick={() => { setCancelInvoiceId(i.id); setCancelOpen(true); }}>
@@ -465,7 +465,7 @@ export default function SalesInvoicesPage() {
         actions={
           selected ? (
             <div className="flex w-full items-center justify-between gap-2">
-              {selected.status === "DRAFT" && (
+              {(selected.status === "DRAFT" || (selected.status === "ISSUED" && selected.paidAmount === 0)) && (
                 <Button
                   variant="outline"
                   size="sm"

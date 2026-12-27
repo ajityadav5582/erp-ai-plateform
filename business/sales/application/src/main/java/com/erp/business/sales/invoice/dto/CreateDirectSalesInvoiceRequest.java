@@ -1,5 +1,6 @@
 package com.erp.business.sales.invoice.dto;
 
+import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -47,14 +48,25 @@ public record CreateDirectSalesInvoiceRequest(
 
         Long fiscalYearId,
 
-        Boolean suppressAccountingEvent
+        Boolean suppressAccountingEvent,
+
+        SalesInvoiceType invoiceType
 ) {
+    public CreateDirectSalesInvoiceRequest(Long customerId, String customerName, String customerPanNumber,
+                                           Long branchId, Long warehouseId, LocalDate invoiceDate, LocalDate dueDate,
+                                           Boolean isSettled, String paymentMethod, String paymentReference,
+                                           String notes, List<InvoiceLineRequest> lines, Long fiscalYearId,
+                                           Boolean suppressAccountingEvent) {
+        this(customerId, customerName, customerPanNumber, branchId, warehouseId, invoiceDate, dueDate, isSettled,
+                paymentMethod, paymentReference, notes, lines, fiscalYearId, suppressAccountingEvent, null);
+    }
+
     public CreateDirectSalesInvoiceRequest(Long customerId, String customerName, String customerPanNumber,
                                            Long branchId, Long warehouseId, LocalDate invoiceDate, LocalDate dueDate,
                                            Boolean isSettled, String paymentMethod, String paymentReference,
                                            String notes, List<InvoiceLineRequest> lines, Long fiscalYearId) {
         this(customerId, customerName, customerPanNumber, branchId, warehouseId, invoiceDate, dueDate, isSettled,
-                paymentMethod, paymentReference, notes, lines, fiscalYearId, null);
+                paymentMethod, paymentReference, notes, lines, fiscalYearId, null, null);
     }
 
     public CreateDirectSalesInvoiceRequest(Long customerId, String customerName, String customerPanNumber,
@@ -62,7 +74,7 @@ public record CreateDirectSalesInvoiceRequest(
                                            Boolean isSettled, String paymentMethod, String paymentReference,
                                            String notes, List<InvoiceLineRequest> lines) {
         this(customerId, customerName, customerPanNumber, branchId, warehouseId, invoiceDate, dueDate, isSettled,
-                paymentMethod, paymentReference, notes, lines, null, null);
+                paymentMethod, paymentReference, notes, lines, null, null, null);
     }
 
     public CreateDirectSalesInvoiceRequest(Long customerId, String customerName, String customerPanNumber,
@@ -70,7 +82,7 @@ public record CreateDirectSalesInvoiceRequest(
                                            Boolean isSettled, String paymentMethod, String paymentReference,
                                            String notes, List<InvoiceLineRequest> lines) {
         this(customerId, customerName, customerPanNumber, null, warehouseId, invoiceDate, dueDate, isSettled,
-                paymentMethod, paymentReference, notes, lines, null, null);
+                paymentMethod, paymentReference, notes, lines, null, null, null);
     }
 }
 

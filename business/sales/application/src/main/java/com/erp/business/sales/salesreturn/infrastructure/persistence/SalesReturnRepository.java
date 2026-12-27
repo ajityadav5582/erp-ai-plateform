@@ -77,6 +77,9 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long> 
 
     boolean existsByTenantIdAndCompanyIdAndCreditNoteNumber(Long tenantId, Long companyId, String creditNoteNumber);
 
+    boolean existsByTenantIdAndCompanyIdAndInvoiceIdAndStatusNot(
+            Long tenantId, Long companyId, Long invoiceId, ReturnStatus status);
+
     @Query("SELECT r FROM SalesReturn r WHERE r.tenantId = :tenantId AND r.companyId = :companyId "
             + "AND LOWER(r.creditNoteNumber) LIKE LOWER(CONCAT('%', :term, '%'))")
     Page<SalesReturn> searchByNumber(@Param("tenantId") Long tenantId,

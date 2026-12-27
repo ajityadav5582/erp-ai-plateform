@@ -1,0 +1,348 @@
+package com.erp.business.sales.invoice;
+
+import com.erp.business.inventory.interfaces.item.ItemService;
+import com.erp.business.inventory.interfaces.stock.StockMovementService;
+import com.erp.business.inventory.interfaces.tax.TaxRateService;
+import com.erp.business.sales.customer.CustomerCreditService;
+import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
+import com.erp.business.sales.invoice.domain.SalesInvoice;
+import com.erp.business.sales.invoice.domain.SalesInvoiceLine;
+import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
+import com.erp.business.sales.invoice.domain.SalesInvoiceType;
+import com.erp.business.sales.invoice.domain.VatType;
+import com.erp.business.sales.invoice.dto.CreateDirectSalesInvoiceRequest;
+import com.erp.business.sales.invoice.dto.InvoiceDecisionRequest;
+import com.erp.business.sales.invoice.dto.InvoiceLineRequest;
+import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
+import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
+import com.erp.business.sales.invoice.mapper.SalesInvoiceMapper;
+import com.erp.business.sales.invoice.mapper.TaxInvoiceMapper;
+import com.erp.business.sales.salesorder.SalesOrderService;
+import com.erp.business.sales.salesreturn.domain.ReturnStatus;
+import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
+import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.shared.web.GlobalExceptionHandler;
+import com.erpai.integration.ird.outbox.service.IrdOutboxService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@ExtendWith(MockitoExtension.class)
+class SalesInvoiceIrdComplianceTest {
+
+    private static final Long TENANT_ID = 1L;
+    private static final Long COMPANY_ID = 10L;
+
+    @Mock private SalesInvoiceRepository invoiceRepository;
+    @Mock private SalesOrderService salesOrderService;
+    @Mock private ItemService itemService;
+    @Mock private CustomerRepository customerRepository;
+    @Mock private SalesInvoiceMapper invoiceMapper;
+    @Mock private TaxInvoiceMapper taxInvoiceMapper;
+    @Mock private SalesDocumentNumberService documentNumberService;
+    @Mock private BusinessContextAccessor context;
+    @Mock private CompanyRepository companyRepository;
+    @Mock private TaxRateService taxRateService;
+    @Mock private IrdOutboxService irdOutboxService;
+    @Mock private StockMovementService stockMovementService;
+    @Mock private CustomerCreditService customerCreditService;
+    @Mock private SalesReturnRepository salesReturnRepository;
+
+    private SalesInvoiceServiceImpl service;
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        service = new SalesInvoiceServiceImpl(
+                invoiceRepository,
+                salesOrderService,
+                itemService,
+                customerRepository,
+                invoiceMapper,
+                taxInvoiceMapper,
+                documentNumberService,
+                context,
+                companyRepository,
+                taxRateService,
+                irdOutboxService,
+                stockMovementService,
+                customerCreditService,
+                null,
+                null,
+                salesReturnRepository
+        );
+        lenient().when(context.getTenantId()).thenReturn(TENANT_ID);
+        lenient().when(context.getCompanyId()).thenReturn(COMPANY_ID);
+        lenient().when(context.getUserId()).thenReturn("user-1");
+
+        SalesInvoiceController controller = new SalesInvoiceController(service, context);
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    @Test
+    @DisplayName("ABBREVIATED_TAX_INVOICE exceeding 10,000 NPR returns 400 asking for full TAX_INVOICE with buyer details")
+    void abbreviatedInvoiceOver10000Returns400() throws Exception {
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(101L);
+        when(mockItem.getSku()).thenReturn("SKU-1");
+        when(mockItem.getName()).thenReturn("TV");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(itemService.findById(101L)).thenReturn(Optional.of(mockItem));
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL-0001");
+
+        String body = """
+                {
+                  "customerName": "Walk-in",
+                  "invoiceDate": "%s",
+                  "invoiceType": "ABBREVIATED_TAX_INVOICE",
+                  "lines": [
+                    {
+                      "itemId": 101,
+                      "uomCode": "PCS",
+                      "quantity": 1,
+                      "unitPrice": 10500.00,
+                      "discountPercentage": 0,
+                      "vatType": "EXEMPT",
+                      "vatRate": 0
+                    }
+                  ]
+                }
+                """.formatted(LocalDate.now());
+
+        mockMvc.perform(post("/api/v1/sales/invoices/direct")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("TAX_INVOICE")))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("buyer details")));
+
+        verify(invoiceRepository, never()).save(any());
+        verify(irdOutboxService, never()).enqueueSalesBill(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("ABBREVIATED_TAX_INVOICE with excise duty line returns 400 asking for full TAX_INVOICE with buyer details")
+    void abbreviatedInvoiceWithExciseDutyReturns400() throws Exception {
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(102L);
+        when(mockItem.getSku()).thenReturn("EXC-1");
+        when(mockItem.getName()).thenReturn("Excise Beverage");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(mockItem.getExciseType()).thenReturn("PERCENTAGE");
+        when(mockItem.getExciseRate()).thenReturn(new BigDecimal("10.00"));
+        when(itemService.findById(102L)).thenReturn(Optional.of(mockItem));
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL-0002");
+
+        String body = """
+                {
+                  "customerName": "Walk-in",
+                  "invoiceDate": "%s",
+                  "invoiceType": "ABBREVIATED_TAX_INVOICE",
+                  "lines": [
+                    {
+                      "itemId": 102,
+                      "uomCode": "PCS",
+                      "quantity": 1,
+                      "unitPrice": 500.00,
+                      "discountPercentage": 0,
+                      "vatType": "EXEMPT",
+                      "vatRate": 0
+                    }
+                  ]
+                }
+                """.formatted(LocalDate.now());
+
+        mockMvc.perform(post("/api/v1/sales/invoices/direct")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("excise duty")))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("TAX_INVOICE")));
+
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("ABBREVIATED_TAX_INVOICE at exactly 10,000 NPR without excise duty issues successfully")
+    void abbreviatedInvoiceAt10000Succeeds() {
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(103L);
+        when(mockItem.getSku()).thenReturn("SKU-3");
+        when(mockItem.getName()).thenReturn("Standard Item");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(mockItem.getExciseType()).thenReturn("NONE");
+        when(itemService.findById(103L)).thenReturn(Optional.of(mockItem));
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL-0003");
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> {
+            SalesInvoice i = inv.getArgument(0);
+            if (i.getId() == null) ReflectionTestUtils.setField(i, "id", 701L);
+            return i;
+        });
+        when(invoiceMapper.toResponse(any(SalesInvoice.class))).thenReturn(mock(SalesInvoiceResponse.class));
+
+        InvoiceLineRequest line = new InvoiceLineRequest(
+                103L, "PCS", BigDecimal.ONE, new BigDecimal("10000.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, "Item");
+        CreateDirectSalesInvoiceRequest req = new CreateDirectSalesInvoiceRequest(
+                null, "Walk-in", null, null, null, LocalDate.now(), null,
+                true, "CASH", null, null, List.of(line), null, null,
+                SalesInvoiceType.ABBREVIATED_TAX_INVOICE);
+
+        SalesInvoiceResponse res = service.createDirectInvoice(TENANT_ID, COMPANY_ID, req);
+        assertThat(res).isNotNull();
+    }
+
+    @Test
+    @DisplayName("issueInvoice rejects draft ABBREVIATED_TAX_INVOICE > 10,000 NPR with IllegalArgumentException")
+    void issueInvoiceRejectsAbbreviatedOver10000() {
+        SalesInvoice draft = SalesInvoice.draft(
+                "SL-004", null, null, null, null,
+                null, "WALK-IN", "Walk-in", null,
+                LocalDate.now(), null, false, SalesInvoiceType.ABBREVIATED_TAX_INVOICE,
+                "NPR", 1L, null, null);
+        draft.assignScope(TENANT_ID, COMPANY_ID);
+        draft.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("12000.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, null, null, BigDecimal.ZERO));
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 88L))
+                .thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> service.issueInvoice(TENANT_ID, COMPANY_ID, 88L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ABBREVIATED_TAX_INVOICE")
+                .hasMessageContaining("TAX_INVOICE")
+                .hasMessageContaining("buyer details");
+    }
+
+    @Test
+    @DisplayName("cancelInvoice blocks cancellation without mandatory cancel_reason")
+    void cancelInvoiceRequiresReason() {
+        SalesInvoice draft = sampleIssuedInvoice(LocalDate.now(ZoneId.of("Asia/Kathmandu")));
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 90L))
+                .thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> service.cancelInvoice(TENANT_ID, COMPANY_ID, 90L, new InvoiceDecisionRequest("   ")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("cancel_reason");
+    }
+
+    @Test
+    @DisplayName("cancelInvoice blocks cancellation when active credit note exists against invoice")
+    void cancelInvoiceBlocksWhenActiveCreditNoteExists() {
+        SalesInvoice invoice = sampleIssuedInvoice(LocalDate.now(ZoneId.of("Asia/Kathmandu")));
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 91L))
+                .thenReturn(Optional.of(invoice));
+        when(salesReturnRepository.existsByTenantIdAndCompanyIdAndInvoiceIdAndStatusNot(
+                TENANT_ID, COMPANY_ID, 91L, ReturnStatus.CANCELLED))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> service.cancelInvoice(TENANT_ID, COMPANY_ID, 91L, new InvoiceDecisionRequest("Wrong item")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Credit Note");
+
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("cancelInvoice blocks cancellation when invoice date is on or before books_closed_up_to lock date")
+    void cancelInvoiceBlocksOnOrBeforeBooksClosedUpTo() {
+        LocalDate invoiceDate = LocalDate.now(ZoneId.of("Asia/Kathmandu"));
+        SalesInvoice invoice = sampleIssuedInvoice(invoiceDate);
+        Company company = Company.create(TENANT_ID, "CMP1", "Test Co");
+        company.updateBooksClosedUpTo(invoiceDate);
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 92L))
+                .thenReturn(Optional.of(invoice));
+        when(salesReturnRepository.existsByTenantIdAndCompanyIdAndInvoiceIdAndStatusNot(
+                TENANT_ID, COMPANY_ID, 92L, ReturnStatus.CANCELLED))
+                .thenReturn(false);
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.of(company));
+
+        assertThatThrownBy(() -> service.cancelInvoice(TENANT_ID, COMPANY_ID, 92L, new InvoiceDecisionRequest("Duplicate")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("books_closed_up_to")
+                .hasMessageContaining("credit note dated today instead");
+
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("cancelInvoice succeeds when reason given, no active credit note, and invoiceDate is after books_closed_up_to")
+    void cancelInvoiceSucceedsWhenChecksPass() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kathmandu"));
+        SalesInvoice invoice = sampleIssuedInvoice(today);
+        Company company = Company.create(TENANT_ID, "CMP1", "Test Co");
+        company.updateBooksClosedUpTo(today.minusDays(1));
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 93L))
+                .thenReturn(Optional.of(invoice));
+        when(salesReturnRepository.existsByTenantIdAndCompanyIdAndInvoiceIdAndStatusNot(
+                TENANT_ID, COMPANY_ID, 93L, ReturnStatus.CANCELLED))
+                .thenReturn(false);
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.of(company));
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(invoiceMapper.toResponse(any(SalesInvoice.class))).thenReturn(mock(SalesInvoiceResponse.class));
+
+        service.cancelInvoice(TENANT_ID, COMPANY_ID, 93L, new InvoiceDecisionRequest("Customer cancelled"));
+
+        assertThat(invoice.getStatus()).isEqualTo(SalesInvoiceStatus.CANCELLED);
+        assertThat(invoice.getCancellationReason()).isEqualTo("Customer cancelled");
+        assertThat(invoice.getBalanceAmount()).isEqualByComparingTo("0.00");
+    }
+
+    private SalesInvoice sampleIssuedInvoice(LocalDate invoiceDate) {
+        SalesInvoice invoice = SalesInvoice.draft(
+                "SL-900", null, null, null, null,
+                1L, "C-1", "Buyer", "601234567",
+                invoiceDate, null, true, SalesInvoiceType.TAX_INVOICE,
+                "NPR", 1L, null, null);
+        invoice.assignScope(TENANT_ID, COMPANY_ID);
+        invoice.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("1000.00"),
+                BigDecimal.ZERO, VatType.TAXABLE, new BigDecimal("13.00"), null));
+        invoice.issue("user-1");
+        return invoice;
+    }
+}

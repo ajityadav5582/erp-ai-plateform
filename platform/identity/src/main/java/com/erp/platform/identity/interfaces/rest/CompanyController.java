@@ -120,6 +120,9 @@ public class CompanyController {
         company.updateToleStreet(request.toleStreet());
         company.updateLocation(request.provinceId(), request.districtId(), request.localLevelId(), request.wardNo(), request.toleStreet());
         company.updateBankDetails(request.bankName(), request.bankAccountName(), request.bankAccountNumber(), request.bankBranch(), request.qrCodeUrl());
+        if (request.booksClosedUpTo() != null) {
+            company.updateBooksClosedUpTo(request.booksClosedUpTo());
+        }
         Company saved = companyRepository.save(company);
         log.info("COMPLIANCE AUDIT: Company settings updated for companyId={}, tenantId={}, panNumber={}, vatRegNumber={}, bank={}",
                 saved.getId(), tenantId, saved.getPanNumber(), saved.getVatRegistrationNumber(), saved.getBankName());

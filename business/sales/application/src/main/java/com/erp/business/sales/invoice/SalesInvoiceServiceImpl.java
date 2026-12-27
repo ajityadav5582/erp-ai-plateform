@@ -7,6 +7,7 @@ import com.erp.business.sales.customer.infrastructure.persistence.CustomerReposi
 import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceLine;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
+import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import com.erp.business.sales.invoice.domain.VatType;
 import com.erp.business.inventory.interfaces.stock.StockMovementLineRequest;
 import com.erp.business.inventory.interfaces.stock.StockMovementService;
@@ -34,6 +35,7 @@ import com.erp.platform.identity.infrastructure.persistence.DistrictRepository;
 import com.erp.platform.identity.infrastructure.persistence.LocalLevelRepository;
 import com.erp.business.sales.salesorder.SalesOrderService;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
+import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.nepali.date.NepaliDate;
@@ -227,11 +229,15 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, fmt[0], branchCode, fiscalYearCode, Integer.parseInt(fmt[1]));
 
         // A tax invoice requires a VAT-registered seller (company) and a buyer PAN.
-        // PAN-only companies issue simplified (non-tax) invoices.
+        // PAN-only companies or abbreviated tax invoices set isTaxInvoice = false.
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
                 .orElse(false);
-        boolean isTaxInvoice = companyVatRegistered
+        SalesInvoiceType invoiceType = request.invoiceType() != null
+                ? request.invoiceType()
+                : SalesInvoiceType.TAX_INVOICE;
+        boolean isTaxInvoice = invoiceType != SalesInvoiceType.ABBREVIATED_TAX_INVOICE
+                && companyVatRegistered
                 && order.customerPanNumber() != null && !order.customerPanNumber().isBlank();
 
         SalesInvoice invoice = SalesInvoice.draft(
@@ -239,7 +245,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 request.deliveryId(), null,
                 order.customerId(), order.customerCode(), order.customerName(),
                 order.customerPanNumber(), request.invoiceDate(), request.dueDate(),
-                isTaxInvoice, order.currency(), fiscalYearId, order.branchId(),
+                isTaxInvoice, invoiceType, order.currency(), fiscalYearId, order.branchId(),
                 request.notes());
         invoice.assignScope(tenantId, companyId);
 
@@ -304,7 +310,11 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
                 .orElse(false);
-        boolean isTaxInvoice = companyVatRegistered
+        SalesInvoiceType invoiceType = request.invoiceType() != null
+                ? request.invoiceType()
+                : SalesInvoiceType.TAX_INVOICE;
+        boolean isTaxInvoice = invoiceType != SalesInvoiceType.ABBREVIATED_TAX_INVOICE
+                && companyVatRegistered
                 && customerPan != null && !customerPan.isBlank();
 
         SalesInvoice invoice = SalesInvoice.draft(
@@ -312,7 +322,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 null, null,
                 request.customerId(), customerCode, customerName,
                 customerPan, request.invoiceDate(), request.dueDate(),
-                isTaxInvoice, "NPR", fiscalYearId, branchId,
+                isTaxInvoice, invoiceType, "NPR", fiscalYearId, branchId,
                 request.notes());
         invoice.assignScope(tenantId, companyId);
 
@@ -320,6 +330,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         for (InvoiceLineRequest lineRequest : request.lines()) {
             invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered));
         }
+
+        invoice.validateAbbreviatedTaxInvoiceRules();
 
         if (request.customerId() != null) {
             customerCreditService.validateCreditLimit(tenantId, companyId, request.customerId(),
@@ -450,7 +462,11 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         boolean companyVatRegistered = companyRepository.findById(companyId)
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
                 .orElse(false);
-        boolean isTaxInvoice = companyVatRegistered
+        SalesInvoiceType invoiceType = request.invoiceType() != null
+                ? request.invoiceType()
+                : SalesInvoiceType.TAX_INVOICE;
+        boolean isTaxInvoice = invoiceType != SalesInvoiceType.ABBREVIATED_TAX_INVOICE
+                && companyVatRegistered
                 && customerPan != null && !customerPan.isBlank();
 
         SalesInvoice invoice = SalesInvoice.draft(
@@ -458,7 +474,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 null, null,
                 request.customerId(), customerCode, customerName,
                 customerPan, request.invoiceDate(), null,
-                isTaxInvoice, "NPR", fiscalYearId, branchId,
+                isTaxInvoice, invoiceType, "NPR", fiscalYearId, branchId,
                 request.notes());
         invoice.setPosTransactionId(request.posTransactionId());
         invoice.assignScope(tenantId, companyId);
@@ -467,6 +483,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         for (InvoiceLineRequest lineRequest : request.lines()) {
             invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered));
         }
+
+        invoice.validateAbbreviatedTaxInvoiceRules();
 
         if (request.customerId() != null) {
             customerCreditService.validateCreditLimit(tenantId, companyId, request.customerId(),
@@ -672,6 +690,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             throw new IllegalStateException("Cannot issue Tax Invoice " + invoice.getInvoiceNumber()
                     + ": Invoice has no line items.");
         }
+        invoice.validateAbbreviatedTaxInvoiceRules();
 
         if (invoice.getCustomerId() != null) {
             customerCreditService.validateCreditLimit(tenantId, companyId, invoice.getCustomerId(),
@@ -710,7 +729,6 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     public SalesInvoiceResponse cancelInvoice(Long tenantId, Long companyId, Long id,
                                               InvoiceDecisionRequest request) {
         SalesInvoice invoice = loadInvoice(tenantId, companyId, id);
-        assertInvoiceFiscalYearWritable(invoice);
 
         if (invoice.getStatus() == SalesInvoiceStatus.CANCELLED) {
             throw new IllegalStateException("Invoice " + invoice.getInvoiceNumber() + " is already cancelled.");
@@ -721,11 +739,32 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                     + " have already been received. Under Nepal IRD regulations, please issue a Sales Return / Credit Note (अनुसूची ७) to refund the customer instead.");
         }
         if (request == null || request.reason() == null || request.reason().isBlank()) {
-            throw new IllegalArgumentException("A cancellation reason is required to cancel Invoice " + invoice.getInvoiceNumber() + ".");
+            throw new IllegalArgumentException("Cancellation reason (cancel_reason) is required to cancel Invoice "
+                    + invoice.getInvoiceNumber() + ".");
         }
 
+        if (salesReturnRepository != null
+                && salesReturnRepository.existsByTenantIdAndCompanyIdAndInvoiceIdAndStatusNot(
+                        tenantId, companyId, id, ReturnStatus.CANCELLED)) {
+            throw new IllegalStateException("Cannot cancel Tax Invoice " + invoice.getInvoiceNumber()
+                    + ": Active Credit Note / Sales Return exists against it.");
+        }
+
+        Company company = companyRepository.findById(companyId).orElse(null);
+        if (company != null && company.getBooksClosedUpTo() != null
+                && invoice.getInvoiceDate() != null
+                && !invoice.getInvoiceDate().isAfter(company.getBooksClosedUpTo())) {
+            throw new IllegalStateException("Cannot cancel Tax Invoice " + invoice.getInvoiceNumber()
+                    + ": Invoice date (" + invoice.getInvoiceDate()
+                    + ") is on or before the company's books_closed_up_to lock date ("
+                    + company.getBooksClosedUpTo()
+                    + "). Please issue a credit note dated today instead.");
+        }
+
+        assertInvoiceFiscalYearWritable(invoice);
+
         // Cancelling a posted (ISSUED / PARTIALLY_PAID) invoice is only allowed within
-        // the same Bikram Sambat month and only when no posted credit note exists against it.
+        // the same Bikram Sambat month.
         if (invoice.getStatus() == SalesInvoiceStatus.ISSUED || invoice.getStatus() == SalesInvoiceStatus.PARTIALLY_PAID) {
             NepaliDate invoiceBs = NepaliDateConverter.fromAd(invoice.getInvoiceDate());
             NepaliDate todayBs = NepaliDateConverter.fromAd(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kathmandu")));
@@ -735,28 +774,16 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                         + todayBs + "). Under Nepal IRD rules, posted invoices from prior BS months "
                         + "must be reversed via a Sales Return / Credit Note (अनुसूची ७) instead.");
             }
-            if (salesReturnRepository != null) {
-                boolean hasPostedReturn = salesReturnRepository.findByTenantIdAndCompanyIdAndInvoiceId(
-                        tenantId, companyId, id,
-                        org.springframework.data.domain.PageRequest.of(0, 1))
-                        .getContent().stream()
-                        .anyMatch(r -> r.getStatus() == com.erp.business.sales.salesreturn.domain.ReturnStatus.POSTED);
-                if (hasPostedReturn) {
-                    throw new IllegalStateException("Cannot cancel Tax Invoice " + invoice.getInvoiceNumber()
-                            + ": A posted Sales Return / Credit Note already exists against it.");
-                }
-            }
         } else if (invoice.getStatus() != SalesInvoiceStatus.DRAFT) {
             throw new IllegalStateException("Cannot cancel Tax Invoice " + invoice.getInvoiceNumber()
                     + " in status " + invoice.getStatus() + ".");
         }
 
-        invoice.cancel(currentUser(), request.reason());
+        invoice.cancel(currentUser(), request.reason().trim());
         SalesInvoice saved = invoiceRepository.save(invoice);
 
         // Enqueue a void/cancel event to the IRD CBMS outbox referencing the original invoice.
         if (irdOutboxService != null) {
-            Company company = companyRepository.findById(companyId).orElse(null);
             String sellerPan = company != null && company.getPanNumber() != null ? company.getPanNumber() : "";
             String fiscalYear = resolveFiscalYearCode(companyId, invoice.getFiscalYearId());
             String buyerPan = invoice.getCustomerPanNumber() != null ? invoice.getCustomerPanNumber() : "";
@@ -971,10 +998,38 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             throw new IllegalArgumentException("Unit price " + unitPrice + " for item " + item.getName()
                     + " is below minimum selling price floor (" + item.getMinSellingPrice() + ")");
         }
+        BigDecimal exciseAmount = resolveLineExciseAmount(request, item, unitPrice);
         return SalesInvoiceLine.create(
                 lineNumber, item.getId(), item.getSku(), item.getName(),
                 request.uomCode(), request.quantity(), unitPrice,
-                request.discountPercentage(), vatType, vatRate, request.description(), item.getHsCode());
+                request.discountPercentage(), vatType, vatRate, request.description(), item.getHsCode(),
+                exciseAmount);
+    }
+
+    private BigDecimal resolveLineExciseAmount(InvoiceLineRequest request, ItemService.ItemResponse item, BigDecimal unitPrice) {
+        if (request.exciseAmount() != null && request.exciseAmount().compareTo(BigDecimal.ZERO) > 0) {
+            return request.exciseAmount();
+        }
+        String exciseType = item.getExciseType();
+        if (exciseType == null || "NONE".equalsIgnoreCase(exciseType)) {
+            return BigDecimal.ZERO;
+        }
+        if ("PERCENTAGE".equalsIgnoreCase(exciseType)
+                && item.getExciseRate() != null && item.getExciseRate().compareTo(BigDecimal.ZERO) > 0
+                && unitPrice != null && request.quantity() != null) {
+            BigDecimal gross = request.quantity().multiply(unitPrice);
+            BigDecimal discount = request.discountPercentage() != null
+                    ? gross.multiply(request.discountPercentage()).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            return gross.subtract(discount).multiply(item.getExciseRate())
+                    .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+        }
+        if ("SPECIFIC_AMOUNT".equalsIgnoreCase(exciseType)
+                && item.getExciseAmount() != null && item.getExciseAmount().compareTo(BigDecimal.ZERO) > 0
+                && request.quantity() != null) {
+            return request.quantity().multiply(item.getExciseAmount()).setScale(4, RoundingMode.HALF_UP);
+        }
+        return BigDecimal.ZERO;
     }
 
     private String currentUser() {
@@ -1001,7 +1056,10 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 invoice.getInvoiceDate(), invoice.getSubtotalAmount(),
                 BigDecimal.ZERO, invoice.getTaxableAmount(),
                 nonTaxableAmount, invoice.getVatAmount(),
-                invoice.getTotalAmount(), Boolean.TRUE.equals(invoice.getIsTaxInvoice()) ? "TAX_INVOICE" : "SIMPLIFIED_INVOICE",
+                invoice.getTotalAmount(),
+                invoice.getInvoiceType() != null
+                        ? invoice.getInvoiceType().name()
+                        : (Boolean.TRUE.equals(invoice.getIsTaxInvoice()) ? "TAX_INVOICE" : "SIMPLIFIED_INVOICE"),
                 invoice.getIssuedAt() != null ? invoice.getIssuedAt() : Instant.now(),
                 invoice.getIssuedBy(), lines
         ));

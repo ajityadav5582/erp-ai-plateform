@@ -1,5 +1,6 @@
 package com.erp.business.sales.invoice.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -8,7 +9,8 @@ import jakarta.validation.constraints.Size;
  */
 public record InvoiceDecisionRequest(
 
-        @NotBlank(message = "A reason is required")
+        @JsonAlias({"cancelReason", "cancel_reason"})
+        @NotBlank(message = "Cancellation reason (cancel_reason) is required")
         @Size(max = 500, message = "Reason must not exceed 500 characters")
         String reason
 ) {
