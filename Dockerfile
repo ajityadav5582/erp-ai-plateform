@@ -40,6 +40,7 @@ COPY platform/ platform/
 COPY business/ business/
 COPY integration/ integration/
 COPY libraries/ libraries/
+COPY infrastructure/postgres/flyway/ infrastructure/postgres/flyway/
 
 # Build the application JAR (skip tests for Docker build)
 # This is a multi-module project; build the specific Spring Boot module.
