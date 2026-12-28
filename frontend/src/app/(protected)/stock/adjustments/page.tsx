@@ -421,7 +421,7 @@ export default function StockAdjustmentsPage() {
 
       {/* Create Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="w-[calc(100%-1rem)] sm:w-full max-w-4xl max-h-[90vh] flex flex-col p-0">
+        <DialogContent className="w-[calc(100vw-2rem)] sm:w-full max-w-4xl max-h-[90vh] flex flex-col p-0">
           <DialogHeader className="px-6 py-4 border-b shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <Warehouse className="h-5 w-5 text-primary" />
@@ -498,12 +498,12 @@ export default function StockAdjustmentsPage() {
               </div>
 
               {/* Desktop header */}
-              <div className="hidden md:grid grid-cols-12 gap-3 text-[11px] text-muted-foreground font-medium">
-                <div className="col-span-5">Item (SKU / Name)</div>
-                <div className="col-span-3">Type</div>
-                <div className="col-span-1 min-w-[76px] text-right">Quantity</div>
-                <div className="col-span-2 text-right">Unit Cost (NPR)</div>
-                <div className="col-span-1 text-right">Total / Remove</div>
+              <div className="hidden md:grid grid-cols-[minmax(220px,1fr)_190px_88px_110px_100px] gap-3 items-center whitespace-nowrap text-[11px] text-muted-foreground font-medium">
+                <div className="min-w-0">Item (SKU / Name)</div>
+                <div className="min-w-0">Type</div>
+                <div className="min-w-0 text-right">Quantity</div>
+                <div className="min-w-0 text-right">Unit Cost (NPR)</div>
+                <div className="min-w-0 text-right">Total / Remove</div>
               </div>
 
               <div className="space-y-2">
@@ -605,8 +605,8 @@ export default function StockAdjustmentsPage() {
                     </div>
 
                     {/* Desktop row */}
-                    <div className="hidden md:grid grid-cols-12 gap-3 items-end">
-                      <div className="col-span-5 space-y-1.5">
+                    <div className="hidden md:grid grid-cols-[minmax(220px,1fr)_190px_88px_110px_100px] gap-3 items-center min-w-0">
+                      <div className="space-y-1.5 min-w-0">
                         <Label className="md:hidden text-[11px]">Item (SKU / Name)</Label>
                         <Select
                           value={line.itemId}
@@ -625,7 +625,7 @@ export default function StockAdjustmentsPage() {
                         </Select>
                       </div>
 
-                      <div className="col-span-3 space-y-1.5">
+                      <div className="space-y-1.5 min-w-0">
                         <Label className="md:hidden text-[11px]">Type</Label>
                         <Select
                           value={line.adjustmentType}
@@ -649,7 +649,7 @@ export default function StockAdjustmentsPage() {
                         </Select>
                       </div>
 
-                      <div className="col-span-1 min-w-[76px] space-y-1.5">
+                      <div className="space-y-1.5 min-w-0 text-right">
                         <Label className="md:hidden text-[11px]">Quantity</Label>
                         <Input
                           type="number"
@@ -665,7 +665,7 @@ export default function StockAdjustmentsPage() {
                         />
                       </div>
 
-                      <div className="col-span-2 space-y-1.5">
+                      <div className="space-y-1.5 min-w-0 text-right">
                         <Label className="md:hidden text-[11px]">Unit Cost (NPR)</Label>
                         <Input
                           type="number"
@@ -681,7 +681,7 @@ export default function StockAdjustmentsPage() {
                         />
                       </div>
 
-                      <div className="col-span-1 flex items-center justify-end gap-1 pt-1">
+                      <div className="flex items-center justify-end gap-1 min-w-0">
                         <span className="font-mono text-xs font-semibold tabular-nums">
                           {(Number(line.quantity || 0) * Number(line.unitCost || 0)).toFixed(2)}
                         </span>
