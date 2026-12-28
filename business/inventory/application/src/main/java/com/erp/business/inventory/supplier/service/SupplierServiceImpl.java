@@ -10,25 +10,47 @@ import com.erp.business.inventory.supplier.exception.DuplicateSupplierNameExcept
 import com.erp.business.inventory.supplier.exception.SupplierNotFoundException;
 import com.erp.business.inventory.supplier.mapper.SupplierMapper;
 import com.erp.business.inventory.infrastructure.persistence.SupplierRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.sql.Date;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional
 public class SupplierServiceImpl implements SupplierService {
 
+    private static final ZoneId NEPAL_ZONE = ZoneId.of("Asia/Kathmandu");
+
     private final SupplierRepository supplierRepository;
     private final SupplierMapper supplierMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     public SupplierServiceImpl(SupplierRepository supplierRepository, SupplierMapper supplierMapper) {
+        this(supplierRepository, supplierMapper, null);
+    }
+
+    @Autowired
+    public SupplierServiceImpl(
+            SupplierRepository supplierRepository,
+            SupplierMapper supplierMapper,
+            @Autowired(required = false) JdbcTemplate jdbcTemplate) {
         this.supplierRepository = supplierRepository;
         this.supplierMapper = supplierMapper;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Override
@@ -88,7 +110,9 @@ public class SupplierServiceImpl implements SupplierService {
     public SupplierResponse getSupplierById(Long tenantId, Long id) {
         Supplier supplier = supplierRepository.findByTenantIdAndId(tenantId, id)
                 .orElseThrow(() -> new SupplierNotFoundException("Supplier not found with ID: " + id));
-        return supplierMapper.toResponse(supplier);
+        Over180Stats stats = fetchOver180Stats(tenantId, supplier.getCompanyId(), List.of(supplier.getId()))
+                .getOrDefault(supplier.getId(), Over180Stats.ZERO);
+        return supplierMapper.toResponse(supplier, stats.balance(), stats.billCount());
     }
 
     @Override
@@ -98,14 +122,23 @@ public class SupplierServiceImpl implements SupplierService {
                 .orElseThrow(() -> new SupplierNotFoundException(
                         "Supplier not found with code: " + code
                 ));
-        return supplierMapper.toResponse(supplier);
+        Over180Stats stats = fetchOver180Stats(tenantId, companyId, List.of(supplier.getId()))
+                .getOrDefault(supplier.getId(), Over180Stats.ZERO);
+        return supplierMapper.toResponse(supplier, stats.balance(), stats.billCount());
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<SupplierResponse> listSuppliers(Long tenantId, Long companyId, Pageable pageable) {
-        return supplierRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable)
-                .map(supplierMapper::toResponse);
+        Page<Supplier> suppliersPage = supplierRepository.findByTenantIdAndCompanyId(tenantId, companyId, pageable);
+        List<Long> supplierIds = suppliersPage.getContent().stream()
+                .map(Supplier::getId)
+                .toList();
+        Map<Long, Over180Stats> over180BySupplier = fetchOver180Stats(tenantId, companyId, supplierIds);
+        return suppliersPage.map(supplier -> {
+            Over180Stats stats = over180BySupplier.getOrDefault(supplier.getId(), Over180Stats.ZERO);
+            return supplierMapper.toResponse(supplier, stats.balance(), stats.billCount());
+        });
     }
 
     @Override
@@ -205,6 +238,62 @@ public class SupplierServiceImpl implements SupplierService {
         Supplier supplier = supplierRepository.findByTenantIdAndId(tenantId, id)
                 .orElseThrow(() -> new SupplierNotFoundException("Supplier not found with ID: " + id));
         supplierRepository.delete(supplier);
+    }
+
+    private Map<Long, Over180Stats> fetchOver180Stats(Long tenantId, Long companyId, List<Long> supplierIds) {
+        if (jdbcTemplate == null || tenantId == null || companyId == null || supplierIds == null || supplierIds.isEmpty()) {
+            return Map.of();
+        }
+        LocalDate over180Cutoff = LocalDate.now(NEPAL_ZONE).minusDays(180);
+        String placeholders = String.join(", ", Collections.nCopies(supplierIds.size(), "?"));
+        String sql = "SELECT pi.supplier_id, "
+                + "COALESCE(SUM(pi.balance_amount), 0) AS over_180_balance, "
+                + "COUNT(*) AS over_180_bill_count "
+                + "FROM purchase_invoices pi "
+                + "WHERE pi.tenant_id = ? "
+                + "AND pi.company_id = ? "
+                + "AND pi.status NOT IN ('CANCELLED', 'PAID') "
+                + "AND pi.balance_amount > 0 "
+                + "AND COALESCE(pi.due_date, pi.invoice_date) < ? "
+                + "AND pi.supplier_id IN (" + placeholders + ") "
+                + "GROUP BY pi.supplier_id";
+
+        List<Object> params = new ArrayList<>(3 + supplierIds.size());
+        params.add(tenantId);
+        params.add(companyId);
+        params.add(Date.valueOf(over180Cutoff));
+        params.addAll(supplierIds);
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params.toArray());
+        Map<Long, Over180Stats> result = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            Object sidObj = row.get("supplier_id");
+            if (!(sidObj instanceof Number sidNum)) {
+                continue;
+            }
+            Long sid = sidNum.longValue();
+            BigDecimal balance = toBigDecimal(row.get("over_180_balance"));
+            long count = row.get("over_180_bill_count") instanceof Number n ? n.longValue() : 0L;
+            result.put(sid, new Over180Stats(balance, count));
+        }
+        return result;
+    }
+
+    private static BigDecimal toBigDecimal(Object val) {
+        if (val == null) {
+            return BigDecimal.ZERO;
+        }
+        if (val instanceof BigDecimal bd) {
+            return bd;
+        }
+        if (val instanceof Number n) {
+            return BigDecimal.valueOf(n.doubleValue());
+        }
+        return new BigDecimal(val.toString());
+    }
+
+    private record Over180Stats(BigDecimal balance, long billCount) {
+        private static final Over180Stats ZERO = new Over180Stats(BigDecimal.ZERO, 0L);
     }
 
     private String normalizeCode(String code) {

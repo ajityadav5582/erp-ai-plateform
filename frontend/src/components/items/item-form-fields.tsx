@@ -20,7 +20,10 @@ import {
 import {
   TAXABILITY_TYPES,
   TAXABILITY_LABELS,
+  EXCISE_TYPES,
+  useGenerateInStoreBarcodeMutation,
 } from "@/services/item.service";
+import { useGetCurrentCompanyQuery } from "@/services/company.service";
 import { useGetActiveCategoriesQuery } from "@/services/category.service";
 import { useGetActiveUnitsQuery, type Unit } from "@/services/unit.service";
 import {
@@ -139,8 +142,11 @@ export function ItemFormFields({
   const { data: brands = [], isLoading: isLoadingBrands } = useGetActiveBrandsQuery();
   const [createBrand, { isLoading: isCreatingBrand }] = useCreateBrandMutation();
   const { data: units = [] } = useGetActiveUnitsQuery();
+  const [generateBarcode, { isLoading: isGeneratingBarcode }] = useGenerateInStoreBarcodeMutation();
+  const { data: currentCompany } = useGetCurrentCompanyQuery();
   const selectedCompany = useSelectedCompany();
   const businessType = selectedCompany?.businessType?.toUpperCase();
+  const exciseEnabled = Boolean(currentCompany?.exciseEnabled);
 
   // Simple collapsible for advanced / extra options
   const [showMore, setShowMore] = useState(isEdit);
@@ -154,8 +160,11 @@ export function ItemFormFields({
   const initialManufactured = React.useMemo(() => watch("isManufactured") ?? false, [watch]);
 
   const _taxabilityType = watch("taxabilityType");
+  const currentExciseType = watch("exciseType") ?? "NONE";
+  const showExciseInTaxSection = exciseEnabled || currentExciseType !== "NONE";
   const isInventoryTracked = watch("isInventoryTracked");
-  const _isBatchTracked = watch("isBatchTracked");
+  const isBatchTracked = watch("isBatchTracked");
+  const isSerialTracked = watch("isSerialTracked");
   const isSellable = watch("isSellable");
   const _isPurchasable = watch("isPurchasable");
   const sellingPrice = watch("sellingPrice");
@@ -197,6 +206,8 @@ export function ItemFormFields({
       setValue("isInventoryTracked", false);
       setValue("isBatchTracked", false);
       setValue("isExpiryTracked", false);
+      setValue("isSerialTracked", false);
+      setValue("warrantyMonths", "0");
       setValue("isComponent", false);
       setValue("isManufactured", false);
     } else if (type === "RAW_MATERIAL") {
@@ -208,6 +219,8 @@ export function ItemFormFields({
       setValue("isManufactured", false);
       setValue("isBatchTracked", false);
       setValue("isExpiryTracked", false);
+      setValue("isSerialTracked", false);
+      setValue("warrantyMonths", "0");
     } else if (type === "FINISHED_GOODS") {
       setValue("itemType", "FINISHED_GOODS");
       setValue("isPurchasable", false);
@@ -217,6 +230,8 @@ export function ItemFormFields({
       setValue("isManufactured", true);
       setValue("isBatchTracked", false);
       setValue("isExpiryTracked", false);
+      setValue("isSerialTracked", false);
+      setValue("warrantyMonths", "0");
     } else {
       // Standard Product (GOODS)
       setValue("itemType", "GOODS");
@@ -515,14 +530,45 @@ export function ItemFormFields({
                   <Barcode className="size-3 text-primary" />
                   Barcode / EAN (Optional)
                 </FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Scan or type barcode"
-                    disabled={disabled}
-                    className="h-9 font-mono text-xs"
-                    {...field}
-                  />
-                </FormControl>
+                <div className="flex items-center gap-1.5">
+                  <FormControl>
+                    <Input
+                      placeholder="Scan or generate 20... EAN-13"
+                      disabled={disabled}
+                      className="h-9 font-mono text-xs flex-1"
+                      {...field}
+                    />
+                  </FormControl>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled || isGeneratingBarcode}
+                    onClick={async () => {
+                      try {
+                        const res = await generateBarcode().unwrap();
+                        field.onChange(res.barcode);
+                        setValue?.("barcode", res.barcode, { shouldDirty: true, shouldValidate: true });
+                        toast.success(`Generated EAN-13 barcode: ${res.barcode}`);
+                      } catch (err) {
+                        toast.error("Failed to generate barcode", {
+                          description: getApiErrorMessage(err),
+                        });
+                      }
+                    }}
+                    className="h-9 px-2.5 text-xs shrink-0"
+                    title="Generate unique non-reusable 20... EAN-13 in-store barcode"
+                  >
+                    {isGeneratingBarcode ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <>
+                        <Sparkles className="size-3.5 mr-1 text-primary" />
+                        Generate
+                      </>
+                    )}
+                  </Button>
+                </div>
                 <FormMessage />
               </FormItem>
             )}
@@ -651,6 +697,109 @@ export function ItemFormFields({
             )}
           />
         </div>
+
+        {/* Excise Duty (अन्तःशुल्क) */}
+        {showExciseInTaxSection && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-3 border-t border-border/60">
+            <FormField
+              control={control}
+              name="exciseType"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs font-medium">
+                    Excise Duty Type (अन्तःशुल्क)
+                  </FormLabel>
+                  <Select
+                    value={field.value ?? "NONE"}
+                    onValueChange={(val) => {
+                      field.onChange(val);
+                      if (val === "NONE") {
+                        setValue?.("exciseRate", "");
+                        setValue?.("exciseAmount", "");
+                      } else if (val === "PERCENTAGE") {
+                        setValue?.("exciseAmount", "");
+                      } else if (val === "SPECIFIC_AMOUNT") {
+                        setValue?.("exciseRate", "");
+                      }
+                    }}
+                    disabled={disabled}
+                  >
+                    <FormControl>
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Select excise type" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {EXCISE_TYPES.map((type) => (
+                        <SelectItem key={type} value={type}>
+                          {type === "NONE"
+                            ? "None (NONE)"
+                            : type === "PERCENTAGE"
+                              ? "Percentage % (PERCENT)"
+                              : "Fixed Rs/Unit (PER_UNIT)"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {currentExciseType === "PERCENTAGE" && (
+              <FormField
+                control={control}
+                name="exciseRate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-medium">
+                      Excise Rate (%) <span className="text-destructive">*</span>
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.01"
+                        placeholder="e.g. 10.00"
+                        disabled={disabled}
+                        className="h-9 font-mono"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {currentExciseType === "SPECIFIC_AMOUNT" && (
+              <FormField
+                control={control}
+                name="exciseAmount"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-medium">
+                      Excise Rs / Unit <span className="text-destructive">*</span>
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.0001"
+                        placeholder="e.g. 25.00"
+                        disabled={disabled}
+                        className="h-9 font-mono"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* ---------------- Recipe / BOM Builder (Auto-expanded for Kitchen/Dish) ---------------- */}
@@ -843,7 +992,7 @@ export function ItemFormFields({
                 )}
               />
 
-              {currentType !== "SERVICE" && (
+              {currentType !== "SERVICE" && currentType !== "FINISHED_GOODS" && (
                 <>
                   <FormField
                     control={control}
@@ -880,27 +1029,160 @@ export function ItemFormFields({
                             onCheckedChange={(checked) => {
                               const val = Boolean(checked);
                               field.onChange(val);
-                              if (!val) {
+                              if (val) {
+                                setValue?.("isSerialTracked", false);
+                                setValue?.("warrantyMonths", "0");
+                              } else {
                                 setValue?.("isExpiryTracked", false);
                               }
                             }}
-                            disabled={disabled || !isInventoryTracked}
+                            disabled={disabled || !isInventoryTracked || Boolean(isSerialTracked)}
                           />
                         </FormControl>
-                        <div>
-                          <FormLabel className="text-xs font-medium cursor-pointer block leading-tight">
-                            Track Batch & Expiry (ब्याच तथा म्याद ट्र्याक गर्ने)
-                          </FormLabel>
-                          <span className="text-[10px] text-muted-foreground block mt-0.5">
-                            Requires batch number and expiration date
-                          </span>
+                        <div className="space-y-1.5 flex-1">
+                          <div>
+                            <FormLabel className="text-xs font-medium cursor-pointer block leading-tight">
+                              Track Batch &amp; Expiry — FEFO (ब्याच तथा म्याद)
+                            </FormLabel>
+                            <span className="text-[10px] text-muted-foreground block mt-0.5">
+                              Picks earliest expiry first &amp; blocks expired stock
+                            </span>
+                          </div>
+                          {Boolean(isBatchTracked) && (
+                            <FormField
+                              control={control}
+                              name="isExpiryTracked"
+                              render={({ field: expField }) => (
+                                <FormItem className="flex items-center gap-2 space-y-0 pt-1 border-t border-border/50">
+                                  <FormControl>
+                                    <Checkbox
+                                      checked={expField.value}
+                                      onCheckedChange={expField.onChange}
+                                      disabled={disabled || !isInventoryTracked}
+                                    />
+                                  </FormControl>
+                                  <FormLabel className="text-[11px] font-normal cursor-pointer">
+                                    Require expiry date on goods receipt
+                                  </FormLabel>
+                                </FormItem>
+                              )}
+                            />
+                          )}
                         </div>
                       </FormItem>
                     )}
                   />
+
+                  {currentType !== "RAW_MATERIAL" && (
+                    <FormField
+                      control={control}
+                      name="isSerialTracked"
+                      render={({ field }) => (
+                        <FormItem className="flex items-start gap-2.5 space-y-0 rounded-lg border border-border/70 bg-card p-2.5 sm:col-span-2">
+                          <FormControl className="mt-0.5">
+                            <Checkbox
+                              checked={field.value}
+                              onCheckedChange={(checked) => {
+                                const val = Boolean(checked);
+                                field.onChange(val);
+                                if (val) {
+                                  setValue?.("isBatchTracked", false);
+                                  setValue?.("isExpiryTracked", false);
+                                } else {
+                                  setValue?.("warrantyMonths", "0");
+                                }
+                              }}
+                              disabled={disabled || !isInventoryTracked || Boolean(isBatchTracked)}
+                            />
+                          </FormControl>
+                          <div className="flex-1 space-y-2">
+                            <div>
+                              <FormLabel className="text-xs font-medium cursor-pointer block leading-tight">
+                                Track Serial Numbers &amp; Warranty (सिरियल नम्बर / IMEI)
+                              </FormLabel>
+                              <span className="text-[10px] text-muted-foreground block mt-0.5">
+                                Mutually exclusive with Batch tracking — records unit S/N &amp; warranty on bills
+                              </span>
+                            </div>
+                            {Boolean(isSerialTracked) && (
+                              <FormField
+                                control={control}
+                                name="warrantyMonths"
+                                render={({ field: warField }) => (
+                                  <FormItem className="max-w-48">
+                                    <FormLabel className="text-[11px] font-medium text-muted-foreground">
+                                      Warranty (months)
+                                    </FormLabel>
+                                    <FormControl>
+                                      <Input
+                                        type="number"
+                                        min={0}
+                                        step={1}
+                                        placeholder="12"
+                                        disabled={disabled}
+                                        className="h-8 text-xs"
+                                        {...warField}
+                                      />
+                                    </FormControl>
+                                    <FormMessage />
+                                  </FormItem>
+                                )}
+                              />
+                            )}
+                          </div>
+                        </FormItem>
+                      )}
+                    />
+                  )}
                 </>
               )}
             </div>
+
+            {/* Excise Duty fallback when company does not have self-release enabled globally */}
+            {!showExciseInTaxSection && (
+              <div className="pt-2 border-t border-border/60">
+                <FormField
+                  control={control}
+                  name="exciseType"
+                  render={({ field }) => (
+                    <FormItem className="max-w-xs">
+                      <FormLabel className="text-xs font-medium text-muted-foreground">
+                        Excise Duty (अन्तःशुल्क — Optional)
+                      </FormLabel>
+                      <Select
+                        value={field.value ?? "NONE"}
+                        onValueChange={(val) => {
+                          field.onChange(val);
+                          if (val === "NONE") {
+                            setValue?.("exciseRate", "");
+                            setValue?.("exciseAmount", "");
+                          }
+                        }}
+                        disabled={disabled}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="None" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {EXCISE_TYPES.map((type) => (
+                            <SelectItem key={type} value={type}>
+                              {type === "NONE"
+                                ? "None (NONE)"
+                                : type === "PERCENTAGE"
+                                  ? "Percentage % (PERCENT)"
+                                  : "Fixed Rs/Unit (PER_UNIT)"}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            )}
 
             {/* Description */}
             <FormField

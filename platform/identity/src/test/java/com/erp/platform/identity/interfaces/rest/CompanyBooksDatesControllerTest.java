@@ -86,6 +86,29 @@ class CompanyBooksDatesControllerTest {
         assertThat(res).isNotNull();
         assertThat(res.booksStartDate()).isEqualTo(LocalDate.of(2026, 8, 1));
         assertThat(res.booksLockDate()).isEqualTo(LocalDate.of(2026, 12, 1));
+        assertThat(res.booksClosedUpTo()).isEqualTo(LocalDate.of(2026, 12, 1));
+        assertThat(company.getBooksClosedUpTo()).isEqualTo(LocalDate.of(2026, 12, 1));
+    }
+
+    @Test
+    @DisplayName("Clearing booksLockDate also clears booksClosedUpTo")
+    void clearingBooksLockDateClearsBooksClosedUpTo() {
+        when(authorizationService.isAnyAdmin()).thenReturn(true);
+        company.updateBooksLockDate(LocalDate.of(2026, 12, 1));
+        assertThat(company.getBooksClosedUpTo()).isEqualTo(LocalDate.of(2026, 12, 1));
+        when(companyRepository.save(any(Company.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateCompanyRequest clearReq = new UpdateCompanyRequest(
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null,
+                null, null, false, true);
+
+        CompanyResponse res = controller.updateCompany(10L, clearReq).getBody();
+        assertThat(res).isNotNull();
+        assertThat(res.booksLockDate()).isNull();
+        assertThat(res.booksClosedUpTo()).isNull();
+        assertThat(company.getBooksClosedUpTo()).isNull();
     }
 
     @Test

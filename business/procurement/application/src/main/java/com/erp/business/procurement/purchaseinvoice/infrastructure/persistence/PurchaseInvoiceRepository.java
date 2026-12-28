@@ -141,7 +141,8 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
 
     @Query(value = "SELECT pi.id, pi.invoice_date, pi.invoice_number, pi.supplier_name, "
             + "COALESCE(NULLIF(pi.supplier_tax_id, ''), s.tax_id) AS supplier_pan, "
-            + "pi.total_amount, pi.subtotal_amount, pi.tax_amount "
+            + "pi.total_amount, pi.subtotal_amount, pi.tax_amount, "
+            + "pi.is_import, pi.customs_declaration_no "
             + "FROM purchase_invoices pi LEFT JOIN suppliers s "
             + "ON s.id = pi.supplier_id AND s.tenant_id = pi.tenant_id "
             + "WHERE pi.tenant_id = :tenantId AND pi.company_id = :companyId "
@@ -170,7 +171,8 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
 
     @Query(value = "SELECT pi.id, pi.invoice_date, pi.invoice_number, pi.supplier_name, "
             + "COALESCE(NULLIF(pi.supplier_tax_id, ''), s.tax_id) AS supplier_pan, "
-            + "pi.total_amount, pi.subtotal_amount, pi.tax_amount "
+            + "pi.total_amount, pi.subtotal_amount, pi.tax_amount, "
+            + "pi.is_import, pi.customs_declaration_no "
             + "FROM purchase_invoices pi LEFT JOIN suppliers s "
             + "ON s.id = pi.supplier_id AND s.tenant_id = pi.tenant_id "
             + "WHERE pi.tenant_id = :tenantId AND pi.company_id = :companyId "

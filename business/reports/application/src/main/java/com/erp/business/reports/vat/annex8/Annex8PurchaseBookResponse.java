@@ -36,7 +36,27 @@ public record Annex8PurchaseBookResponse(
             BigDecimal vatAmount,
             BigDecimal totalAmount,
             String status,
-            Long branchId
-    ) {}
+            Long branchId,
+            String customsDeclarationNumber,
+            boolean isImport
+    ) {
+        public PurchaseBookRow(
+                Long id,
+                String invoiceNumber,
+                LocalDate invoiceDate,
+                String invoiceDateNp,
+                String supplierName,
+                String supplierPan,
+                BigDecimal taxableAmount,
+                BigDecimal exemptAmount,
+                BigDecimal vatAmount,
+                BigDecimal totalAmount,
+                String status,
+                Long branchId
+        ) {
+            this(id, invoiceNumber, invoiceDate, invoiceDateNp, supplierName, supplierPan,
+                    taxableAmount, exemptAmount, vatAmount, totalAmount, status, branchId, null, false);
+        }
+    }
 }
 

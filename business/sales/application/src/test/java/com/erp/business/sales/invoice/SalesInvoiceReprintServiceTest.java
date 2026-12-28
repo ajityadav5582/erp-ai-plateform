@@ -111,30 +111,36 @@ class SalesInvoiceReprintServiceTest {
                 .thenReturn(Optional.of(invoice));
         when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        SalesInvoiceReprintResponse firstPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L);
+        SalesInvoiceReprintResponse firstPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L, "A5");
         assertThat(firstPrint.isCopyOfOriginal()).isFalse();
         assertThat(firstPrint.copyNumber()).isEqualTo(0);
         assertThat(firstPrint.printCount()).isEqualTo(1);
         assertThat(firstPrint.firstPrintedAt()).isNotNull();
+        assertThat(firstPrint.printPaperSize()).isEqualTo("A5");
         assertThat(invoice.getFirstPrintedAt()).isNotNull();
         assertThat(invoice.getPrintedBy()).isEqualTo("42");
         assertThat(invoice.getLastPrintedBy()).isEqualTo("42");
         assertThat(invoice.getLastPrintedAt()).isNotNull();
+        assertThat(invoice.getPrintPaperSize()).isEqualTo("A5");
         var initialFirstPrintedAt = invoice.getFirstPrintedAt();
 
         when(context.getUserId()).thenReturn("99");
-        SalesInvoiceReprintResponse secondPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L);
+        SalesInvoiceReprintResponse secondPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L, "THERMAL_80MM");
         assertThat(secondPrint.isCopyOfOriginal()).isTrue();
         assertThat(secondPrint.copyNumber()).isEqualTo(1);
         assertThat(secondPrint.printCount()).isEqualTo(2);
+        assertThat(secondPrint.printPaperSize()).isEqualTo("A5");
+        assertThat(invoice.getPrintPaperSize()).isEqualTo("A5");
         assertThat(invoice.getFirstPrintedAt()).isEqualTo(initialFirstPrintedAt);
         assertThat(invoice.getPrintedBy()).isEqualTo("42");
         assertThat(invoice.getLastPrintedBy()).isEqualTo("99");
 
-        SalesInvoiceReprintResponse thirdPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L);
+        SalesInvoiceReprintResponse thirdPrint = service.reprintInvoice(TENANT_ID, COMPANY_ID, 55L, "A4");
         assertThat(thirdPrint.isCopyOfOriginal()).isTrue();
         assertThat(thirdPrint.copyNumber()).isEqualTo(2);
         assertThat(thirdPrint.printCount()).isEqualTo(3);
+        assertThat(thirdPrint.printPaperSize()).isEqualTo("A5");
+        assertThat(invoice.getPrintPaperSize()).isEqualTo("A5");
         assertThat(invoice.getFirstPrintedAt()).isEqualTo(initialFirstPrintedAt);
         assertThat(invoice.getPrintedBy()).isEqualTo("42");
 

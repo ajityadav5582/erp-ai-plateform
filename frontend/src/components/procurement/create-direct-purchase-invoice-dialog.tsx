@@ -68,6 +68,10 @@ interface InvoiceLineState {
   discountPercentage: number | "";
   taxCategory: TaxCategory;
   taxRate: number | "";
+  exciseAmount: number | "";
+  exciseClaimBack: boolean;
+  customsValue: number | "";
+  customsDuty: number | "";
 }
 
 const createInitialLine = (isVatRegistered = true): InvoiceLineState => ({
@@ -80,6 +84,10 @@ const createInitialLine = (isVatRegistered = true): InvoiceLineState => ({
   discountPercentage: 0,
   taxCategory: isVatRegistered ? "TAXABLE" : "NON_TAXABLE",
   taxRate: isVatRegistered ? 13 : 0,
+  exciseAmount: "",
+  exciseClaimBack: false,
+  customsValue: "",
+  customsDuty: "",
 });
 
 interface CreateDirectPurchaseInvoiceDialogProps {
@@ -122,6 +130,9 @@ export function CreateDirectPurchaseInvoiceDialog({
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<InvoiceLineState[]>([createInitialLine()]);
   const [isTdsApplicable, setIsTdsApplicable] = useState(false);
+  const [isImport, setIsImport] = useState(false);
+  const [customsDeclarationNo, setCustomsDeclarationNo] = useState("");
+  const [customsDeclarationDate, setCustomsDeclarationDate] = useState("");
   const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
   const activeCompany = useSelectedCompany();
   const companyVatRegistered = activeCompany?.vatRegistered === true;
@@ -144,6 +155,9 @@ export function CreateDirectPurchaseInvoiceDialog({
         availableBranches[0];
       setBranchId(preferred?.id ? String(preferred.id) : "");
       setCurrency("NPR");
+      setIsImport(false);
+      setCustomsDeclarationNo("");
+      setCustomsDeclarationDate("");
       setNotes("");
       setIsTdsApplicable(false);
       setTdsRate("10.0");
@@ -250,6 +264,8 @@ export function CreateDirectPurchaseInvoiceDialog({
     let subtotal = 0;
     let taxableAmount = 0;
     let exemptAmount = 0;
+    let exciseAmount = 0;
+    let customsDutyAmount = 0;
     let taxAmount = 0;
 
     for (const line of lines) {
@@ -257,25 +273,34 @@ export function CreateDirectPurchaseInvoiceDialog({
       const price = typeof line.unitPrice === "number" ? line.unitPrice : 0;
       const discount = typeof line.discountPercentage === "number" ? line.discountPercentage : 0;
       const taxRate = typeof line.taxRate === "number" ? line.taxRate : 0;
+      const lineExcise = typeof line.exciseAmount === "number" ? line.exciseAmount : 0;
+      const lineCustomsVal =
+        isImport && typeof line.customsValue === "number" ? line.customsValue : undefined;
+      const lineDuty =
+        isImport && typeof line.customsDuty === "number" ? line.customsDuty : 0;
 
       const gross = qty * price;
       const net = gross * (1 - discount / 100);
       subtotal += net;
+      exciseAmount += lineExcise;
+      customsDutyAmount += lineDuty;
+
+      const vatBase = isImport ? (lineCustomsVal ?? net) + lineDuty + lineExcise : net + lineExcise;
 
       if (line.taxCategory === "TAXABLE") {
-        taxableAmount += net;
-        taxAmount += net * (taxRate / 100);
+        taxableAmount += vatBase;
+        taxAmount += vatBase * (taxRate / 100);
       } else {
         exemptAmount += net;
       }
     }
 
-    const total = subtotal + taxAmount;
+    const total = subtotal + customsDutyAmount + exciseAmount + taxAmount;
     const rate = Number(tdsRate) || 0;
     const tdsAmount = isTdsApplicable ? subtotal * (rate / 100) : 0;
     const netPayable = total - tdsAmount;
-    return { subtotal, taxableAmount, exemptAmount, taxAmount, total, tdsAmount, netPayable };
-  }, [lines, isTdsApplicable, tdsRate]);
+    return { subtotal, taxableAmount, exemptAmount, exciseAmount, customsDutyAmount, taxAmount, total, tdsAmount, netPayable };
+  }, [lines, isTdsApplicable, tdsRate, isImport]);
 
   // Form submission
   const handleSubmit = async (e: React.FormEvent) => {
@@ -323,6 +348,18 @@ export function CreateDirectPurchaseInvoiceDialog({
       isTdsApplicable,
       tdsRate: isTdsApplicable ? Number(tdsRate) : 0,
       notes: notes.trim() || undefined,
+      isImport,
+      ...(isImport && customsDeclarationNo.trim()
+        ? { customsDeclarationNo: customsDeclarationNo.trim() }
+        : {}),
+      ...(isImport && customsDeclarationDate
+        ? {
+            customsDeclarationDate,
+            ...(safeAdToBsISO(customsDeclarationDate)
+              ? { customsDeclarationDateNp: safeAdToBsISO(customsDeclarationDate)! }
+              : {}),
+          }
+        : {}),
       lines: lines.map((l) => {
         const numericTaxRate =
           l.taxCategory === "TAXABLE"
@@ -343,6 +380,12 @@ export function CreateDirectPurchaseInvoiceDialog({
             l.taxCategory === "TAXABLE" && numericTaxRate === 0
               ? "NON_TAXABLE"
               : l.taxCategory,
+          exciseAmount: typeof l.exciseAmount === "number" && l.exciseAmount > 0 ? l.exciseAmount : 0,
+          exciseClaimBack: typeof l.exciseAmount === "number" && l.exciseAmount > 0 ? l.exciseClaimBack : false,
+          ...(isImport && typeof l.customsValue === "number" ? { customsValue: l.customsValue } : {}),
+          ...(isImport && typeof l.customsDuty === "number" && l.customsDuty > 0
+            ? { customsDuty: l.customsDuty }
+            : {}),
           description: l.description.trim() || undefined,
         };
       }),
@@ -557,6 +600,54 @@ export function CreateDirectPurchaseInvoiceDialog({
                 />
               </div>
             </div>
+
+            {/* Progressive disclosure: Import (प्रज्ञापन पत्र) */}
+            <div className="pt-2 border-t border-border/60 space-y-3">
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isImport}
+                  disabled={isSubmitting}
+                  onChange={(e) => setIsImport(e.target.checked)}
+                  className="size-4 rounded border-gray-300 text-primary focus:ring-primary"
+                />
+                <span>Import (प्रज्ञापन पत्र / Customs Declaration)</span>
+              </label>
+
+              {isImport && (
+                <div className="grid gap-3 rounded-lg border border-border/70 bg-muted/20 p-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground">
+                      Declaration No. (प्रज्ञापन पत्र नं.)
+                    </Label>
+                    <Input
+                      placeholder="e.g. CUS-2083-00412"
+                      value={customsDeclarationNo}
+                      onChange={(e) => setCustomsDeclarationNo(e.target.value)}
+                      disabled={isSubmitting}
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground">
+                      Declaration Date (AD)
+                      {customsDeclarationDate && safeAdToBsISO(customsDeclarationDate) && (
+                        <span className="ml-2 font-mono text-[10px] text-primary">
+                          BS: {safeAdToBsISO(customsDeclarationDate)}
+                        </span>
+                      )}
+                    </Label>
+                    <Input
+                      type="date"
+                      value={customsDeclarationDate}
+                      onChange={(e) => setCustomsDeclarationDate(e.target.value)}
+                      disabled={isSubmitting}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Section 2: Service & Expense Line Items */}
@@ -603,6 +694,14 @@ export function CreateDirectPurchaseInvoiceDialog({
                     <th className="py-2.5 px-2 w-20">Disc %</th>
                     <th className="py-2.5 px-2 w-36">Tax Category</th>
                     <th className="py-2.5 px-2 w-20">VAT %</th>
+                    <th className="py-2.5 px-2 w-28">Excise</th>
+                    <th className="py-2.5 px-2 w-24 text-center">Claim Back</th>
+                    {isImport && (
+                      <>
+                        <th className="py-2.5 px-2 w-28">Customs Val</th>
+                        <th className="py-2.5 px-2 w-28">Customs Duty</th>
+                      </>
+                    )}
                     <th className="py-2.5 px-2 w-32 text-right">Net Amount</th>
                     <th className="py-2.5 pr-3 pl-2 w-10 text-center"></th>
                   </tr>
@@ -726,6 +825,74 @@ export function CreateDirectPurchaseInvoiceDialog({
                             className="h-8 text-xs font-mono"
                           />
                         </td>
+                        <td className="py-2.5 px-2">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="0.00"
+                            value={line.exciseAmount}
+                            onChange={(e) =>
+                              handleUpdateLine(
+                                line.id,
+                                "exciseAmount",
+                                e.target.value === "" ? "" : Number(e.target.value)
+                              )
+                            }
+                            disabled={isSubmitting}
+                            className="h-8 text-xs font-mono"
+                          />
+                        </td>
+                        <td className="py-2.5 px-2 text-center">
+                          <input
+                            type="checkbox"
+                            aria-label="Claim back excise credit"
+                            checked={line.exciseClaimBack}
+                            disabled={isSubmitting || !(typeof line.exciseAmount === "number" && line.exciseAmount > 0)}
+                            onChange={(e) => handleUpdateLine(line.id, "exciseClaimBack", e.target.checked)}
+                            className="size-4 rounded border-gray-300 text-primary focus:ring-primary"
+                          />
+                        </td>
+                        {isImport && (
+                          <>
+                            <td className="py-2.5 px-2">
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="Auto"
+                                value={line.customsValue}
+                                onChange={(e) =>
+                                  handleUpdateLine(
+                                    line.id,
+                                    "customsValue",
+                                    e.target.value === "" ? "" : Number(e.target.value)
+                                  )
+                                }
+                                disabled={isSubmitting}
+                                className="h-8 text-xs font-mono"
+                              />
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="0.00"
+                                value={line.customsDuty}
+                                onChange={(e) =>
+                                  handleUpdateLine(
+                                    line.id,
+                                    "customsDuty",
+                                    e.target.value === "" ? "" : Number(e.target.value)
+                                  )
+                                }
+                                disabled={isSubmitting}
+                                className="h-8 text-xs font-mono"
+                              />
+                            </td>
+                          </>
+                        )}
                         <td className="py-2.5 px-2 text-right font-semibold font-mono text-foreground">
                           {formatMoney(lineNet, currency)}
                         </td>
@@ -843,6 +1010,15 @@ export function CreateDirectPurchaseInvoiceDialog({
                     {formatMoney(calculatedTotals.subtotal, currency)}
                   </span>
                 </div>
+
+                {calculatedTotals.exciseAmount > 0 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Excise Duty</span>
+                    <span className="font-mono font-medium text-foreground">
+                      +{formatMoney(calculatedTotals.exciseAmount, currency)}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex justify-between text-muted-foreground">
                   <span>Taxable Base (VAT Applicable)</span>

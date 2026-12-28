@@ -158,8 +158,6 @@ export interface CreateAccountRequest {
   isBankAccount?: boolean;
   isCashAccount?: boolean;
   isBankOrCash?: boolean;
-  openingBalanceDebit?: number;
-  openingBalanceCredit?: number;
 }
 
 export interface UpdateAccountRequest {

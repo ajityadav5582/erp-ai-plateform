@@ -1,6 +1,6 @@
 import { api } from "./api";
 import type { PageResponse } from "@/types/api";
-import type { VatType } from "./sales-invoice.service";
+import type { TaxInvoiceView, VatType } from "./sales-invoice.service";
 
 /** Mirrors the backend `ReturnStatus` enum. */
 export const RETURN_STATUSES = ["DRAFT", "POSTED", "CANCELLED"] as const;
@@ -100,6 +100,11 @@ export const salesReturnApi = api.injectEndpoints({
       providesTags: (_r, _e, id) => [{ type: "SalesReturn", id }, "SalesReturn"],
     }),
 
+    getReturnPrintView: build.query<TaxInvoiceView, number>({
+      query: (id) => ({ url: `${BASE_URL}/${id}/print-view`, method: "GET" }),
+      providesTags: (_r, _e, id) => [{ type: "SalesReturn", id }, "SalesReturn"],
+    }),
+
     createReturn: build.mutation<SalesReturn, CreateReturnRequest>({
       query: (body) => ({ url: BASE_URL, method: "POST", data: body }),
       invalidatesTags: ["SalesReturn", "SalesInvoice"],
@@ -123,6 +128,7 @@ export const salesReturnApi = api.injectEndpoints({
 export const {
   useGetReturnsQuery,
   useGetReturnQuery,
+  useGetReturnPrintViewQuery,
   useCreateReturnMutation,
   usePostReturnMutation,
   useCancelReturnMutation,

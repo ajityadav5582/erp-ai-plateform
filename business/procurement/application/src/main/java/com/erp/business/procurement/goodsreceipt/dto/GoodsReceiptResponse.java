@@ -55,8 +55,27 @@ public record GoodsReceiptResponse(
         /** Supplier invoice number if this receipt has already been invoiced, else null. */
         String invoiceNumber,
         Instant createdAt,
-        List<Line> lines
+        List<Line> lines,
+        Boolean isImport,
+        String customsDeclarationNo,
+        LocalDate customsDeclarationDate,
+        String customsDeclarationDateNp
 ) {
+    public GoodsReceiptResponse(
+            Long id, String grnNumber, Long tenantId, Long companyId, Long branchId, Long fiscalYearId,
+            Long purchaseOrderId, String poNumber, LocalDate receiptDate, Long supplierId,
+            String supplierCode, String supplierName, String currency, GoodsReceiptStatus status,
+            StockPostStatus stockPostStatus, String stockPostError, BigDecimal receivedAmount,
+            Long warehouseId, String warehouseCode, String warehouseName, String deliveryChallanNo,
+            String notes, Instant postedAt, String postedBy, String cancellationReason,
+            String invoiceNumber, Instant createdAt, List<Line> lines
+    ) {
+        this(id, grnNumber, tenantId, companyId, branchId, fiscalYearId, purchaseOrderId, poNumber,
+                receiptDate, supplierId, supplierCode, supplierName, currency, status, stockPostStatus,
+                stockPostError, receivedAmount, warehouseId, warehouseCode, warehouseName,
+                deliveryChallanNo, notes, postedAt, postedBy, cancellationReason, invoiceNumber,
+                createdAt, lines, false, null, null, null);
+    }
 
     public record Line(
             Long id,
@@ -81,7 +100,22 @@ public record GoodsReceiptResponse(
              */
             Long warehouseId,
 
-            String remarks
+            String remarks,
+            BigDecimal customsValue,
+            BigDecimal customsDuty,
+            BigDecimal volumeCbm,
+            BigDecimal weightKg,
+            BigDecimal landedCostAllocated,
+            BigDecimal effectiveUnitCost
     ) {
+        public Line(
+                Long id, Integer lineNumber, Long purchaseOrderLineId, Long itemId, String itemCode,
+                String itemName, String uomCode, Long unitId, BigDecimal receivedQuantity,
+                BigDecimal unitPrice, BigDecimal lineAmount, Long warehouseId, String remarks
+        ) {
+            this(id, lineNumber, purchaseOrderLineId, itemId, itemCode, itemName, uomCode, unitId,
+                    receivedQuantity, unitPrice, lineAmount, warehouseId, remarks,
+                    null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, unitPrice);
+        }
     }
 }

@@ -172,53 +172,68 @@ export function ProcurementTrendKpiGrid({
       </Link>
 
       {/* 3. Payables & Overdue Exposure */}
-      <Link
-        href="/purchase-invoices"
-        className="group flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-rose-500/50 hover:shadow-md"
-      >
+      <div className="group flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-rose-500/50 hover:shadow-md">
         <div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              Unpaid AP Balance
-            </span>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
-              <Wallet className="size-4" />
+          <Link href="/purchase-invoices" className="block focus-visible:outline-none">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                Unpaid AP Balance
+              </span>
+              <div className="flex size-7 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                <Wallet className="size-4" />
+              </div>
             </div>
-          </div>
-          <div className="mt-2 truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
-            {!branchReady ? (
-              "—"
-            ) : isLoading ? (
-              <Skeleton className="h-7 w-28" />
-            ) : payables?.authorized ? (
-              formatAmounts(payables.unpaidByCurrency, "NPR 0.00")
-            ) : (
-              <Lock className="size-5 text-muted-foreground/60" />
-            )}
-          </div>
-          {!isLoading && payables?.authorized && (
-            <div className="mt-1.5 flex items-center gap-1.5">
-              {payables.overdueCount > 0 ? (
-                <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
-                  {payables.overdueCount} overdue ({formatAmounts(payables.overdueByCurrency)})
-                </span>
+            <div className="mt-2 truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
+              {!branchReady ? (
+                "—"
+              ) : isLoading ? (
+                <Skeleton className="h-7 w-28" />
+              ) : payables?.authorized ? (
+                formatAmounts(payables.unpaidByCurrency, "NPR 0.00")
               ) : (
-                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-                  No overdue bills
-                </span>
+                <Lock className="size-5 text-muted-foreground/60" />
               )}
             </div>
-          )}
+            {!isLoading && payables?.authorized && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {payables.overdueCount > 0 ? (
+                  <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
+                    {payables.overdueCount} overdue ({formatAmounts(payables.overdueByCurrency)})
+                  </span>
+                ) : (
+                  <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                    No overdue bills
+                  </span>
+                )}
+              </div>
+            )}
+          </Link>
+          {!isLoading &&
+            payables?.authorized &&
+            ((payables.over180Count ?? 0) > 0 || (payables.over180ByCurrency?.length ?? 0) > 0) && (
+              <Link
+                href="/reports/aging/payables"
+                className="mt-1.5 inline-flex max-w-full flex-wrap items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-500/25 dark:text-amber-300"
+              >
+                <span className="truncate">
+                  {formatAmounts(payables.over180ByCurrency)} over 180 days
+                </span>
+                <span className="shrink-0 underline">• View</span>
+              </Link>
+            )}
         </div>
-        <div className="mt-3 flex items-center justify-between border-t border-border/50 pt-2 text-[11px] text-muted-foreground group-hover:text-foreground">
+        <Link
+          href="/purchase-invoices"
+          className="mt-3 flex items-center justify-between border-t border-border/50 pt-2 text-[11px] text-muted-foreground group-hover:text-foreground"
+        >
           <span className="truncate">
             {payables?.authorized
               ? `${payables.unpaidCount} open bills`
               : "Requires invoice view"}
           </span>
           <ArrowUpRight className="size-3.5 shrink-0 opacity-60" />
-        </div>
-      </Link>
+        </Link>
+      </div>
 
       {/* 4. Cash Disbursed & Advances */}
       <Link

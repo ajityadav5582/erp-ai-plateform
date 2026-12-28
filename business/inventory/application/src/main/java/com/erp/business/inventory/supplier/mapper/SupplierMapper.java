@@ -4,6 +4,8 @@ import com.erp.business.inventory.domain.Supplier;
 import com.erp.business.inventory.supplier.dto.SupplierResponse;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -11,7 +13,17 @@ import java.time.ZoneId;
 @Component
 public class SupplierMapper {
 
+    private static final BigDecimal ZERO_MONEY = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
     public SupplierResponse toResponse(Supplier supplier) {
+        return toResponse(supplier, ZERO_MONEY, 0L);
+    }
+
+    public SupplierResponse toResponse(Supplier supplier, BigDecimal over180Balance, Long over180BillCount) {
+        BigDecimal safeBalance = over180Balance != null
+                ? over180Balance.setScale(2, RoundingMode.HALF_UP)
+                : ZERO_MONEY;
+        Long safeCount = over180BillCount != null ? over180BillCount : 0L;
         return new SupplierResponse(
                 supplier.getId(),
                 supplier.getTenantId(),
@@ -34,7 +46,9 @@ public class SupplierMapper {
                 toLocalDateTime(supplier.getUpdatedAt()),
                 supplier.getCreatedBy(),
                 supplier.getUpdatedBy(),
-                supplier.getVersion()
+                supplier.getVersion(),
+                safeBalance,
+                safeCount
         );
     }
 

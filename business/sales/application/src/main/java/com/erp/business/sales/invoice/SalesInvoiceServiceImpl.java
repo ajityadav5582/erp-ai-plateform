@@ -25,13 +25,14 @@ import com.erp.business.sales.invoice.exception.SalesInvoiceNotFoundException;
 import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
 import com.erp.business.sales.shared.infrastructure.persistence.DocumentNumberConfigRepository;
 import com.erp.business.sales.invoice.mapper.SalesInvoiceMapper;
+import com.erp.business.sales.invoice.mapper.SalesPrintSupport;
 import com.erp.business.sales.invoice.mapper.TaxInvoiceMapper;
 import com.erp.business.inventory.interfaces.tax.TaxRateService;
 import com.erp.platform.identity.application.BranchService;
+import com.erp.platform.identity.application.CompanyInvoiceSettingsService;
 import com.erp.platform.identity.domain.Company;
-import com.erp.platform.identity.domain.District;
-import com.erp.platform.identity.domain.LocalLevel;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
+import com.erp.platform.identity.infrastructure.persistence.CompanyInvoiceSettingsRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.identity.infrastructure.persistence.DistrictRepository;
 import com.erp.platform.identity.infrastructure.persistence.LocalLevelRepository;
@@ -62,6 +63,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -120,6 +122,26 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
     @Autowired(required = false)
     private InvoiceDateComplianceValidator invoiceDateComplianceValidator;
+
+    @Autowired(required = false)
+    private CompanyInvoiceSettingsRepository companyInvoiceSettingsRepository;
+
+    @Autowired(required = false)
+    private CompanyInvoiceSettingsService companyInvoiceSettingsService;
+
+    @Autowired(required = false)
+    private com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchSerialTrackingService;
+
+    void setBatchSerialTrackingService(
+            com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchSerialTrackingService) {
+        this.batchSerialTrackingService = batchSerialTrackingService;
+    }
+
+    void setCompanyInvoiceSettingsSupport(CompanyInvoiceSettingsService settingsService,
+                                        CompanyInvoiceSettingsRepository settingsRepository) {
+        this.companyInvoiceSettingsService = settingsService;
+        this.companyInvoiceSettingsRepository = settingsRepository;
+    }
 
     public SalesInvoiceServiceImpl(SalesInvoiceRepository invoiceRepository,
                                    SalesOrderService salesOrderService,
@@ -233,9 +255,13 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         // A tax invoice requires a VAT-registered seller (company) and a buyer PAN.
         // PAN-only companies or abbreviated tax invoices set isTaxInvoice = false.
         // Drafts receive a temporary DRAFT-* key; sequential fiscal numbering is allocated only when issued.
-        boolean companyVatRegistered = companyRepository.findById(companyId)
+        java.util.Optional<com.erp.platform.identity.domain.Company> companyOpt = companyRepository.findById(companyId);
+        boolean companyVatRegistered = companyOpt
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
                 .orElse(false);
+        boolean companyExciseEnabled = companyOpt
+                .map(com.erp.platform.identity.domain.Company::isExciseSelfReleaseEnabled)
+                .orElse(true);
         SalesInvoiceType invoiceType = request.invoiceType() != null
                 ? request.invoiceType()
                 : SalesInvoiceType.TAX_INVOICE;
@@ -247,14 +273,14 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 SalesInvoice.newDraftNumber(), order.id(), order.soNumber(),
                 request.deliveryId(), null,
                 order.customerId(), order.customerCode(), order.customerName(),
-                order.customerPanNumber(), request.invoiceDate(), request.dueDate(),
+                order.customerPanNumber(), request.invoiceDate(), request.transactionDate(), request.dueDate(),
                 isTaxInvoice, invoiceType, order.currency(), fiscalYearId, order.branchId(),
                 request.notes());
         invoice.assignScope(tenantId, companyId);
 
         int lineNumber = 1;
         for (InvoiceLineRequest lineRequest : request.lines()) {
-            invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered));
+            invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered, companyExciseEnabled));
         }
 
         return invoiceMapper.toResponse(invoiceRepository.save(invoice));
@@ -304,9 +330,13 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
         validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
 
-        boolean companyVatRegistered = companyRepository.findById(companyId)
+        java.util.Optional<com.erp.platform.identity.domain.Company> companyOpt = companyRepository.findById(companyId);
+        boolean companyVatRegistered = companyOpt
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
                 .orElse(false);
+        boolean companyExciseEnabled = companyOpt
+                .map(com.erp.platform.identity.domain.Company::isExciseSelfReleaseEnabled)
+                .orElse(true);
         SalesInvoiceType invoiceType = request.invoiceType() != null
                 ? request.invoiceType()
                 : SalesInvoiceType.TAX_INVOICE;
@@ -318,7 +348,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 SalesInvoice.newDraftNumber(), null, null,
                 null, null,
                 request.customerId(), customerCode, customerName,
-                customerPan, request.invoiceDate(), request.dueDate(),
+                customerPan, request.invoiceDate(), request.transactionDate(), request.dueDate(),
                 isTaxInvoice, invoiceType, "NPR", fiscalYearId, branchId,
                 request.notes());
         invoice.assignScope(tenantId, companyId);
@@ -334,7 +364,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         int lineNumber = 1;
         for (InvoiceLineRequest lineRequest : request.lines()) {
-            invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered));
+            invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered, companyExciseEnabled));
         }
 
         invoice.validateAbbreviatedTaxInvoiceRules();
@@ -351,6 +381,21 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         SalesInvoice saved = invoiceRepository.save(invoice);
 
+        if (batchSerialTrackingService != null) {
+            List<InvoiceLineRequest> lineRequests = request.lines();
+            List<SalesInvoiceLine> savedLines = saved.getLines();
+            for (int i = 0; i < savedLines.size(); i++) {
+                SalesInvoiceLine line = savedLines.get(i);
+                InvoiceLineRequest lineReq = i < lineRequests.size() ? lineRequests.get(i) : null;
+                allocateTrackingForLine(
+                        tenantId, companyId, saved.getBranchId(), saved.getId(), saved.getInvoiceDate(),
+                        line,
+                        lineReq != null ? lineReq.batchNumber() : line.getBatchNumber(),
+                        lineReq != null ? lineReq.serialNumbers() : null);
+            }
+            saved = invoiceRepository.save(saved);
+        }
+
         // Decrement warehouse inventory atomically if warehouse specified
         if (request.warehouseId() != null && stockMovementService != null) {
             List<StockMovementLineRequest> stockLines = new java.util.ArrayList<>();
@@ -361,7 +406,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                         && !Boolean.FALSE.equals(item.getIsPurchasable())
                         && !"FINISHED_GOODS".equalsIgnoreCase(item.getItemType())) {
                     stockLines.add(new StockMovementLineRequest(
-                            request.warehouseId(), line.getItemId(), line.getUomCode(), line.getQuantity()
+                            request.warehouseId(), line.getItemId(), line.getUomCode(), line.getQuantity(),
+                            null, line.getBatchNumber(), line.getExpiryDate()
                     ));
                 }
             }
@@ -463,9 +509,13 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
         validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
 
-        boolean companyVatRegistered = companyRepository.findById(companyId)
+        java.util.Optional<com.erp.platform.identity.domain.Company> companyOpt = companyRepository.findById(companyId);
+        boolean companyVatRegistered = companyOpt
                 .map(c -> c.isVatEffectiveAsOf(request.invoiceDate()))
                 .orElse(false);
+        boolean companyExciseEnabled = companyOpt
+                .map(com.erp.platform.identity.domain.Company::isExciseSelfReleaseEnabled)
+                .orElse(true);
         SalesInvoiceType invoiceType = request.invoiceType() != null
                 ? request.invoiceType()
                 : SalesInvoiceType.TAX_INVOICE;
@@ -488,7 +538,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         int lineNumber = 1;
         for (InvoiceLineRequest lineRequest : request.lines()) {
-            invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered));
+            invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered, companyExciseEnabled));
         }
 
         invoice.validateAbbreviatedTaxInvoiceRules();
@@ -504,6 +554,19 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         invoice.issue(currentActorDisplay(), invoiceNumber);
 
         SalesInvoice saved = invoiceRepository.save(invoice);
+        if (batchSerialTrackingService != null) {
+            List<InvoiceLineRequest> lineRequests = request.lines();
+            List<SalesInvoiceLine> savedLines = saved.getLines();
+            for (int i = 0; i < savedLines.size(); i++) {
+                SalesInvoiceLine line = savedLines.get(i);
+                InvoiceLineRequest lineReq = i < lineRequests.size() ? lineRequests.get(i) : null;
+                allocateTrackingForLine(
+                        tenantId, companyId, saved.getBranchId(), saved.getId(), saved.getInvoiceDate(),
+                        line,
+                        lineReq != null ? lineReq.batchNumber() : line.getBatchNumber(),
+                        lineReq != null ? lineReq.serialNumbers() : null);
+            }
+        }
         BigDecimal immediatePayment = resolvePosImmediatePayment(request, saved.getTotalAmount());
         if (immediatePayment.signum() > 0) {
             saved.recordPayment(immediatePayment);
@@ -536,7 +599,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     @Transactional(readOnly = true)
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public SalesInvoiceResponse getInvoiceById(Long tenantId, Long companyId, Long id) {
-        return invoiceMapper.toResponse(loadInvoice(tenantId, companyId, id));
+        return toResponseWithFormat(loadInvoice(tenantId, companyId, id));
     }
 
     @Override
@@ -558,7 +621,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             branchScopeGuard.assertBranchAccess(invoice.getBranchId());
         }
 
-        return invoiceMapper.toResponse(invoice);
+        return toResponseWithFormat(invoice);
     }
 
     @Override
@@ -580,7 +643,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             branchScopeGuard.assertBranchAccess(invoice.getBranchId());
         }
 
-        return invoiceMapper.toResponse(invoice);
+        return toResponseWithFormat(invoice);
     }
 
     /**
@@ -717,6 +780,14 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 tenantId, companyId, invoice.getBranchId(),
                 invoice.getFiscalYearId(), invoice.getInvoiceDate());
 
+        if (batchSerialTrackingService != null) {
+            for (SalesInvoiceLine line : invoice.getLines()) {
+                allocateTrackingForLine(
+                        tenantId, companyId, invoice.getBranchId(), invoice.getId(), invoice.getInvoiceDate(),
+                        line, line.getBatchNumber(), null);
+            }
+        }
+
         invoice.issue(currentActorDisplay(), assignedInvoiceNumber);
 
         // IRD CBMS outbox enqueue (only for issued invoices)
@@ -771,17 +842,24 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
 
         Company company = companyRepository.findById(companyId).orElse(null);
-        if (company != null && company.getBooksClosedUpTo() != null
+        LocalDate effectiveLockDate = company != null
+                ? (company.getBooksLockDate() != null ? company.getBooksLockDate() : company.getBooksClosedUpTo())
+                : null;
+        if (effectiveLockDate != null
                 && invoice.getInvoiceDate() != null
-                && !invoice.getInvoiceDate().isAfter(company.getBooksClosedUpTo())) {
+                && !invoice.getInvoiceDate().isAfter(effectiveLockDate)) {
             throw new IllegalStateException("Cannot cancel Tax Invoice " + invoice.getInvoiceNumber()
                     + ": Invoice date (" + invoice.getInvoiceDate()
-                    + ") is on or before the company's books_closed_up_to lock date ("
-                    + company.getBooksClosedUpTo()
+                    + ") is on or before the company's books lock date ("
+                    + effectiveLockDate
                     + "). Please issue a credit note dated today instead.");
         }
 
         assertInvoiceFiscalYearWritable(invoice);
+
+        if (batchSerialTrackingService != null) {
+            batchSerialTrackingService.releaseOutboundForInvoice(tenantId, companyId, id);
+        }
 
         // Cancelling a posted (ISSUED / PARTIALLY_PAID) invoice is only allowed within
         // the same Bikram Sambat month.
@@ -852,18 +930,50 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 .map(Customer::getAddress)
                 .orElse(null);
         Company company = companyRepository.findById(companyId).orElse(null);
-        String sellerName = company != null ? (company.getLegalName() != null && !company.getLegalName().isBlank() ? company.getLegalName() : company.getCompanyName()) : "";
+        String sellerName = SalesPrintSupport.resolveSellerName(company);
         String sellerPan = company != null ? company.getPanNumber() : "";
-        String sellerAddress = resolveCompanyAddress(company);
+        String sellerAddress = SalesPrintSupport.resolveCompanyAddress(company, districtRepository, localLevelRepository);
         String fiscalYear = resolveFiscalYearCode(companyId, invoice.getFiscalYearId());
-        return taxInvoiceMapper.toView(
+        String billFormat = resolveBillFormat(invoice);
+        TaxInvoiceView view = taxInvoiceMapper.toView(
                 invoice, sellerName, sellerPan, sellerAddress, buyerAddress,
-                fiscalYear, invoice.getPaymentMethod());
+                fiscalYear, invoice.getPaymentMethod(), billFormat);
+        return SalesPrintSupport.applyStampAndSignature(
+                view, tenantId, companyId, companyInvoiceSettingsRepository);
+    }
+
+    private SalesInvoiceResponse toResponseWithFormat(SalesInvoice invoice) {
+        SalesInvoiceResponse response = invoiceMapper.toResponse(invoice);
+        if (response == null || (companyInvoiceSettingsService == null && companyInvoiceSettingsRepository == null)) {
+            return response;
+        }
+        return response.withBillFormat(resolveBillFormat(invoice));
+    }
+
+    private String resolveBillFormat(SalesInvoice invoice) {
+        String docType = invoice.getInvoiceType() != null
+                ? invoice.getInvoiceType().name()
+                : (Boolean.TRUE.equals(invoice.getIsTaxInvoice()) ? "TAX_INVOICE" : "INVOICE");
+        return SalesPrintSupport.resolveBillFormat(
+                invoice.getTenantId(),
+                invoice.getCompanyId(),
+                invoice.getCustomerPanNumber(),
+                docType,
+                invoice.getTotalAmount(),
+                companyInvoiceSettingsService,
+                companyInvoiceSettingsRepository
+        );
     }
 
     @Override
     @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
     public SalesInvoiceReprintResponse reprintInvoice(Long tenantId, Long companyId, Long id) {
+        return reprintInvoice(tenantId, companyId, id, null);
+    }
+
+    @Override
+    @RequiresPermission(SalesInvoicePermissions.SALES_INVOICE_VIEW)
+    public SalesInvoiceReprintResponse reprintInvoice(Long tenantId, Long companyId, Long id, String paperSize) {
         SalesInvoice invoice = loadInvoice(tenantId, companyId, id);
         if (invoice.getStatus() == SalesInvoiceStatus.DRAFT || invoice.getStatus() == SalesInvoiceStatus.CANCELLED) {
             throw new IllegalStateException(
@@ -871,7 +981,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                             + ". Only issued invoices may be officially printed.");
         }
         String actor = currentUser();
-        int newCount = invoice.recordPrint(actor);
+        int newCount = invoice.recordPrint(paperSize, actor, java.time.Instant.now());
         invoiceRepository.save(invoice);
 
         if (jdbcTemplate != null) {
@@ -890,7 +1000,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                         String.valueOf(invoice.getId()),
                         userId,
                         context.getCurrentUserFullName(),
-                        "{\"invoiceNumber\":\"" + invoice.getInvoiceNumber() + "\",\"printCount\":" + newCount + "}"
+                        "{\"invoiceNumber\":\"" + invoice.getInvoiceNumber() + "\",\"printCount\":" + newCount
+                                + ",\"printPaperSize\":\"" + invoice.getPrintPaperSize() + "\"}"
                 );
             } catch (Exception ignored) {
                 // Keep print operational even when fiscal_audit_logs is absent in isolated tests.
@@ -899,7 +1010,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
 
         boolean isCopy = newCount > 1;
         int copyNumber = Math.max(0, newCount - 1);
-        return new SalesInvoiceReprintResponse(isCopy, copyNumber, newCount, invoice.getFirstPrintedAt());
+        return new SalesInvoiceReprintResponse(
+                isCopy, copyNumber, newCount, invoice.getFirstPrintedAt(), invoice.getPrintPaperSize());
     }
 
     @Override
@@ -935,49 +1047,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     }
 
     private String resolveCompanyAddress(Company company) {
-        if (company == null) {
-            return "";
-        }
-        String localLevelName = null;
-        if (localLevelRepository != null && company.getLocalLevelId() != null) {
-            localLevelName = localLevelRepository.findById(company.getLocalLevelId())
-                    .map(LocalLevel::getName)
-                    .orElse(null);
-        }
-        String districtName = null;
-        if (districtRepository != null && company.getDistrictId() != null) {
-            districtName = districtRepository.findById(company.getDistrictId())
-                    .map(District::getName)
-                    .orElse(null);
-        }
-
-        java.util.List<String> parts = new java.util.ArrayList<>();
-        if (company.getAddress() != null && !company.getAddress().isBlank()) {
-            parts.add(company.getAddress().trim());
-        } else {
-            if (company.getToleStreet() != null && !company.getToleStreet().isBlank()) {
-                parts.add(company.getToleStreet().trim());
-            }
-            if (company.getWardNo() != null && !company.getWardNo().isBlank()) {
-                String ward = company.getWardNo().trim();
-                parts.add(ward.toLowerCase(java.util.Locale.ROOT).startsWith("ward") ? ward : "Ward " + ward);
-            }
-        }
-
-        String municipalityOrCity = (localLevelName != null && !localLevelName.isBlank())
-                ? localLevelName.trim()
-                : (company.getCity() != null && !company.getCity().isBlank() ? company.getCity().trim() : null);
-
-        String existingLower = String.join(", ", parts).toLowerCase(java.util.Locale.ROOT);
-        if (municipalityOrCity != null && !existingLower.contains(municipalityOrCity.toLowerCase(java.util.Locale.ROOT))) {
-            parts.add(municipalityOrCity);
-            existingLower = String.join(", ", parts).toLowerCase(java.util.Locale.ROOT);
-        }
-        if (districtName != null && !districtName.isBlank()
-                && !existingLower.contains(districtName.toLowerCase(java.util.Locale.ROOT))) {
-            parts.add(districtName.trim());
-        }
-        return String.join(", ", parts);
+        return SalesPrintSupport.resolveCompanyAddress(company, districtRepository, localLevelRepository);
     }
 
     // -----------------------------------------------------------------------
@@ -1026,10 +1096,15 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     }
 
     private SalesInvoiceLine buildLine(int lineNumber, InvoiceLineRequest request) {
-        return buildLine(lineNumber, request, true);
+        return buildLine(lineNumber, request, true, true);
     }
 
     private SalesInvoiceLine buildLine(int lineNumber, InvoiceLineRequest request, boolean companyVatRegistered) {
+        return buildLine(lineNumber, request, companyVatRegistered, true);
+    }
+
+    private SalesInvoiceLine buildLine(int lineNumber, InvoiceLineRequest request,
+                                       boolean companyVatRegistered, boolean companyExciseEnabled) {
         ItemService.ItemResponse item = itemService.findById(request.itemId())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Item not found with ID: " + request.itemId()));
@@ -1080,33 +1155,66 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             throw new IllegalArgumentException("Unit price " + unitPrice + " for item " + item.getName()
                     + " is below minimum selling price floor (" + item.getMinSellingPrice() + ")");
         }
-        BigDecimal exciseAmount = resolveLineExciseAmount(request, item, unitPrice);
-        return SalesInvoiceLine.create(
+        BigDecimal exciseAmount = resolveLineExciseAmount(request, item, unitPrice, vatType, companyExciseEnabled);
+        SalesInvoiceLine line = SalesInvoiceLine.create(
                 lineNumber, item.getId(), item.getSku(), item.getName(),
                 request.uomCode(), request.quantity(), unitPrice,
                 request.discountPercentage(), vatType, vatRate, request.description(), item.getHsCode(),
                 exciseAmount);
+        if (request.batchNumber() != null && !request.batchNumber().isBlank()) {
+            line.assignTrackingMetadata(request.batchNumber(), null, null, null);
+        }
+        return line;
     }
 
-    private BigDecimal resolveLineExciseAmount(InvoiceLineRequest request, ItemService.ItemResponse item, BigDecimal unitPrice) {
+    private void allocateTrackingForLine(Long tenantId, Long companyId, Long branchId,
+                                         Long salesInvoiceId, java.time.LocalDate docDate,
+                                         SalesInvoiceLine line,
+                                         String requestedBatchNumber,
+                                         List<String> requestedSerialNumbers) {
+        com.erp.business.inventory.interfaces.batch.OutboundLotAllocation allocation =
+                batchSerialTrackingService.allocateOutbound(
+                        new com.erp.business.inventory.interfaces.batch.OutboundLotRequest(
+                                tenantId, companyId, branchId, line.getItemId(),
+                                line.getQuantity(), requestedBatchNumber, requestedSerialNumbers,
+                                docDate, salesInvoiceId));
+        if (allocation != null) {
+            line.assignTrackingMetadata(
+                    allocation.batchNumber(),
+                    allocation.expiryDate(),
+                    allocation.serialNumber(),
+                    allocation.warrantyUntil());
+        }
+    }
+
+    private BigDecimal resolveLineExciseAmount(InvoiceLineRequest request,
+                                               ItemService.ItemResponse item,
+                                               BigDecimal unitPrice,
+                                               VatType vatType,
+                                               boolean companyExciseEnabled) {
+        // Schedule 13 / Nepal Excise Rules: zero-rated export sales do not carry excise or VAT.
+        if (vatType == VatType.EXPORT || vatType == VatType.ZERO_RATED) {
+            return BigDecimal.ZERO;
+        }
+        if (!companyExciseEnabled) {
+            return BigDecimal.ZERO;
+        }
         if (request.exciseAmount() != null && request.exciseAmount().compareTo(BigDecimal.ZERO) > 0) {
-            return request.exciseAmount();
+            return request.exciseAmount().setScale(4, RoundingMode.HALF_UP);
         }
         String exciseType = item.getExciseType();
         if (exciseType == null || "NONE".equalsIgnoreCase(exciseType)) {
             return BigDecimal.ZERO;
         }
-        if ("PERCENTAGE".equalsIgnoreCase(exciseType)
+        if (("PERCENTAGE".equalsIgnoreCase(exciseType) || "PERCENT".equalsIgnoreCase(exciseType))
                 && item.getExciseRate() != null && item.getExciseRate().compareTo(BigDecimal.ZERO) > 0
                 && unitPrice != null && request.quantity() != null) {
+            // Schedule 13: line excise is calculated BEFORE discount on gross price.
             BigDecimal gross = request.quantity().multiply(unitPrice);
-            BigDecimal discount = request.discountPercentage() != null
-                    ? gross.multiply(request.discountPercentage()).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)
-                    : BigDecimal.ZERO;
-            return gross.subtract(discount).multiply(item.getExciseRate())
+            return gross.multiply(item.getExciseRate())
                     .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
         }
-        if ("SPECIFIC_AMOUNT".equalsIgnoreCase(exciseType)
+        if (("SPECIFIC_AMOUNT".equalsIgnoreCase(exciseType) || "PER_UNIT".equalsIgnoreCase(exciseType))
                 && item.getExciseAmount() != null && item.getExciseAmount().compareTo(BigDecimal.ZERO) > 0
                 && request.quantity() != null) {
             return request.quantity().multiply(item.getExciseAmount()).setScale(4, RoundingMode.HALF_UP);
@@ -1130,10 +1238,13 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
     private void publishInvoiceIssuedEvent(SalesInvoice invoice) {
         if (eventPublisher == null || invoice == null) return;
         List<SalesInvoiceIssuedEvent.SalesInvoiceItemLine> lines = invoice.getLines().stream()
-                .map(l -> new SalesInvoiceIssuedEvent.SalesInvoiceItemLine(
-                        l.getItemId(), l.getItemCode(), l.getItemName(),
-                        l.getQuantity(), l.getUnitPrice(), l.getVatRate(),
-                        l.vatAmount(), l.getLineAmount().add(l.vatAmount())))
+                .map(l -> {
+                    BigDecimal lineExcise = l.getExciseAmount() != null ? l.getExciseAmount() : BigDecimal.ZERO;
+                    return new SalesInvoiceIssuedEvent.SalesInvoiceItemLine(
+                            l.getItemId(), l.getItemCode(), l.getItemName(),
+                            l.getQuantity(), l.getUnitPrice(), l.getVatRate(),
+                            l.vatAmount(), l.getLineAmount().add(lineExcise).add(l.vatAmount()));
+                })
                 .toList();
 
         BigDecimal nonTaxableAmount = (invoice.getExemptAmount() != null ? invoice.getExemptAmount() : BigDecimal.ZERO)
@@ -1151,7 +1262,8 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                         ? invoice.getInvoiceType().name()
                         : (Boolean.TRUE.equals(invoice.getIsTaxInvoice()) ? "TAX_INVOICE" : "SIMPLIFIED_INVOICE"),
                 invoice.getIssuedAt() != null ? invoice.getIssuedAt() : Instant.now(),
-                invoice.getIssuedBy(), lines
+                invoice.getIssuedBy(), lines,
+                invoice.getExciseAmount() != null ? invoice.getExciseAmount() : BigDecimal.ZERO
         ));
     }
 

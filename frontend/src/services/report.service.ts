@@ -138,6 +138,133 @@ export interface GetVatReturnParams {
   includeAllBranches?: boolean;
 }
 
+export interface VatReturnFilingRecord {
+  id: number;
+  companyId: number;
+  fiscalYearId: number;
+  bsYear: number;
+  bsMonth: number;
+  bsMonthName: string;
+  periodStartDate: string;
+  periodEndDate: string;
+  submissionNumber: string;
+  filedDate: string;
+  outputVat: number;
+  inputVat: number;
+  netVatPayable: number;
+  notes?: string | null;
+  filedBy?: number | null;
+  createdAt: string;
+  updatedAt: string;
+  companyBooksLockDate?: string | null;
+}
+
+export interface RecordVatReturnRequest {
+  fiscalYearId?: number;
+  bsYear: number;
+  bsMonth: number;
+  submissionNumber: string;
+  filedDate: string;
+  outputVat: number;
+  inputVat: number;
+  netVatPayable?: number;
+  notes?: string;
+}
+
+/**
+ * =============================================================================
+ * Self-Release Excise Duty Return & Registers (Schedule 4ग / 4घ / 4ङ)
+ * =============================================================================
+ */
+export interface ExciseReturnWorksheet {
+  companyId: number;
+  companyName: string;
+  panNumber: string;
+  exciseEnabled: boolean;
+  exciseLicenseNo: string | null;
+  bsYear: number;
+  bsMonth: number;
+  nepaliMonthName: string;
+  periodStartDate: string;
+  periodEndDate: string;
+  excisableSalesValue: number;
+  outputExciseDebit: number;
+  exportSalesValue: number;
+  excisePurchaseValue: number;
+  inputExciseCredit: number;
+  capitalizedExciseAmount: number;
+  creditBroughtForward: number;
+  totalAvailableCredit: number;
+  netExcisePayable: number;
+  creditCarriedForward: number;
+}
+
+export interface ExciseSalesRegisterRow {
+  invoiceId: number;
+  invoiceNumber: string;
+  invoiceDateAd: string;
+  invoiceDateNp: string;
+  buyerName: string;
+  buyerPan: string;
+  exportSale: boolean;
+  excisableValue: number;
+  exportValue: number;
+  exciseAmount: number;
+  vatAmount: number;
+  totalAmount: number;
+}
+
+export interface ExciseSalesRegister {
+  bsYear: number;
+  bsMonth: number;
+  nepaliMonthName: string;
+  periodStartDate: string;
+  periodEndDate: string;
+  totalExcisableValue: number;
+  totalExportValue: number;
+  totalExciseDebit: number;
+  totalVatAmount: number;
+  grandTotal: number;
+  rows: ExciseSalesRegisterRow[];
+}
+
+export interface ExcisePurchaseRegisterRow {
+  invoiceId: number;
+  invoiceNumber: string;
+  invoiceDateAd: string;
+  invoiceDateNp: string;
+  supplierName: string;
+  supplierPan: string;
+  itemCode: string;
+  itemName: string;
+  purchaseValue: number;
+  exciseAmount: number;
+  claimBack: boolean;
+  claimableExciseCredit: number;
+  capitalizedExcise: number;
+}
+
+export interface ExcisePurchaseRegister {
+  bsYear: number;
+  bsMonth: number;
+  nepaliMonthName: string;
+  periodStartDate: string;
+  periodEndDate: string;
+  totalPurchaseValue: number;
+  totalExciseAmount: number;
+  totalClaimableCredit: number;
+  totalCapitalizedExcise: number;
+  rows: ExcisePurchaseRegisterRow[];
+}
+
+export interface GetExciseReportParams {
+  fiscalYearId?: number;
+  bsYear?: number;
+  bsMonth: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
+}
+
 export const reportApi = api.injectEndpoints({
   endpoints: (build) => ({
     getSalesBook: build.query<SalesBookRow[], GetSalesBookParams>({
@@ -175,6 +302,48 @@ export const reportApi = api.injectEndpoints({
       }),
       providesTags: ["VatReturn"],
     }),
+
+    getFiledVatReturns: build.query<VatReturnFilingRecord[], { fiscalYearId?: number } | void>({
+      query: (params) => ({
+        url: "/reports/vat/annex-10/returns",
+        method: "GET",
+        params: params?.fiscalYearId ? { fiscalYearId: params.fiscalYearId } : undefined,
+      }),
+      providesTags: ["VatReturn"],
+    }),
+
+    recordFiledVatReturn: build.mutation<VatReturnFilingRecord, RecordVatReturnRequest>({
+      query: (body) => ({
+        url: "/reports/vat/annex-10/returns",
+        method: "POST",
+        data: body,
+      }),
+      invalidatesTags: ["VatReturn", "Company", "SalesInvoice"],
+    }),
+
+    getExciseWorksheet: build.query<ExciseReturnWorksheet, GetExciseReportParams>({
+      query: (params) => ({
+        url: "/reports/tax/excise/worksheet",
+        method: "GET",
+        params,
+      }),
+    }),
+
+    getExciseSalesRegister: build.query<ExciseSalesRegister, GetExciseReportParams>({
+      query: (params) => ({
+        url: "/reports/tax/excise/sales-register",
+        method: "GET",
+        params,
+      }),
+    }),
+
+    getExcisePurchaseRegister: build.query<ExcisePurchaseRegister, GetExciseReportParams>({
+      query: (params) => ({
+        url: "/reports/tax/excise/purchase-register",
+        method: "GET",
+        params,
+      }),
+    }),
   }),
 });
 
@@ -183,5 +352,10 @@ export const {
   useGetCreditNotesQuery,
   useGetPurchaseBookQuery,
   useGetVatReturnQuery,
+  useGetFiledVatReturnsQuery,
+  useRecordFiledVatReturnMutation,
+  useGetExciseWorksheetQuery,
+  useGetExciseSalesRegisterQuery,
+  useGetExcisePurchaseRegisterQuery,
 } = reportApi;
 

@@ -77,6 +77,8 @@ public class SalesBookServiceImpl implements SalesBookService {
         try {
             StringBuilder sql = new StringBuilder("""
                 SELECT si.id, si.invoice_number, si.invoice_date, si.invoice_date_np,
+                       COALESCE(si.transaction_date, si.invoice_date) AS transaction_date,
+                       COALESCE(si.transaction_date_np, si.invoice_date_np) AS transaction_date_np,
                        si.customer_name, si.customer_pan_number,
                        si.taxable_amount, si.exempt_amount, si.zero_rated_amount,
                        si.vat_amount, si.total_amount, si.status, si.branch_id
@@ -108,6 +110,16 @@ public class SalesBookServiceImpl implements SalesBookService {
                         invoiceDateNp = NepaliDateConverter.format(invoiceDate);
                     } catch (Exception ignored) {}
                 }
+                LocalDate txDate = toLocalDate(r.get("transaction_date"));
+                if (txDate == null) {
+                    txDate = invoiceDate;
+                }
+                String txDateNp = str(r.get("transaction_date_np"));
+                if (txDate != null && (txDateNp == null || txDateNp.isBlank())) {
+                    try {
+                        txDateNp = NepaliDateConverter.format(txDate);
+                    } catch (Exception ignored) {}
+                }
 
                 if (nepaliMonth != null && nepaliMonth >= 1 && nepaliMonth <= 12 && invoiceDate != null) {
                     try {
@@ -137,6 +149,8 @@ public class SalesBookServiceImpl implements SalesBookService {
                         str(r.get("invoice_number")),
                         invoiceDate,
                         invoiceDateNp,
+                        txDate,
+                        txDateNp,
                         str(r.get("customer_name")),
                         str(r.get("customer_pan_number")),
                         taxable,
@@ -222,6 +236,8 @@ public class SalesBookServiceImpl implements SalesBookService {
                 entries.add(new Annex5SalesBookResponse.SalesBookRow(
                         ((Number) r.get("id")).longValue(),
                         invNum,
+                        txDate,
+                        txDateNp,
                         txDate,
                         txDateNp,
                         str(r.get("customer_name")),

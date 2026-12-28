@@ -15,6 +15,7 @@ export interface CartLine {
   unitPrice: number;
   vatType: PosVatType;
   vatRate: number;
+  hasExciseDuty?: boolean;
 }
 
 const EMPTY_PREVIEW: PricePreview = { lines: [], subtotal: 0, vatTotal: 0, total: 0 };

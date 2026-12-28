@@ -177,9 +177,11 @@ public class PosTransactionController {
     }
 
     @GetMapping("/{id}/receipt")
-    public ResponseEntity<PosReceiptResponse> getReceipt(@PathVariable Long id) {
+    public ResponseEntity<PosReceiptResponse> getReceipt(
+            @PathVariable Long id,
+            @RequestParam(value = "paperSize", required = false) String paperSize) {
         return ResponseEntity.ok(transactionService.getReceipt(
-                context.getTenantId(), context.getCompanyId(), id));
+                context.getTenantId(), context.getCompanyId(), id, paperSize));
     }
 
     @GetMapping("/{id}")

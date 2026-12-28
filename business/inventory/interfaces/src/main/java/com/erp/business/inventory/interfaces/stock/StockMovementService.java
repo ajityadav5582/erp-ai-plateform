@@ -91,4 +91,15 @@ public interface StockMovementService {
     default StockMovementBatchResponse release(Long tenantId, Long companyId, StockReceiptRequest request) {
         return release(request);
     }
+
+    /**
+     * Propagates allocated landed costs onto {@code stock_balances.unit_cost} proportionally
+     * for units still on hand.
+     */
+    default void allocateLandedCostToBalance(Long tenantId, Long companyId,
+                                             Long warehouseId, Long itemId, String uomCode,
+                                             java.math.BigDecimal receivedQuantity,
+                                             java.math.BigDecimal deltaExtraCost) {
+        // Default no-op for lightweight test doubles.
+    }
 }

@@ -38,8 +38,51 @@ public record UpdateCompanyRequest(
         java.time.LocalDate booksStartDate,
         java.time.LocalDate booksLockDate,
         Boolean clearBooksStartDate,
-        Boolean clearBooksLockDate
+        Boolean clearBooksLockDate,
+        Boolean exciseEnabled,
+        @Size(max = 80) String exciseLicenseNo,
+        @Size(max = 24) String stockValuationMethod
 ) {
+    public UpdateCompanyRequest(
+            String companyName, String panNumber, String city, String phone, String email,
+            String legalName, String website, String address, String wardNo, String toleStreet,
+            Short provinceId, Short districtId, Short localLevelId,
+            CompanyType companyType, BusinessType businessType, FiscalYearType fiscalYearType,
+            Boolean vatRegistered, String vatRegistrationNumber,
+            java.time.LocalDate vatEffectiveFrom, java.time.LocalDate vatEffectiveTo,
+            String bankName, String bankAccountName, String bankAccountNumber,
+            String bankBranch, String qrCodeUrl, java.time.LocalDate booksClosedUpTo,
+            java.time.LocalDate booksStartDate, java.time.LocalDate booksLockDate,
+            Boolean clearBooksStartDate, Boolean clearBooksLockDate,
+            Boolean exciseEnabled, String exciseLicenseNo
+    ) {
+        this(companyName, panNumber, city, phone, email, legalName, website, address, wardNo, toleStreet,
+             provinceId, districtId, localLevelId, companyType, businessType, fiscalYearType,
+             vatRegistered, vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo,
+             bankName, bankAccountName, bankAccountNumber, bankBranch, qrCodeUrl, booksClosedUpTo,
+             booksStartDate, booksLockDate, clearBooksStartDate, clearBooksLockDate,
+             exciseEnabled, exciseLicenseNo, null);
+    }
+
+    public UpdateCompanyRequest(
+            String companyName, String panNumber, String city, String phone, String email,
+            String legalName, String website, String address, String wardNo, String toleStreet,
+            Short provinceId, Short districtId, Short localLevelId,
+            CompanyType companyType, BusinessType businessType, FiscalYearType fiscalYearType,
+            Boolean vatRegistered, String vatRegistrationNumber,
+            java.time.LocalDate vatEffectiveFrom, java.time.LocalDate vatEffectiveTo,
+            String bankName, String bankAccountName, String bankAccountNumber,
+            String bankBranch, String qrCodeUrl, java.time.LocalDate booksClosedUpTo,
+            java.time.LocalDate booksStartDate, java.time.LocalDate booksLockDate,
+            Boolean clearBooksStartDate, Boolean clearBooksLockDate
+    ) {
+        this(companyName, panNumber, city, phone, email, legalName, website, address, wardNo, toleStreet,
+             provinceId, districtId, localLevelId, companyType, businessType, fiscalYearType,
+             vatRegistered, vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo,
+             bankName, bankAccountName, bankAccountNumber, bankBranch, qrCodeUrl, booksClosedUpTo,
+             booksStartDate, booksLockDate, clearBooksStartDate, clearBooksLockDate, null, null, null);
+    }
+
     public UpdateCompanyRequest(
             String companyName, String panNumber, String city, String phone, String email,
             String legalName, String website, String address, String wardNo, String toleStreet,
@@ -54,7 +97,7 @@ public record UpdateCompanyRequest(
              provinceId, districtId, localLevelId, companyType, businessType, fiscalYearType,
              vatRegistered, vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo,
              bankName, bankAccountName, bankAccountNumber, bankBranch, qrCodeUrl, booksClosedUpTo,
-             null, null, null, null);
+             null, null, null, null, null, null, null);
     }
 
     public UpdateCompanyRequest(
@@ -71,7 +114,7 @@ public record UpdateCompanyRequest(
              provinceId, districtId, localLevelId, companyType, businessType, fiscalYearType,
              vatRegistered, vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo,
              bankName, bankAccountName, bankAccountNumber, bankBranch, qrCodeUrl, null,
-             null, null, null, null);
+             null, null, null, null, null, null, null);
     }
 
     public UpdateCompanyRequest(
@@ -85,6 +128,6 @@ public record UpdateCompanyRequest(
         this(companyName, panNumber, city, phone, email, legalName, website, address, wardNo, toleStreet,
              provinceId, districtId, localLevelId, companyType, businessType, fiscalYearType,
              vatRegistered, vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo,
-             null, null, null, null, null, null, null, null, null, null);
+             null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

@@ -12,22 +12,23 @@ import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRep
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.security.annotation.RequiresModule;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/reports/vat/annex-10")
-@RequiredArgsConstructor
 @RequiresModule("REPORTS")
 public class VatReturnController {
 
@@ -39,6 +40,65 @@ public class VatReturnController {
     private final CompanyRepository companyRepository;
     private final CompanyFiscalYearRepository fiscalYearRepository;
     private final ObjectMapper objectMapper;
+    private final VatReturnFilingService filingService;
+
+    public VatReturnController(
+            VatReturnService service,
+            VatReportExportService exportService,
+            BusinessContextAccessor context,
+            FiscalYearScopeGuard fiscalYearScopeGuard,
+            BranchScopeGuard branchScopeGuard,
+            CompanyRepository companyRepository,
+            CompanyFiscalYearRepository fiscalYearRepository,
+            ObjectMapper objectMapper) {
+        this(service, exportService, context, fiscalYearScopeGuard, branchScopeGuard,
+                companyRepository, fiscalYearRepository, objectMapper, null);
+    }
+
+    @Autowired
+    public VatReturnController(
+            VatReturnService service,
+            VatReportExportService exportService,
+            BusinessContextAccessor context,
+            FiscalYearScopeGuard fiscalYearScopeGuard,
+            BranchScopeGuard branchScopeGuard,
+            CompanyRepository companyRepository,
+            CompanyFiscalYearRepository fiscalYearRepository,
+            ObjectMapper objectMapper,
+            @Autowired(required = false) VatReturnFilingService filingService) {
+        this.service = service;
+        this.exportService = exportService;
+        this.context = context;
+        this.fiscalYearScopeGuard = fiscalYearScopeGuard;
+        this.branchScopeGuard = branchScopeGuard;
+        this.companyRepository = companyRepository;
+        this.fiscalYearRepository = fiscalYearRepository;
+        this.objectMapper = objectMapper;
+        this.filingService = filingService;
+    }
+
+    @GetMapping("/returns")
+    public ResponseEntity<List<VatReturnFilingResponse>> listFiledReturns(
+            @RequestParam(required = false) Long fiscalYearId) {
+        if (filingService == null) {
+            return ResponseEntity.ok(List.of());
+        }
+        Long tenantId = context.getTenantId();
+        Long companyId = context.getCompanyId();
+        return ResponseEntity.ok(filingService.listFiledReturns(tenantId, companyId, fiscalYearId));
+    }
+
+    @PostMapping("/returns")
+    public ResponseEntity<VatReturnFilingResponse> recordFiledReturn(
+            @Valid @RequestBody RecordVatReturnRequest request) {
+        if (filingService == null) {
+            throw new IllegalStateException("VAT return filing service is not configured.");
+        }
+        Long tenantId = context.getTenantId();
+        Long companyId = context.getCompanyId();
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(filingService.recordFiledReturn(tenantId, companyId, request));
+    }
 
     public ResponseEntity<VatReturnResponse> get(
             Long companyId, Long fiscalYearId, int nepaliMonth, Long branchId) {

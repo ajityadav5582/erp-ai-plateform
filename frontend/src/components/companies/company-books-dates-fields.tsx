@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useIsAdmin } from "@/hooks/use-permission";
 import { formatBsLong, safeAdToBsISO } from "@/lib/nepali-date";
+import type { StockValuationMethod } from "@/services/company.service";
 
 interface CompanyBooksDatesFieldsProps {
   booksStartDate: string;
@@ -19,6 +20,9 @@ interface CompanyBooksDatesFieldsProps {
   onClearBooksStartDateChange?: (clear: boolean) => void;
   onClearBooksLockDateChange?: (clear: boolean) => void;
   lockDateReadOnly?: boolean;
+  stockValuationMethod?: StockValuationMethod;
+  onStockValuationMethodChange?: (method: StockValuationMethod) => void;
+  stockValuationLocked?: boolean;
   onSave?: () => void;
   onCancel?: () => void;
   isSaving?: boolean;
@@ -34,6 +38,9 @@ export function CompanyBooksDatesFields({
   onClearBooksStartDateChange,
   onClearBooksLockDateChange,
   lockDateReadOnly,
+  stockValuationMethod = "WEIGHTED_AVERAGE",
+  onStockValuationMethodChange,
+  stockValuationLocked = false,
   onSave,
   onCancel,
   isSaving = false,
@@ -224,6 +231,59 @@ export function CompanyBooksDatesFields({
           </div>
         )}
       </div>
+
+      {/* Stock Valuation Method (Fiscal-Year Locked) */}
+      {onStockValuationMethodChange && (
+        <div className="space-y-3 rounded-xl border bg-muted/20 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <Label htmlFor="stockValuationMethod" className="text-sm font-semibold">
+                Stock Valuation Method (मौज्दात मूल्याङ्कन विधि)
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Determines how cost of goods sold and closing inventory value are computed across the active fiscal year.
+              </p>
+            </div>
+            {stockValuationLocked ? (
+              <Badge
+                variant="secondary"
+                className="text-[11px] font-medium bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/25"
+              >
+                <Lock className="size-3 mr-1" />
+                Locked for active FY
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="text-[11px] text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+                Unlocked (no outbound sales in active FY)
+              </Badge>
+            )}
+          </div>
+
+          <select
+            id="stockValuationMethod"
+            value={stockValuationMethod}
+            disabled={stockValuationLocked}
+            onChange={(e) => onStockValuationMethodChange(e.target.value as StockValuationMethod)}
+            className="flex h-11 min-h-[44px] w-full max-w-md rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <option value="WEIGHTED_AVERAGE">Weighted Average Cost (WAC)</option>
+            <option value="FIFO">First-In, First-Out (FIFO)</option>
+          </select>
+
+          {stockValuationLocked ? (
+            <p className="text-xs text-amber-800 dark:text-amber-300 flex items-start gap-1.5">
+              <Lock className="size-3.5 shrink-0 mt-0.5" />
+              <span>
+                Locked because an outbound stock sale/issue has already been posted in the active fiscal year (Income Tax Act Section 15). It can be changed on 1 Shrawan of the next fiscal year before the first sale.
+              </span>
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Automatically locks once the first outbound stock sale or issue posts in the active fiscal year.
+            </p>
+          )}
+        </div>
+      )}
 
       {(onSave || onCancel) && (
         <div className="sticky bottom-0 z-30 -mx-4 sm:mx-0 bg-background/95 backdrop-blur border-t p-3 md:static md:border-0 md:bg-transparent md:p-0 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">

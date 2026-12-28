@@ -81,6 +81,8 @@ export function CreateInvoiceDialog({
 
   const [selectedOrderId, setSelectedOrderId] = React.useState<string>("");
   const [invoiceDate, setInvoiceDate] = React.useState<string>(() => todayISO());
+  const [transactionDate, setTransactionDate] = React.useState<string>(() => todayISO());
+  const [txDateTouched, setTxDateTouched] = React.useState(false);
   const [dueDate, setDueDate] = React.useState<string>("");
   const [notes, setNotes] = React.useState<string>("");
   const [lines, setLines] = React.useState<SelectedInvoiceLine[]>([]);
@@ -138,6 +140,8 @@ export function CreateInvoiceDialog({
       setError(null);
       const today = new Date().toISOString().slice(0, 10);
       setInvoiceDate(today);
+      setTransactionDate(today);
+      setTxDateTouched(false);
       setNotes("");
       prevOrderIdRef.current = null;
 
@@ -232,6 +236,7 @@ export function CreateInvoiceDialog({
     const request: CreateInvoiceRequest = {
       salesOrderId: activeOrder.id,
       invoiceDate,
+      transactionDate: transactionDate || invoiceDate,
       dueDate: dueDate || undefined,
       notes: notes || undefined,
       lines: payloadLines,
@@ -306,7 +311,7 @@ export function CreateInvoiceDialog({
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="grid gap-1.5">
               <Label>Invoice Date (AD) *</Label>
               <Input
@@ -314,7 +319,13 @@ export function CreateInvoiceDialog({
                 min={minInvoiceDate}
                 max={maxInvoiceDate}
                 value={invoiceDate}
-                onChange={(e) => setInvoiceDate(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInvoiceDate(val);
+                  if (!txDateTouched) {
+                    setTransactionDate(val);
+                  }
+                }}
               />
               <p className="text-[11px] text-muted-foreground">
                 BS: {safeAdToBsISO(invoiceDate) || "—"}
@@ -323,6 +334,22 @@ export function CreateInvoiceDialog({
                 {dateConstraints?.lastIssuedInvoiceDate
                   ? ` (Last issued: ${dateConstraints.lastIssuedInvoiceDate})`
                   : ""}
+              </p>
+            </div>
+
+            <div className="grid gap-1.5">
+              <Label>Transaction Date (AD, Optional)</Label>
+              <Input
+                type="date"
+                max={maxInvoiceDate}
+                value={transactionDate}
+                onChange={(e) => {
+                  setTxDateTouched(true);
+                  setTransactionDate(e.target.value);
+                }}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                BS: {safeAdToBsISO(transactionDate) || "—"} (Defaults to Invoice Date)
               </p>
             </div>
 

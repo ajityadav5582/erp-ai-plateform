@@ -337,6 +337,9 @@ public class PosTransaction extends TenantScopedEntity<Long> implements BranchSc
     @Column(name = "last_printed_by")
     private Long lastPrintedBy;
 
+    @Column(name = "print_paper_size", length = 16)
+    private String printPaperSize;
+
     @Column(name = "voided_by", length = 255)
     private String voidedBy;
 
@@ -353,6 +356,13 @@ public class PosTransaction extends TenantScopedEntity<Long> implements BranchSc
     @Builder.Default
     private boolean isTaxInvoice = true;
 
+    @NotNull(message = "Invoice type is required")
+    @Enumerated(EnumType.STRING)
+    @Column(name = "invoice_type", nullable = false, length = 40,
+            columnDefinition = "varchar(40) default 'TAX_INVOICE'")
+    @Builder.Default
+    private PosInvoiceType invoiceType = PosInvoiceType.TAX_INVOICE;
+
     public void setPrintCount(int printCount) { this.printCount = printCount; }
     public void setLastPrintedAt(java.time.Instant t) { this.lastPrintedAt = t; }
     public void setLastPrintedBy(Long u) { this.lastPrintedBy = u; }
@@ -364,6 +374,13 @@ public class PosTransaction extends TenantScopedEntity<Long> implements BranchSc
      */
     public void setTaxInvoice(boolean taxInvoice) {
         this.isTaxInvoice = taxInvoice;
+        if (!taxInvoice && this.invoiceType == PosInvoiceType.TAX_INVOICE) {
+            this.invoiceType = PosInvoiceType.PAN_INVOICE;
+        }
+    }
+
+    public void assignInvoiceType(PosInvoiceType invoiceType) {
+        this.invoiceType = invoiceType != null ? invoiceType : PosInvoiceType.TAX_INVOICE;
     }
 
     /**
@@ -762,9 +779,33 @@ public class PosTransaction extends TenantScopedEntity<Long> implements BranchSc
      * Increments the print count and updates timestamp for IRD audit compliance.
      */
     public void recordReprint(Long userId) {
+        recordReprint(userId, null);
+    }
+
+    /**
+     * Records an official reprint (प्रतिलिपि) of this completed receipt, locking
+     * {@code printPaperSize} on the first recorded print/reprint and preserving it
+     * on all subsequent reprints.
+     */
+    public void recordReprint(Long userId, String paperSize) {
+        if (this.printPaperSize == null || this.printPaperSize.isBlank()) {
+            this.printPaperSize = normalizePrintPaperSize(paperSize);
+        }
         this.printCount = (this.printCount <= 0 ? 1 : this.printCount) + 1;
         this.lastPrintedAt = Instant.now();
         this.lastPrintedBy = userId;
+    }
+
+    private static String normalizePrintPaperSize(String paperSize) {
+        if (paperSize == null || paperSize.isBlank()) {
+            return "THERMAL_80MM";
+        }
+        String normalized = paperSize.trim().toUpperCase(java.util.Locale.ROOT);
+        return switch (normalized) {
+            case "A4", "A5", "THERMAL_80MM" -> normalized;
+            default -> throw new IllegalArgumentException(
+                    "Unsupported POS print paper size '" + paperSize + "'. Allowed values: A4, A5, THERMAL_80MM.");
+        };
     }
 
     /**

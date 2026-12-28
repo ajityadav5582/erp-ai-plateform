@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   FolderTree,
   Plus,
@@ -91,8 +92,6 @@ export default function ChartOfAccountsPage() {
     currency: "NPR",
     isBankAccount: false,
     isCashAccount: false,
-    openingBalanceDebit: 0,
-    openingBalanceCredit: 0,
   });
 
   // Edit Account Form
@@ -189,8 +188,6 @@ export default function ChartOfAccountsPage() {
         isBankAccount: accountForm.isBankAccount,
         isCashAccount: accountForm.isCashAccount,
         isBankOrCash: accountForm.isBankAccount || accountForm.isCashAccount,
-        openingBalanceDebit: accountForm.openingBalanceDebit,
-        openingBalanceCredit: accountForm.openingBalanceCredit,
       }).unwrap();
       toast.success("खाता सफलतापूर्वक सिर्जना भयो (Account created successfully)");
       setCreateAccountOpen(false);
@@ -202,8 +199,6 @@ export default function ChartOfAccountsPage() {
         currency: "NPR",
         isBankAccount: false,
         isCashAccount: false,
-        openingBalanceDebit: 0,
-        openingBalanceCredit: 0,
       });
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to create account"));
@@ -798,39 +793,12 @@ export default function ChartOfAccountsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label className="text-xs sm:text-sm font-medium">सुरुवाती डेबिट (Opening Dr)</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={accountForm.openingBalanceDebit}
-                    onChange={(e) =>
-                      setAccountForm((prev) => ({
-                        ...prev,
-                        openingBalanceDebit: parseFloat(e.target.value) || 0,
-                      }))
-                    }
-                    className="h-9 text-xs sm:text-sm font-mono"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-xs sm:text-sm font-medium">सुरुवाती क्रेडिट (Opening Cr)</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={accountForm.openingBalanceCredit}
-                    onChange={(e) =>
-                      setAccountForm((prev) => ({
-                        ...prev,
-                        openingBalanceCredit: parseFloat(e.target.value) || 0,
-                      }))
-                    }
-                    className="h-9 text-xs sm:text-sm font-mono"
-                  />
-                </div>
+              <div className="rounded-lg border border-blue-500/20 bg-blue-500/10 p-3 text-xs text-blue-900 dark:text-blue-200">
+                To set balanced opening balances, create the account first and then post an opening entry under{" "}
+                <Link href="/finance/vouchers/new" className="font-semibold underline">
+                  Finance → Journal Vouchers
+                </Link>
+                .
               </div>
             </div>
             <DialogFooter className="flex flex-col sm:flex-row gap-2">

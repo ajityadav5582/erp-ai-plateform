@@ -35,8 +35,22 @@ public record CreateInvoiceRequest(
         @Valid
         List<InvoiceLineRequest> lines,
 
-        SalesInvoiceType invoiceType
+        SalesInvoiceType invoiceType,
+
+        LocalDate transactionDate
 ) {
+    public CreateInvoiceRequest(
+            Long salesOrderId,
+            Long deliveryId,
+            LocalDate invoiceDate,
+            LocalDate dueDate,
+            String notes,
+            List<InvoiceLineRequest> lines,
+            SalesInvoiceType invoiceType
+    ) {
+        this(salesOrderId, deliveryId, invoiceDate, dueDate, notes, lines, invoiceType, null);
+    }
+
     public CreateInvoiceRequest(
             Long salesOrderId,
             Long deliveryId,
@@ -45,6 +59,6 @@ public record CreateInvoiceRequest(
             String notes,
             List<InvoiceLineRequest> lines
     ) {
-        this(salesOrderId, deliveryId, invoiceDate, dueDate, notes, lines, null);
+        this(salesOrderId, deliveryId, invoiceDate, dueDate, notes, lines, null, null);
     }
 }

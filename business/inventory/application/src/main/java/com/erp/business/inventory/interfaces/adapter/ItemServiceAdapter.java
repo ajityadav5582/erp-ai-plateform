@@ -152,6 +152,10 @@ public class ItemServiceAdapter implements ItemService {
             @Override public String getExciseType() { return internal.exciseType() != null ? internal.exciseType().name() : null; }
             @Override public java.math.BigDecimal getExciseRate() { return internal.exciseRate(); }
             @Override public java.math.BigDecimal getExciseAmount() { return internal.exciseAmount(); }
+            @Override public Boolean getIsBatchTracked() { return Boolean.TRUE.equals(internal.isBatchTracked()); }
+            @Override public Boolean getIsExpiryTracked() { return Boolean.TRUE.equals(internal.isExpiryTracked()); }
+            @Override public Boolean getIsSerialTracked() { return Boolean.TRUE.equals(internal.isSerialTracked()); }
+            @Override public Integer getWarrantyMonths() { return internal.warrantyMonths() != null ? internal.warrantyMonths() : 0; }
         };
     }
 

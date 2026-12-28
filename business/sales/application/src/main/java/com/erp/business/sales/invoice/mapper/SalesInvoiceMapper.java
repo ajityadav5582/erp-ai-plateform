@@ -16,6 +16,15 @@ import java.util.List;
 public class SalesInvoiceMapper {
 
     public SalesInvoiceResponse toResponse(SalesInvoice invoice) {
+        SalesInvoiceType type = invoice.getInvoiceType() != null ? invoice.getInvoiceType() : SalesInvoiceType.TAX_INVOICE;
+        boolean hasBuyerPan = invoice.getCustomerPanNumber() != null && !invoice.getCustomerPanNumber().isBlank();
+        String defaultFormat = (!hasBuyerPan && type == SalesInvoiceType.ABBREVIATED_TAX_INVOICE)
+                ? "SCHEDULE_6"
+                : "SCHEDULE_5";
+        return toResponse(invoice, defaultFormat);
+    }
+
+    public SalesInvoiceResponse toResponse(SalesInvoice invoice, String billFormat) {
         List<SalesInvoiceLineResponse> lineResponses = invoice.getLines().stream()
                 .map(this::toLineResponse)
                 .toList();
@@ -37,6 +46,10 @@ public class SalesInvoiceMapper {
                 invoice.getCustomerPanNumber(),
                 invoice.getInvoiceDate(),
                 invoice.getInvoiceDateNp(),
+                invoice.getTransactionDate() != null ? invoice.getTransactionDate() : invoice.getInvoiceDate(),
+                invoice.getTransactionDateNp() != null && !invoice.getTransactionDateNp().isBlank()
+                        ? invoice.getTransactionDateNp()
+                        : invoice.getInvoiceDateNp(),
                 invoice.getDueDate(),
                 invoice.getIsTaxInvoice(),
                 invoice.getInvoiceType() != null ? invoice.getInvoiceType() : SalesInvoiceType.TAX_INVOICE,
@@ -61,7 +74,10 @@ public class SalesInvoiceMapper {
                 invoice.getPrintedBy(),
                 invoice.getLastPrintedAt(),
                 invoice.getLastPrintedBy(),
-                invoice.getVersion()
+                invoice.getPrintPaperSize(),
+                billFormat != null && !billFormat.isBlank() ? billFormat : "SCHEDULE_5",
+                invoice.getVersion(),
+                invoice.getExciseAmount() != null ? invoice.getExciseAmount() : java.math.BigDecimal.ZERO
         );
     }
 
@@ -94,7 +110,11 @@ public class SalesInvoiceMapper {
                 line.getLineAmount(),
                 line.vatAmount(),
                 line.getExciseAmount() != null ? line.getExciseAmount() : java.math.BigDecimal.ZERO,
-                line.getDescription()
+                line.getDescription(),
+                line.getBatchNumber(),
+                line.getExpiryDate(),
+                line.getSerialNumber(),
+                line.getWarrantyUntil()
         );
     }
 }

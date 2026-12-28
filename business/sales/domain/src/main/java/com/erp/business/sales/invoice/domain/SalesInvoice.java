@@ -2,6 +2,7 @@ package com.erp.business.sales.invoice.domain;
 
 import com.erp.platform.data.entity.BranchScoped;
 import com.erp.platform.data.entity.BranchScopeType;
+import com.erp.platform.common.constants.IrdBillingConstants;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.data.entity.TenantScopedEntity;
 import jakarta.persistence.CascadeType;
@@ -29,6 +30,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -96,7 +98,7 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     private static final long serialVersionUID = 1L;
 
     private static final int MONEY_SCALE = 4;
-    private static final BigDecimal ABBREVIATED_MAX_GRAND_TOTAL = new BigDecimal("10000");
+    private static final BigDecimal ABBREVIATED_MAX_GRAND_TOTAL = IrdBillingConstants.ABBREVIATED_MAX_GRAND_TOTAL;
 
     /**
      * IRD sequential invoice number, allocated by the document counter inside the
@@ -153,6 +155,12 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     @Column(name = "invoice_date_np", nullable = false, length = 20)
     private String invoiceDateNp;
 
+    @Column(name = "transaction_date")
+    private LocalDate transactionDate;
+
+    @Column(name = "transaction_date_np", length = 10)
+    private String transactionDateNp;
+
     @Column(name = "due_date")
     private LocalDate dueDate;
 
@@ -184,10 +192,15 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     private SalesInvoiceStatus status = SalesInvoiceStatus.DRAFT;
 
     // ---- Derived totals. Written only by recalculateTotals(). ----
-    /** Net of all lines (VAT-exclusive). */
+    /** Net of all lines (VAT-exclusive and excise-exclusive). */
     @Column(name = "subtotal_amount", nullable = false, precision = 19, scale = 4)
     @Builder.Default
     private BigDecimal subtotalAmount = BigDecimal.ZERO.setScale(MONEY_SCALE);
+
+    /** Total self-release excise duty across all non-export lines (computed before discount). */
+    @Column(name = "excise_amount", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal exciseAmount = BigDecimal.ZERO.setScale(MONEY_SCALE);
 
     /** Net of standard-rated (TAXABLE) lines. The VAT-201 "taxable sales" figure. */
     @Column(name = "taxable_amount", nullable = false, precision = 19, scale = 4)
@@ -277,6 +290,9 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     @Column(name = "last_printed_by", length = 100)
     private String lastPrintedBy;
 
+    @Column(name = "print_paper_size", length = 16)
+    private String printPaperSize;
+
     @OneToMany(mappedBy = "salesInvoice", cascade = CascadeType.ALL, orphanRemoval = true,
             fetch = FetchType.LAZY)
     @OrderBy("lineNumber ASC")
@@ -310,8 +326,23 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
                                      boolean isTaxInvoice, SalesInvoiceType invoiceType,
                                      String currency, Long fiscalYearId,
                                      Long branchId, String notes) {
+        return draft(invoiceNumber, salesOrderId, soNumber, deliveryId, deliveryNumber,
+                customerId, customerCode, customerName, customerPanNumber,
+                invoiceDate, null, dueDate, isTaxInvoice, invoiceType, currency,
+                fiscalYearId, branchId, notes);
+    }
+
+    public static SalesInvoice draft(String invoiceNumber, Long salesOrderId, String soNumber,
+                                     Long deliveryId, String deliveryNumber,
+                                     Long customerId, String customerCode, String customerName,
+                                     String customerPanNumber, LocalDate invoiceDate, LocalDate transactionDate,
+                                     LocalDate dueDate, boolean isTaxInvoice, SalesInvoiceType invoiceType,
+                                     String currency, Long fiscalYearId,
+                                     Long branchId, String notes) {
         Objects.requireNonNull(invoiceDate, "Invoice date is required");
         SalesInvoiceType resolvedType = invoiceType != null ? invoiceType : SalesInvoiceType.TAX_INVOICE;
+        LocalDate effectiveTxDate = transactionDate != null ? transactionDate : invoiceDate;
+        String effectiveTxDateNp = NepaliDateConverter.format(effectiveTxDate);
 
         SalesInvoice invoice = SalesInvoice.builder()
                 .invoiceNumber(invoiceNumber)
@@ -325,6 +356,8 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
                 .customerPanNumber(customerPanNumber)
                 .invoiceDate(invoiceDate)
                 .invoiceDateNp(NepaliDateConverter.format(invoiceDate))
+                .transactionDate(effectiveTxDate)
+                .transactionDateNp(effectiveTxDateNp)
                 .dueDate(dueDate)
                 .isTaxInvoice(resolvedType == SalesInvoiceType.ABBREVIATED_TAX_INVOICE ? Boolean.FALSE : isTaxInvoice)
                 .invoiceType(resolvedType)
@@ -374,25 +407,34 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
      */
     public void recalculateTotals() {
         BigDecimal net = BigDecimal.ZERO;
+        BigDecimal excise = BigDecimal.ZERO;
         BigDecimal taxable = BigDecimal.ZERO;
         BigDecimal exempt = BigDecimal.ZERO;
         BigDecimal zeroRated = BigDecimal.ZERO;
         BigDecimal vat = BigDecimal.ZERO;
         for (SalesInvoiceLine line : lines) {
-            net = net.add(line.getLineAmount());
+            BigDecimal lineNet = line.getLineAmount() != null ? line.getLineAmount() : BigDecimal.ZERO;
+            boolean isExportOrZeroRated = line.getVatType() == VatType.EXPORT || line.getVatType() == VatType.ZERO_RATED;
+            BigDecimal lineExcise = isExportOrZeroRated
+                    ? BigDecimal.ZERO
+                    : (line.getExciseAmount() != null ? line.getExciseAmount() : BigDecimal.ZERO);
+            BigDecimal lineWithExcise = lineNet.add(lineExcise);
+            net = net.add(lineNet);
+            excise = excise.add(lineExcise);
             vat = vat.add(line.vatAmount());
             switch (line.getVatType()) {
-                case TAXABLE -> taxable = taxable.add(line.getLineAmount());
-                case EXEMPT -> exempt = exempt.add(line.getLineAmount());
-                case ZERO_RATED, EXPORT -> zeroRated = zeroRated.add(line.getLineAmount());
+                case TAXABLE -> taxable = taxable.add(lineWithExcise);
+                case EXEMPT -> exempt = exempt.add(lineWithExcise);
+                case ZERO_RATED, EXPORT -> zeroRated = zeroRated.add(lineNet);
             }
         }
         this.subtotalAmount = net.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        this.exciseAmount = excise.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.taxableAmount = taxable.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.exemptAmount = exempt.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.zeroRatedAmount = zeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.vatAmount = vat.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        this.totalAmount = net.add(vat).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        this.totalAmount = net.add(excise).add(vat).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.balanceAmount = this.totalAmount.subtract(this.paidAmount)
                 .max(BigDecimal.ZERO).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
@@ -447,17 +489,8 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
         if (this.invoiceType != SalesInvoiceType.ABBREVIATED_TAX_INVOICE) {
             return;
         }
-        if (this.totalAmount != null && this.totalAmount.compareTo(ABBREVIATED_MAX_GRAND_TOTAL) > 0) {
-            throw new IllegalArgumentException(
-                    "ABBREVIATED_TAX_INVOICE cannot be issued when grand total ("
-                            + this.totalAmount.setScale(2, RoundingMode.HALF_UP).toPlainString()
-                            + " NPR) exceeds 10,000 NPR. Please issue a full TAX_INVOICE with buyer details (name, address, and PAN).");
-        }
-        if (this.lines != null && this.lines.stream().anyMatch(SalesInvoiceLine::hasExciseDuty)) {
-            throw new IllegalArgumentException(
-                    "ABBREVIATED_TAX_INVOICE cannot be issued when any line has excise duty. "
-                            + "Please issue a full TAX_INVOICE with buyer details (name, address, and PAN).");
-        }
+        boolean hasExciseDuty = this.lines != null && this.lines.stream().anyMatch(SalesInvoiceLine::hasExciseDuty);
+        IrdBillingConstants.validateAbbreviatedTaxInvoice(this.totalAmount, hasExciseDuty);
     }
 
     /**
@@ -590,24 +623,47 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
      * subsequent prints increment {@code printCount} for "Copy of Original - N" tracking.
      */
     public int recordPrint(String actor) {
+        return recordPrint(null, actor, Instant.now());
+    }
+
+    public int recordPrint(String paperSize, String actor, Instant printedAt) {
         if (this.status == SalesInvoiceStatus.DRAFT || this.status == SalesInvoiceStatus.CANCELLED) {
             throw new IllegalStateException(
                     "Cannot print invoice " + this.invoiceNumber + " in status " + this.status
                             + ". Only issued invoices may be officially printed.");
         }
         int nextCount = (this.printCount == null || this.printCount < 0 ? 0 : this.printCount) + 1;
-        Instant now = Instant.now();
+        Instant now = printedAt != null ? printedAt : Instant.now();
         String normalizedActor = actor != null && actor.length() > 100 ? actor.substring(0, 100) : actor;
-        if (nextCount == 1 && this.firstPrintedAt == null) {
-            this.firstPrintedAt = now;
-        }
-        if (nextCount == 1 && (this.printedBy == null || this.printedBy.isBlank())) {
-            this.printedBy = normalizedActor;
+        if (nextCount == 1) {
+            if (this.firstPrintedAt == null) {
+                this.firstPrintedAt = now;
+            }
+            if (this.printedBy == null || this.printedBy.isBlank()) {
+                this.printedBy = normalizedActor;
+            }
+            if (this.printPaperSize == null || this.printPaperSize.isBlank()) {
+                this.printPaperSize = normalizePrintPaperSize(paperSize);
+            }
+        } else if (this.printPaperSize == null || this.printPaperSize.isBlank()) {
+            // Legacy pre-V110 printed invoices acquire a locked paper format cleanly on first reprint.
+            this.printPaperSize = normalizePrintPaperSize(paperSize);
         }
         this.printCount = nextCount;
         this.lastPrintedAt = now;
         this.lastPrintedBy = normalizedActor;
         return nextCount;
+    }
+
+    private static String normalizePrintPaperSize(String paperSize) {
+        if (paperSize == null || paperSize.isBlank()) {
+            return "A4";
+        }
+        return switch (paperSize.trim().toUpperCase(Locale.ROOT)) {
+            case "A4", "A5", "THERMAL_80MM" -> paperSize.trim().toUpperCase(Locale.ROOT);
+            default -> throw new IllegalArgumentException(
+                    "Unsupported print paper size '" + paperSize + "'. Allowed values: A4, A5, THERMAL_80MM.");
+        };
     }
 
     private void requireDraft(String action) {

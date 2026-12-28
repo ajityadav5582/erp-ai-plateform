@@ -44,6 +44,12 @@ export interface GoodsReceiptLine {
    */
   warehouseId: number | null;
   remarks: string | null;
+  customsValue?: number | null;
+  customsDuty?: number;
+  volumeCbm?: number;
+  weightKg?: number;
+  landedCostAllocated?: number;
+  effectiveUnitCost?: number;
 }
 
 /** Mirrors the backend `GoodsReceiptResponse` record. */
@@ -85,6 +91,10 @@ export interface GoodsReceipt {
   invoiceNumber: string | null;
   createdAt: string;
   lines: GoodsReceiptLine[];
+  isImport?: boolean;
+  customsDeclarationNo?: string | null;
+  customsDeclarationDate?: string | null;
+  customsDeclarationDateNp?: string | null;
 }
 
 /** One arriving order line, mirroring the backend `LineRequest` record. */
@@ -102,6 +112,14 @@ export interface GoodsReceiptLineRequest {
    */
   warehouseId?: number;
   remarks?: string;
+  batchNumber?: string;
+  manufacturedDate?: string;
+  expiryDate?: string;
+  serialNumbers?: string[];
+  customsValue?: number;
+  customsDuty?: number;
+  volumeCbm?: number;
+  weightKg?: number;
 }
 
 /**
@@ -143,6 +161,63 @@ export interface CreateGoodsReceiptRequest {
   lineNumbers?: number[];
   deliveryChallanNo?: string;
   notes?: string;
+  isImport?: boolean;
+  customsDeclarationNo?: string;
+  customsDeclarationDate?: string;
+  customsDeclarationDateNp?: string;
+}
+
+export type LandedCostAllocationMethod =
+  | "BY_AMOUNT"
+  | "BY_QUANTITY"
+  | "BY_VOLUME"
+  | "BY_WEIGHT";
+
+export interface LandedCostItemRequest {
+  chargeType: string;
+  amount: number;
+  vendorId?: number;
+  vendorName?: string;
+  referenceNumber?: string;
+  description?: string;
+}
+
+export interface AllocateLandedCostRequest {
+  allocationMethod: LandedCostAllocationMethod;
+  expenses: LandedCostItemRequest[];
+  lineDimensions?: Array<{
+    goodsReceiptLineId?: number;
+    lineNumber?: number;
+    volumeCbm?: number;
+    weightKg?: number;
+  }>;
+}
+
+export interface LandedCostResponse {
+  goodsReceiptId: number;
+  grnNumber: string;
+  totalLandedCostAllocated: number;
+  expenses: Array<{
+    id: number;
+    chargeType: string;
+    amount: number;
+    vendorName: string | null;
+    referenceNumber: string | null;
+    description: string | null;
+  }>;
+  allocatedLines: Array<{
+    lineId: number;
+    lineNumber: number;
+    itemCode: string;
+    itemName: string;
+    quantity: number;
+    originalUnitPrice: number;
+    landedCostAllocated: number;
+    effectiveUnitCost: number;
+    volumeCbm?: number;
+    weightKg?: number;
+    customsDuty?: number;
+  }>;
 }
 
 export interface GetGoodsReceiptsParams {
@@ -251,6 +326,32 @@ export const goodsReceiptApi = api.injectEndpoints({
         "Inventory",
       ],
     }),
+
+    getLandedCosts: build.query<LandedCostResponse, number>({
+      query: (goodsReceiptId) => ({
+        url: `${BASE_URL}/${goodsReceiptId}/landed-costs`,
+        method: "GET",
+      }),
+      providesTags: (_result, _error, goodsReceiptId) => [
+        { type: "GoodsReceipt", id: goodsReceiptId },
+      ],
+    }),
+
+    allocateLandedCosts: build.mutation<
+      LandedCostResponse,
+      { goodsReceiptId: number } & AllocateLandedCostRequest
+    >({
+      query: ({ goodsReceiptId, ...body }) => ({
+        url: `${BASE_URL}/${goodsReceiptId}/landed-costs`,
+        method: "POST",
+        data: body,
+      }),
+      invalidatesTags: (_result, _error, { goodsReceiptId }) => [
+        { type: "GoodsReceipt", id: goodsReceiptId },
+        "GoodsReceipt",
+        "Inventory",
+      ],
+    }),
   }),
 });
 
@@ -261,4 +362,6 @@ export const {
   useRecordGoodsReceiptMutation,
   useCancelGoodsReceiptMutation,
   useRetryGoodsReceiptStockPostMutation,
+  useGetLandedCostsQuery,
+  useAllocateLandedCostsMutation,
 } = goodsReceiptApi;

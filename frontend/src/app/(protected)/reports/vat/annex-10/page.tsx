@@ -11,11 +11,23 @@ import {
   TrendingDown,
   Receipt,
   Percent,
+  Lock,
+  Plus,
+  Loader2,
+  FileCheck2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useSelectedCompany } from "@/config/company-context";
 import { readActiveFiscalSelection } from "@/services/business-context";
-import { useGetVatReturnQuery } from "@/services/report.service";
+import {
+  useGetFiledVatReturnsQuery,
+  useGetVatReturnQuery,
+  useRecordFiledVatReturnMutation,
+} from "@/services/report.service";
+import { useGetCompanyQuery } from "@/services/company.service";
+import { getApiErrorMessage } from "@/services/error-handler";
+import { useIsAdmin } from "@/hooks/use-permission";
+import { safeAdToBsISO, todayISO } from "@/lib/nepali-date";
 import { axiosInstance } from "@/services/http-client";
 import { useAppSelector } from "@/store/hooks";
 import {
@@ -24,7 +36,24 @@ import {
 } from "@/components/common/branch-scope-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -60,9 +89,27 @@ export default function VatReturnAnnex10Page() {
   const companyId = selectedCompany?.id ?? 1;
   const fiscalYearId = fiscalSelection?.fiscalYearId;
   const isCompanyVatRegistered = Boolean(selectedCompany?.vatRegistered ?? fiscalSelection?.vatRegistered);
+  const isAdmin = useIsAdmin();
 
   const [selectedMonth, setSelectedMonth] = React.useState<number>(1);
   const [isExportingPdf, setIsExportingPdf] = React.useState(false);
+
+  const defaultBsYear = React.useMemo(() => {
+    const bsNow = safeAdToBsISO(todayISO());
+    const parsed = bsNow ? Number(bsNow.split("-")[0]) : NaN;
+    return Number.isInteger(parsed) && parsed >= 2000 ? parsed : 2083;
+  }, []);
+
+  const [recordOpen, setRecordOpen] = React.useState(false);
+  const [filingBsYear, setFilingBsYear] = React.useState<string>(String(defaultBsYear));
+  const [filingBsMonth, setFilingBsMonth] = React.useState<string>("1");
+  const [submissionNumber, setSubmissionNumber] = React.useState("");
+  const [filedDate, setFiledDate] = React.useState(() => todayISO());
+  const [filingOutputVat, setFilingOutputVat] = React.useState("0");
+  const [filingInputVat, setFilingInputVat] = React.useState("0");
+  const [filingNetVat, setFilingNetVat] = React.useState("0");
+  const [filingNotes, setFilingNotes] = React.useState("");
+  const [filingError, setFilingError] = React.useState<string | null>(null);
 
   const queryParams = React.useMemo(() => {
     return {
@@ -76,6 +123,87 @@ export default function VatReturnAnnex10Page() {
     queryParams,
     { skip: !companyId || !activeBranchId }
   );
+  const { data: companyDetail, refetch: refetchCompany } = useGetCompanyQuery(companyId, {
+    skip: !companyId,
+  });
+  const {
+    data: filedReturns = [],
+    isLoading: isLoadingFiledReturns,
+    refetch: refetchFiledReturns,
+  } = useGetFiledVatReturnsQuery(
+    fiscalYearId ? { fiscalYearId } : undefined,
+    { skip: !companyId }
+  );
+  const [recordFiledReturn, { isLoading: isRecording }] = useRecordFiledVatReturnMutation();
+
+  const currentBooksLockDate =
+    companyDetail?.booksLockDate ??
+    filedReturns[0]?.companyBooksLockDate ??
+    null;
+
+  const openRecordDialog = () => {
+    setFilingError(null);
+    setFilingBsYear(String(defaultBsYear));
+    setFilingBsMonth(String(selectedMonth));
+    setSubmissionNumber("");
+    setFiledDate(todayISO());
+    const outVat = Number(data?.outputVatCollected ?? 0);
+    const inVat = Number(data?.netEligibleInputVat ?? 0);
+    const netVat =
+      data != null
+        ? Number(data.netVatPayableToGoN) > 0
+          ? Number(data.netVatPayableToGoN)
+          : outVat - inVat
+        : 0;
+    setFilingOutputVat(outVat.toFixed(2));
+    setFilingInputVat(inVat.toFixed(2));
+    setFilingNetVat(netVat.toFixed(2));
+    setFilingNotes("");
+    setRecordOpen(true);
+  };
+
+  const handleRecordReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isRecording) return;
+    setFilingError(null);
+
+    if (!submissionNumber.trim()) {
+      setFilingError("Submission number is required.");
+      return;
+    }
+    const bsYearNum = Number(filingBsYear);
+    const bsMonthNum = Number(filingBsMonth);
+    if (!Number.isInteger(bsYearNum) || bsYearNum < 2000 || bsYearNum > 2090) {
+      setFilingError("Please enter a valid BS year.");
+      return;
+    }
+
+    try {
+      const saved = await recordFiledReturn({
+        fiscalYearId: fiscalYearId ?? undefined,
+        bsYear: bsYearNum,
+        bsMonth: bsMonthNum,
+        submissionNumber: submissionNumber.trim(),
+        filedDate,
+        outputVat: Number(filingOutputVat) || 0,
+        inputVat: Number(filingInputVat) || 0,
+        netVatPayable: Number(filingNetVat) || 0,
+        notes: filingNotes.trim() || undefined,
+      }).unwrap();
+
+      toast.success("VAT return recorded", {
+        description: saved.companyBooksLockDate
+          ? `Books Lock Date updated: locked through ${saved.companyBooksLockDate} (BS ${safeAdToBsISO(saved.companyBooksLockDate) ?? ""}).`
+          : undefined,
+      });
+      setRecordOpen(false);
+      await Promise.all([refetchFiledReturns(), refetchCompany()]);
+    } catch (err) {
+      const msg = getApiErrorMessage(err, "Failed to record filed VAT return");
+      setFilingError(msg);
+      toast.error(msg);
+    }
+  };
 
   const handleExportPdf = async () => {
     if (!activeBranchId) {
@@ -499,6 +627,267 @@ export default function VatReturnAnnex10Page() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Filed VAT Returns & Lock Status (Company-Wide across all branches) */}
+      <Card className="border-border/80 shadow-2xs overflow-hidden print:hidden">
+        <CardHeader className="bg-muted/30 p-3.5 sm:p-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <FileCheck2 className="size-4 text-primary shrink-0" />
+              Filed VAT Returns &amp; Books Lock Status
+            </CardTitle>
+            <CardDescription className="text-xs flex flex-wrap items-center gap-2">
+              <span>VAT returns are filed at company/PAN level across all branches.</span>
+              {currentBooksLockDate ? (
+                <Badge
+                  variant="secondary"
+                  className="bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/25 text-[11px]"
+                >
+                  <Lock className="size-3 mr-1" />
+                  Locked through {currentBooksLockDate}
+                  {safeAdToBsISO(currentBooksLockDate)
+                    ? ` (BS ${safeAdToBsISO(currentBooksLockDate)})`
+                    : ""}
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                  No books lock date set
+                </Badge>
+              )}
+            </CardDescription>
+          </div>
+
+          {isAdmin && (
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 shrink-0 h-9"
+              onClick={openRecordDialog}
+            >
+              <Plus className="size-4" />
+              Record Filed Return
+            </Button>
+          )}
+        </CardHeader>
+
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table className="min-w-[680px] text-sm">
+              <TableHeader>
+                <TableRow className="bg-muted/50 border-b border-border">
+                  <TableHead className="font-semibold text-xs uppercase tracking-wider px-4 h-10">BS Month</TableHead>
+                  <TableHead className="font-semibold text-xs uppercase tracking-wider px-4 h-10">Submission No.</TableHead>
+                  <TableHead className="font-semibold text-xs uppercase tracking-wider px-4 h-10">Filed Date</TableHead>
+                  <TableHead className="text-right font-semibold text-xs uppercase tracking-wider px-4 h-10">Net VAT</TableHead>
+                  <TableHead className="font-semibold text-xs uppercase tracking-wider px-4 h-10">Period Lock</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoadingFiledReturns ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="h-24 text-center text-xs text-muted-foreground">
+                      Loading filed VAT return history...
+                    </TableCell>
+                  </TableRow>
+                ) : filedReturns.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="h-24 text-center text-xs text-muted-foreground">
+                      No filed VAT returns recorded yet for this company.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filedReturns.map((entry) => (
+                    <TableRow key={entry.id} className="hover:bg-muted/30 transition-colors">
+                      <TableCell className="py-3 px-4 font-medium">
+                        {entry.bsYear}-{String(entry.bsMonth).padStart(2, "0")} ({entry.bsMonthName})
+                      </TableCell>
+                      <TableCell className="py-3 px-4 font-mono text-xs font-semibold">
+                        {entry.submissionNumber}
+                      </TableCell>
+                      <TableCell className="py-3 px-4 text-xs text-muted-foreground">
+                        {entry.filedDate}
+                      </TableCell>
+                      <TableCell className="py-3 px-4 text-right font-mono font-semibold">
+                        {formatMoney(entry.netVatPayable, "NPR")}
+                      </TableCell>
+                      <TableCell className="py-3 px-4">
+                        <Badge
+                          variant="outline"
+                          className="text-[11px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20"
+                        >
+                          <Lock className="size-3 mr-1" />
+                          Locked through {entry.periodEndDate}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Record Filed VAT Return Dialog (Admin Only) */}
+      <Dialog open={recordOpen} onOpenChange={setRecordOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileCheck2 className="size-5 text-primary" />
+              Record Filed VAT Return (Annex 10)
+            </DialogTitle>
+            <DialogDescription>
+              Log an official IRD portal VAT submission for <strong>{selectedCompany?.name}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleRecordReturn} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="vatBsYear">BS Year *</Label>
+                <Input
+                  id="vatBsYear"
+                  type="number"
+                  min={2000}
+                  max={2090}
+                  value={filingBsYear}
+                  onChange={(e) => setFilingBsYear(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="vatBsMonth">BS Month *</Label>
+                <Select value={filingBsMonth} onValueChange={setFilingBsMonth}>
+                  <SelectTrigger id="vatBsMonth">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NEPALI_MONTHS.map((m) => (
+                      <SelectItem key={m.id} value={String(m.id)}>
+                        {String(m.id).padStart(2, "0")} — {m.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="vatSubmissionNo">IRD Submission Number *</Label>
+                <Input
+                  id="vatSubmissionNo"
+                  value={submissionNumber}
+                  onChange={(e) => setSubmissionNumber(e.target.value)}
+                  placeholder="e.g. IRD-VAT-2083-01-9981"
+                  maxLength={100}
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="vatFiledDate">Filed Date (AD) *</Label>
+                <Input
+                  id="vatFiledDate"
+                  type="date"
+                  value={filedDate}
+                  onChange={(e) => setFiledDate(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="vatOutputAmt">Output VAT (NPR)</Label>
+                <Input
+                  id="vatOutputAmt"
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={filingOutputVat}
+                  onChange={(e) => {
+                    setFilingOutputVat(e.target.value);
+                    const diff = (Number(e.target.value) || 0) - (Number(filingInputVat) || 0);
+                    setFilingNetVat(diff.toFixed(2));
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="vatInputAmt">Input VAT (NPR)</Label>
+                <Input
+                  id="vatInputAmt"
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={filingInputVat}
+                  onChange={(e) => {
+                    setFilingInputVat(e.target.value);
+                    const diff = (Number(filingOutputVat) || 0) - (Number(e.target.value) || 0);
+                    setFilingNetVat(diff.toFixed(2));
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="vatNetAmt">Net VAT (NPR)</Label>
+                <Input
+                  id="vatNetAmt"
+                  type="number"
+                  step="0.01"
+                  value={filingNetVat}
+                  onChange={(e) => setFilingNetVat(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="vatNotes">Notes (Optional)</Label>
+              <Input
+                id="vatNotes"
+                value={filingNotes}
+                onChange={(e) => setFilingNotes(e.target.value)}
+                placeholder="Voucher or payment challan reference"
+                maxLength={500}
+              />
+            </div>
+
+            <div className="rounded-lg border border-blue-500/20 bg-blue-500/10 p-3 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
+              <Lock className="size-4 shrink-0 mt-0.5" />
+              <span>
+                Saving this return will automatically advance the company&apos;s <strong>Books Lock Date</strong> to the end of that BS month (forward-only; existing later lock dates are preserved).
+              </span>
+            </div>
+
+            {filingError && (
+              <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+                {filingError}
+              </div>
+            )}
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRecordOpen(false)}
+                disabled={isRecording}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isRecording}>
+                {isRecording ? (
+                  <>
+                    <Loader2 className="mr-1.5 size-4 animate-spin" />
+                    Saving…
+                  </>
+                ) : (
+                  "Record Filed Return"
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

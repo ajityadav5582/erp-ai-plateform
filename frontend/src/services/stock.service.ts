@@ -271,8 +271,129 @@ export const stockApi = api.injectEndpoints({
         params: params ?? {},
       }),
     }),
+
+    getBatches: build.query<ItemBatchRow[], GetBatchesParams | void>({
+      query: (params) => ({
+        url: "/inventory/batches",
+        method: "GET",
+        params: params ?? {},
+      }),
+    }),
+
+    getExpiryReport: build.query<ExpiryReportResponse, { days?: number; branchId?: number } | void>({
+      query: (params) => ({
+        url: "/inventory/batches/expiry-report",
+        method: "GET",
+        params: params ?? {},
+      }),
+    }),
+
+    getBatchTrace: build.query<BatchTraceResponse, { itemId: number; batchNumber: string }>({
+      query: (params) => ({
+        url: "/inventory/batches/trace",
+        method: "GET",
+        params,
+      }),
+    }),
+
+    getSerialNumbers: build.query<ItemSerialRow[], GetSerialsParams | void>({
+      query: (params) => ({
+        url: "/inventory/serials",
+        method: "GET",
+        params: params ?? {},
+      }),
+    }),
   }),
 });
+
+export interface ItemBatchRow {
+  id: number;
+  itemId: number;
+  itemCode: string | null;
+  itemName: string | null;
+  branchId: number;
+  batchNumber: string;
+  manufacturedDate: string | null;
+  expiryDate: string | null;
+  quantityOnHand: number;
+  unitCost: number;
+  costValue: number;
+  expiryStatus: "EXPIRED" | "EXPIRING_SOON" | "OK" | "NO_EXPIRY";
+  daysRemaining: number | null;
+}
+
+export interface GetBatchesParams {
+  branchId?: number;
+  itemId?: number;
+  includeZero?: boolean;
+}
+
+export interface ExpiryReportResponse {
+  daysHorizon: number;
+  asOfDate: string;
+  expiredCount: number;
+  expiringSoonCount: number;
+  totalAtRiskValue: number;
+  rows: ItemBatchRow[];
+}
+
+export interface BatchTraceSourceReceipt {
+  goodsReceiptId: number;
+  grnNumber: string;
+  receiptDate: string | null;
+  poNumber: string | null;
+  supplierName: string | null;
+  quantity: number;
+  unitCost: number;
+  warehouseName: string | null;
+}
+
+export interface BatchTraceCustomerSale {
+  salesInvoiceId: number;
+  invoiceNumber: string;
+  invoiceDate: string | null;
+  customerName: string | null;
+  customerPanNumber: string | null;
+  quantity: number;
+  lineAmount: number;
+  status: string;
+}
+
+export interface BatchTraceResponse {
+  itemId: number;
+  itemCode: string | null;
+  itemName: string | null;
+  batchNumber: string;
+  quantityOnHand: number;
+  manufacturedDate: string | null;
+  expiryDate: string | null;
+  sources: BatchTraceSourceReceipt[];
+  sales: BatchTraceCustomerSale[];
+}
+
+export type ItemSerialStatus = "IN_STOCK" | "SOLD" | "RETURNED" | "WRITTEN_OFF";
+
+export interface ItemSerialRow {
+  id: number;
+  itemId: number;
+  itemCode: string | null;
+  itemName: string | null;
+  branchId: number;
+  serialNumber: string;
+  status: ItemSerialStatus;
+  unitCost: number;
+  purchaseInvoiceId: number | null;
+  salesInvoiceId: number | null;
+  soldAt: string | null;
+  warrantyUntil: string | null;
+}
+
+export interface GetSerialsParams {
+  branchId?: number;
+  itemId?: number;
+  status?: ItemSerialStatus;
+  q?: string;
+}
 
 export const {
   useGetStockOnHandQuery,
@@ -282,4 +403,8 @@ export const {
   useGetStockValuationQuery,
   useGetNegativeStockQuery,
   useGetStockAgingQuery,
+  useGetBatchesQuery,
+  useGetExpiryReportQuery,
+  useLazyGetBatchTraceQuery,
+  useGetSerialNumbersQuery,
 } = stockApi;

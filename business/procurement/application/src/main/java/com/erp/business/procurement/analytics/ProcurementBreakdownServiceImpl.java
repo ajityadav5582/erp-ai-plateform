@@ -574,7 +574,8 @@ public class ProcurementBreakdownServiceImpl implements ProcurementBreakdownServ
         AgingAccumulator d1_30 = new AgingAccumulator("1_30", "1-30 Days");
         AgingAccumulator d31_60 = new AgingAccumulator("31_60", "31-60 Days");
         AgingAccumulator d61_90 = new AgingAccumulator("61_90", "61-90 Days");
-        AgingAccumulator d90p = new AgingAccumulator("90_PLUS", "90+ Days");
+        AgingAccumulator d91_180 = new AgingAccumulator("91_180", "91-180 Days");
+        AgingAccumulator d180p = new AgingAccumulator("180_PLUS", "Over 180 Days");
         BigDecimal grandTotal = scaleMoney(BigDecimal.ZERO);
 
         for (Map<String, Object> r : rows) {
@@ -593,13 +594,15 @@ public class ProcurementBreakdownServiceImpl implements ProcurementBreakdownServ
                 d31_60.add(balance);
             } else if (overdueDays <= 90) {
                 d61_90.add(balance);
+            } else if (overdueDays <= 180) {
+                d91_180.add(balance);
             } else {
-                d90p.add(balance);
+                d180p.add(balance);
             }
         }
 
         final BigDecimal total = grandTotal;
-        return List.of(current, d1_30, d31_60, d61_90, d90p).stream()
+        return List.of(current, d1_30, d31_60, d61_90, d91_180, d180p).stream()
                 .map(b -> b.toDto(total))
                 .toList();
     }

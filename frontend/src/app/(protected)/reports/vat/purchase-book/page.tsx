@@ -464,7 +464,12 @@ export default function PurchaseBookPage() {
                       {row.mitiBs || "—"}
                     </TableCell>
                     <TableCell className="py-3.5 px-4 font-mono font-semibold text-foreground">
-                      {row.invoiceNumber}
+                      <div>{row.invoiceNumber}</div>
+                      {row.customDeclarationNumber && (
+                        <div className="mt-0.5 text-[10px] font-normal text-primary">
+                          प्रज्ञापन पत्र: {row.customDeclarationNumber}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="py-3.5 px-4 max-w-[200px] truncate text-foreground font-medium">
                       {row.supplierName}

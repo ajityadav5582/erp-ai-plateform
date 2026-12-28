@@ -47,20 +47,33 @@ interface TaxInvoiceViewDialogProps {
 
 const PAPER_SWITCH_OPTIONS: { value: PaperSize; label: string }[] = [
   { value: "A4", label: "A4" },
+  { value: "A5", label: "A5" },
   { value: "THERMAL_80MM", label: "80mm" },
-  { value: "THERMAL_58MM", label: "58mm" },
 ];
+
+function formatPaperSizeLabel(size: string): string {
+  switch (size) {
+    case "A4":
+      return "A4";
+    case "A5":
+      return "A5";
+    case "THERMAL_80MM":
+      return "80mm";
+    default:
+      return size;
+  }
+}
 
 function formatScheduleLabel(format: InvoiceFormat): string {
   switch (format) {
     case "SCHEDULE_5":
-      return "Schedule - 5";
+      return "Schedule - 5 / अनुसूची ५";
     case "SCHEDULE_5KHA":
-      return "Schedule - 5kha";
+      return "Schedule - 5ख / अनुसूची ५ख";
     case "SCHEDULE_6":
-      return "Schedule - 6";
+      return "Schedule - 6 / अनुसूची ६";
     default:
-      return "Schedule - 5";
+      return "Schedule - 5 / अनुसूची ५";
   }
 }
 
@@ -69,6 +82,13 @@ function toInvoiceDocumentData(
   fallbackFiscalYear?: string | null,
   overrides?: { printCount?: number | null; firstPrintedAt?: string | null },
 ): InvoiceDocumentData {
+  const baseTitle = view.documentTitle || "Tax Invoice";
+  const localizedTitle =
+    baseTitle === "Abbreviated Tax Invoice"
+      ? `${baseTitle} / संक्षिप्त कर बीजक`
+      : baseTitle.includes("क्रेडिट") || baseTitle.includes("कर बीजक")
+        ? baseTitle
+        : `${baseTitle} / कर बीजक`;
   return {
     invoiceNumber: view.invoiceNumber,
     sellerName: view.sellerName,
@@ -79,13 +99,25 @@ function toInvoiceDocumentData(
     buyerAddress: view.buyerAddress || null,
     invoiceDateBs: view.invoiceDateNp,
     invoiceDateAd: view.invoiceDateAd.toString(),
-    transactionDate: view.transactionDate ?? view.issuedAt ?? null,
+    transactionDate: view.transactionDate ?? view.invoiceDateAd.toString(),
+    transactionDateNp: view.transactionDateNp ?? view.invoiceDateNp,
     fiscalYear: view.fiscalYear || fallbackFiscalYear || null,
     paymentMethod: view.paymentMethod || "Credit",
     issuedBy: view.issuedBy ?? null,
     status: view.status,
     totalPrintCount: overrides?.printCount ?? view.printCount ?? 0,
     firstPrintedAt: overrides?.firstPrintedAt ?? view.firstPrintedAt ?? null,
+    billFormat: view.billFormat ?? null,
+    originalInvoiceNumber: view.originalInvoiceNumber ?? null,
+    originalInvoiceDateAd: view.originalInvoiceDateAd ?? null,
+    originalInvoiceDateNp: view.originalInvoiceDateNp ?? null,
+    documentReason: view.documentReason ?? null,
+    stampImageUrl: view.stampImageUrl ?? null,
+    signatureImageUrl: view.signatureImageUrl ?? null,
+    stampSignatureSize: view.stampSignatureSize ?? null,
+    stampOnInvoices: view.stampOnInvoices,
+    stampOnReceipts: view.stampOnReceipts,
+    stampOnNotes: view.stampOnNotes,
     lines: view.lines.map((l) => ({
       lineNumber: l.lineNumber,
       hsCode: l.hsCode ?? null,
@@ -96,8 +128,17 @@ function toInvoiceDocumentData(
       unitPrice: l.unitPrice,
       lineAmount: l.lineAmount,
       discountPercentage: l.discountPercentage ?? null,
+      vatType: l.vatType,
+      vatRate: l.vatRate,
+      vatAmount: l.vatAmount,
+      exciseAmount: l.exciseAmount ?? 0,
+      batchNumber: l.batchNumber ?? null,
+      expiryDate: l.expiryDate ?? null,
+      serialNumber: l.serialNumber ?? null,
+      warrantyUntil: l.warrantyUntil ?? null,
     })),
     subtotal: view.subtotal,
+    exciseAmount: view.exciseAmount ?? 0,
     discountAmount: view.discountAmount ?? null,
     exemptAmount: view.exemptAmount ?? null,
     taxableAmount: view.taxableAmount ?? view.subtotal,
@@ -105,7 +146,7 @@ function toInvoiceDocumentData(
     total: view.total,
     currency: view.currency ?? "NPR",
     qrPayload: view.qrPayload || null,
-    documentTitle: `${view.documentTitle} / कर बीजक`,
+    documentTitle: localizedTitle,
   };
 }
 
@@ -129,6 +170,7 @@ export function TaxInvoiceViewDialog({
   const [copyNumber, setCopyNumber] = React.useState(0);
   const [livePrintCount, setLivePrintCount] = React.useState(0);
   const [liveFirstPrintedAt, setLiveFirstPrintedAt] = React.useState<string | null>(null);
+  const [lockedPaperSize, setLockedPaperSize] = React.useState<PaperSize | null>(null);
   const printingLockRef = React.useRef(false);
 
   const districtId = currentCompany?.districtId ?? undefined;
@@ -149,8 +191,15 @@ export function TaxInvoiceViewDialog({
       setCopyNumber(data?.printCount ?? 0);
       setLivePrintCount(data?.printCount ?? 0);
       setLiveFirstPrintedAt(data?.firstPrintedAt ?? null);
+      const savedSize = data?.printPaperSize as PaperSize | undefined;
+      if ((data?.printCount ?? 0) >= 1 && savedSize) {
+        setLockedPaperSize(savedSize);
+        setSelectedPaperSize(savedSize);
+      } else {
+        setLockedPaperSize(null);
+      }
     }
-  }, [invoiceId, data?.printCount, data?.firstPrintedAt]);
+  }, [invoiceId, data?.printCount, data?.firstPrintedAt, data?.printPaperSize]);
 
   React.useEffect(() => {
     if (!open || !currentCompany?.id) return;
@@ -160,23 +209,36 @@ export function TaxInvoiceViewDialog({
       .then((settings) => {
         if (cancelled) return;
         setInvoiceSettings(settings);
-        setSelectedPaperSize(
-          settings?.salesPaperSize ?? settings?.defaultPaperSize ?? "A4",
-        );
+        const savedSize = data?.printPaperSize as PaperSize | undefined;
+        if ((data?.printCount ?? 0) >= 1 && savedSize) {
+          setSelectedPaperSize(savedSize);
+        } else {
+          const preferred = settings?.salesPaperSize ?? settings?.defaultPaperSize ?? "A4";
+          setSelectedPaperSize(preferred === "THERMAL_58MM" ? "THERMAL_80MM" : preferred);
+        }
       })
       .catch(() => {
         if (!cancelled) {
           setInvoiceSettings(null);
-          setSelectedPaperSize("A4");
+          if (!lockedPaperSize) {
+            setSelectedPaperSize("A4");
+          }
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [open, currentCompany?.id]);
+  }, [open, currentCompany?.id, data?.printCount, data?.printPaperSize, lockedPaperSize]);
 
   const resolvedFormat = React.useMemo<InvoiceFormat>(() => {
     if (!data) return "SCHEDULE_5";
+    if (
+      data.billFormat === "SCHEDULE_5" ||
+      data.billFormat === "SCHEDULE_5KHA" ||
+      data.billFormat === "SCHEDULE_6"
+    ) {
+      return data.billFormat;
+    }
     if (
       data.documentTitle === "Abbreviated Tax Invoice" &&
       !(data.buyerPan && data.buyerPan.trim())
@@ -228,21 +290,35 @@ export function TaxInvoiceViewDialog({
   const isDraft = data?.status === "DRAFT";
   const isCancelled = data?.status === "CANCELLED";
   const canOfficialPrint = Boolean(data && !isDraft && !isCancelled);
+  const isPaperSizeLocked = Boolean(
+    lockedPaperSize || livePrintCount >= 1 || (data?.printCount ?? 0) >= 1,
+  );
+  const effectivePaperSize = lockedPaperSize ?? selectedPaperSize;
 
-  const printVariant = paperSizeToPrintVariant(selectedPaperSize);
+  const printVariant = paperSizeToPrintVariant(effectivePaperSize);
 
   const handlePrint = async () => {
     if (!canOfficialPrint) return;
     let activeCopy = copyNumber;
+    let resolvedVariant = printVariant;
     printingLockRef.current = true;
     if (invoiceId) {
       try {
-        const res = await reprintInvoice(invoiceId).unwrap();
+        const res = await reprintInvoice({
+          id: invoiceId,
+          paperSize: effectivePaperSize,
+        }).unwrap();
         activeCopy = res.copyNumber;
         setCopyNumber(res.copyNumber);
         setLivePrintCount(res.printCount);
         if (res.firstPrintedAt) {
           setLiveFirstPrintedAt(res.firstPrintedAt);
+        }
+        if (res.printPaperSize) {
+          const locked = res.printPaperSize as PaperSize;
+          setLockedPaperSize(locked);
+          setSelectedPaperSize(locked);
+          resolvedVariant = paperSizeToPrintVariant(locked);
         }
       } catch {
         printingLockRef.current = false;
@@ -250,7 +326,7 @@ export function TaxInvoiceViewDialog({
       }
     }
     triggerPrint({
-      variant: printVariant,
+      variant: resolvedVariant,
       delayMs: 80,
       onAfterPrint: () => {
         printingLockRef.current = false;
@@ -274,7 +350,7 @@ export function TaxInvoiceViewDialog({
                     ? "Draft Invoice Preview (Not Issued)"
                     : isCancelled
                       ? "Cancelled Invoice View (Void)"
-                      : `Nepal IRD Tax Invoice (${formatScheduleLabel(resolvedFormat)} / अनुसूची ५)`}
+                      : `Nepal IRD Tax Invoice (${formatScheduleLabel(resolvedFormat)})`}
                 </DialogTitle>
                 <DialogDescription>
                   {isDraft
@@ -285,32 +361,38 @@ export function TaxInvoiceViewDialog({
                 </DialogDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div
-                  className="inline-flex items-center rounded-md border bg-muted/50 p-0.5"
-                  role="group"
-                  aria-label="Paper size"
-                >
-                  {(selectedPaperSize === "A5"
-                    ? [
-                        ...PAPER_SWITCH_OPTIONS,
-                        { value: "A5" as PaperSize, label: "A5" },
-                      ]
-                    : PAPER_SWITCH_OPTIONS
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setSelectedPaperSize(opt.value)}
-                      className={cn(
-                        "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                        selectedPaperSize === opt.value
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                <div className="flex flex-col items-end gap-1">
+                  <div
+                    className="inline-flex items-center rounded-md border bg-muted/50 p-0.5"
+                    role="group"
+                    aria-label="Paper size"
+                  >
+                    {PAPER_SWITCH_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={isPaperSizeLocked}
+                        onClick={() => {
+                          if (!isPaperSizeLocked) {
+                            setSelectedPaperSize(opt.value);
+                          }
+                        }}
+                        className={cn(
+                          "rounded px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed",
+                          effectivePaperSize === opt.value
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground disabled:opacity-50",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {isPaperSizeLocked && (
+                    <span className="text-[11px] text-muted-foreground">
+                      Reprint locked to original format ({formatPaperSizeLabel(effectivePaperSize)})
+                    </span>
+                  )}
                 </div>
                 {canOfficialPrint && (
                   <Button
@@ -347,6 +429,7 @@ export function TaxInvoiceViewDialog({
               municipalityName={municipalityName}
               districtName={districtData?.districtName ?? null}
               printCount={copyNumber}
+              documentCategory="INVOICE"
             />
           )}
         </DialogContent>
@@ -364,6 +447,7 @@ export function TaxInvoiceViewDialog({
             municipalityName={municipalityName}
             districtName={districtData?.districtName ?? null}
             printCount={copyNumber}
+            documentCategory="INVOICE"
             forPrint
           />
         )}

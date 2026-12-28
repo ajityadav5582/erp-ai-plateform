@@ -31,6 +31,10 @@ export interface Company {
   booksClosedUpTo?: string | null;
   booksStartDate?: string | null;
   booksLockDate?: string | null;
+  exciseEnabled?: boolean | null;
+  exciseLicenseNo?: string | null;
+  stockValuationMethod?: StockValuationMethod | null;
+  stockValuationLockedFyId?: number | null;
   enabledModules?: string[];
   status: "ACTIVE" | "INACTIVE";
 }
@@ -184,6 +188,7 @@ export function getBusinessTypeOption(
 }
 
 export type FiscalYearType = "NEPALI_BS" | "ENGLISH_AD";
+export type StockValuationMethod = "WEIGHTED_AVERAGE" | "FIFO";
 
 export interface CreateCompanyRequest {
   companyName: string;
@@ -213,6 +218,9 @@ export interface CreateCompanyRequest {
   booksLockDate?: string;
   clearBooksStartDate?: boolean;
   clearBooksLockDate?: boolean;
+  exciseEnabled?: boolean;
+  exciseLicenseNo?: string;
+  stockValuationMethod?: StockValuationMethod;
 }
 
 export interface UpdateCompanyRequest {
@@ -245,6 +253,9 @@ export interface UpdateCompanyRequest {
   booksLockDate?: string;
   clearBooksStartDate?: boolean;
   clearBooksLockDate?: boolean;
+  exciseEnabled?: boolean;
+  exciseLicenseNo?: string;
+  stockValuationMethod?: StockValuationMethod;
 }
 
 export interface CompanyFiscalYear {

@@ -1,6 +1,7 @@
 package com.erp.business.procurement.goodsreceipt.dto;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -88,13 +89,32 @@ public record CreateGoodsReceiptRequest(
         String deliveryChallanNo,
 
         @Size(max = 2000)
-        String notes
+        String notes,
+
+        Boolean isImport,
+
+        @Size(max = 80)
+        String customsDeclarationNo,
+
+        LocalDate customsDeclarationDate,
+
+        @Size(max = 10)
+        String customsDeclarationDateNp
 ) {
+
+    public CreateGoodsReceiptRequest(Long purchaseOrderId, LocalDate receiptDate, Long warehouseId,
+                                     String warehouseCode, String warehouseName,
+                                     List<LineRequest> lines, List<Integer> lineNumbers,
+                                     String deliveryChallanNo, String notes) {
+        this(purchaseOrderId, receiptDate, warehouseId, warehouseCode, warehouseName, lines,
+                lineNumbers, deliveryChallanNo, notes, false, null, null, null);
+    }
 
     /** Convenient constructor when receiving all outstanding lines of a purchase order in full. */
     public CreateGoodsReceiptRequest(Long purchaseOrderId, LocalDate receiptDate, Long warehouseId,
                                     String deliveryChallanNo, String notes) {
-        this(purchaseOrderId, receiptDate, warehouseId, null, null, null, null, deliveryChallanNo, notes);
+        this(purchaseOrderId, receiptDate, warehouseId, null, null, null, null, deliveryChallanNo, notes,
+                false, null, null, null);
     }
 
     /**
@@ -132,7 +152,39 @@ public record CreateGoodsReceiptRequest(
             Long warehouseId,
 
             @Size(max = 500)
-            String remarks
+            String remarks,
+
+            @Size(max = 100)
+            String batchNumber,
+
+            LocalDate manufacturedDate,
+
+            LocalDate expiryDate,
+
+            List<String> serialNumbers,
+
+            @DecimalMin(value = "0", message = "Customs value cannot be negative")
+            BigDecimal customsValue,
+
+            @DecimalMin(value = "0", message = "Customs duty cannot be negative")
+            BigDecimal customsDuty,
+
+            @DecimalMin(value = "0", message = "Volume (CBM) cannot be negative")
+            BigDecimal volumeCbm,
+
+            @DecimalMin(value = "0", message = "Weight (kg) cannot be negative")
+            BigDecimal weightKg
     ) {
+        public LineRequest(Integer lineNumber, BigDecimal receivedQuantity, Long warehouseId, String remarks,
+                           String batchNumber, LocalDate manufacturedDate, LocalDate expiryDate,
+                           List<String> serialNumbers) {
+            this(lineNumber, receivedQuantity, warehouseId, remarks, batchNumber, manufacturedDate,
+                    expiryDate, serialNumbers, null, null, null, null);
+        }
+
+        public LineRequest(Integer lineNumber, BigDecimal receivedQuantity, Long warehouseId, String remarks) {
+            this(lineNumber, receivedQuantity, warehouseId, remarks, null, null, null, null,
+                    null, null, null, null);
+        }
     }
 }

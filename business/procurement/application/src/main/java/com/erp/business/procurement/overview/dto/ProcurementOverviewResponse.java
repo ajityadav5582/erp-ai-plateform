@@ -67,11 +67,13 @@ public record ProcurementOverviewResponse(
             long totalCount,
             long unpaidCount,
             long overdueCount,
+            long over180Count,
             List<CurrencyAmount> unpaidBalanceByCurrency,
-            List<CurrencyAmount> overdueBalanceByCurrency
+            List<CurrencyAmount> overdueBalanceByCurrency,
+            List<CurrencyAmount> over180BalanceByCurrency
     ) {
         public static PurchaseInvoiceSummary unauthorized() {
-            return new PurchaseInvoiceSummary(false, 0, 0, 0, List.of(), List.of());
+            return new PurchaseInvoiceSummary(false, 0, 0, 0, 0, List.of(), List.of(), List.of());
         }
     }
 

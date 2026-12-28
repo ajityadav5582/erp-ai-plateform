@@ -50,8 +50,29 @@ public record PurchaseInvoiceResponse(
         String notes,
         String cancellationReason,
         Instant createdAt,
-        List<Line> lines
+        List<Line> lines,
+        Boolean isImport,
+        String customsDeclarationNo,
+        LocalDate customsDeclarationDate,
+        String customsDeclarationDateNp
 ) {
+    public PurchaseInvoiceResponse(
+            Long id, String invoiceNumber, Long tenantId, Long companyId, Long branchId, Long fiscalYearId,
+            PurchaseInvoiceType invoiceType, Long purchaseOrderId, String poNumber,
+            Long goodsReceiptId, String grnNumber, LocalDate invoiceDate, LocalDate dueDate,
+            Long supplierId, String supplierCode, String supplierName, String currency,
+            PurchaseInvoiceStatus status, BigDecimal subtotalAmount, BigDecimal taxAmount,
+            BigDecimal totalAmount, Boolean isTdsApplicable, BigDecimal tdsRate, BigDecimal tdsAmount,
+            BigDecimal netPayableAmount, BigDecimal paidAmount, BigDecimal balanceAmount,
+            String notes, String cancellationReason, Instant createdAt, List<Line> lines
+    ) {
+        this(id, invoiceNumber, tenantId, companyId, branchId, fiscalYearId, invoiceType,
+                purchaseOrderId, poNumber, goodsReceiptId, grnNumber, invoiceDate, dueDate,
+                supplierId, supplierCode, supplierName, currency, status, subtotalAmount, taxAmount,
+                totalAmount, isTdsApplicable, tdsRate, tdsAmount, netPayableAmount, paidAmount,
+                balanceAmount, notes, cancellationReason, createdAt, lines,
+                false, null, null, null);
+    }
 
     public record Line(
             Long id,
@@ -67,7 +88,56 @@ public record PurchaseInvoiceResponse(
             BigDecimal taxRate,
             BigDecimal lineAmount,
             BigDecimal lineTaxAmount,
-            String description
+            BigDecimal exciseAmount,
+            Boolean exciseClaimBack,
+            String description,
+            BigDecimal customsValue,
+            BigDecimal customsDuty,
+            BigDecimal volumeCbm,
+            BigDecimal weightKg
     ) {
+        public Line(
+                Long id,
+                Integer lineNumber,
+                Long goodsReceiptLineId,
+                Long itemId,
+                String itemCode,
+                String itemName,
+                String uomCode,
+                BigDecimal quantity,
+                BigDecimal unitPrice,
+                BigDecimal discountPercentage,
+                BigDecimal taxRate,
+                BigDecimal lineAmount,
+                BigDecimal lineTaxAmount,
+                BigDecimal exciseAmount,
+                Boolean exciseClaimBack,
+                String description
+        ) {
+            this(id, lineNumber, goodsReceiptLineId, itemId, itemCode, itemName, uomCode,
+                    quantity, unitPrice, discountPercentage, taxRate, lineAmount, lineTaxAmount,
+                    exciseAmount, exciseClaimBack, description, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+
+        public Line(
+                Long id,
+                Integer lineNumber,
+                Long goodsReceiptLineId,
+                Long itemId,
+                String itemCode,
+                String itemName,
+                String uomCode,
+                BigDecimal quantity,
+                BigDecimal unitPrice,
+                BigDecimal discountPercentage,
+                BigDecimal taxRate,
+                BigDecimal lineAmount,
+                BigDecimal lineTaxAmount,
+                String description
+        ) {
+            this(id, lineNumber, goodsReceiptLineId, itemId, itemCode, itemName, uomCode,
+                    quantity, unitPrice, discountPercentage, taxRate, lineAmount, lineTaxAmount,
+                    BigDecimal.ZERO, false, description, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
     }
 }

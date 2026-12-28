@@ -76,6 +76,14 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
         this.branchScopeGuard = branchScopeGuard;
     }
+
+    private com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchSerialTrackingService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBatchSerialTrackingService(
+            com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchSerialTrackingService) {
+        this.batchSerialTrackingService = batchSerialTrackingService;
+    }
     private final ApplicationEventPublisher eventPublisher;
 
     @Autowired
@@ -297,6 +305,19 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
             }
         }
         delivery.post(currentUser());
+        if (batchSerialTrackingService != null) {
+            for (SalesDeliveryLine line : delivery.getLines()) {
+                com.erp.business.inventory.interfaces.batch.OutboundLotAllocation alloc =
+                        batchSerialTrackingService.allocateOutbound(
+                                new com.erp.business.inventory.interfaces.batch.OutboundLotRequest(
+                                        tenantId, companyId, delivery.getBranchId(), line.getItemId(),
+                                        line.getQuantity(), line.getBatchNumber(), null,
+                                        delivery.getDeliveryDate(), null));
+                if (alloc != null && (alloc.batchNumber() != null || alloc.expiryDate() != null)) {
+                    line.assignBatch(alloc.batchNumber(), alloc.expiryDate());
+                }
+            }
+        }
         SalesDelivery saved = deliveryRepository.save(delivery);
 
         // Issue the outbound stock, then advance the order's delivery progress.

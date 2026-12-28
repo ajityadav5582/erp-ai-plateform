@@ -18,6 +18,8 @@ public record ArApAgingReportResponse(
         BigDecimal totalDays31To60,
         BigDecimal totalDays61To90,
         BigDecimal totalDaysOver90,
+        BigDecimal totalDays91To180,
+        BigDecimal totalOver180Days,
         BigDecimal grandTotalOutstanding,
         List<SubledgerAgingItem> items
 ) {}

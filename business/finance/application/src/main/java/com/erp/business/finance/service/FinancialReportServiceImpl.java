@@ -758,6 +758,8 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         BigDecimal total31To60 = ZERO;
         BigDecimal total61To90 = ZERO;
         BigDecimal totalOver90 = ZERO;
+        BigDecimal total91To180 = ZERO;
+        BigDecimal totalOver180 = ZERO;
         BigDecimal grandTotal = ZERO;
 
         List<SubledgerAgingItem> items = new ArrayList<>();
@@ -812,6 +814,8 @@ public class FinancialReportServiceImpl implements FinancialReportService {
             BigDecimal d31To60 = ZERO;
             BigDecimal d61To90 = ZERO;
             BigDecimal dOver90 = ZERO;
+            BigDecimal d91To180 = ZERO;
+            BigDecimal dOver180 = ZERO;
             List<AgedDocumentItem> docItems = new ArrayList<>();
 
             if (netOutstanding.signum() > 0) {
@@ -854,8 +858,13 @@ public class FinancialReportServiceImpl implements FinancialReportService {
                         } else if (days <= 90) {
                             bucket = "61-90";
                             d61To90 = d61To90.add(balanceAmt);
+                        } else if (days <= 180) {
+                            bucket = "91-180";
+                            d91To180 = d91To180.add(balanceAmt);
+                            dOver90 = dOver90.add(balanceAmt);
                         } else {
-                            bucket = ">90";
+                            bucket = ">180";
+                            dOver180 = dOver180.add(balanceAmt);
                             dOver90 = dOver90.add(balanceAmt);
                         }
 
@@ -889,6 +898,8 @@ public class FinancialReportServiceImpl implements FinancialReportService {
                         d31To60.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                         d61To90.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                         dOver90.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                        d91To180.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                        dOver180.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                         partyTotal.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                         docItems
                 ));
@@ -898,6 +909,8 @@ public class FinancialReportServiceImpl implements FinancialReportService {
                 total31To60 = total31To60.add(d31To60);
                 total61To90 = total61To90.add(d61To90);
                 totalOver90 = totalOver90.add(dOver90);
+                total91To180 = total91To180.add(d91To180);
+                totalOver180 = totalOver180.add(dOver180);
                 grandTotal = grandTotal.add(partyTotal);
             }
         }
@@ -914,6 +927,8 @@ public class FinancialReportServiceImpl implements FinancialReportService {
                 total31To60.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                 total61To90.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                 totalOver90.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                total91To180.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
+                totalOver180.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                 grandTotal.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
                 items
         );

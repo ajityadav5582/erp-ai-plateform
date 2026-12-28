@@ -26,6 +26,7 @@ import {
   Plus,
   Store,
   FileText,
+  Stamp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -44,12 +45,14 @@ import {
   useGetCompanyQuery,
   useUpdateCompanyMutation,
   useLazyGetCompanyFiscalYearsQuery,
+  useGetCompanyFiscalYearsQuery,
   BUSINESS_TYPE_GROUP_ORDER,
   BUSINESS_TYPE_OPTIONS,
   getBusinessTypeOption,
   type BusinessType,
   type CompanyType,
   type FiscalYearType,
+  type StockValuationMethod,
 } from "@/services/company.service";
 import { useGetAccountsQuery } from "@/services/finance.service";
 import {
@@ -66,6 +69,7 @@ import { setActiveCompanyContext } from "@/store/slices/auth.slice";
 import PosRestaurantSettingsTab from "@/components/companies/pos-restaurant-settings-tab";
 import { CompanyFiscalYearsPanel } from "@/components/companies/company-fiscal-years-panel";
 import { CompanyBooksDatesFields } from "@/components/companies/company-books-dates-fields";
+import { CompanyStampSignatureSettings } from "@/components/companies/company-stamp-signature-settings";
 
 const VALID_SETTINGS_TABS = new Set([
   "profile",
@@ -78,6 +82,7 @@ const VALID_SETTINGS_TABS = new Set([
   "books",
   "pos",
   "invoice-design",
+  "stamp-signature",
   "ird",
 ]);
 
@@ -259,10 +264,26 @@ function CompanySettingsContent() {
   const [vatRegistrationNumber, setVatRegistrationNumber] = useState("");
   const [vatEffectiveFrom, setVatEffectiveFrom] = useState("");
   const [vatEffectiveTo, setVatEffectiveTo] = useState("");
+  const [exciseEnabled, setExciseEnabled] = useState(false);
+  const [exciseLicenseNo, setExciseLicenseNo] = useState("");
   const [booksStartDate, setBooksStartDate] = useState("");
   const [booksLockDate, setBooksLockDate] = useState("");
   const [clearBooksStartDate, setClearBooksStartDate] = useState(false);
   const [clearBooksLockDate, setClearBooksLockDate] = useState(false);
+  const [stockValuationMethod, setStockValuationMethod] = useState<StockValuationMethod>("WEIGHTED_AVERAGE");
+
+  const { data: companyFiscalYears = [] } = useGetCompanyFiscalYearsQuery(companyId, {
+    skip: !Number.isFinite(companyId),
+  });
+  const activeFiscalYearId = useMemo(() => {
+    const active = companyFiscalYears.find((y) => y.active) ?? companyFiscalYears[0];
+    return active?.id ?? null;
+  }, [companyFiscalYears]);
+  const isStockValuationLocked = Boolean(
+    company?.stockValuationLockedFyId &&
+      activeFiscalYearId &&
+      company.stockValuationLockedFyId === activeFiscalYearId
+  );
 
   // Bank & Payment QR
   const [bankName, setBankName] = useState("");
@@ -297,10 +318,13 @@ function CompanySettingsContent() {
       setVatRegistrationNumber(company.vatRegistrationNumber ?? "");
       setVatEffectiveFrom(company.vatEffectiveFrom ?? "");
       setVatEffectiveTo(company.vatEffectiveTo ?? "");
+      setExciseEnabled(Boolean(company.exciseEnabled));
+      setExciseLicenseNo(company.exciseLicenseNo ?? "");
       setBooksStartDate(company.booksStartDate ?? "");
       setBooksLockDate(company.booksLockDate ?? "");
       setClearBooksStartDate(false);
       setClearBooksLockDate(false);
+      setStockValuationMethod((company.stockValuationMethod as StockValuationMethod) || "WEIGHTED_AVERAGE");
 
       setBankName(company.bankName ?? "");
       setBankAccountName(company.bankAccountName ?? "");
@@ -360,6 +384,11 @@ function CompanySettingsContent() {
           key: "invoice-design",
           label: "Invoice Design",
           icon: FileText,
+        },
+        {
+          key: "stamp-signature",
+          label: "Stamp & Signature",
+          icon: Stamp,
         },
       ],
     });
@@ -437,12 +466,15 @@ function CompanySettingsContent() {
           vatRegistrationNumber: vatRegistered && vatRegistrationNumber.trim() ? vatRegistrationNumber.trim() : undefined,
           vatEffectiveFrom: vatRegistered && vatEffectiveFrom ? vatEffectiveFrom : undefined,
           vatEffectiveTo: vatRegistered && vatEffectiveTo ? vatEffectiveTo : undefined,
+          exciseEnabled,
+          exciseLicenseNo: exciseEnabled && exciseLicenseNo.trim() ? exciseLicenseNo.trim() : undefined,
           booksStartDate: booksStartDate || undefined,
           booksLockDate: booksLockDate || undefined,
           clearBooksStartDate:
             clearBooksStartDate || (!booksStartDate && Boolean(company?.booksStartDate)),
           clearBooksLockDate:
             clearBooksLockDate || (!booksLockDate && Boolean(company?.booksLockDate)),
+          stockValuationMethod: !isStockValuationLocked ? stockValuationMethod : undefined,
           bankName: bankName.trim() || undefined,
           bankAccountName: bankAccountName.trim() || undefined,
           bankAccountNumber: bankAccountNumber.trim() || undefined,
@@ -1186,6 +1218,44 @@ function CompanySettingsContent() {
                     </div>
                   )}
 
+                  {/* Self-Release Excise Duty (अन्तःशुल्क) */}
+                  <div className="space-y-3 rounded-lg border p-4 shadow-2xs">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="space-y-0.5">
+                        <Label htmlFor="exciseEnabledSwitch" className="text-base font-semibold cursor-pointer">
+                          Maker of goods with excise duty (अन्तःशुल्क स्वयम् निष्कासन)
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          Enable for manufacturers/self-release licensees subject to Nepal Excise Rules (Schedule 4ग, 4घ, 4ङ &amp; Schedule 13).
+                        </p>
+                      </div>
+                      <Switch
+                        id="exciseEnabledSwitch"
+                        checked={exciseEnabled}
+                        onCheckedChange={(checked) => {
+                          setExciseEnabled(checked);
+                        }}
+                      />
+                    </div>
+
+                    {exciseEnabled && (
+                      <div className="space-y-1.5 pt-2 border-t">
+                        <Label htmlFor="exciseLicenseNo">Excise Licence No. (अन्तःशुल्क इजाजत नं.)</Label>
+                        <Input
+                          id="exciseLicenseNo"
+                          value={exciseLicenseNo}
+                          onChange={(e) => setExciseLicenseNo(e.target.value)}
+                          placeholder="e.g. EX-KTM-2081-0045"
+                          maxLength={80}
+                          className="h-10 font-mono text-base sm:text-sm"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Excise duty is calculated before discount and included in the taxable base for 13% VAT (except exports).
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3.5 text-xs">
                     <div className="space-y-0.5">
                       <p className="font-semibold text-foreground">Books Start &amp; Lock Date Controls</p>
@@ -1491,6 +1561,15 @@ function CompanySettingsContent() {
               </Card>
             )}
 
+            {/* Tab: Stamp & Signature */}
+            {activeTab === "stamp-signature" && (
+              <CompanyStampSignatureSettings
+                companyId={companyId}
+                companyName={companyName || company.companyName}
+                isAdmin={isAdmin}
+              />
+            )}
+
             {/* Tab: Fiscal Years */}
             {activeTab === "fiscal" && (
               <CompanyFiscalYearsPanel companyId={companyId} company={company} />
@@ -1520,6 +1599,9 @@ function CompanySettingsContent() {
                     onClearBooksStartDateChange={setClearBooksStartDate}
                     onClearBooksLockDateChange={setClearBooksLockDate}
                     lockDateReadOnly={!isAdmin}
+                    stockValuationMethod={stockValuationMethod}
+                    onStockValuationMethodChange={setStockValuationMethod}
+                    stockValuationLocked={isStockValuationLocked}
                     onSave={handleSave}
                     onCancel={() => router.push("/companies")}
                     isSaving={isSaving}

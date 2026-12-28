@@ -64,8 +64,28 @@ public record CreateInvoiceRequest(
         List<Line> lines,
 
         @Size(max = 2000)
-        String notes
+        String notes,
+
+        Boolean isImport,
+
+        @Size(max = 80)
+        String customsDeclarationNo,
+
+        LocalDate customsDeclarationDate,
+
+        @Size(max = 10)
+        String customsDeclarationDateNp
 ) {
+
+    public CreateInvoiceRequest(Long goodsReceiptId, PurchaseInvoiceType invoiceType,
+                                Long supplierId, Long branchId, Long fiscalYearId,
+                                String currency, String invoiceNumber, LocalDate invoiceDate,
+                                LocalDate dueDate, Boolean isTdsApplicable, BigDecimal tdsRate,
+                                List<Line> lines, String notes) {
+        this(goodsReceiptId, invoiceType, supplierId, branchId, fiscalYearId, currency,
+                invoiceNumber, invoiceDate, dueDate, isTdsApplicable, tdsRate, lines, notes,
+                null, null, null, null);
+    }
 
     /**
      * Overload for direct or receipt billing without explicit TDS settings.
@@ -75,7 +95,8 @@ public record CreateInvoiceRequest(
                                 String currency, String invoiceNumber, LocalDate invoiceDate,
                                 LocalDate dueDate, List<Line> lines, String notes) {
         this(goodsReceiptId, invoiceType, supplierId, branchId, fiscalYearId,
-             currency, invoiceNumber, invoiceDate, dueDate, false, BigDecimal.ZERO, lines, notes);
+             currency, invoiceNumber, invoiceDate, dueDate, false, BigDecimal.ZERO, lines, notes,
+             null, null, null, null);
     }
 
     /**
@@ -85,7 +106,8 @@ public record CreateInvoiceRequest(
                                 LocalDate dueDate, List<Line> lines, String notes) {
         this(goodsReceiptId,
              goodsReceiptId != null ? PurchaseInvoiceType.GOODS_RECEIPT : PurchaseInvoiceType.DIRECT,
-             null, null, null, "NPR", invoiceNumber, invoiceDate, dueDate, false, BigDecimal.ZERO, lines, notes);
+             null, null, null, "NPR", invoiceNumber, invoiceDate, dueDate, false, BigDecimal.ZERO, lines, notes,
+             null, null, null, null);
     }
 
     /**
@@ -121,8 +143,42 @@ public record CreateInvoiceRequest(
             @Size(max = 500)
             String description,
 
-            PurchaseTaxCategory taxCategory
+            PurchaseTaxCategory taxCategory,
+
+            @DecimalMin(value = "0", message = "Excise amount cannot be negative")
+            BigDecimal exciseAmount,
+
+            Boolean exciseClaimBack,
+
+            @DecimalMin(value = "0", message = "Customs value cannot be negative")
+            BigDecimal customsValue,
+
+            @DecimalMin(value = "0", message = "Customs duty cannot be negative")
+            BigDecimal customsDuty,
+
+            @DecimalMin(value = "0", message = "Volume (CBM) cannot be negative")
+            BigDecimal volumeCbm,
+
+            @DecimalMin(value = "0", message = "Weight (kg) cannot be negative")
+            BigDecimal weightKg
      ) {
+
+        public Line(Long goodsReceiptLineId, Long itemId, String itemCode, String itemName, String uomCode,
+                    BigDecimal quantity, BigDecimal unitPrice, BigDecimal discountPercentage, BigDecimal taxRate,
+                    String description, PurchaseTaxCategory taxCategory, BigDecimal exciseAmount,
+                    Boolean exciseClaimBack) {
+            this(goodsReceiptLineId, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
+                    discountPercentage, taxRate, description, taxCategory, exciseAmount, exciseClaimBack,
+                    null, null, null, null);
+        }
+
+        public Line(Long goodsReceiptLineId, Long itemId, String itemCode, String itemName, String uomCode,
+                    BigDecimal quantity, BigDecimal unitPrice, BigDecimal discountPercentage, BigDecimal taxRate,
+                    String description, PurchaseTaxCategory taxCategory) {
+            this(goodsReceiptLineId, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
+                    discountPercentage, taxRate, description, taxCategory, BigDecimal.ZERO, false,
+                    null, null, null, null);
+        }
 
         /**
          * Backward-compatible constructor for 3-way match receipt line billing.
@@ -131,7 +187,8 @@ public record CreateInvoiceRequest(
                     BigDecimal discountPercentage, BigDecimal taxRate, String description,
                     PurchaseTaxCategory taxCategory) {
             this(goodsReceiptLineId, null, null, null, null, quantity, unitPrice,
-                 discountPercentage, taxRate, description, taxCategory);
+                 discountPercentage, taxRate, description, taxCategory, BigDecimal.ZERO, false,
+                 null, null, null, null);
         }
     }
 }

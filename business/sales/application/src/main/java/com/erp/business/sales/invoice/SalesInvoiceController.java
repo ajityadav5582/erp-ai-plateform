@@ -179,9 +179,11 @@ public class SalesInvoiceController {
     }
 
     @PostMapping("/{id}/reprint")
-    public ResponseEntity<SalesInvoiceReprintResponse> reprintInvoice(@PathVariable Long id) {
+    public ResponseEntity<SalesInvoiceReprintResponse> reprintInvoice(
+            @PathVariable Long id,
+            @RequestParam(value = "paperSize", required = false) String paperSize) {
         return ResponseEntity.ok(salesInvoiceService.reprintInvoice(
-                context.getTenantId(), context.getCompanyId(), id));
+                context.getTenantId(), context.getCompanyId(), id, paperSize));
     }
 
     @GetMapping("/date-constraints")

@@ -57,6 +57,7 @@ public class StockMovementServiceImpl implements StockMovementService {
     private BranchScopeGuard branchScopeGuard;
     private BusinessContextAccessor businessContextAccessor;
     private CompanyFiscalYearRepository fiscalYearRepository;
+    private com.erp.platform.identity.infrastructure.persistence.CompanyRepository companyRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
@@ -71,6 +72,11 @@ public class StockMovementServiceImpl implements StockMovementService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setFiscalYearRepository(CompanyFiscalYearRepository fiscalYearRepository) {
         this.fiscalYearRepository = fiscalYearRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCompanyRepository(com.erp.platform.identity.infrastructure.persistence.CompanyRepository companyRepository) {
+        this.companyRepository = companyRepository;
     }
 
     @Override
@@ -426,9 +432,34 @@ public class StockMovementServiceImpl implements StockMovementService {
                 Boolean.TRUE.equals(warehouse.getAllowNegativeStock()),
                 item.getSku(), warehouse.getCode());
 
+        if (type == StockMovementType.OUT && effectiveFiscalYearId != null && companyRepository != null) {
+            companyRepository.findById(companyId).ifPresent(company -> {
+                if (company.lockStockValuationForFiscalYear(effectiveFiscalYearId)) {
+                    companyRepository.save(company);
+                }
+            });
+        }
+
         log.debug("Posted {} movement {} for item {} in warehouse {}: {}",
                 type, saved.getId(), itemId, warehouseId, saved.getSignedQuantity());
         return saved;
+    }
+
+    @Override
+    @Transactional
+    public void allocateLandedCostToBalance(Long tenantId, Long companyId,
+                                            Long warehouseId, Long itemId, String uomCode,
+                                            BigDecimal receivedQuantity, BigDecimal deltaExtraCost) {
+        if (warehouseId == null || itemId == null || receivedQuantity == null || receivedQuantity.signum() <= 0
+                || deltaExtraCost == null || deltaExtraCost.signum() == 0) {
+            return;
+        }
+        Long unitId = resolveUnitId(tenantId, companyId, uomCode);
+        balanceRepository.findForUpdate(tenantId, companyId, warehouseId, itemId, unitId)
+                .ifPresent(balance -> {
+                    balance.applyLandedCostDelta(receivedQuantity, deltaExtraCost);
+                    balanceRepository.save(balance);
+                });
     }
 
     /**

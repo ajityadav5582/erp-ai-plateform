@@ -178,6 +178,11 @@ class ProcurementBreakdownServiceImplTest {
                                 "invoice_date", Date.valueOf(today.minusDays(50)),
                                 "due_date", Date.valueOf(today.minusDays(20)),
                                 "balance_amount", new BigDecimal("20000.0000")
+                        ),
+                        Map.of(
+                                "invoice_date", Date.valueOf(today.minusDays(181)),
+                                "due_date", Date.valueOf(today.minusDays(181)),
+                                "balance_amount", new BigDecimal("5000.0000")
                         )
                 );
             }
@@ -275,9 +280,13 @@ class ProcurementBreakdownServiceImplTest {
         assertThat(resp.landedCost().upliftPercent()).isEqualTo(10.0);
         assertThat(resp.landedCost().charges()).hasSize(1);
 
-        assertThat(resp.apAging()).hasSize(5);
+        assertThat(resp.apAging()).hasSize(6);
         assertThat(resp.apAging().get(0).amount()).isEqualByComparingTo("15000.0000");
         assertThat(resp.apAging().get(1).amount()).isEqualByComparingTo("20000.0000");
+        assertThat(resp.apAging().get(4).bucketKey()).isEqualTo("91_180");
+        assertThat(resp.apAging().get(4).amount()).isEqualByComparingTo("0.0000");
+        assertThat(resp.apAging().get(5).bucketKey()).isEqualTo("180_PLUS");
+        assertThat(resp.apAging().get(5).amount()).isEqualByComparingTo("5000.0000");
 
         assertThat(resp.taxAndSettlement().tdsWithheldTotal()).isEqualByComparingTo("1200.0000");
         assertThat(resp.threeWayVariances()).hasSize(1);

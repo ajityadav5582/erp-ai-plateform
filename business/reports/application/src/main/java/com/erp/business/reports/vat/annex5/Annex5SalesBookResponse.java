@@ -30,6 +30,8 @@ public record Annex5SalesBookResponse(
             String invoiceNumber,
             LocalDate invoiceDate,
             String invoiceDateNp,
+            LocalDate transactionDate,
+            String transactionDateNp,
             String customerName,
             String customerPan,
             BigDecimal taxableAmount,
@@ -40,6 +42,30 @@ public record Annex5SalesBookResponse(
             String source, // "WHOLESALE" or "POS"
             String status,
             Long branchId
-    ) {}
+    ) {
+        public SalesBookRow(
+                Long id,
+                String invoiceNumber,
+                LocalDate invoiceDate,
+                String invoiceDateNp,
+                String customerName,
+                String customerPan,
+                BigDecimal taxableAmount,
+                BigDecimal exemptAmount,
+                BigDecimal zeroRatedAmount,
+                BigDecimal vatAmount,
+                BigDecimal totalAmount,
+                String source,
+                String status,
+                Long branchId
+        ) {
+            this(
+                    id, invoiceNumber, invoiceDate, invoiceDateNp,
+                    invoiceDate, invoiceDateNp,
+                    customerName, customerPan, taxableAmount, exemptAmount,
+                    zeroRatedAmount, vatAmount, totalAmount, source, status, branchId
+            );
+        }
+    }
 }
 

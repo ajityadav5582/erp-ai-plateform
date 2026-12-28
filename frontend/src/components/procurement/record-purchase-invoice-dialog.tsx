@@ -46,6 +46,8 @@ interface EditableLine {
   receivedUnitPrice: number;
   quantity: string;
   unitPrice: string;
+  exciseAmount: string;
+  exciseClaimBack: boolean;
 }
 
 interface RecordPurchaseInvoiceDialogProps {
@@ -127,6 +129,8 @@ export function RecordPurchaseInvoiceDialog({
           receivedUnitPrice: Number(line.unitPrice),
           quantity: String(line.receivedQuantity),
           unitPrice: String(line.unitPrice),
+          exciseAmount: "0",
+          exciseClaimBack: false,
         }))
       );
     }
@@ -142,8 +146,8 @@ export function RecordPurchaseInvoiceDialog({
 
   const updateLine = (
     goodsReceiptLineId: number,
-    field: "quantity" | "unitPrice",
-    value: string
+    field: "quantity" | "unitPrice" | "exciseAmount" | "exciseClaimBack",
+    value: string | boolean
   ) => {
     setLines((prev) =>
       prev.map((line) =>
@@ -180,12 +184,15 @@ export function RecordPurchaseInvoiceDialog({
 
   const totals = useMemo(() => {
     let subtotal = 0;
+    let exciseTotal = 0;
     let tax = 0;
     for (const line of lines) {
       const q = Number(line.quantity) || 0;
       const p = Number(line.unitPrice) || 0;
+      const ex = Math.max(0, Number(line.exciseAmount) || 0);
       const lineSub = q * p;
       subtotal += lineSub;
+      exciseTotal += ex;
       if (applyVat) {
         const poRate =
           line.purchaseOrderLineId != null
@@ -195,15 +202,15 @@ export function RecordPurchaseInvoiceDialog({
           poRate !== undefined ? (poRate > 0 ? poRate : 13) : 13;
         const applyLineVat = poRate === undefined || poRate > 0 || vatTouched;
         if (applyLineVat) {
-          tax += lineSub * (effectiveRate / 100);
+          tax += (lineSub + ex) * (effectiveRate / 100);
         }
       }
     }
-    const gross = subtotal + tax;
+    const gross = subtotal + exciseTotal + tax;
     const rate = Number(tdsRate) || 0;
     const tds = isTdsApplicable ? subtotal * (rate / 100) : 0;
     const netPayable = gross - tds;
-    return { subtotal, tax, gross, tds, netPayable };
+    return { subtotal, exciseTotal, tax, gross, tds, netPayable };
   }, [lines, applyVat, vatTouched, poLineTaxRateById, isTdsApplicable, tdsRate]);
 
   const handleSubmit = async () => {
@@ -217,8 +224,11 @@ export function RecordPurchaseInvoiceDialog({
           ? poLineTaxRateById.get(line.purchaseOrderLineId)
           : undefined;
       const lineZeroTax = !applyVat || (poRate === 0 && !vatTouched);
+      const excise = Number(line.exciseAmount);
       const entry: CreateInvoiceLineRequest = {
         goodsReceiptLineId: line.goodsReceiptLineId,
+        exciseAmount: Number.isFinite(excise) && excise > 0 ? excise : 0,
+        exciseClaimBack: Number.isFinite(excise) && excise > 0 ? line.exciseClaimBack : false,
         taxCategory: lineZeroTax
           ? "NON_TAXABLE"
           : vatTouched
@@ -349,7 +359,7 @@ export function RecordPurchaseInvoiceDialog({
                   return (
                     <li
                       key={line.goodsReceiptLineId}
-                      className="grid gap-3 px-3 py-3 sm:grid-cols-[1fr_7rem_7rem]"
+                      className="grid gap-3 px-3 py-3 sm:grid-cols-[1fr_6rem_7rem_6rem_auto] items-end"
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-foreground">
@@ -400,6 +410,42 @@ export function RecordPurchaseInvoiceDialog({
                             updateLine(line.goodsReceiptLineId, "unitPrice", e.target.value)
                           }
                         />
+                      </div>
+                      <div className="space-y-1">
+                        <Label
+                          htmlFor={`excise-${line.goodsReceiptLineId}`}
+                          className="text-xs text-muted-foreground"
+                        >
+                          Excise
+                        </Label>
+                        <Input
+                          id={`excise-${line.goodsReceiptLineId}`}
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={line.exciseAmount}
+                          onChange={(e) =>
+                            updateLine(line.goodsReceiptLineId, "exciseAmount", e.target.value)
+                          }
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 pb-2">
+                        <input
+                          id={`claim-${line.goodsReceiptLineId}`}
+                          type="checkbox"
+                          checked={line.exciseClaimBack}
+                          disabled={(Number(line.exciseAmount) || 0) <= 0}
+                          onChange={(e) =>
+                            updateLine(line.goodsReceiptLineId, "exciseClaimBack", e.target.checked)
+                          }
+                          className="size-4 rounded border-gray-300 text-primary focus:ring-primary"
+                        />
+                        <Label
+                          htmlFor={`claim-${line.goodsReceiptLineId}`}
+                          className="text-xs text-muted-foreground cursor-pointer whitespace-nowrap"
+                        >
+                          Claim back
+                        </Label>
                       </div>
                     </li>
                   );
@@ -470,6 +516,12 @@ export function RecordPurchaseInvoiceDialog({
                   <span>Subtotal:</span>
                   <span>{formatMoney(totals.subtotal, receipt?.currency ?? "NPR")}</span>
                 </div>
+                {totals.exciseTotal > 0 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Excise Duty:</span>
+                    <span>+{formatMoney(totals.exciseTotal, receipt?.currency ?? "NPR")}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-muted-foreground">
                   <span>{applyVat ? "VAT (13%):" : "Tax (Non-VAT / PAN Bill):"}</span>
                   <span>+{formatMoney(totals.tax, receipt?.currency ?? "NPR")}</span>

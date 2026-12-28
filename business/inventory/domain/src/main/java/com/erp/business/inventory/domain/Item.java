@@ -423,6 +423,21 @@ public class Item extends TenantScopedEntity<Long> {
                 changes.exciseRate() != null ? changes.exciseRate() : this.exciseRate,
                 changes.exciseAmount() != null ? changes.exciseAmount() : this.exciseAmount);
 
+        ItemType effectiveType = changes.itemType() != null
+                ? changes.itemType()
+                : (this.itemType != null ? this.itemType : ItemType.GOODS);
+        boolean typeChanged = changes.itemType() != null && changes.itemType() != this.itemType;
+        boolean effectiveBatch = changes.isBatchTracked() != null
+                ? changes.isBatchTracked()
+                : (!typeChanged && Boolean.TRUE.equals(this.isBatchTracked));
+        boolean effectiveExpiry = changes.isExpiryTracked() != null
+                ? changes.isExpiryTracked()
+                : (!typeChanged && Boolean.TRUE.equals(this.isExpiryTracked));
+        boolean effectiveSerial = changes.isSerialTracked() != null
+                ? changes.isSerialTracked()
+                : (!typeChanged && Boolean.TRUE.equals(this.isSerialTracked));
+        validateTrackingCompatibility(effectiveType, effectiveBatch, effectiveExpiry, effectiveSerial);
+
         if (changes.sku() != null) {
             this.sku = changes.sku().trim().toUpperCase();
         }
@@ -460,7 +475,15 @@ public class Item extends TenantScopedEntity<Long> {
             this.uom = changes.uom();
         }
         if (changes.itemType() != null) {
+            boolean changingType = changes.itemType() != this.itemType;
             this.itemType = changes.itemType();
+            if (changingType && (changes.itemType() == ItemType.SERVICE || changes.itemType() == ItemType.FINISHED_GOODS)) {
+                if (changes.isBatchTracked() == null) this.isBatchTracked = false;
+                if (changes.isExpiryTracked() == null) this.isExpiryTracked = false;
+                if (changes.isSerialTracked() == null) this.isSerialTracked = false;
+            } else if (changingType && changes.itemType() == ItemType.RAW_MATERIAL) {
+                if (changes.isSerialTracked() == null) this.isSerialTracked = false;
+            }
         }
         if (changes.taxabilityType() != null) {
             this.taxabilityType = changes.taxabilityType();
@@ -567,6 +590,36 @@ public class Item extends TenantScopedEntity<Long> {
 
     public void clearAdditionalBarcodes() {
         this.additionalBarcodes.clear();
+    }
+
+    public void assignGeneratedBarcode(String generatedBarcode) {
+        String normalized = trimToNull(generatedBarcode);
+        validateMaxLength(normalized, MAX_BARCODE_LENGTH, "Barcode");
+        this.barcode = normalized;
+    }
+
+    private static void validateTrackingCompatibility(ItemType itemType,
+                                                      boolean batchTracked,
+                                                      boolean expiryTracked,
+                                                      boolean serialTracked) {
+        if (itemType == ItemType.SERVICE || itemType == ItemType.FINISHED_GOODS) {
+            if (batchTracked || expiryTracked || serialTracked) {
+                throw new IllegalArgumentException(
+                        "Batch, expiry, and serial tracking are not supported for " + itemType + " items");
+            }
+            return;
+        }
+        if (itemType == ItemType.RAW_MATERIAL) {
+            if (serialTracked) {
+                throw new IllegalArgumentException(
+                        "Serial number tracking is not supported for RAW_MATERIAL items");
+            }
+            return;
+        }
+        if ((batchTracked || expiryTracked) && serialTracked) {
+            throw new IllegalArgumentException(
+                    "Batch/expiry tracking and serial number tracking are mutually exclusive on an item");
+        }
     }
 
     /**

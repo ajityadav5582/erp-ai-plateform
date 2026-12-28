@@ -54,6 +54,8 @@ export interface PurchaseInvoiceLine {
   taxRate: number;
   lineAmount: number;
   lineTaxAmount: number;
+  exciseAmount?: number;
+  exciseClaimBack?: boolean;
   taxableAmount: number | null;
   description: string | null;
 }
@@ -98,6 +100,10 @@ export interface PurchaseInvoice {
   cancellationReason: string | null;
   createdAt: string;
   lines: PurchaseInvoiceLine[];
+  isImport?: boolean;
+  customsDeclarationNo?: string | null;
+  customsDeclarationDate?: string | null;
+  customsDeclarationDateNp?: string | null;
 }
 
 /** Mirrors the nested `CreateInvoiceRequest.Line` record. */
@@ -115,6 +121,12 @@ export interface CreateInvoiceLineRequest {
   taxRate?: number;
   description?: string;
   taxCategory?: "TAXABLE" | "EXEMPT" | "ZERO_RATED" | "NON_TAXABLE";
+  exciseAmount?: number;
+  exciseClaimBack?: boolean;
+  customsValue?: number;
+  customsDuty?: number;
+  volumeCbm?: number;
+  weightKg?: number;
 }
 
 /**
@@ -136,6 +148,10 @@ export interface CreateInvoiceRequest {
   tdsRate?: number;
   lines: CreateInvoiceLineRequest[];
   notes?: string;
+  isImport?: boolean;
+  customsDeclarationNo?: string;
+  customsDeclarationDate?: string;
+  customsDeclarationDateNp?: string;
 }
 
 export interface GetPurchaseInvoicesParams {

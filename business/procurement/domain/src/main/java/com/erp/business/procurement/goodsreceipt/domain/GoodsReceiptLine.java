@@ -149,8 +149,26 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
     @Column(name = "batch_number", length = 100)
     private String batchNumber;
 
+    @Column(name = "manufactured_date")
+    private LocalDate manufacturedDate;
+
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
+
+    @Column(name = "customs_value", precision = 18, scale = 2)
+    private BigDecimal customsValue;
+
+    @Column(name = "customs_duty", nullable = false, precision = 18, scale = 2)
+    @Builder.Default
+    private BigDecimal customsDuty = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
+    @Column(name = "volume_cbm", nullable = false, precision = 18, scale = 4)
+    @Builder.Default
+    private BigDecimal volumeCbm = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+
+    @Column(name = "weight_kg", nullable = false, precision = 18, scale = 4)
+    @Builder.Default
+    private BigDecimal weightKg = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
 
     @NotNull(message = "Landed cost allocated is required")
     @Column(name = "landed_cost_allocated", nullable = false, precision = 19, scale = 4)
@@ -165,16 +183,48 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
     @Column(name = "remarks", columnDefinition = "TEXT")
     private String remarks;
 
+    public void configureImportAndDimensions(BigDecimal customsValue, BigDecimal customsDuty,
+                                             BigDecimal volumeCbm, BigDecimal weightKg) {
+        if (customsValue != null) {
+            if (customsValue.signum() < 0) throw new IllegalArgumentException("Customs value cannot be negative");
+            this.customsValue = customsValue.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (customsDuty != null) {
+            if (customsDuty.signum() < 0) throw new IllegalArgumentException("Customs duty cannot be negative");
+            this.customsDuty = customsDuty.setScale(2, RoundingMode.HALF_UP);
+        }
+        updateDimensions(volumeCbm, weightKg);
+        recomputeEffectiveUnitCost();
+    }
+
+    public void updateDimensions(BigDecimal volumeCbm, BigDecimal weightKg) {
+        if (volumeCbm != null) {
+            if (volumeCbm.signum() < 0) throw new IllegalArgumentException("Volume (CBM) cannot be negative");
+            this.volumeCbm = volumeCbm.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (weightKg != null) {
+            if (weightKg.signum() < 0) throw new IllegalArgumentException("Weight (kg) cannot be negative");
+            this.weightKg = weightKg.setScale(4, RoundingMode.HALF_UP);
+        }
+    }
+
     public void allocateLandedCost(BigDecimal extraCost) {
         if (extraCost == null || extraCost.signum() < 0) {
             extraCost = BigDecimal.ZERO;
         }
         this.landedCostAllocated = extraCost.setScale(4, RoundingMode.HALF_UP);
+        recomputeEffectiveUnitCost();
+    }
+
+    private void recomputeEffectiveUnitCost() {
+        BigDecimal base = this.unitPrice != null ? this.unitPrice : BigDecimal.ZERO;
         if (this.receivedQuantity != null && this.receivedQuantity.signum() > 0) {
-            BigDecimal perUnitExtra = this.landedCostAllocated.divide(this.receivedQuantity, 4, RoundingMode.HALF_UP);
-            this.effectiveUnitCost = (this.unitPrice != null ? this.unitPrice : BigDecimal.ZERO).add(perUnitExtra).setScale(4, RoundingMode.HALF_UP);
+            BigDecimal duty = this.customsDuty != null ? this.customsDuty : BigDecimal.ZERO;
+            BigDecimal landed = this.landedCostAllocated != null ? this.landedCostAllocated : BigDecimal.ZERO;
+            BigDecimal perUnitExtra = landed.add(duty).divide(this.receivedQuantity, 4, RoundingMode.HALF_UP);
+            this.effectiveUnitCost = base.add(perUnitExtra).setScale(4, RoundingMode.HALF_UP);
         } else {
-            this.effectiveUnitCost = this.unitPrice != null ? this.unitPrice : BigDecimal.ZERO;
+            this.effectiveUnitCost = base.setScale(4, RoundingMode.HALF_UP);
         }
     }
 
@@ -272,6 +322,13 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
     public static GoodsReceiptLine fromOrderLine(int lineNumber, PurchaseOrderLine orderLine,
                                                   BigDecimal receivedQuantity, Long warehouseId,
                                                   String remarks, String batchNumber, LocalDate expiryDate) {
+        return fromOrderLine(lineNumber, orderLine, receivedQuantity, warehouseId, remarks, batchNumber, null, expiryDate);
+    }
+
+    public static GoodsReceiptLine fromOrderLine(int lineNumber, PurchaseOrderLine orderLine,
+                                                  BigDecimal receivedQuantity, Long warehouseId,
+                                                  String remarks, String batchNumber,
+                                                  LocalDate manufacturedDate, LocalDate expiryDate) {
 
         BigDecimal outstanding = orderLine.outstandingQuantity();
         if (outstanding.signum() <= 0) {
@@ -324,6 +381,7 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                 .effectiveUnitCost(orderLine.getUnitPrice().setScale(4, RoundingMode.HALF_UP))
                 .warehouseId(warehouseId)
                 .batchNumber(batchNumber)
+                .manufacturedDate(manufacturedDate)
                 .expiryDate(expiryDate)
                 .remarks(remarks)
                 .build();

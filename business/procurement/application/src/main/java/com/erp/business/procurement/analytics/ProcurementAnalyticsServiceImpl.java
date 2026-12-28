@@ -399,25 +399,31 @@ public class ProcurementAnalyticsServiceImpl implements ProcurementAnalyticsServ
     ) {
         long unpaidCount = 0;
         long overdueCount = 0;
+        long over180Count = 0;
         List<CurrencyAmount> unpaidByCurrency = List.of();
         List<CurrencyAmount> overdueByCurrency = List.of();
+        List<CurrencyAmount> over180ByCurrency = List.of();
         List<CurrencyAmount> advanceByCurrency = List.of();
 
         if (sections.purchaseInvoices()) {
             ScopeFilter invScope = scopeWhere("pi", tenantId, companyId, branchId);
+            Date over180Cutoff = Date.valueOf(today.minusDays(180));
             List<Object> countParams = new ArrayList<>();
             countParams.add(Date.valueOf(today));
+            countParams.add(over180Cutoff);
             countParams.addAll(invScope.params());
 
             Map<String, Object> counts = jdbc.queryForMap(
                     "SELECT COUNT(*) AS unpaid_count, "
-                            + "COALESCE(SUM(CASE WHEN pi.due_date IS NOT NULL AND pi.due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count "
+                            + "COALESCE(SUM(CASE WHEN pi.due_date IS NOT NULL AND pi.due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count, "
+                            + "COALESCE(SUM(CASE WHEN COALESCE(pi.due_date, pi.invoice_date) < ? THEN 1 ELSE 0 END), 0) AS over_180_count "
                             + "FROM purchase_invoices pi WHERE " + invScope.clause()
                             + " AND pi.status IN ('APPROVED', 'PARTIALLY_PAID') AND pi.balance_amount > 0",
                     countParams.toArray()
             );
             unpaidCount = toLong(counts.get("unpaid_count"));
             overdueCount = toLong(counts.get("overdue_count"));
+            over180Count = toLong(counts.get("over_180_count"));
 
             unpaidByCurrency = queryCurrencyTotals(
                     "SELECT pi.currency AS currency, COALESCE(SUM(pi.balance_amount), 0) AS amount "
@@ -437,6 +443,17 @@ public class ProcurementAnalyticsServiceImpl implements ProcurementAnalyticsServ
                             + "GROUP BY pi.currency ORDER BY pi.currency",
                     overdueParams.toArray()
             );
+
+            List<Object> over180Params = new ArrayList<>(invScope.params());
+            over180Params.add(over180Cutoff);
+            over180ByCurrency = queryCurrencyTotals(
+                    "SELECT pi.currency AS currency, COALESCE(SUM(pi.balance_amount), 0) AS amount "
+                            + "FROM purchase_invoices pi WHERE " + invScope.clause()
+                            + " AND pi.status IN ('APPROVED', 'PARTIALLY_PAID') AND pi.balance_amount > 0 "
+                            + "AND COALESCE(pi.due_date, pi.invoice_date) < ? "
+                            + "GROUP BY pi.currency ORDER BY pi.currency",
+                    over180Params.toArray()
+            );
         }
 
         if (sections.supplierPayments()) {
@@ -454,8 +471,10 @@ public class ProcurementAnalyticsServiceImpl implements ProcurementAnalyticsServ
                 true,
                 unpaidCount,
                 overdueCount,
+                over180Count,
                 unpaidByCurrency,
                 overdueByCurrency,
+                over180ByCurrency,
                 advanceByCurrency
         );
     }

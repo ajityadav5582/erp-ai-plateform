@@ -246,6 +246,14 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, request.invoiceDate());
         invoice.assignFiscalYear(activeFiscalYearId);
         invoice.configureTds(request.isTdsApplicable(), request.tdsRate());
+        Boolean effectiveImport = request.isImport() != null ? request.isImport() : receipt.getIsImport();
+        String effectiveDeclNo = request.customsDeclarationNo() != null
+                ? request.customsDeclarationNo() : receipt.getCustomsDeclarationNo();
+        java.time.LocalDate effectiveDeclDate = request.customsDeclarationDate() != null
+                ? request.customsDeclarationDate() : receipt.getCustomsDeclarationDate();
+        String effectiveDeclDateNp = request.customsDeclarationDateNp() != null
+                ? request.customsDeclarationDateNp() : receipt.getCustomsDeclarationDateNp();
+        invoice.configureImport(effectiveImport, effectiveDeclNo, effectiveDeclDate, effectiveDeclDateNp);
 
         // Snapshot supplier VAT registration details at invoice creation time.
         // Historical invoices must preserve the supplier's VAT profile as it was
@@ -318,6 +326,11 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                 request.notes());
         invoice.assignScope(tenantId, companyId);
         invoice.configureTds(request.isTdsApplicable(), request.tdsRate());
+        invoice.configureImport(
+                request.isImport(),
+                request.customsDeclarationNo(),
+                request.customsDeclarationDate(),
+                request.customsDeclarationDateNp());
 
         invoice.setSupplierVatSnapshot(
                 supplier.getVatRegistrationStatus(),
@@ -374,7 +387,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             category = com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE;
         }
 
-        boolean isPanOnly = "PAN_ONLY".equalsIgnoreCase(invoice.getSupplierVatRegistrationStatus());
+        boolean isPanOnly = !Boolean.TRUE.equals(invoice.getIsImport())
+                && "PAN_ONLY".equalsIgnoreCase(invoice.getSupplierVatRegistrationStatus());
         if (isPanOnly) {
             if (requested.taxCategory() == com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE
                     || (requested.taxRate() != null && requested.taxRate().compareTo(BigDecimal.ZERO) > 0)) {
@@ -419,7 +433,15 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             PurchaseInvoiceLine line = PurchaseInvoiceLine.direct(
                     lineNumber, item.getId(), itemCode, itemName, uomCode,
                     quantity, unitPrice, requested.discountPercentage(), taxRate, requested.description());
-            line.calculateTax(category, unitPrice, quantity, taxRate,
+            line.configureExcise(requested.exciseAmount(), requested.exciseClaimBack());
+            line.configureImport(
+                    requested.customsValue(),
+                    requested.customsDuty(),
+                    requested.volumeCbm(),
+                    requested.weightKg());
+            line.calculateTaxForImport(
+                    Boolean.TRUE.equals(invoice.getIsImport()),
+                    category, unitPrice, quantity, taxRate,
                     item != null && Boolean.TRUE.equals(item.getIsVatInclusive()),
                     requested.discountPercentage() != null ? requested.discountPercentage() : BigDecimal.ZERO);
             return line;
@@ -492,7 +514,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                     "Tax category is required for purchase invoice line");
         }
 
-        boolean isPanOnly = "PAN_ONLY".equalsIgnoreCase(invoice.getSupplierVatRegistrationStatus());
+        boolean isPanOnly = !Boolean.TRUE.equals(invoice.getIsImport())
+                && "PAN_ONLY".equalsIgnoreCase(invoice.getSupplierVatRegistrationStatus());
         if (isPanOnly) {
             if (requested.taxCategory() == com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE
                     || (requested.taxRate() != null && requested.taxRate().compareTo(BigDecimal.ZERO) > 0)) {
@@ -526,7 +549,15 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             PurchaseInvoiceLine line = PurchaseInvoiceLine.bill(
                     lineNumber, receiptLine, quantity, unitPrice,
                     requested.discountPercentage(), BigDecimal.ZERO, requested.description());
-            line.calculateTax(category, unitPrice, quantity, taxRate,
+            line.configureExcise(requested.exciseAmount(), requested.exciseClaimBack());
+            line.configureImport(
+                    requested.customsValue() != null ? requested.customsValue() : receiptLine.getCustomsValue(),
+                    requested.customsDuty() != null ? requested.customsDuty() : receiptLine.getCustomsDuty(),
+                    requested.volumeCbm() != null ? requested.volumeCbm() : receiptLine.getVolumeCbm(),
+                    requested.weightKg() != null ? requested.weightKg() : receiptLine.getWeightKg());
+            line.calculateTaxForImport(
+                    Boolean.TRUE.equals(invoice.getIsImport()),
+                    category, unitPrice, quantity, taxRate,
                     item != null && Boolean.TRUE.equals(item.getIsVatInclusive()),
                     requested.discountPercentage() != null ? requested.discountPercentage() : BigDecimal.ZERO);
             return line;
@@ -620,6 +651,7 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
 
     private PurchaseInvoiceResponse toResponse(PurchaseInvoice invoice) {
         List<PurchaseInvoiceResponse.Line> lines = new ArrayList<>();
+        boolean importing = Boolean.TRUE.equals(invoice.getIsImport());
         for (PurchaseInvoiceLine line : invoice.getLines()) {
             lines.add(new PurchaseInvoiceResponse.Line(
                     line.getId(),
@@ -634,8 +666,14 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                     line.getDiscountPercentage(),
                     line.getTaxRate(),
                     line.getLineAmount(),
-                    line.taxAmount(),
-                    line.getDescription()));
+                    line.effectiveTaxAmount(importing),
+                    line.getExciseAmount() != null ? line.getExciseAmount() : BigDecimal.ZERO,
+                    Boolean.TRUE.equals(line.getExciseClaimBack()),
+                    line.getDescription(),
+                    line.getCustomsValue(),
+                    line.getCustomsDuty() != null ? line.getCustomsDuty() : BigDecimal.ZERO,
+                    line.getVolumeCbm() != null ? line.getVolumeCbm() : BigDecimal.ZERO,
+                    line.getWeightKg() != null ? line.getWeightKg() : BigDecimal.ZERO));
         }
 
         return new PurchaseInvoiceResponse(
@@ -669,7 +707,11 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                 invoice.getNotes(),
                 invoice.getCancellationReason(),
                 invoice.getCreatedAt(),
-                lines);
+                lines,
+                Boolean.TRUE.equals(invoice.getIsImport()),
+                invoice.getCustomsDeclarationNo(),
+                invoice.getCustomsDeclarationDate(),
+                invoice.getCustomsDeclarationDateNp());
     }
 
     private void publishInvoiceEvent(PurchaseInvoice invoice) {
@@ -677,6 +719,8 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         try {
             BigDecimal taxable = BigDecimal.ZERO;
             BigDecimal nonTaxable = BigDecimal.ZERO;
+            BigDecimal claimableExcise = BigDecimal.ZERO;
+            BigDecimal nonClaimableExcise = BigDecimal.ZERO;
             List<PurchaseInvoicePostedEvent.PurchaseInvoiceLineDetail> lineDetails = new ArrayList<>();
             for (PurchaseInvoiceLine line : invoice.getLines()) {
                 if (line.getTaxRate() != null && line.getTaxRate().compareTo(BigDecimal.ZERO) > 0) {
@@ -684,6 +728,14 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                 } else {
                     nonTaxable = nonTaxable.add(line.getLineAmount());
                 }
+                BigDecimal lineExcise = line.getExciseAmount() != null ? line.getExciseAmount() : BigDecimal.ZERO;
+                boolean claimBack = Boolean.TRUE.equals(line.getExciseClaimBack());
+                if (claimBack) {
+                    claimableExcise = claimableExcise.add(lineExcise);
+                } else {
+                    nonClaimableExcise = nonClaimableExcise.add(lineExcise);
+                }
+                BigDecimal lineTaxAmt = line.effectiveTaxAmount(Boolean.TRUE.equals(invoice.getIsImport()));
                 lineDetails.add(new PurchaseInvoicePostedEvent.PurchaseInvoiceLineDetail(
                         line.getItemId(),
                         line.getItemCode(),
@@ -691,8 +743,10 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                         line.getQuantity(),
                         line.getUnitPrice(),
                         line.getTaxRate(),
-                        line.taxAmount(),
-                        line.getLineAmount()
+                        lineTaxAmt,
+                        line.getLineAmount(),
+                        lineExcise,
+                        claimBack
                 ));
             }
 
@@ -718,7 +772,9 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                     invoice.getInvoiceType() != null ? invoice.getInvoiceType().name() : "GOODS_RECEIPT",
                     Instant.now(),
                     "system",
-                    lineDetails
+                    lineDetails,
+                    claimableExcise,
+                    nonClaimableExcise
             ));
         } catch (Exception ex) {
             log.error("Failed to publish PurchaseInvoicePostedEvent for invoice {}", invoice.getInvoiceNumber(), ex);

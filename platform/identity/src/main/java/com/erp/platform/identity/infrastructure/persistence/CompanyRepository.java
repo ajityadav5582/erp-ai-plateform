@@ -2,9 +2,11 @@ package com.erp.platform.identity.infrastructure.persistence;
 
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.domain.CompanyStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,6 +22,14 @@ import java.util.Optional;
  * @since 1.0.0
  */
 public interface CompanyRepository extends JpaRepository<Company, Long> {
+
+    /**
+     * Acquires a pessimistic write lock ({@code SELECT ... FOR UPDATE}) on the company row
+     * to serialize concurrent VAT return filings and books lock date advancements.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Company c WHERE c.id = :id")
+    Optional<Company> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * Finds a company by tenant ID and its identifier.

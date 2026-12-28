@@ -37,12 +37,14 @@ public final class ProcurementAnalyticsDto {
             boolean authorized,
             long unpaidCount,
             long overdueCount,
+            long over180Count,
             List<CurrencyAmount> unpaidByCurrency,
             List<CurrencyAmount> overdueByCurrency,
+            List<CurrencyAmount> over180ByCurrency,
             List<CurrencyAmount> unallocatedAdvanceByCurrency
     ) {
         public static SnapshotPayableKpi unauthorized() {
-            return new SnapshotPayableKpi(false, 0, 0, List.of(), List.of(), List.of());
+            return new SnapshotPayableKpi(false, 0, 0, 0, List.of(), List.of(), List.of(), List.of());
         }
     }
 

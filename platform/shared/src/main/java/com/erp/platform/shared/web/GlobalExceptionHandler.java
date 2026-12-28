@@ -3,6 +3,7 @@ package com.erp.platform.shared.web;
 import com.erp.platform.business.inventory.InventoryClientException;
 import com.erp.platform.common.exception.AbstractGlobalExceptionHandler;
 import com.erp.platform.common.exception.ApiError;
+import com.erp.platform.common.exception.ConflictException;
 import com.erp.platform.common.exception.ErpException;
 import com.erp.platform.common.exception.ForbiddenException;
 import com.erp.platform.common.exception.ResourceNotFoundException;
@@ -23,6 +24,12 @@ public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
         return build(HttpStatus.NOT_FOUND, "NOT_FOUND", messageOr(ex, "The requested resource was not found"), request);
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiError> handleConflict(ConflictException ex, HttpServletRequest request) {
+        String code = ex.getErrorCode() != null ? ex.getErrorCode() : "CONFLICT";
+        return build(HttpStatus.CONFLICT, code, messageOr(ex, "The request conflicts with an existing resource"), request);
     }
 
     @ExceptionHandler(ValidationException.class)

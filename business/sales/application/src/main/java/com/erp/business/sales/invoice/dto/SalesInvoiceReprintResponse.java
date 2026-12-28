@@ -10,9 +10,14 @@ public record SalesInvoiceReprintResponse(
         boolean isCopyOfOriginal,
         int copyNumber,
         int printCount,
-        Instant firstPrintedAt
+        Instant firstPrintedAt,
+        String printPaperSize
 ) {
+    public SalesInvoiceReprintResponse(boolean isCopyOfOriginal, int copyNumber, int printCount, Instant firstPrintedAt) {
+        this(isCopyOfOriginal, copyNumber, printCount, firstPrintedAt, null);
+    }
+
     public SalesInvoiceReprintResponse(boolean isCopyOfOriginal, int copyNumber, int printCount) {
-        this(isCopyOfOriginal, copyNumber, printCount, null);
+        this(isCopyOfOriginal, copyNumber, printCount, null, null);
     }
 }

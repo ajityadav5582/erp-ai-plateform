@@ -31,6 +31,8 @@ const AGING_COLORS: Record<string, string> = {
   "1_30": "bg-sky-500",
   "31_60": "bg-amber-500",
   "61_90": "bg-orange-500",
+  "91_180": "bg-rose-500",
+  "180_PLUS": "bg-red-700",
   "90_PLUS": "bg-rose-600",
 };
 
@@ -97,7 +99,7 @@ export function ApAgingTaxMixCard({
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                   {apAging.map((b) => (
                     <div
                       key={b.bucketKey}

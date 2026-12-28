@@ -6,19 +6,24 @@ import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import com.erp.business.sales.invoice.dto.TaxInvoiceLineView;
 import com.erp.business.sales.invoice.dto.TaxInvoiceView;
+import com.erp.business.sales.salesreturn.domain.ReturnStatus;
+import com.erp.business.sales.salesreturn.domain.SalesReturn;
+import com.erp.business.sales.salesreturn.domain.SalesReturnLine;
+import com.erp.platform.identity.application.CompanyInvoiceSettingsServiceImpl;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
  * Builds the printable IRD tax-invoice view from the {@link SalesInvoice}
- * aggregate, including the verification QR payload.
+ * aggregate (and credit note view from {@link SalesReturn}), including the verification QR payload.
  *
  * <p>Seller identity (name, PAN, address) is supplied by the caller from the
  * issuing company's IRD profile, because the company master is not owned by this
- * service; everything else is derived from the invoice.
+ * service; everything else is derived from the invoice or return.
  */
 @Component
 public class TaxInvoiceMapper {
@@ -39,6 +44,21 @@ public class TaxInvoiceMapper {
                                  String buyerAddress,
                                  String fiscalYear,
                                  String paymentMethod) {
+        String docType = invoice.getInvoiceType() != null
+                ? invoice.getInvoiceType().name()
+                : (Boolean.TRUE.equals(invoice.getIsTaxInvoice()) ? "TAX_INVOICE" : "INVOICE");
+        String defaultFormat = CompanyInvoiceSettingsServiceImpl.resolveEffectiveFormat(
+                null, invoice.getCustomerPanNumber(), docType, invoice.getTotalAmount());
+        return toView(invoice, sellerName, sellerPan, sellerAddress, buyerAddress,
+                fiscalYear, paymentMethod, defaultFormat);
+    }
+
+    public TaxInvoiceView toView(SalesInvoice invoice,
+                                 String sellerName, String sellerPan, String sellerAddress,
+                                 String buyerAddress,
+                                 String fiscalYear,
+                                 String paymentMethod,
+                                 String billFormat) {
         List<TaxInvoiceLineView> lineViews = invoice.getLines().stream()
                 .map(this::toLineView)
                 .toList();
@@ -80,9 +100,23 @@ public class TaxInvoiceMapper {
                 ? "Draft"
                 : invoice.getInvoiceNumber();
         String qrPayload = isDraft ? "" : buildQrPayload(invoice, sellerPan);
-        java.time.Instant transactionDate = invoice.getIssuedAt() != null
-                ? invoice.getIssuedAt()
-                : invoice.getCreatedAt();
+        LocalDate transactionDate = invoice.getTransactionDate() != null
+                ? invoice.getTransactionDate()
+                : invoice.getInvoiceDate();
+        String transactionDateNp = invoice.getTransactionDateNp() != null && !invoice.getTransactionDateNp().isBlank()
+                ? invoice.getTransactionDateNp()
+                : invoice.getInvoiceDateNp();
+
+        String docType = invoice.getInvoiceType() != null
+                ? invoice.getInvoiceType().name()
+                : (Boolean.TRUE.equals(invoice.getIsTaxInvoice()) ? "TAX_INVOICE" : "INVOICE");
+        boolean hasBuyerPan = invoice.getCustomerPanNumber() != null && !invoice.getCustomerPanNumber().isBlank();
+        String resolvedBillFormat = hasBuyerPan
+                ? "SCHEDULE_5"
+                : (billFormat != null && !billFormat.isBlank()
+                ? billFormat
+                : CompanyInvoiceSettingsServiceImpl.resolveEffectiveFormat(
+                        null, invoice.getCustomerPanNumber(), docType, invoice.getTotalAmount()));
 
         return new TaxInvoiceView(
                 documentTitle,
@@ -112,7 +146,110 @@ public class TaxInvoiceMapper {
                 invoice.getPrintedBy(),
                 invoice.getIssuedAt(),
                 invoice.getIssuedBy(),
-                transactionDate
+                transactionDate,
+                transactionDateNp,
+                invoice.getPrintPaperSize(),
+                resolvedBillFormat,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "MEDIUM",
+                false,
+                false,
+                false,
+                invoice.getExciseAmount() != null ? invoice.getExciseAmount() : BigDecimal.ZERO
+        );
+    }
+
+    /**
+     * Builds a Schedule 5 Credit Note printable view for a {@link SalesReturn},
+     * always enforcing {@code SCHEDULE_5} per Nepal IRD rules and carrying the
+     * referenced original invoice number and date (AD/BS).
+     */
+    public TaxInvoiceView toCreditNoteView(SalesReturn salesReturn,
+                                           SalesInvoice originalInvoice,
+                                           String sellerName, String sellerPan, String sellerAddress,
+                                           String buyerAddress,
+                                           String fiscalYear) {
+        List<TaxInvoiceLineView> lineViews = salesReturn.getLines().stream()
+                .map(this::toReturnLineView)
+                .toList();
+
+        BigDecimal taxableAmount = salesReturn.getLines().stream()
+                .filter(l -> l.getVatRate() != null && l.getVatRate().compareTo(BigDecimal.ZERO) > 0)
+                .map(l -> l.getLineAmount() != null ? l.getLineAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal exemptAmount = salesReturn.getLines().stream()
+                .filter(l -> l.getVatRate() == null || l.getVatRate().compareTo(BigDecimal.ZERO) <= 0)
+                .map(l -> l.getLineAmount() != null ? l.getLineAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        SalesInvoiceStatus mappedStatus = switch (salesReturn.getStatus()) {
+            case DRAFT -> SalesInvoiceStatus.DRAFT;
+            case CANCELLED -> SalesInvoiceStatus.CANCELLED;
+            case POSTED -> SalesInvoiceStatus.ISSUED;
+        };
+
+        boolean isDraft = salesReturn.getStatus() == ReturnStatus.DRAFT;
+        String qrPayload = isDraft ? "" : String.join("|",
+                nullToEmpty(sellerPan),
+                nullToEmpty(salesReturn.getCustomerPanNumber()),
+                salesReturn.getCreditNoteNumber(),
+                nullToEmpty(salesReturn.getReturnDateNp()),
+                salesReturn.getSubtotalAmount().toPlainString(),
+                salesReturn.getVatAmount().toPlainString(),
+                salesReturn.getTotalAmount().toPlainString());
+
+        String resolvedFormat = CompanyInvoiceSettingsServiceImpl.resolveEffectiveFormat(
+                null, salesReturn.getCustomerPanNumber(), "CREDIT_NOTE", salesReturn.getTotalAmount());
+
+        String currency = originalInvoice != null && originalInvoice.getCurrency() != null
+                ? originalInvoice.getCurrency()
+                : "NPR";
+        LocalDate origDateAd = originalInvoice != null ? originalInvoice.getInvoiceDate() : null;
+        String origDateNp = originalInvoice != null ? originalInvoice.getInvoiceDateNp() : null;
+
+        return new TaxInvoiceView(
+                "Credit Note",
+                nullToEmpty(sellerName),
+                nullToEmpty(sellerPan),
+                nullToEmpty(sellerAddress),
+                salesReturn.getCustomerName(),
+                nullToEmpty(salesReturn.getCustomerPanNumber()),
+                nullToEmpty(buyerAddress),
+                salesReturn.getCreditNoteNumber(),
+                salesReturn.getReturnDate(),
+                salesReturn.getReturnDateNp(),
+                mappedStatus,
+                currency,
+                lineViews,
+                salesReturn.getSubtotalAmount(),
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                taxableAmount,
+                exemptAmount,
+                salesReturn.getVatAmount(),
+                salesReturn.getTotalAmount(),
+                fiscalYear != null && !fiscalYear.isBlank() ? fiscalYear : "081/82",
+                "CREDIT_NOTE",
+                qrPayload,
+                0,
+                null,
+                null,
+                salesReturn.getPostedAt(),
+                salesReturn.getPostedBy(),
+                salesReturn.getReturnDate(),
+                salesReturn.getReturnDateNp(),
+                "A4",
+                resolvedFormat,
+                salesReturn.getInvoiceNumber(),
+                origDateAd,
+                origDateNp,
+                salesReturn.getReason()
         );
     }
 
@@ -129,7 +266,30 @@ public class TaxInvoiceMapper {
                 line.getVatType(),
                 line.getVatRate(),
                 line.getLineAmount(),
-                line.vatAmount()
+                line.vatAmount(),
+                line.getExciseAmount() != null ? line.getExciseAmount() : BigDecimal.ZERO,
+                line.getBatchNumber(),
+                line.getExpiryDate(),
+                line.getSerialNumber(),
+                line.getWarrantyUntil()
+        );
+    }
+
+    private TaxInvoiceLineView toReturnLineView(SalesReturnLine line) {
+        return new TaxInvoiceLineView(
+                line.getLineNumber(),
+                null,
+                line.getItemCode(),
+                line.getItemName(),
+                line.getUomCode(),
+                line.getQuantity(),
+                line.getUnitPrice(),
+                BigDecimal.ZERO,
+                line.getVatType(),
+                line.getVatRate(),
+                line.getLineAmount(),
+                line.vatAmount(),
+                BigDecimal.ZERO
         );
     }
 

@@ -90,8 +90,10 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
     };
   }, [open, selectedCompany?.id]);
 
+  const lockedPaperSize =
+    (receipt?.transaction.printPaperSize as PaperSize | undefined) || null;
   const posPaperSize: PaperSize =
-    invoiceSettings?.posPaperSize ?? "THERMAL_80MM";
+    lockedPaperSize ?? invoiceSettings?.posPaperSize ?? "THERMAL_80MM";
   const printVariant = paperSizeToPrintVariant(posPaperSize);
 
   const handlePrint = React.useCallback(() => {
@@ -133,6 +135,18 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
   const showWords = invoiceSettings?.showAmountWords ?? true;
   const footerMessage = invoiceSettings?.footerMessage?.trim() || null;
   const logoUrl = invoiceSettings?.logoUrl?.trim() || null;
+  const receiptStatusUpper = (transaction.status ?? "COMPLETED").toUpperCase();
+  const isReceiptIssued = !["DRAFT", "CANCELLED", "VOID"].includes(receiptStatusUpper);
+  const showReceiptStampAndSig =
+    isReceiptIssued &&
+    Boolean(invoiceSettings?.stampOnReceipts) &&
+    Boolean(invoiceSettings?.stampImageUrl || invoiceSettings?.signatureImageUrl);
+  const receiptStampHeightClass =
+    invoiceSettings?.stampSignatureSize === "SMALL"
+      ? "h-7 max-w-[80px]"
+      : invoiceSettings?.stampSignatureSize === "LARGE"
+        ? "h-14 max-w-[130px]"
+        : "h-10 max-w-[100px]";
 
   const is58mm = posPaperSize === "THERMAL_58MM";
   const isSheetPaper = posPaperSize === "A4" || posPaperSize === "A5";
@@ -149,6 +163,7 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
 
   const sheetData: InvoiceDocumentData = {
     invoiceNumber: transaction.transactionNumber ?? "",
+    status: isReceiptIssued ? "ISSUED" : receiptStatusUpper,
     sellerName: fullCompany?.companyName || selectedCompany?.name || "Company",
     sellerAddress: fullCompany?.address || "Nepal",
     sellerPan: fullCompany?.panNumber ?? null,
@@ -157,6 +172,8 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
     buyerAddress: transaction.deliveryAddress ?? null,
     invoiceDateBs: transaction.transactionDateNp,
     invoiceDateAd: transaction.transactionDate,
+    transactionDate: transaction.transactionDate,
+    transactionDateNp: transaction.transactionDateNp,
     fiscalYear: selectedFiscalYear?.name ?? null,
     paymentMethod: transaction.paymentMethod
       ? POS_PAYMENT_METHOD_LABELS[transaction.paymentMethod]
@@ -401,6 +418,28 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
         </div>
       )}
 
+      {showReceiptStampAndSig && (
+        <div className="pt-2 border-t border-dashed flex flex-col items-center gap-1">
+          <div className="flex items-end justify-center gap-2">
+            {invoiceSettings?.stampImageUrl && (
+              <img
+                src={invoiceSettings.stampImageUrl}
+                alt="Company stamp"
+                className={cn("object-contain mix-blend-multiply print:mix-blend-multiply", receiptStampHeightClass)}
+              />
+            )}
+            {invoiceSettings?.signatureImageUrl && (
+              <img
+                src={invoiceSettings.signatureImageUrl}
+                alt="Authorized signature"
+                className={cn("object-contain mix-blend-multiply print:mix-blend-multiply", receiptStampHeightClass)}
+              />
+            )}
+          </div>
+          <span className="text-[8.5px] text-muted-foreground">Authorized Stamp / Signature</span>
+        </div>
+      )}
+
       <p className="text-center text-[10px] text-muted-foreground pt-1 border-t border-dashed">
         {footerMessage || "** Thank You, Visit Again! **"}
       </p>
@@ -417,6 +456,7 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
         companyName={fullCompany?.companyName || selectedCompany?.name}
         companyAddress={fullCompany?.address ?? null}
         printCount={Math.max(0, (transaction.printCount ?? 1) - 1)}
+        documentCategory="RECEIPT"
         forPrint={forPrint}
       />
       <div className="flex flex-wrap justify-between gap-2 text-[11px] text-muted-foreground border rounded px-3 py-1.5">
@@ -450,6 +490,11 @@ export function ReceiptDialog({ open, onOpenChange, receipt }: ReceiptDialogProp
               <CheckCircle2 className="h-5 w-5" />
               Sale complete
             </DialogTitle>
+            {lockedPaperSize && (
+              <p className="text-[11px] text-muted-foreground">
+                Reprint locked to original format ({is58mm ? "58mm" : posPaperSize === "THERMAL_80MM" ? "80mm" : posPaperSize})
+              </p>
+            )}
           </DialogHeader>
 
           {isSheetPaper ? renderSheetReceipt(false) : renderThermalSlip(false)}

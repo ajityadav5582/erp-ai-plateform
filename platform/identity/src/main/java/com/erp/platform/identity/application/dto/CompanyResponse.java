@@ -37,9 +37,102 @@ public record CompanyResponse(
         java.time.LocalDate booksClosedUpTo,
         java.time.LocalDate booksStartDate,
         java.time.LocalDate booksLockDate,
+        Boolean exciseEnabled,
+        String exciseLicenseNo,
+        String stockValuationMethod,
+        Long stockValuationLockedFyId,
         java.util.List<String> enabledModules,
         CompanyStatus status
 ) {
+    public CompanyResponse(
+            Long id,
+            String companyCode,
+            String companyName,
+            String panNumber,
+            String city,
+            String legalName,
+            String phone,
+            String email,
+            String website,
+            String address,
+            CompanyType companyType,
+            BusinessType businessType,
+            FiscalYearType fiscalYearType,
+            Boolean vatRegistered,
+            String vatRegistrationNumber,
+            java.time.LocalDate vatEffectiveFrom,
+            java.time.LocalDate vatEffectiveTo,
+            String wardNo,
+            String toleStreet,
+            Short provinceId,
+            Short districtId,
+            Short localLevelId,
+            String bankName,
+            String bankAccountName,
+            String bankAccountNumber,
+            String bankBranch,
+            String qrCodeUrl,
+            java.time.LocalDate booksClosedUpTo,
+            java.time.LocalDate booksStartDate,
+            java.time.LocalDate booksLockDate,
+            Boolean exciseEnabled,
+            String exciseLicenseNo,
+            java.util.List<String> enabledModules,
+            CompanyStatus status
+    ) {
+        this(
+                id, companyCode, companyName, panNumber, city, legalName, phone, email,
+                website, address, companyType, businessType, fiscalYearType, vatRegistered,
+                vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo, wardNo, toleStreet,
+                provinceId, districtId, localLevelId, bankName, bankAccountName,
+                bankAccountNumber, bankBranch, qrCodeUrl, booksClosedUpTo, booksStartDate, booksLockDate,
+                exciseEnabled, exciseLicenseNo, "WEIGHTED_AVERAGE", null, enabledModules, status
+        );
+    }
+
+    public CompanyResponse(
+            Long id,
+            String companyCode,
+            String companyName,
+            String panNumber,
+            String city,
+            String legalName,
+            String phone,
+            String email,
+            String website,
+            String address,
+            CompanyType companyType,
+            BusinessType businessType,
+            FiscalYearType fiscalYearType,
+            Boolean vatRegistered,
+            String vatRegistrationNumber,
+            java.time.LocalDate vatEffectiveFrom,
+            java.time.LocalDate vatEffectiveTo,
+            String wardNo,
+            String toleStreet,
+            Short provinceId,
+            Short districtId,
+            Short localLevelId,
+            String bankName,
+            String bankAccountName,
+            String bankAccountNumber,
+            String bankBranch,
+            String qrCodeUrl,
+            java.time.LocalDate booksClosedUpTo,
+            java.time.LocalDate booksStartDate,
+            java.time.LocalDate booksLockDate,
+            java.util.List<String> enabledModules,
+            CompanyStatus status
+    ) {
+        this(
+                id, companyCode, companyName, panNumber, city, legalName, phone, email,
+                website, address, companyType, businessType, fiscalYearType, vatRegistered,
+                vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo, wardNo, toleStreet,
+                provinceId, districtId, localLevelId, bankName, bankAccountName,
+                bankAccountNumber, bankBranch, qrCodeUrl, booksClosedUpTo, booksStartDate, booksLockDate,
+                false, null, "WEIGHTED_AVERAGE", null, enabledModules, status
+        );
+    }
     public CompanyResponse(
             Long id,
             String companyCode,
@@ -77,7 +170,7 @@ public record CompanyResponse(
                 website, address, companyType, businessType, fiscalYearType, vatRegistered,
                 vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo, wardNo, toleStreet,
                 provinceId, districtId, localLevelId, bankName, bankAccountName,
-                bankAccountNumber, bankBranch, qrCodeUrl, booksClosedUpTo, null, null, enabledModules, status
+                bankAccountNumber, bankBranch, qrCodeUrl, booksClosedUpTo, null, null, false, null, "WEIGHTED_AVERAGE", null, enabledModules, status
         );
     }
     public CompanyResponse(
@@ -116,7 +209,7 @@ public record CompanyResponse(
                 website, address, companyType, businessType, fiscalYearType, vatRegistered,
                 vatRegistrationNumber, vatEffectiveFrom, vatEffectiveTo, wardNo, toleStreet,
                 provinceId, districtId, localLevelId, bankName, bankAccountName,
-                bankAccountNumber, bankBranch, qrCodeUrl, null, null, null, enabledModules, status
+                bankAccountNumber, bankBranch, qrCodeUrl, null, null, null, false, null, "WEIGHTED_AVERAGE", null, enabledModules, status
         );
     }
 
@@ -152,6 +245,10 @@ public record CompanyResponse(
                 company.getBooksClosedUpTo(),
                 company.getBooksStartDate(),
                 company.getBooksLockDate(),
+                Boolean.TRUE.equals(company.getExciseEnabled()),
+                company.getExciseLicenseNo(),
+                company.getEffectiveStockValuationMethod(),
+                company.getStockValuationLockedFyId(),
                 company.getEnabledModulesList(),
                 company.getStatus()
         );

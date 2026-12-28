@@ -132,14 +132,17 @@ public class VatReturnServiceImpl implements VatReturnService {
         BigDecimal lessPurchaseReturnVat = BigDecimal.ZERO;
 
         StringBuilder purSql = new StringBuilder(
-                "SELECT total_amount, subtotal_amount, tax_amount, invoice_date, status FROM purchase_invoices " +
-                        "WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?");
+                "SELECT pi.total_amount, pi.subtotal_amount, pi.tax_amount, pi.invoice_date, pi.status, pi.is_import, " +
+                        "(SELECT COALESCE(SUM(COALESCE(pil.customs_value, pil.line_amount) + COALESCE(pil.customs_duty, 0) + COALESCE(pil.excise_amount, 0)), pi.subtotal_amount) " +
+                        " FROM purchase_invoice_lines pil WHERE pil.purchase_invoice_id = pi.id) AS import_taxable_base " +
+                        "FROM purchase_invoices pi " +
+                        "WHERE pi.tenant_id = ? AND pi.company_id = ? AND pi.fiscal_year_id = ?");
         List<Object> purParams = new ArrayList<>();
         purParams.add(tenantId);
         purParams.add(companyId);
         purParams.add(fiscalYearId);
         if (branchId != null) {
-            purSql.append(" AND branch_id = ?");
+            purSql.append(" AND pi.branch_id = ?");
             purParams.add(branchId);
         }
         List<Map<String, Object>> purchases = jdbc.queryForList(purSql.toString(), purParams.toArray());
@@ -154,8 +157,17 @@ public class VatReturnServiceImpl implements VatReturnService {
             BigDecimal total = bd(r.get("total_amount"));
             BigDecimal subtotal = bd(r.get("subtotal_amount"));
             BigDecimal tax = bd(r.get("tax_amount"));
-            totalLocalPurchases = totalLocalPurchases.add(total);
-            taxableLocalPurchases = taxableLocalPurchases.add(subtotal);
+            boolean isImport = Boolean.TRUE.equals(r.get("is_import"))
+                    || "true".equalsIgnoreCase(String.valueOf(r.get("is_import")));
+            if (isImport) {
+                BigDecimal customsTaxable = r.get("import_taxable_base") != null
+                        ? bd(r.get("import_taxable_base"))
+                        : subtotal;
+                importPurchasesTaxable = importPurchasesTaxable.add(customsTaxable);
+            } else {
+                totalLocalPurchases = totalLocalPurchases.add(total);
+                taxableLocalPurchases = taxableLocalPurchases.add(subtotal);
+            }
             totalEligibleInputVat = totalEligibleInputVat.add(tax);
         }
 

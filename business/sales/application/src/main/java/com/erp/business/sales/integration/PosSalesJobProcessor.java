@@ -3,6 +3,7 @@ package com.erp.business.sales.integration;
 import com.erp.business.pos.interfaces.integration.PosPendingSaleIntegrationJob;
 import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort;
 import com.erp.business.sales.invoice.SalesInvoiceService;
+import com.erp.business.sales.invoice.domain.SalesInvoiceType;
 import com.erp.business.sales.invoice.domain.VatType;
 import com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest;
 import com.erp.business.sales.invoice.dto.InvoiceLineRequest;
@@ -97,6 +98,10 @@ public class PosSalesJobProcessor {
                             l.description()))
                     .toList();
 
+            SalesInvoiceType salesInvoiceType = SalesInvoiceType.ABBREVIATED_TAX_INVOICE.name().equalsIgnoreCase(job.invoiceType())
+                    ? SalesInvoiceType.ABBREVIATED_TAX_INVOICE
+                    : SalesInvoiceType.TAX_INVOICE;
+
             CreatePosInvoiceRequest request = new CreatePosInvoiceRequest(
                     job.posTransactionId(),
                     job.customerId(),
@@ -112,7 +117,8 @@ public class PosSalesJobProcessor {
                     job.branchId(),
                     job.paymentMethod(),
                     job.splitCashAmount(),
-                    job.splitDigitalAmount());
+                    job.splitDigitalAmount(),
+                    salesInvoiceType);
 
             salesInvoiceService.createPosInvoice(job.tenantId(), job.companyId(), request);
             posIntegrationPort.markJobCompleted(jobId);

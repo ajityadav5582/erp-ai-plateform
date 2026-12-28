@@ -23,6 +23,7 @@ import {
 import {
   POS_PAYMENT_METHODS,
   POS_PAYMENT_METHOD_LABELS,
+  type PosInvoiceType,
   type PosPaymentMethod,
 } from "@/services/pos-transaction.service";
 import { useGetActiveCustomersQuery } from "@/services/customer.service";
@@ -34,6 +35,7 @@ import { useGetPosCompanyConfigQuery } from "@/services/company-config.service";
 import { cn } from "@/lib/utils";
 
 const WALK_IN = "walk-in";
+const ABBREVIATED_MAX_GRAND_TOTAL = 10000;
 
 interface SettlementDialogProps {
   open: boolean;
@@ -42,6 +44,7 @@ interface SettlementDialogProps {
   subtotal?: number;
   vatTotal?: number;
   nonTaxableAmount?: number;
+  hasExciseItem?: boolean;
   isSubmitting: boolean;
   onConfirm: (payment: {
     paymentMethod: PosPaymentMethod;
@@ -51,6 +54,7 @@ interface SettlementDialogProps {
     customerName?: string;
     customerPanNumber?: string;
     discountAmount?: number;
+    invoiceType?: PosInvoiceType;
   }) => void;
 }
 
@@ -61,6 +65,7 @@ export function SettlementDialog({
   subtotal,
   vatTotal: _vatTotal,
   nonTaxableAmount,
+  hasExciseItem = false,
   isSubmitting,
   onConfirm,
 }: SettlementDialogProps) {
@@ -73,6 +78,7 @@ export function SettlementDialog({
   const [discount, setDiscount] = React.useState(0);
   const [nonTaxable, setNonTaxable] = React.useState(0);
   const [customerSearch, setCustomerSearch] = React.useState("");
+  const [invoiceType, setInvoiceType] = React.useState<PosInvoiceType>("ABBREVIATED_TAX_INVOICE");
 
   const selectedCompany = useSelectedCompany();
   const tenantId = useAppSelector((s) => s.auth.tenantId);
@@ -137,6 +143,43 @@ export function SettlementDialog({
   const effectiveDue = isCashRoundingEnabled && method === "CASH" ? Math.round(rawDue) : Math.round(rawDue * 100) / 100;
   const roundOff = Math.round((effectiveDue - rawDue) * 100) / 100;
 
+  const hasValidBuyerPan = customerPan.trim().length === 9;
+  const exceedsAbbreviatedCap = effectiveDue > ABBREVIATED_MAX_GRAND_TOTAL;
+  const abbreviatedBlockedReason = !isVatApplicable
+    ? null
+    : exceedsAbbreviatedCap && hasExciseItem
+    ? "Grand total exceeds Rs 10,000 and cart contains excise item(s)."
+    : exceedsAbbreviatedCap
+    ? "Grand total exceeds Rs 10,000 limit."
+    : hasExciseItem
+    ? "Cart contains an item subject to excise duty."
+    : null;
+  const mustIssueFullTaxInvoice = isVatApplicable && (exceedsAbbreviatedCap || Boolean(hasExciseItem) || hasValidBuyerPan);
+
+  React.useEffect(() => {
+    if (!isVatApplicable) {
+      setInvoiceType("PAN_INVOICE");
+      return;
+    }
+    if (mustIssueFullTaxInvoice) {
+      setInvoiceType("TAX_INVOICE");
+    } else if (open) {
+      setInvoiceType((prev) => (prev === "PAN_INVOICE" ? "ABBREVIATED_TAX_INVOICE" : prev));
+    }
+  }, [open, isVatApplicable, mustIssueFullTaxInvoice]);
+
+  React.useEffect(() => {
+    if (open) {
+      if (!isVatApplicable) {
+        setInvoiceType("PAN_INVOICE");
+      } else {
+        setInvoiceType(
+          total > ABBREVIATED_MAX_GRAND_TOTAL || hasExciseItem ? "TAX_INVOICE" : "ABBREVIATED_TAX_INVOICE"
+        );
+      }
+    }
+  }, [open, isVatApplicable, total, hasExciseItem]);
+
   const tenderedValue = Number(tendered);
   const hasTendered = tendered.trim() !== "" && Number.isFinite(tenderedValue);
   const change = hasTendered ? Math.max(tenderedValue - effectiveDue, 0) : 0;
@@ -152,6 +195,7 @@ export function SettlementDialog({
       customerName: isWalkIn ? undefined : selectedCustomer?.name,
       customerPanNumber: customerPan.trim() || undefined,
       discountAmount: discount > 0 ? discount : undefined,
+      invoiceType,
     });
   }, [
     onConfirm,
@@ -163,6 +207,7 @@ export function SettlementDialog({
     selectedCustomer,
     customerPan,
     discount,
+    invoiceType,
   ]);
 
   // Hotkeys
@@ -179,7 +224,7 @@ export function SettlementDialog({
     return () => window.removeEventListener("keydown", handler);
   }, [open, isSubmitting, isShort, submit]);
 
-  const isTaxInvoice = isVatApplicable && customerPan.trim().length === 9;
+  const isTaxInvoice = isVatApplicable && invoiceType === "TAX_INVOICE";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -196,6 +241,39 @@ export function SettlementDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          {isVatApplicable && (
+            <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Invoice Type (IRD Nepal)
+              </Label>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={invoiceType === "ABBREVIATED_TAX_INVOICE" ? "default" : "outline"}
+                  disabled={mustIssueFullTaxInvoice}
+                  onClick={() => setInvoiceType("ABBREVIATED_TAX_INVOICE")}
+                  className="text-xs"
+                >
+                  Abbreviated Tax Invoice
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={invoiceType === "TAX_INVOICE" ? "default" : "outline"}
+                  onClick={() => setInvoiceType("TAX_INVOICE")}
+                  className="text-xs"
+                >
+                  Tax Invoice
+                </Button>
+              </div>
+              {abbreviatedBlockedReason && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                  Switched to full Tax Invoice automatically: {abbreviatedBlockedReason} Please enter buyer details / PAN if applicable.
+                </p>
+              )}
+            </div>
+          )}
           {/* Customer */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -237,9 +315,9 @@ export function SettlementDialog({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label htmlFor="customer-pan">Buyer PAN (9 digits)</Label>
-              {total >= 10000 && !customerPan && (
+              {abbreviatedBlockedReason && !customerPan && (
                 <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                  ⚠️ Required for bills ≥ Rs. 10,000 (IRD Rule 17)
+                  Full Tax Invoice required
                 </span>
               )}
             </div>

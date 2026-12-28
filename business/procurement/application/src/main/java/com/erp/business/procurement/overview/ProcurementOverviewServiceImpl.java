@@ -258,8 +258,10 @@ public class ProcurementOverviewServiceImpl implements ProcurementOverviewServic
 
     private PurchaseInvoiceSummary loadPurchaseInvoiceSummary(Long tenantId, Long companyId, Long branchId, LocalDate today) {
         ScopeFilter scope = scopeWhere("i", tenantId, companyId, branchId);
+        Date over180Cutoff = Date.valueOf(today.minusDays(180));
         List<Object> countParams = new ArrayList<>();
         countParams.add(Date.valueOf(today));
+        countParams.add(over180Cutoff);
         countParams.addAll(scope.params());
 
         Map<String, Object> counts = jdbc.queryForMap(
@@ -267,7 +269,9 @@ public class ProcurementOverviewServiceImpl implements ProcurementOverviewServic
                         + "COALESCE(SUM(CASE WHEN i.status <> 'CANCELLED' THEN 1 ELSE 0 END), 0) AS total_count, "
                         + "COALESCE(SUM(CASE WHEN i.status IN ('APPROVED', 'PARTIALLY_PAID') AND i.balance_amount > 0 THEN 1 ELSE 0 END), 0) AS unpaid_count, "
                         + "COALESCE(SUM(CASE WHEN i.status IN ('APPROVED', 'PARTIALLY_PAID') AND i.balance_amount > 0 "
-                        + "AND i.due_date IS NOT NULL AND i.due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count "
+                        + "AND i.due_date IS NOT NULL AND i.due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count, "
+                        + "COALESCE(SUM(CASE WHEN i.status IN ('APPROVED', 'PARTIALLY_PAID') AND i.balance_amount > 0 "
+                        + "AND COALESCE(i.due_date, i.invoice_date) < ? THEN 1 ELSE 0 END), 0) AS over_180_count "
                         + "FROM purchase_invoices i WHERE " + scope.clause(),
                 countParams.toArray()
         );
@@ -291,13 +295,26 @@ public class ProcurementOverviewServiceImpl implements ProcurementOverviewServic
                 overdueParams.toArray()
         );
 
+        List<Object> over180Params = new ArrayList<>(scope.params());
+        over180Params.add(over180Cutoff);
+        List<CurrencyAmount> over180ByCurrency = queryCurrencyTotals(
+                "SELECT i.currency AS currency, COALESCE(SUM(i.balance_amount), 0) AS amount "
+                        + "FROM purchase_invoices i WHERE " + scope.clause()
+                        + " AND i.status IN ('APPROVED', 'PARTIALLY_PAID') AND i.balance_amount > 0 "
+                        + "AND COALESCE(i.due_date, i.invoice_date) < ? "
+                        + "GROUP BY i.currency ORDER BY i.currency",
+                over180Params.toArray()
+        );
+
         return new PurchaseInvoiceSummary(
                 true,
                 toLong(counts.get("total_count")),
                 toLong(counts.get("unpaid_count")),
                 toLong(counts.get("overdue_count")),
+                toLong(counts.get("over_180_count")),
                 unpaidByCurrency,
-                overdueByCurrency
+                overdueByCurrency,
+                over180ByCurrency
         );
     }
 

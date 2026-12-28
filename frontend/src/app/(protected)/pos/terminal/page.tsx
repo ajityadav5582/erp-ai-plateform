@@ -24,6 +24,7 @@ import {
   useCheckoutMutation,
   useParkTransactionMutation,
   useGetPosReceiptQuery,
+  type PosInvoiceType,
   type PosPaymentMethod,
   type PosReceipt,
   type CheckoutRequest,
@@ -132,6 +133,7 @@ export default function PosTerminalPage() {
           unitPrice: item.unitPrice,
           vatType: item.vatType,
           vatRate: item.vatRate,
+          hasExciseDuty: Boolean(item.hasExciseDuty),
         });
       } catch (error) {
         setScanError(getApiErrorMessage(error) || `Could not resolve '${code}'.`);
@@ -156,6 +158,7 @@ export default function PosTerminalPage() {
     customerName?: string;
     customerPanNumber?: string;
     discountAmount?: number;
+    invoiceType?: PosInvoiceType;
   }) => {
     if (!session || isCheckingOutRef.current) return;
     isCheckingOutRef.current = true;
@@ -538,6 +541,7 @@ export default function PosTerminalPage() {
         total={cart.preview.total}
         subtotal={cart.preview.subtotal}
         vatTotal={cart.preview.vatTotal}
+        hasExciseItem={cart.lines.some((l) => Boolean(l.hasExciseDuty))}
         nonTaxableAmount={
           cart.lines
             .filter((l) => l.vatType === "EXEMPT" || l.vatType === "ZERO_RATED" || l.vatRate === 0)

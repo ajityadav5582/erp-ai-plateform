@@ -76,6 +76,8 @@ export interface SupplierListResponse {
   createdBy: string;
   updatedBy: string;
   version: number;
+  over180Balance?: number | null;
+  over180BillCount?: number | null;
 }
 
 /** Mirrors the backend `SupplierResponse` record returned by the detail endpoints. */

@@ -198,6 +198,39 @@ class StockReportRepositoryTest {
     }
 
     @Test
+    void valuation_usesStockBalanceUnitCostOverItemPurchasePriceWhenSet() {
+        StockBalance whABalance = balanceRepository.findAll().stream()
+                .filter(b -> b.getWarehouseId().equals(warehouseA))
+                .findFirst()
+                .orElseThrow();
+        // Update WH-MAIN unit_cost to 65.0000 (items.purchase_price is 40.00); WH-JNK keeps unit_cost=0 fallback -> 40.00
+        whABalance.applyInboundCost(new BigDecimal("10"), new BigDecimal("65.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(whABalance, "unitCost", new BigDecimal("65.0000"));
+        balanceRepository.saveAndFlush(whABalance);
+
+        Page<StockValuationProjection> page = balanceRepository.findValuation(
+                TENANT, COMPANY, null, null, PageRequest.of(0, 20));
+        StockValuationTotalsProjection totals = balanceRepository.sumValuation(
+                TENANT, COMPANY, null, null);
+
+        assertThat(page.getContent()).hasSize(2);
+        StockValuationProjection whARow = page.getContent().stream()
+                .filter(r -> r.getWarehouseId().equals(warehouseA))
+                .findFirst()
+                .orElseThrow();
+        StockValuationProjection whBRow = page.getContent().stream()
+                .filter(r -> r.getWarehouseId().equals(warehouseB))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(whARow.getUnitCost()).isEqualByComparingTo("65.0000");
+        assertThat(whARow.getOnHandValue()).isEqualByComparingTo("650.0000");
+        assertThat(whBRow.getUnitCost()).isEqualByComparingTo("40.00");
+        assertThat(whBRow.getOnHandValue()).isEqualByComparingTo("200.00");
+        assertThat(totals.getTotalOnHandValue()).isEqualByComparingTo("850.00");
+    }
+
+    @Test
     void onHand_withUnknownWarehouseFilter_returnsNothing() {
         Page<StockOnHandProjection> page = balanceRepository.findOnHand(
                 TENANT, COMPANY, 9999L, null, false, null, PageRequest.of(0, 20));

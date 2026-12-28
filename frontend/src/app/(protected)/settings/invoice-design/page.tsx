@@ -5,6 +5,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useAppSelector } from "@/store/hooks";
+import { useIsAdmin } from "@/hooks/use-permission";
 import { readActiveFiscalSelection } from "@/services/business-context";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { toast } from "sonner";
@@ -39,6 +40,7 @@ import {
   type PaperSize,
 } from "@/services/company-invoice-settings.service";
 import { InvoiceDocument, type InvoiceDocumentData } from "@/components/invoice/InvoiceDocument";
+import { CompanyStampSignatureSettings } from "@/components/companies/company-stamp-signature-settings";
 import { useActiveCompanyPrintContext, formatCompanyPrintAddress } from "@/components/print/print-document-header";
 
 const paperSizeEnum = z.enum(["A4", "A5", "THERMAL_80MM", "THERMAL_58MM"]);
@@ -96,6 +98,7 @@ export default function InvoiceDesignSettingsPage() {
   const companyId = selection?.companyId || 0;
   const companyName = selection?.companyName || "Active Company";
   const tenantId = useAppSelector((s) => s.auth.tenantId);
+  const isAdmin = useIsAdmin();
   const activeCompanyCtx = useActiveCompanyPrintContext();
 
   const [isFetching, setIsFetching] = useState(false);
@@ -199,6 +202,14 @@ export default function InvoiceDesignSettingsPage() {
       posPaperSize: (watchedValues.posPaperSize ?? "THERMAL_80MM") as PaperSize,
       fuelPaperSize: (watchedValues.fuelPaperSize ?? "THERMAL_80MM") as PaperSize,
       autoPrintPos: watchedValues.autoPrintPos ?? false,
+      stampImageUrl: savedSettings?.stampImageUrl ?? null,
+      signatureImageUrl: savedSettings?.signatureImageUrl ?? null,
+      stampSignatureSize: savedSettings?.stampSignatureSize ?? "MEDIUM",
+      stampOnInvoices: savedSettings?.stampOnInvoices ?? false,
+      stampOnReceipts: savedSettings?.stampOnReceipts ?? false,
+      stampOnNotes: savedSettings?.stampOnNotes ?? false,
+      stampUpdatedBy: savedSettings?.stampUpdatedBy ?? null,
+      stampUpdatedAt: savedSettings?.stampUpdatedAt ?? null,
       updatedAt: savedSettings?.updatedAt ?? new Date().toISOString(),
     }),
     [savedSettings, tenantId, companyId, watchedValues],
@@ -207,6 +218,7 @@ export default function InvoiceDesignSettingsPage() {
   // Demo invoice data for the live preview
   const demoData: InvoiceDocumentData = {
     invoiceNumber: "INV-2024-000123",
+    status: "ISSUED",
     sellerName: activeCompanyCtx.company?.companyName || companyName,
     sellerAddress:
       formatCompanyPrintAddress({
@@ -630,6 +642,16 @@ export default function InvoiceDesignSettingsPage() {
               </Card>
             </form>
           </Form>
+
+          {companyId > 0 && (
+            <CompanyStampSignatureSettings
+              companyId={companyId}
+              companyName={companyName}
+              isAdmin={isAdmin}
+              initialSettings={savedSettings}
+              onSettingsUpdated={setSavedSettings}
+            />
+          )}
         </div>
 
         {/* Live Preview */}

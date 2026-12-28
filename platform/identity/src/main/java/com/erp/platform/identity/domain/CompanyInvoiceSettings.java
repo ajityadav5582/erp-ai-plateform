@@ -78,6 +78,31 @@ public class CompanyInvoiceSettings {
     @Column(name = "auto_print_pos", nullable = false)
     private boolean autoPrintPos = false;
 
+    @Column(name = "stamp_image_url", columnDefinition = "TEXT")
+    private String stampImageUrl;
+
+    @Column(name = "signature_image_url", columnDefinition = "TEXT")
+    private String signatureImageUrl;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "stamp_signature_size", nullable = false, length = 16)
+    private StampSignatureSize stampSignatureSize = StampSignatureSize.MEDIUM;
+
+    @Column(name = "stamp_on_invoices", nullable = false)
+    private boolean stampOnInvoices = false;
+
+    @Column(name = "stamp_on_receipts", nullable = false)
+    private boolean stampOnReceipts = false;
+
+    @Column(name = "stamp_on_notes", nullable = false)
+    private boolean stampOnNotes = false;
+
+    @Column(name = "stamp_updated_by")
+    private Long stampUpdatedBy;
+
+    @Column(name = "stamp_updated_at")
+    private Instant stampUpdatedAt;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -104,5 +129,11 @@ public class CompanyInvoiceSettings {
         A5,
         THERMAL_80MM,
         THERMAL_58MM
+    }
+
+    public enum StampSignatureSize {
+        SMALL,
+        MEDIUM,
+        LARGE
     }
 }

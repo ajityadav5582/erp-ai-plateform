@@ -22,6 +22,14 @@ public record CompanyInvoiceSettingsResponse(
         String posPaperSize,
         String fuelPaperSize,
         Boolean autoPrintPos,
+        String stampImageUrl,
+        String signatureImageUrl,
+        String stampSignatureSize,
+        Boolean stampOnInvoices,
+        Boolean stampOnReceipts,
+        Boolean stampOnNotes,
+        Long stampUpdatedBy,
+        Instant stampUpdatedAt,
         Instant updatedAt
 ) {
     public static CompanyInvoiceSettingsResponse from(CompanyInvoiceSettings settings) {
@@ -50,6 +58,16 @@ public record CompanyInvoiceSettingsResponse(
                         ? settings.getFuelPaperSize().name()
                         : CompanyInvoiceSettings.PaperSize.THERMAL_80MM.name(),
                 settings.isAutoPrintPos(),
+                settings.getStampImageUrl(),
+                settings.getSignatureImageUrl(),
+                settings.getStampSignatureSize() != null
+                        ? settings.getStampSignatureSize().name()
+                        : CompanyInvoiceSettings.StampSignatureSize.MEDIUM.name(),
+                settings.isStampOnInvoices(),
+                settings.isStampOnReceipts(),
+                settings.isStampOnNotes(),
+                settings.getStampUpdatedBy(),
+                settings.getStampUpdatedAt(),
                 settings.getUpdatedAt()
         );
     }

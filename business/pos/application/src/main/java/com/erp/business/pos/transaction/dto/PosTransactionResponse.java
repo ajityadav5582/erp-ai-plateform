@@ -1,5 +1,6 @@
 package com.erp.business.pos.transaction.dto;
 
+import com.erp.business.pos.domain.PosInvoiceType;
 import com.erp.business.pos.domain.PosPaymentMethod;
 import com.erp.business.pos.domain.PosTransactionStatus;
 
@@ -117,6 +118,8 @@ public record PosTransactionResponse(
 
         boolean isTaxInvoice,
 
+        PosInvoiceType invoiceType,
+
         boolean cbmsSynced,
 
         int cbmsRetryCount,
@@ -126,6 +129,8 @@ public record PosTransactionResponse(
         List<PosTransactionLineResponse> lines,
 
         Integer printCount,
+
+        String printPaperSize,
 
         Integer version
 ) {

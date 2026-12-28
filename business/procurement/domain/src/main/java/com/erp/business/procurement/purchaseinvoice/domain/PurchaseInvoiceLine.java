@@ -117,6 +117,29 @@ public class PurchaseInvoiceLine extends TenantScopedEntity<Long> {
     @Column(name = "tax_amount", precision = 19, scale = 4)
     private BigDecimal taxAmount;
 
+    @Column(name = "excise_amount", nullable = false, precision = 18, scale = 2)
+    @Builder.Default
+    private BigDecimal exciseAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
+    @Column(name = "excise_claim_back", nullable = false)
+    @Builder.Default
+    private Boolean exciseClaimBack = false;
+
+    @Column(name = "customs_value", precision = 18, scale = 2)
+    private BigDecimal customsValue;
+
+    @Column(name = "customs_duty", nullable = false, precision = 18, scale = 2)
+    @Builder.Default
+    private BigDecimal customsDuty = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
+    @Column(name = "volume_cbm", nullable = false, precision = 18, scale = 4)
+    @Builder.Default
+    private BigDecimal volumeCbm = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+
+    @Column(name = "weight_kg", nullable = false, precision = 18, scale = 4)
+    @Builder.Default
+    private BigDecimal weightKg = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+
     @Enumerated(EnumType.STRING)
     @Column(name = "tax_category", nullable = false, length = 20)
     @Builder.Default
@@ -238,12 +261,85 @@ public class PurchaseInvoiceLine extends TenantScopedEntity<Long> {
                 .build();
     }
 
+    public void configureExcise(BigDecimal exciseAmount, Boolean exciseClaimBack) {
+        if (exciseAmount != null && exciseAmount.signum() < 0) {
+            throw new IllegalArgumentException("Excise amount cannot be negative");
+        }
+        this.exciseAmount = (exciseAmount != null ? exciseAmount : BigDecimal.ZERO)
+                .setScale(2, RoundingMode.HALF_UP);
+        this.exciseClaimBack = Boolean.TRUE.equals(exciseClaimBack);
+    }
+
+    public void configureImport(BigDecimal customsValue, BigDecimal customsDuty,
+                                BigDecimal volumeCbm, BigDecimal weightKg) {
+        if (customsValue != null) {
+            if (customsValue.signum() < 0) throw new IllegalArgumentException("Customs value cannot be negative");
+            this.customsValue = customsValue.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (customsDuty != null) {
+            if (customsDuty.signum() < 0) throw new IllegalArgumentException("Customs duty cannot be negative");
+            this.customsDuty = customsDuty.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (volumeCbm != null) {
+            if (volumeCbm.signum() < 0) throw new IllegalArgumentException("Volume (CBM) cannot be negative");
+            this.volumeCbm = volumeCbm.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (weightKg != null) {
+            if (weightKg.signum() < 0) throw new IllegalArgumentException("Weight (kg) cannot be negative");
+            this.weightKg = weightKg.setScale(4, RoundingMode.HALF_UP);
+        }
+    }
+
     /**
-     * Returns the tax due on this line.
+     * Returns the tax due on this line (VAT base includes line excise per Nepal Excise/VAT rules).
      */
     public BigDecimal taxAmount() {
-        return lineAmount.multiply(taxRate)
+        BigDecimal excise = exciseAmount != null ? exciseAmount : BigDecimal.ZERO;
+        return lineAmount.add(excise).multiply(taxRate)
                 .divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Returns effective VAT: for domestic purchases delegates unchanged to {@link #taxAmount()};
+     * for imports ({@code isImport = true}), computes VAT on {@code COALESCE(customsValue, lineAmount) + customsDuty + exciseAmount}.
+     */
+    public BigDecimal effectiveTaxAmount(boolean isImport) {
+        if (!isImport) {
+            return taxAmount();
+        }
+        if (taxCategory != null && taxCategory != PurchaseTaxCategory.TAXABLE) {
+            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        if (taxRate == null || taxRate.signum() <= 0) {
+            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        BigDecimal customsBase = customsValue != null ? customsValue : lineAmount;
+        BigDecimal duty = customsDuty != null ? customsDuty : BigDecimal.ZERO;
+        BigDecimal excise = exciseAmount != null ? exciseAmount : BigDecimal.ZERO;
+        return customsBase.add(duty).add(excise)
+                .multiply(taxRate)
+                .divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    public void calculateTaxForImport(boolean isImport, PurchaseTaxCategory category, BigDecimal unitPrice,
+                                      BigDecimal quantity, BigDecimal taxRate, boolean vatInclusive,
+                                      BigDecimal discountPercentage) {
+        if (!isImport) {
+            calculateTax(category, unitPrice, quantity, taxRate, vatInclusive, discountPercentage);
+            return;
+        }
+        calculateTax(category, unitPrice, quantity, taxRate, vatInclusive, discountPercentage);
+        BigDecimal duty = customsDuty != null ? customsDuty : BigDecimal.ZERO;
+        BigDecimal excise = exciseAmount != null ? exciseAmount : BigDecimal.ZERO;
+        BigDecimal customsBase = (customsValue != null ? customsValue : this.taxableAmount)
+                .add(duty).add(excise).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        this.taxableAmount = customsBase;
+        if (category == PurchaseTaxCategory.TAXABLE) {
+            BigDecimal rate = taxRate == null ? BigDecimal.ZERO : taxRate;
+            this.taxAmount = customsBase.multiply(rate).divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
+        } else {
+            this.taxAmount = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
     }
 
     private static void validateQuantity(BigDecimal quantity) {

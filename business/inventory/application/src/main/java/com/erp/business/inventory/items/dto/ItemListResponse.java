@@ -41,6 +41,25 @@ public record ItemListResponse(
         Boolean isPrescriptionRequired,
         Boolean isSerialTracked,
         Integer warrantyMonths,
-        Boolean isActive
+        Boolean isActive,
+        Boolean isBatchTracked,
+        Boolean isExpiryTracked
 ) {
+    public ItemListResponse(
+            Long id, String sku, String barcode, String hsCode, String nameEn, String nameNp,
+            Long categoryId, String categoryName, Long brandId, String brandName,
+            String genericName, String rackLocation, Long uomId, String uomCode,
+            ItemType itemType, TaxabilityType taxabilityType, BigDecimal vatRate,
+            BigDecimal sellingPrice, BigDecimal wholesalePrice, BigDecimal minSellingPrice,
+            String secondaryUomCode, BigDecimal conversionFactor, BigDecimal purchasePrice,
+            BigDecimal mrp, Boolean isPurchasable, Boolean isSellable, Boolean isComponent,
+            Boolean isManufactured, Boolean isPrescriptionRequired, Boolean isSerialTracked,
+            Integer warrantyMonths, Boolean isActive
+    ) {
+        this(id, sku, barcode, hsCode, nameEn, nameNp, categoryId, categoryName, brandId, brandName,
+                genericName, rackLocation, uomId, uomCode, itemType, taxabilityType, vatRate,
+                sellingPrice, wholesalePrice, minSellingPrice, secondaryUomCode, conversionFactor,
+                purchasePrice, mrp, isPurchasable, isSellable, isComponent, isManufactured,
+                isPrescriptionRequired, isSerialTracked, warrantyMonths, isActive, false, false);
+    }
 }

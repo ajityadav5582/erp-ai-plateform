@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * One line of a create-invoice request. The item is referenced by id; the service
@@ -53,8 +54,29 @@ public record InvoiceLineRequest(
 
         @DecimalMin(value = "0", message = "Excise amount must not be negative")
         @Digits(integer = 13, fraction = 4, message = "Excise amount has too many digits")
-        BigDecimal exciseAmount
+        BigDecimal exciseAmount,
+
+        @Size(max = 100, message = "Batch number must not exceed 100 characters")
+        String batchNumber,
+
+        List<String> serialNumbers
 ) {
+    public InvoiceLineRequest(
+            Long itemId,
+            String uomCode,
+            BigDecimal quantity,
+            BigDecimal unitPrice,
+            BigDecimal discountPercentage,
+            VatType vatType,
+            BigDecimal vatRate,
+            String description,
+            Boolean priceIncludesVat,
+            BigDecimal exciseAmount
+    ) {
+        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate,
+                description, priceIncludesVat, exciseAmount, null, null);
+    }
+
     public InvoiceLineRequest(
             Long itemId,
             String uomCode,
@@ -66,7 +88,8 @@ public record InvoiceLineRequest(
             String description,
             Boolean priceIncludesVat
     ) {
-        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate, description, priceIncludesVat, null);
+        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate,
+                description, priceIncludesVat, null, null, null);
     }
 
     public InvoiceLineRequest(
@@ -79,6 +102,7 @@ public record InvoiceLineRequest(
             BigDecimal vatRate,
             String description
     ) {
-        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate, description, null, null);
+        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate,
+                description, null, null, null, null);
     }
 }

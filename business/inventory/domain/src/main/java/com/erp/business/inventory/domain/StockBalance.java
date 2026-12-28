@@ -95,6 +95,24 @@ public class StockBalance extends TenantScopedEntity<Long> {
         }
     }
 
+    /**
+     * Adjusts {@link #unitCost} proportionally for stock still on hand when landed costs are
+     * allocated (or re-allocated) on a goods receipt.
+     */
+    public void applyLandedCostDelta(BigDecimal receivedQuantity, BigDecimal deltaExtraCost) {
+        if (receivedQuantity == null || receivedQuantity.signum() <= 0
+                || deltaExtraCost == null || deltaExtraCost.signum() == 0
+                || this.onHandQty == null || this.onHandQty.signum() <= 0) {
+            return;
+        }
+        BigDecimal effectiveOnHand = this.onHandQty.min(receivedQuantity);
+        BigDecimal ratio = effectiveOnHand.divide(receivedQuantity, 10, RoundingMode.HALF_UP);
+        BigDecimal proportionalExtra = deltaExtraCost.multiply(ratio);
+        BigDecimal currentTotal = this.onHandQty.multiply(this.unitCost != null ? this.unitCost : BigDecimal.ZERO);
+        BigDecimal newTotal = currentTotal.add(proportionalExtra).max(BigDecimal.ZERO);
+        this.unitCost = newTotal.divide(this.onHandQty, 4, RoundingMode.HALF_UP);
+    }
+
     public void applyMovement(StockMovement movement) {
         BigDecimal signedQty = movement.getSignedQuantity();
         switch (movement.getMovementType()) {

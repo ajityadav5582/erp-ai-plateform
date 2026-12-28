@@ -19,6 +19,20 @@ public record ScannedItemResponse(
         PosVatType vatType,
         BigDecimal vatRate,
         Long availableStock,
-        Boolean isStockable
+        Boolean isStockable,
+        Boolean hasExciseDuty
 ) {
+    public ScannedItemResponse(
+            Long id,
+            String sku,
+            String barcode,
+            String name,
+            String uomCode,
+            BigDecimal unitPrice,
+            PosVatType vatType,
+            BigDecimal vatRate,
+            Long availableStock,
+            Boolean isStockable) {
+        this(id, sku, barcode, name, uomCode, unitPrice, vatType, vatRate, availableStock, isStockable, Boolean.FALSE);
+    }
 }

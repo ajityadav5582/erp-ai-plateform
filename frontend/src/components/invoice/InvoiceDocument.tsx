@@ -32,12 +32,24 @@ export interface InvoiceDocumentData {
   invoiceDateBs: string;
   invoiceDateAd: string;
   transactionDate?: string | null;
+  transactionDateNp?: string | null;
   fiscalYear: string | null;
   paymentMethod: string | null;
   issuedBy?: string | null;
   status?: string | null;
   totalPrintCount?: number | null;
   firstPrintedAt?: string | null;
+  billFormat?: InvoiceFormat | string | null;
+  originalInvoiceNumber?: string | null;
+  originalInvoiceDateAd?: string | null;
+  originalInvoiceDateNp?: string | null;
+  documentReason?: string | null;
+  stampImageUrl?: string | null;
+  signatureImageUrl?: string | null;
+  stampSignatureSize?: string | null;
+  stampOnInvoices?: boolean;
+  stampOnReceipts?: boolean;
+  stampOnNotes?: boolean;
   lines: Array<{
     lineNumber: number;
     hsCode: string | null;
@@ -48,8 +60,17 @@ export interface InvoiceDocumentData {
     unitPrice: number;
     lineAmount: number;
     discountPercentage: number | null;
+    vatType?: string | null;
+    vatRate?: number | null;
+    vatAmount?: number | null;
+    exciseAmount?: number | null;
+    batchNumber?: string | null;
+    expiryDate?: string | null;
+    serialNumber?: string | null;
+    warrantyUntil?: string | null;
   }>;
   subtotal: number;
+  exciseAmount?: number | null;
   discountAmount: number | null;
   exemptAmount: number | null;
   taxableAmount: number;
@@ -71,6 +92,7 @@ export interface InvoiceDocumentProps {
   districtName?: string | null;
   forPrint?: boolean;
   printCount?: number;
+  documentCategory?: "INVOICE" | "RECEIPT" | "NOTE";
 }
 
 function normalizeHexColor(color?: string | null): string {
@@ -145,11 +167,53 @@ export function InvoiceDocument({
   districtName,
   forPrint = false,
   printCount = 0,
+  documentCategory,
 }: InvoiceDocumentProps) {
   const currency = data.currency ?? "NPR";
   const showQr = settings?.showQrCode ?? true;
   const showWords = settings?.showAmountWords ?? true;
-  const isAbbreviated = format === "SCHEDULE_6";
+  const effectiveFormat: InvoiceFormat =
+    data.billFormat === "SCHEDULE_5" ||
+    data.billFormat === "SCHEDULE_5KHA" ||
+    data.billFormat === "SCHEDULE_6"
+      ? data.billFormat
+      : format;
+  const isVatInclusive = effectiveFormat === "SCHEDULE_5KHA";
+  const isAbbreviated = effectiveFormat === "SCHEDULE_6";
+  const isCreditNote = Boolean(data.originalInvoiceNumber);
+  const resolvedCategory = documentCategory ?? (isCreditNote ? "NOTE" : "INVOICE");
+  const normalizedStatus = (data.status ?? "").toUpperCase();
+  const isIssuedForStamp =
+    normalizedStatus === "ISSUED" ||
+    normalizedStatus === "PAID" ||
+    normalizedStatus === "PARTIALLY_PAID" ||
+    normalizedStatus === "PARTIAL";
+  const placementAllowed =
+    resolvedCategory === "NOTE"
+      ? Boolean(data.stampOnNotes ?? settings?.stampOnNotes)
+      : resolvedCategory === "RECEIPT"
+        ? Boolean(data.stampOnReceipts ?? settings?.stampOnReceipts)
+        : Boolean(data.stampOnInvoices ?? settings?.stampOnInvoices);
+  const resolvedStampUrl =
+    isIssuedForStamp && placementAllowed
+      ? (data.stampImageUrl ?? settings?.stampImageUrl ?? null)
+      : null;
+  const resolvedSignatureUrl =
+    isIssuedForStamp && placementAllowed
+      ? (data.signatureImageUrl ?? settings?.signatureImageUrl ?? null)
+      : null;
+  const resolvedStampSize =
+    data.stampSignatureSize ?? settings?.stampSignatureSize ?? "MEDIUM";
+  const showStampAndSignature =
+    isIssuedForStamp &&
+    placementAllowed &&
+    Boolean(resolvedStampUrl || resolvedSignatureUrl);
+  const thermalStampHeightClass =
+    resolvedStampSize === "SMALL"
+      ? "h-6 max-w-[68px]"
+      : resolvedStampSize === "LARGE"
+        ? "h-12 max-w-[110px]"
+        : "h-9 max-w-[90px]";
 
   const primaryColor = normalizeHexColor(settings?.primaryColor);
   const contrastText = getContrastTextColor(primaryColor);
@@ -162,11 +226,11 @@ export function InvoiceDocument({
   const isA5 = paperSize === "A5";
 
   const formatLabel = (() => {
-    switch (format) {
+    switch (effectiveFormat) {
       case "SCHEDULE_5":
         return "Schedule - 5";
       case "SCHEDULE_5KHA":
-        return "Schedule - 5kha";
+        return "Schedule - 5ख";
       case "SCHEDULE_6":
         return "Schedule - 6";
       default:
@@ -174,9 +238,54 @@ export function InvoiceDocument({
     }
   })();
 
-  const documentSubtitle = isAbbreviated
-    ? `${formatLabel} (Abbreviated Tax Invoice)`
-    : `${formatLabel} / कर बीजक`;
+  const documentSubtitle = isCreditNote
+    ? `${formatLabel} / क्रेडिट नोट (Credit Note)`
+    : isAbbreviated
+      ? `${formatLabel} (Abbreviated Tax Invoice)`
+      : isVatInclusive
+        ? `${formatLabel} (VAT Inclusive / अनुसूची ५ख) / कर बीजक`
+        : `${formatLabel} / कर बीजक`;
+
+  const displayDocumentTitle = React.useMemo(() => {
+    const raw = data.documentTitle || "Tax Invoice";
+    if (isCreditNote) {
+      return raw.includes("क्रेडिट नोट") ? raw : `${raw} / क्रेडिट नोट`;
+    }
+    if (isAbbreviated) {
+      return raw.includes("संक्षिप्त कर बीजक") ? raw : `${raw} / संक्षिप्त कर बीजक`;
+    }
+    return raw.includes("कर बीजक") ? raw : `${raw} / कर बीजक`;
+  }, [data.documentTitle, isCreditNote, isAbbreviated]);
+
+  const schedule5KhaTotals = React.useMemo(() => {
+    let totalInclVatGross = 0;
+    let totalInclVatNet = 0;
+    for (const l of data.lines) {
+      const rate =
+        l.vatRate ??
+        (l.vatType === "EXEMPT" || l.vatType === "ZERO_RATED" || l.vatType === "EXPORT"
+          ? 0
+          : data.vatAmount > 0
+            ? 13
+            : 0);
+      const mult = 1 + rate / 100;
+      const unitIncl = l.unitPrice * mult;
+      const grossIncl = l.quantity * unitIncl;
+      const netIncl = l.vatAmount != null ? l.lineAmount + l.vatAmount : l.lineAmount * mult;
+      totalInclVatGross += grossIncl;
+      totalInclVatNet += netIncl;
+    }
+    if (data.lines.length === 0) {
+      totalInclVatGross = data.total;
+      totalInclVatNet = data.total;
+    }
+    const discountInclVat = Math.max(0, totalInclVatGross - totalInclVatNet);
+    return {
+      totalInclVatGross,
+      discountInclVat,
+      netAmount: data.total,
+    };
+  }, [data.lines, data.total, data.vatAmount]);
 
   const resolvedSellerName = (companyName ?? data.sellerName).trim();
   const resolvedPan = data.sellerPan ?? null;
@@ -203,9 +312,11 @@ export function InvoiceDocument({
           data.firstPrintedAt ? ` (1st: ${formatDateTime(data.firstPrintedAt)})` : ""
         }`;
   const issuedByDisplay = isDraft ? "Not yet issued" : data.issuedBy || "—";
-  const transactionDateDisplay = data.transactionDate
-    ? formatDateTime(data.transactionDate)
+  const transactionDateAdValue = data.transactionDate ?? data.invoiceDateAd;
+  const transactionDateDisplay = transactionDateAdValue
+    ? (transactionDateAdValue.includes("T") ? formatDateTime(transactionDateAdValue) : formatDate(transactionDateAdValue))
     : formatDate(data.invoiceDateAd);
+  const transactionDateBsDisplay = data.transactionDateNp ?? data.invoiceDateBs;
 
   const isReprint = printCount > 0;
   const copyBadge = isDraft
@@ -338,7 +449,7 @@ export function InvoiceDocument({
                     }
               }
             >
-              {data.documentTitle}
+              {displayDocumentTitle}
             </span>
             <span className="text-[9px] opacity-90">{documentSubtitle}</span>
             <span className="text-[9px] font-bold uppercase tracking-wider">
@@ -373,8 +484,8 @@ export function InvoiceDocument({
               <span>{formatDate(data.invoiceDateAd)}</span>
             </div>
             <div className="flex justify-between gap-1">
-              <span className="font-semibold">Txn Date:</span>
-              <span>{transactionDateDisplay}</span>
+              <span className="font-semibold">Txn Date (B.S./A.D.):</span>
+              <span>{transactionDateBsDisplay} / {transactionDateDisplay}</span>
             </div>
             <div className="flex justify-between gap-1">
               <span className="font-semibold">Payment Mode:</span>
@@ -388,6 +499,27 @@ export function InvoiceDocument({
               <span className="font-semibold">Printed:</span>
               <span className="text-right break-words">{printedSummary}</span>
             </div>
+            {data.originalInvoiceNumber && (
+              <>
+                <div className="flex justify-between gap-1 pt-0.5 border-t border-dashed" style={accentBorderStyle}>
+                  <span className="font-semibold">Orig. Bill No:</span>
+                  <span className="font-mono font-semibold text-right break-all">{data.originalInvoiceNumber}</span>
+                </div>
+                <div className="flex justify-between gap-1">
+                  <span className="font-semibold">Orig. Bill Date:</span>
+                  <span className="text-right">
+                    {data.originalInvoiceDateNp ? `${data.originalInvoiceDateNp} BS` : "—"}
+                    {data.originalInvoiceDateAd ? ` (${formatDate(data.originalInvoiceDateAd)})` : ""}
+                  </span>
+                </div>
+              </>
+            )}
+            {data.documentReason && (
+              <div className="flex justify-between gap-1">
+                <span className="font-semibold">Reason:</span>
+                <span className="text-right break-words">{data.documentReason}</span>
+              </div>
+            )}
           </div>
 
           {/* Mandatory Buyer Block */}
@@ -421,21 +553,50 @@ export function InvoiceDocument({
               className="flex justify-between font-bold px-1 py-0.5 rounded-xs border-y"
               style={tableHeaderStyle}
             >
-              <span>Item / Qty × Rate</span>
-              <span>Taxable</span>
+              <span>{isVatInclusive ? "Item / Qty × Rate (incl. VAT)" : "Item / Qty × Rate"}</span>
+              <span>{isVatInclusive ? "Amt (incl. VAT)" : "Taxable"}</span>
             </div>
             <div className="divide-y divide-dashed" style={accentBorderStyle}>
               {data.lines.map((l) => {
-                const gross = l.quantity * l.unitPrice;
+                const rate =
+                  l.vatRate ??
+                  (l.vatType === "EXEMPT" || l.vatType === "ZERO_RATED" || l.vatType === "EXPORT"
+                    ? 0
+                    : data.vatAmount > 0
+                      ? 13
+                      : 0);
+                const mult = 1 + rate / 100;
+                const displayUnitPrice = isVatInclusive ? l.unitPrice * mult : l.unitPrice;
+                const gross = l.quantity * displayUnitPrice;
+                const displayLineAmount = isVatInclusive
+                  ? (l.vatAmount != null ? l.lineAmount + l.vatAmount : l.lineAmount * mult)
+                  : l.lineAmount;
                 return (
                   <div key={l.lineNumber} className="py-1 space-y-0.5">
                     <div className="font-medium leading-tight break-words">
                       {l.lineNumber}. {l.itemCode} — {l.itemName}
                     </div>
+                    {(l.batchNumber || l.serialNumber) && (
+                      <div className="text-[9px] text-muted-foreground font-mono break-words">
+                        {l.batchNumber && (
+                          <span>
+                            Batch: {l.batchNumber}
+                            {l.expiryDate ? ` • Exp: ${l.expiryDate}` : ""}
+                          </span>
+                        )}
+                        {l.batchNumber && l.serialNumber && " | "}
+                        {l.serialNumber && (
+                          <span>
+                            S/N: {l.serialNumber}
+                            {l.warrantyUntil ? ` • Warranty until: ${l.warrantyUntil}` : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex justify-between gap-1 text-[9.5px] text-muted-foreground">
                       <span>
                         HS: {l.hsCode || "—"} | {formatQty(l.quantity)} {l.uomCode} ×{" "}
-                        {formatMoney(l.unitPrice)}
+                        {formatMoney(displayUnitPrice)}
                       </span>
                       <span className="font-mono shrink-0">
                         {formatMoney(gross)}
@@ -446,7 +607,7 @@ export function InvoiceDocument({
                         Disc: {l.discountPercentage ? `${l.discountPercentage}%` : "0%"}
                       </span>
                       <span className="font-mono font-semibold text-foreground shrink-0">
-                        {formatMoney(l.lineAmount)}
+                        {formatMoney(displayLineAmount)}
                       </span>
                     </div>
                   </div>
@@ -460,45 +621,85 @@ export function InvoiceDocument({
             className="pt-1.5 border-t border-dashed space-y-0.5"
             style={accentBorderStyle}
           >
-            <div className="flex justify-between gap-1">
-              <span className="text-muted-foreground">Gross Amt:</span>
-              <span className="font-mono">
-                {formatMoney(data.subtotal + (data.discountAmount ?? 0), currency)}
-              </span>
-            </div>
-            {(data.discountAmount ?? 0) > 0 && (
-              <div className="flex justify-between gap-1">
-                <span className="text-muted-foreground">Discount:</span>
-                <span className="font-mono">
-                  -{formatMoney(data.discountAmount ?? 0, currency)}
-                </span>
-              </div>
+            {isVatInclusive ? (
+              <>
+                <div className="flex justify-between gap-1">
+                  <span className="text-muted-foreground">Total incl. VAT:</span>
+                  <span className="font-mono">
+                    {formatMoney(schedule5KhaTotals.totalInclVatGross, currency)}
+                  </span>
+                </div>
+                {schedule5KhaTotals.discountInclVat > 0.005 && (
+                  <div className="flex justify-between gap-1">
+                    <span className="text-muted-foreground">Discount:</span>
+                    <span className="font-mono">
+                      -{formatMoney(schedule5KhaTotals.discountInclVat, currency)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-1">
+                  <span className="text-muted-foreground">VAT 13% (included):</span>
+                  <span className="font-mono">{formatMoney(data.vatAmount, currency)}</span>
+                </div>
+                <div
+                  className="flex justify-between gap-1 px-1.5 py-1 mt-1 font-bold rounded-xs"
+                  style={totalsHighlightStyle}
+                >
+                  <span>Net Amount:</span>
+                  <span className="font-mono">{formatMoney(data.total, currency)}</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between gap-1">
+                  <span className="text-muted-foreground">Gross Amt:</span>
+                  <span className="font-mono">
+                    {formatMoney(data.subtotal + (data.discountAmount ?? 0), currency)}
+                  </span>
+                </div>
+                {(data.discountAmount ?? 0) > 0 && (
+                  <div className="flex justify-between gap-1">
+                    <span className="text-muted-foreground">Discount:</span>
+                    <span className="font-mono">
+                      -{formatMoney(data.discountAmount ?? 0, currency)}
+                    </span>
+                  </div>
+                )}
+                {(data.exciseAmount ?? 0) > 0 && (
+                  <div className="flex justify-between gap-1">
+                    <span className="text-muted-foreground">Excise Duty:</span>
+                    <span className="font-mono">
+                      {formatMoney(data.exciseAmount ?? 0, currency)}
+                    </span>
+                  </div>
+                )}
+                {(data.exemptAmount ?? 0) > 0 && (
+                  <div className="flex justify-between gap-1">
+                    <span className="text-muted-foreground">Exempt:</span>
+                    <span className="font-mono">
+                      {formatMoney(data.exemptAmount ?? 0, currency)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-1">
+                  <span className="text-muted-foreground">Taxable Amt:</span>
+                  <span className="font-mono">
+                    {formatMoney(data.taxableAmount ?? data.subtotal, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-1">
+                  <span className="text-muted-foreground">VAT 13%:</span>
+                  <span className="font-mono">{formatMoney(data.vatAmount, currency)}</span>
+                </div>
+                <div
+                  className="flex justify-between gap-1 px-1.5 py-1 mt-1 font-bold rounded-xs"
+                  style={totalsHighlightStyle}
+                >
+                  <span>Grand Total:</span>
+                  <span className="font-mono">{formatMoney(data.total, currency)}</span>
+                </div>
+              </>
             )}
-            {(data.exemptAmount ?? 0) > 0 && (
-              <div className="flex justify-between gap-1">
-                <span className="text-muted-foreground">Exempt:</span>
-                <span className="font-mono">
-                  {formatMoney(data.exemptAmount ?? 0, currency)}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between gap-1">
-              <span className="text-muted-foreground">Taxable Amt:</span>
-              <span className="font-mono">
-                {formatMoney(data.taxableAmount ?? data.subtotal, currency)}
-              </span>
-            </div>
-            <div className="flex justify-between gap-1">
-              <span className="text-muted-foreground">VAT 13%:</span>
-              <span className="font-mono">{formatMoney(data.vatAmount, currency)}</span>
-            </div>
-            <div
-              className="flex justify-between gap-1 px-1.5 py-1 mt-1 font-bold rounded-xs"
-              style={totalsHighlightStyle}
-            >
-              <span>Grand Total:</span>
-              <span className="font-mono">{formatMoney(data.total, currency)}</span>
-            </div>
           </div>
 
           {/* Amount in Words */}
@@ -533,11 +734,31 @@ export function InvoiceDocument({
 
           {/* Thermal Signature Area */}
           <div
-            className="pt-3 border-t border-dashed grid grid-cols-2 gap-2 text-center text-[9px]"
+            className="pt-3 border-t border-dashed grid grid-cols-2 gap-2 text-center text-[9px] items-end"
             style={accentBorderStyle}
           >
             <div className="pt-3 border-t border-foreground/40">Customer Sig.</div>
-            <div className="pt-3 border-t border-foreground/40">Authorized Sig.</div>
+            <div className="flex flex-col items-center">
+              {showStampAndSignature && (
+                <div className="flex items-end justify-center gap-1 pb-1">
+                  {resolvedStampUrl && (
+                    <img
+                      src={resolvedStampUrl}
+                      alt="Company stamp"
+                      className={cn("object-contain mix-blend-multiply print:mix-blend-multiply", thermalStampHeightClass)}
+                    />
+                  )}
+                  {resolvedSignatureUrl && (
+                    <img
+                      src={resolvedSignatureUrl}
+                      alt="Authorized signature"
+                      className={cn("object-contain mix-blend-multiply print:mix-blend-multiply", thermalStampHeightClass)}
+                    />
+                  )}
+                </div>
+              )}
+              <div className="w-full pt-3 border-t border-foreground/40">Authorized Sig.</div>
+            </div>
           </div>
 
           {/* Footer Message & Mandatory Legal Text */}
@@ -657,7 +878,7 @@ export function InvoiceDocument({
                   : { borderColor: hexToRgba(contrastText, 0.75) }
               }
             >
-              {data.documentTitle}
+              {displayDocumentTitle}
             </span>
           </div>
         </div>
@@ -690,7 +911,11 @@ export function InvoiceDocument({
               <span>{formatDate(data.invoiceDateAd)}</span>
             </div>
             <div className="flex gap-2">
-              <span className="font-semibold w-28 shrink-0">Transaction Date:</span>
+              <span className="font-semibold w-28 shrink-0">Txn Date (B.S.):</span>
+              <span>{transactionDateBsDisplay} वि.सं.</span>
+            </div>
+            <div className="flex gap-2">
+              <span className="font-semibold w-28 shrink-0">Txn Date (A.D.):</span>
               <span>{transactionDateDisplay}</span>
             </div>
             <div className="flex gap-2">
@@ -705,6 +930,27 @@ export function InvoiceDocument({
               <span className="font-semibold w-28 shrink-0">Printed:</span>
               <span className="break-words min-w-0">{printedSummary}</span>
             </div>
+            {data.originalInvoiceNumber && (
+              <>
+                <div className="flex gap-2 pt-1 border-t" style={accentBorderStyle}>
+                  <span className="font-semibold w-28 shrink-0">Original Bill No:</span>
+                  <span className="font-mono font-bold whitespace-nowrap">{data.originalInvoiceNumber}</span>
+                </div>
+                <div className="flex gap-2">
+                  <span className="font-semibold w-28 shrink-0">Original Bill Date:</span>
+                  <span>
+                    {data.originalInvoiceDateNp ? `${data.originalInvoiceDateNp} वि.सं.` : "—"}
+                    {data.originalInvoiceDateAd ? ` (${formatDate(data.originalInvoiceDateAd)})` : ""}
+                  </span>
+                </div>
+              </>
+            )}
+            {data.documentReason && (
+              <div className="flex gap-2">
+                <span className="font-semibold w-28 shrink-0">Reason (कारण):</span>
+                <span className="break-words min-w-0">{data.documentReason}</span>
+              </div>
+            )}
           </div>
 
           <div
@@ -753,15 +999,33 @@ export function InvoiceDocument({
                 </th>
                 <th className={cn("border", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>UOM</th>
                 <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Qty</th>
-                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Rate</th>
-                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Amount</th>
+                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
+                  {isVatInclusive ? "Rate (incl. VAT)" : "Rate"}
+                </th>
+                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
+                  {isVatInclusive ? "Amount (incl. VAT)" : "Amount"}
+                </th>
                 <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Disc %</th>
-                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>Taxable Amt</th>
+                <th className={cn("border text-right", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
+                  {isVatInclusive ? "Total (incl. VAT)" : "Taxable Amt"}
+                </th>
               </tr>
             </thead>
             <tbody>
               {data.lines.map((l) => {
-                const gross = l.quantity * l.unitPrice;
+                const rate =
+                  l.vatRate ??
+                  (l.vatType === "EXEMPT" || l.vatType === "ZERO_RATED" || l.vatType === "EXPORT"
+                    ? 0
+                    : data.vatAmount > 0
+                      ? 13
+                      : 0);
+                const mult = 1 + rate / 100;
+                const displayUnitPrice = isVatInclusive ? l.unitPrice * mult : l.unitPrice;
+                const gross = l.quantity * displayUnitPrice;
+                const displayLineAmount = isVatInclusive
+                  ? (l.vatAmount != null ? l.lineAmount + l.vatAmount : l.lineAmount * mult)
+                  : l.lineAmount;
                 return (
                   <tr key={l.lineNumber}>
                     <td className={cn("border text-center", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
@@ -771,7 +1035,24 @@ export function InvoiceDocument({
                       {l.hsCode || "—"}
                     </td>
                     <td className={cn("border text-left font-medium break-words", forPrint ? "px-1.5 py-1" : "px-2 py-1.5")} style={accentBorderStyle}>
-                      {l.itemCode} — {l.itemName}
+                      <div>{l.itemCode} — {l.itemName}</div>
+                      {(l.batchNumber || l.serialNumber) && (
+                        <div className="text-[10px] font-normal text-muted-foreground font-mono mt-0.5">
+                          {l.batchNumber && (
+                            <span>
+                              Batch: {l.batchNumber}
+                              {l.expiryDate ? ` • Exp: ${l.expiryDate}` : ""}
+                            </span>
+                          )}
+                          {l.batchNumber && l.serialNumber && " | "}
+                          {l.serialNumber && (
+                            <span>
+                              S/N: {l.serialNumber}
+                              {l.warrantyUntil ? ` • Warranty until: ${l.warrantyUntil}` : ""}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className={cn("border text-center", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {l.uomCode}
@@ -780,7 +1061,7 @@ export function InvoiceDocument({
                       {formatQty(l.quantity)}
                     </td>
                     <td className={cn("border text-right font-mono", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
-                      {formatMoney(l.unitPrice)}
+                      {formatMoney(displayUnitPrice)}
                     </td>
                     <td className={cn("border text-right font-mono", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
                       {formatMoney(gross)}
@@ -789,7 +1070,7 @@ export function InvoiceDocument({
                       {l.discountPercentage ? `${l.discountPercentage}%` : "—"}
                     </td>
                     <td className={cn("border text-right font-mono font-medium", forPrint ? "px-1 py-1" : "px-1.5 py-1.5 whitespace-nowrap")} style={accentBorderStyle}>
-                      {formatMoney(l.lineAmount)}
+                      {formatMoney(displayLineAmount)}
                     </td>
                   </tr>
                 );
@@ -840,49 +1121,93 @@ export function InvoiceDocument({
             className="md:col-span-5 border rounded overflow-hidden text-xs divide-y divide-muted min-w-0"
             style={accentBorderStyle}
           >
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-              <span className="text-muted-foreground">Gross Amount (कुल रकम):</span>
-              <span className="font-mono font-medium shrink-0 whitespace-nowrap">
-                {formatMoney(data.subtotal + (data.discountAmount ?? 0), currency)}
-              </span>
-            </div>
-            {(data.discountAmount ?? 0) > 0 && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                <span className="text-muted-foreground">Discount (छुट रकम):</span>
-                <span className="font-mono font-medium text-emerald-600 shrink-0 whitespace-nowrap">
-                  -{formatMoney(data.discountAmount ?? 0, currency)}
-                </span>
-              </div>
+            {isVatInclusive ? (
+              <>
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="text-muted-foreground">Total incl. VAT (कर सहित जम्मा):</span>
+                  <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                    {formatMoney(schedule5KhaTotals.totalInclVatGross, currency)}
+                  </span>
+                </div>
+                {schedule5KhaTotals.discountInclVat > 0.005 && (
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                    <span className="text-muted-foreground">Discount (छुट रकम):</span>
+                    <span className="font-mono font-medium text-emerald-600 shrink-0 whitespace-nowrap">
+                      -{formatMoney(schedule5KhaTotals.discountInclVat, currency)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="text-muted-foreground">VAT 13% (included) (अन्तर्निहित मु.अ.कर):</span>
+                  <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                    {formatMoney(data.vatAmount, currency)}
+                  </span>
+                </div>
+                <div
+                  className="flex items-center justify-between gap-2 px-2.5 py-2 font-bold text-sm"
+                  style={totalsHighlightStyle}
+                >
+                  <span>Net Amount (जम्मा रकम):</span>
+                  <span className="font-mono text-base shrink-0 whitespace-nowrap">
+                    {formatMoney(data.total, currency)}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="text-muted-foreground">Gross Amount (कुल रकम):</span>
+                  <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                    {formatMoney(data.subtotal + (data.discountAmount ?? 0), currency)}
+                  </span>
+                </div>
+                {(data.discountAmount ?? 0) > 0 && (
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                    <span className="text-muted-foreground">Discount (छुट रकम):</span>
+                    <span className="font-mono font-medium text-emerald-600 shrink-0 whitespace-nowrap">
+                      -{formatMoney(data.discountAmount ?? 0, currency)}
+                    </span>
+                  </div>
+                )}
+                {(data.exciseAmount ?? 0) > 0 && (
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                    <span className="text-muted-foreground">Excise Duty (अन्तःशुल्क):</span>
+                    <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                      {formatMoney(data.exciseAmount ?? 0, currency)}
+                    </span>
+                  </div>
+                )}
+                {(data.exemptAmount ?? 0) > 0 && (
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                    <span className="text-muted-foreground">Exempt Sales (कर छुट रकम):</span>
+                    <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                      {formatMoney(data.exemptAmount ?? 0, currency)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="text-muted-foreground">Taxable Sales (करयोग्य रकम):</span>
+                  <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                    {formatMoney(data.taxableAmount ?? data.subtotal, currency)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="text-muted-foreground">VAT 13% (मू.अ.कर):</span>
+                  <span className="font-mono font-medium shrink-0 whitespace-nowrap">
+                    {formatMoney(data.vatAmount, currency)}
+                  </span>
+                </div>
+                <div
+                  className="flex items-center justify-between gap-2 px-2.5 py-2 font-bold text-sm"
+                  style={totalsHighlightStyle}
+                >
+                  <span>Grand Total (जम्मा रकम):</span>
+                  <span className="font-mono text-base shrink-0 whitespace-nowrap">
+                    {formatMoney(data.total, currency)}
+                  </span>
+                </div>
+              </>
             )}
-            {(data.exemptAmount ?? 0) > 0 && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                <span className="text-muted-foreground">Exempt Sales (कर छुट रकम):</span>
-                <span className="font-mono font-medium shrink-0 whitespace-nowrap">
-                  {formatMoney(data.exemptAmount ?? 0, currency)}
-                </span>
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-              <span className="text-muted-foreground">Taxable Sales (करयोग्य रकम):</span>
-              <span className="font-mono font-medium shrink-0 whitespace-nowrap">
-                {formatMoney(data.taxableAmount ?? data.subtotal, currency)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-              <span className="text-muted-foreground">VAT 13% (मू.अ.कर):</span>
-              <span className="font-mono font-medium shrink-0 whitespace-nowrap">
-                {formatMoney(data.vatAmount, currency)}
-              </span>
-            </div>
-            <div
-              className="flex items-center justify-between gap-2 px-2.5 py-2 font-bold text-sm"
-              style={totalsHighlightStyle}
-            >
-              <span>Grand Total (जम्मा रकम):</span>
-              <span className="font-mono text-base shrink-0 whitespace-nowrap">
-                {formatMoney(data.total, currency)}
-              </span>
-            </div>
           </div>
         </div>
 
@@ -894,6 +1219,10 @@ export function InvoiceDocument({
               nepaliLabel: "फाँटवाला / अख्तियार प्राप्त दस्तखत",
             },
           ]}
+          stampImageUrl={resolvedStampUrl}
+          signatureImageUrl={resolvedSignatureUrl}
+          stampSignatureSize={resolvedStampSize}
+          showStampAndSignature={showStampAndSignature}
         />
 
         {settings?.footerMessage && (

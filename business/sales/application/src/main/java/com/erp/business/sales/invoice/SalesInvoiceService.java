@@ -96,6 +96,10 @@ public interface SalesInvoiceService {
      */
     SalesInvoiceReprintResponse reprintInvoice(Long tenantId, Long companyId, Long id);
 
+    default SalesInvoiceReprintResponse reprintInvoice(Long tenantId, Long companyId, Long id, String paperSize) {
+        return reprintInvoice(tenantId, companyId, id);
+    }
+
     /**
      * Returns effective date constraints (min/max, books start/lock dates, last issued invoice date)
      * for invoice creation and issuance UI/API callers.

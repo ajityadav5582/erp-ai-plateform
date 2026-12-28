@@ -32,8 +32,40 @@ public record PurchaseInvoicePostedEvent(
         String invoiceType,
         Instant postedAt,
         String postedBy,
-        List<PurchaseInvoiceLineDetail> lines
+        List<PurchaseInvoiceLineDetail> lines,
+        BigDecimal claimableExciseAmount,
+        BigDecimal nonClaimableExciseAmount
 ) {
+    public PurchaseInvoicePostedEvent(
+            Long tenantId,
+            Long companyId,
+            Long branchId,
+            Long fiscalYearId,
+            Long invoiceId,
+            String invoiceNumber,
+            LocalDate invoiceDate,
+            Long supplierId,
+            String supplierCode,
+            String supplierName,
+            String supplierTaxId,
+            BigDecimal subtotalAmount,
+            BigDecimal taxableAmount,
+            BigDecimal nonTaxableAmount,
+            BigDecimal vatAmount,
+            BigDecimal tdsAmount,
+            BigDecimal netPayableAmount,
+            BigDecimal totalAmount,
+            String invoiceType,
+            Instant postedAt,
+            String postedBy,
+            List<PurchaseInvoiceLineDetail> lines
+    ) {
+        this(tenantId, companyId, branchId, fiscalYearId, invoiceId, invoiceNumber, invoiceDate, supplierId,
+                supplierCode, supplierName, supplierTaxId, subtotalAmount, taxableAmount, nonTaxableAmount,
+                vatAmount, tdsAmount, netPayableAmount, totalAmount, invoiceType, postedAt, postedBy, lines,
+                BigDecimal.ZERO, BigDecimal.ZERO);
+    }
+
     /**
      * Backwards-compatible constructor for callers without branchId and fiscalYearId.
      */
@@ -103,6 +135,22 @@ public record PurchaseInvoicePostedEvent(
             BigDecimal unitPrice,
             BigDecimal taxRate,
             BigDecimal taxAmount,
-            BigDecimal lineAmount
-    ) {}
+            BigDecimal lineAmount,
+            BigDecimal exciseAmount,
+            boolean exciseClaimBack
+    ) {
+        public PurchaseInvoiceLineDetail(
+                Long itemId,
+                String itemCode,
+                String itemName,
+                BigDecimal quantity,
+                BigDecimal unitPrice,
+                BigDecimal taxRate,
+                BigDecimal taxAmount,
+                BigDecimal lineAmount
+        ) {
+            this(itemId, itemCode, itemName, quantity, unitPrice, taxRate, taxAmount, lineAmount,
+                    BigDecimal.ZERO, false);
+        }
+    }
 }

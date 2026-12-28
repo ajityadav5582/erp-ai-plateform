@@ -105,6 +105,24 @@ public class Company extends OptimisticLock<Long> {
     @Column(name = "books_lock_date")
     private LocalDate booksLockDate;
 
+    /** Whether this company manufactures or self-releases goods subject to Nepal Excise Duty. */
+    @Column(name = "excise_enabled", nullable = false)
+    @Builder.Default
+    private Boolean exciseEnabled = false;
+
+    /** IRD Excise License Number when excise self-release is enabled. */
+    @Column(name = "excise_license_no", length = 80)
+    private String exciseLicenseNo;
+
+    /** Stock valuation method (WEIGHTED_AVERAGE or FIFO), locked per fiscal year after first outbound sale/issue. */
+    @Column(name = "stock_valuation_method", nullable = false, length = 24)
+    @Builder.Default
+    private String stockValuationMethod = "WEIGHTED_AVERAGE";
+
+    /** Fiscal year id in which outbound stock movements have locked the stock valuation method. */
+    @Column(name = "stock_valuation_locked_fy_id")
+    private Long stockValuationLockedFyId;
+
     /**
      * Authoritative IRD tax scheme for this company. Replaces the legacy
      * {@code vatRegistered} boolean; kept in sync with it during the
@@ -317,6 +335,7 @@ public class Company extends OptimisticLock<Long> {
 
     public void updateBooksClosedUpTo(LocalDate booksClosedUpTo) {
         this.booksClosedUpTo = booksClosedUpTo;
+        this.booksLockDate = booksClosedUpTo;
     }
 
     public void updateBooksStartDate(LocalDate booksStartDate) {
@@ -325,6 +344,59 @@ public class Company extends OptimisticLock<Long> {
 
     public void updateBooksLockDate(LocalDate booksLockDate) {
         this.booksLockDate = booksLockDate;
+        this.booksClosedUpTo = booksLockDate;
+    }
+
+    public void updateExciseSettings(Boolean exciseEnabled, String exciseLicenseNo) {
+        if (exciseEnabled != null) {
+            this.exciseEnabled = exciseEnabled;
+        }
+        if (Boolean.FALSE.equals(this.exciseEnabled)) {
+            this.exciseLicenseNo = null;
+        } else if (exciseLicenseNo != null) {
+            String trimmed = exciseLicenseNo.trim();
+            this.exciseLicenseNo = trimmed.isEmpty() ? null : trimmed;
+        }
+    }
+
+    public boolean isExciseSelfReleaseEnabled() {
+        return Boolean.TRUE.equals(this.exciseEnabled);
+    }
+
+    public String getEffectiveStockValuationMethod() {
+        if (this.stockValuationMethod == null || this.stockValuationMethod.isBlank()) {
+            return "WEIGHTED_AVERAGE";
+        }
+        return this.stockValuationMethod.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    public void updateStockValuationMethod(String method) {
+        if (method == null || method.isBlank()) {
+            return;
+        }
+        String normalized = method.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!"WEIGHTED_AVERAGE".equals(normalized) && !"FIFO".equals(normalized)) {
+            throw new IllegalArgumentException(
+                    "Invalid stock valuation method '" + method + "'. Must be WEIGHTED_AVERAGE or FIFO.");
+        }
+        this.stockValuationMethod = normalized;
+    }
+
+    public boolean isStockValuationLockedForFiscalYear(Long activeFiscalYearId) {
+        return activeFiscalYearId != null
+                && this.stockValuationLockedFyId != null
+                && this.stockValuationLockedFyId.equals(activeFiscalYearId);
+    }
+
+    public boolean lockStockValuationForFiscalYear(Long fiscalYearId) {
+        if (fiscalYearId == null || fiscalYearId <= 0) {
+            return false;
+        }
+        if (this.stockValuationLockedFyId == null || this.stockValuationLockedFyId < fiscalYearId) {
+            this.stockValuationLockedFyId = fiscalYearId;
+            return true;
+        }
+        return false;
     }
 
     public void updateBankDetails(String bankName, String bankAccountName, String bankAccountNumber, String bankBranch, String qrCodeUrl) {

@@ -9,8 +9,10 @@ import com.erp.platform.identity.application.dto.CreateCompanyRequest;
 import com.erp.platform.identity.application.dto.UpdateCompanyRequest;
 import com.erp.platform.identity.application.security.IdentityPermissions;
 import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.domain.CompanyStatus;
 import com.erp.platform.identity.domain.RoleConstants;
+import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.security.authentication.AuthenticatedUser;
@@ -41,6 +43,9 @@ public class CompanyController {
 
     @Autowired(required = false)
     private AuthorizationService authorizationService;
+
+    @Autowired(required = false)
+    private CompanyFiscalYearRepository companyFiscalYearRepository;
 
     @GetMapping("/current")
     @RequiresPermission(IdentityPermissions.COMPANY_VIEW)
@@ -131,12 +136,12 @@ public class CompanyController {
         company.updateToleStreet(request.toleStreet());
         company.updateLocation(request.provinceId(), request.districtId(), request.localLevelId(), request.wardNo(), request.toleStreet());
         company.updateBankDetails(request.bankName(), request.bankAccountName(), request.bankAccountNumber(), request.bankBranch(), request.qrCodeUrl());
-        if (request.booksClosedUpTo() != null) {
-            company.updateBooksClosedUpTo(request.booksClosedUpTo());
-        }
+        LocalDate requestedLockDate = request.booksLockDate() != null
+                ? request.booksLockDate()
+                : request.booksClosedUpTo();
         boolean lockDateModified = Boolean.TRUE.equals(request.clearBooksLockDate())
-                ? company.getBooksLockDate() != null
-                : (request.booksLockDate() != null && !Objects.equals(request.booksLockDate(), company.getBooksLockDate()));
+                ? (company.getBooksLockDate() != null || company.getBooksClosedUpTo() != null)
+                : (requestedLockDate != null && !Objects.equals(requestedLockDate, company.getBooksLockDate()));
         if (lockDateModified && !isAuthorizedAdmin()) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
@@ -148,7 +153,7 @@ public class CompanyController {
                 : (request.booksStartDate() != null ? request.booksStartDate() : company.getBooksStartDate());
         LocalDate nextLockDate = Boolean.TRUE.equals(request.clearBooksLockDate())
                 ? null
-                : (request.booksLockDate() != null ? request.booksLockDate() : company.getBooksLockDate());
+                : (requestedLockDate != null ? requestedLockDate : company.getBooksLockDate());
 
         if (nextStartDate != null && nextLockDate != null && nextLockDate.isBefore(nextStartDate)) {
             throw new ResponseStatusException(
@@ -159,15 +164,58 @@ public class CompanyController {
         if (Boolean.TRUE.equals(request.clearBooksStartDate()) || request.booksStartDate() != null) {
             company.updateBooksStartDate(nextStartDate);
         }
-        if (Boolean.TRUE.equals(request.clearBooksLockDate()) || request.booksLockDate() != null) {
+        if (Boolean.TRUE.equals(request.clearBooksLockDate()) || requestedLockDate != null) {
             company.updateBooksLockDate(nextLockDate);
+        }
+        company.updateExciseSettings(request.exciseEnabled(), request.exciseLicenseNo());
+
+        if (request.stockValuationMethod() != null && !request.stockValuationMethod().isBlank()) {
+            String requestedMethod = request.stockValuationMethod().trim().toUpperCase(java.util.Locale.ROOT);
+            if (!"WEIGHTED_AVERAGE".equals(requestedMethod) && !"FIFO".equals(requestedMethod)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid stock valuation method '" + request.stockValuationMethod() + "'. Must be WEIGHTED_AVERAGE or FIFO.");
+            }
+            if (!requestedMethod.equals(company.getEffectiveStockValuationMethod())) {
+                Long activeFyId = resolveActiveFiscalYearId(tenantId, company.getId());
+                if (company.isStockValuationLockedForFiscalYear(activeFyId)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Stock valuation method cannot be changed mid-year (Income Tax Act Section 15) because outbound sales/issues have already been posted in the active fiscal year. It can be changed on 1 Shrawan of the next fiscal year before the first sale.");
+                }
+                company.updateStockValuationMethod(requestedMethod);
+            }
         }
 
         Company saved = companyRepository.save(company);
-        log.info("COMPLIANCE AUDIT: Company settings updated for companyId={}, tenantId={}, panNumber={}, vatRegNumber={}, bank={}, booksStartDate={}, booksLockDate={}",
+        log.info("COMPLIANCE AUDIT: Company settings updated for companyId={}, tenantId={}, panNumber={}, vatRegNumber={}, bank={}, booksStartDate={}, booksLockDate={}, exciseEnabled={}, exciseLicenseNo={}, stockValuationMethod={}",
                 saved.getId(), tenantId, saved.getPanNumber(), saved.getVatRegistrationNumber(), saved.getBankName(),
-                saved.getBooksStartDate(), saved.getBooksLockDate());
+                saved.getBooksStartDate(), saved.getBooksLockDate(), saved.getExciseEnabled(), saved.getExciseLicenseNo(),
+                saved.getEffectiveStockValuationMethod());
         return ResponseEntity.ok(CompanyResponse.from(saved));
+    }
+
+    private Long resolveActiveFiscalYearId(Long tenantId, Long companyId) {
+        String headerFy = RequestContext.getFiscalYearId();
+        if (headerFy != null && !headerFy.isBlank()) {
+            try {
+                long parsed = Long.parseLong(headerFy.trim());
+                if (parsed > 0) {
+                    return parsed;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (companyFiscalYearRepository != null) {
+            List<CompanyFiscalYear> years = companyFiscalYearRepository
+                    .findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId);
+            return years.stream()
+                    .filter(CompanyFiscalYear::isActive)
+                    .map(CompanyFiscalYear::getId)
+                    .findFirst()
+                    .orElseGet(() -> years.isEmpty() ? null : years.get(0).getId());
+        }
+        return null;
     }
 
     private boolean isAuthorizedAdmin() {

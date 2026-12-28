@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  AlertTriangle,
   Building2,
   Calendar,
   ChevronDown,
@@ -80,21 +81,27 @@ export default function AgedPayablesPage() {
       "1-30 Days",
       "31-60 Days",
       "61-90 Days",
-      "90+ Days",
+      "91-180 Days",
+      "Over 180 Days",
       "Total Outstanding",
     ];
 
-    const rows = data.suppliers.map((s: SupplierAgingRow) => [
-      `"${s.supplierCode || ""}"`,
-      `"${s.supplierName || ""}"`,
-      `"${s.supplierTaxId || ""}"`,
-      s.currentAmount.toFixed(2),
-      s.days1To30.toFixed(2),
-      s.days31To60.toFixed(2),
-      s.days61To90.toFixed(2),
-      s.daysOver90.toFixed(2),
-      s.totalOutstanding.toFixed(2),
-    ]);
+    const rows = data.suppliers.map((s: SupplierAgingRow) => {
+      const days91To180 = s.days91To180 ?? s.daysOver90;
+      const over180 = s.over180Amount ?? 0;
+      return [
+        `"${s.supplierCode || ""}"`,
+        `"${s.supplierName || ""}"`,
+        `"${s.supplierTaxId || ""}"`,
+        s.currentAmount.toFixed(2),
+        s.days1To30.toFixed(2),
+        s.days31To60.toFixed(2),
+        s.days61To90.toFixed(2),
+        days91To180.toFixed(2),
+        over180.toFixed(2),
+        s.totalOutstanding.toFixed(2),
+      ];
+    });
 
     const csvContent =
       "data:text/csv;charset=utf-8," +
@@ -129,7 +136,7 @@ export default function AgedPayablesPage() {
             />
           </div>
           <p className="text-sm text-muted-foreground">
-            Supplier aging report categorized into Current, 1-30, 31-60, 61-90, and 90+ days overdue buckets.
+            Supplier aging report categorized into Current, 1-30, 31-60, 61-90, 91-180, and Over 180 days overdue buckets.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -182,8 +189,32 @@ export default function AgedPayablesPage() {
         </CardContent>
       </Card>
 
+      {(data?.totalOver180Days ?? 0) > 0 && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-xl border border-amber-300 bg-amber-50/90 p-3.5 text-amber-950 shadow-xs sm:flex-row sm:items-start sm:gap-3 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-400" />
+          <div className="space-y-1 text-xs leading-relaxed">
+            <div className="flex flex-wrap items-center gap-2 font-semibold">
+              <span>Finance Ordinance 2083: 180-Day Supplier Payment Warning</span>
+              <Badge
+                variant="outline"
+                className="border-red-300 bg-red-50 text-[10px] font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300"
+              >
+                VAT credit risk
+              </Badge>
+            </div>
+            <p className="text-amber-900/90 dark:text-amber-200/90">
+              {formatMoney(data?.totalOver180Days ?? 0)} across {data?.over180BillCount ?? 0} unpaid supplier bill
+              {(data?.over180BillCount ?? 0) === 1 ? "" : "s"} has remained overdue for more than 180 days. Under Nepal&apos;s Finance Ordinance 2083, input VAT credits tied to supplier bills unpaid beyond 180 days may be disallowed unless settled promptly.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 print:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7 print:grid-cols-7">
         <Card className="border-l-4 border-l-slate-800 bg-slate-50/50">
           <CardContent className="p-3.5">
             <p className="text-[11px] font-medium text-muted-foreground">कुल साहु बक्यौता (Total Payables)</p>
@@ -229,11 +260,30 @@ export default function AgedPayablesPage() {
           </CardContent>
         </Card>
 
-        <Card className="border-l-4 border-l-red-700 bg-red-50/40">
+        <Card className="border-l-4 border-l-rose-700 bg-rose-50/60">
           <CardContent className="p-3.5">
-            <p className="text-[11px] font-medium text-red-900">९०+ दिन (Over 90 Days)</p>
+            <p className="text-[11px] font-medium text-rose-900">९१-१८० दिन (91-180 Days)</p>
+            <p className="text-base font-bold font-mono mt-1 text-rose-800">
+              {formatMoney(data?.totalDays91To180 ?? data?.totalDaysOver90 ?? 0)}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-l-4 border-l-red-700 bg-red-50/50">
+          <CardContent className="p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <p className="text-[11px] font-medium text-red-900">१८०+ दिन (Over 180 Days)</p>
+              {(data?.totalOver180Days ?? 0) > 0 && (
+                <Badge
+                  variant="outline"
+                  className="border-red-300 bg-red-100/80 px-1.5 py-0 text-[9px] font-semibold text-red-800"
+                >
+                  VAT credit risk
+                </Badge>
+              )}
+            </div>
             <p className="text-base font-bold font-mono mt-1 text-red-800">
-              {formatMoney(data?.totalDaysOver90 ?? 0)}
+              {formatMoney(data?.totalOver180Days ?? 0)}
             </p>
           </CardContent>
         </Card>
@@ -241,31 +291,32 @@ export default function AgedPayablesPage() {
 
       {/* Main Table */}
       <Card>
-        <CardContent className="p-0">
+        <CardContent className="p-0 overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/40 text-xs">
                 <TableHead className="w-[30px]"></TableHead>
-                <TableHead>आपूर्तिकर्ता / साहु (Supplier)</TableHead>
-                <TableHead className="text-right w-[110px]">नपाकेको (Current)</TableHead>
-                <TableHead className="text-right w-[110px]">१-३० दिन</TableHead>
-                <TableHead className="text-right w-[110px]">३१-६० दिन</TableHead>
-                <TableHead className="text-right w-[110px]">६१-९० दिन</TableHead>
-                <TableHead className="text-right w-[110px]">९०+ दिन</TableHead>
-                <TableHead className="text-right w-[130px] font-bold">जम्मा (Total)</TableHead>
+                <TableHead className="min-w-[180px]">आपूर्तिकर्ता / साहु (Supplier)</TableHead>
+                <TableHead className="text-right w-[105px]">नपाकेको (Current)</TableHead>
+                <TableHead className="text-right w-[100px]">१-३० दिन</TableHead>
+                <TableHead className="text-right w-[100px]">३१-६० दिन</TableHead>
+                <TableHead className="text-right w-[100px]">६१-९० दिन</TableHead>
+                <TableHead className="text-right w-[105px]">९१-१८० दिन</TableHead>
+                <TableHead className="text-right w-[125px] text-red-800">१८०+ दिन (Over 180d)</TableHead>
+                <TableHead className="text-right w-[125px] font-bold">जम्मा (Total)</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
                     <Loader2 className="inline mr-2 h-4 w-4 animate-spin text-primary" />
                     लोड हुँदैछ (Loading Aged Payables)...
                   </TableCell>
                 </TableRow>
               ) : !data?.suppliers?.length ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
                     कुनै साहु बक्यौता फेला परेन (No outstanding payables found as of this date).
                   </TableCell>
                 </TableRow>
@@ -273,6 +324,8 @@ export default function AgedPayablesPage() {
                 data.suppliers.map((s: SupplierAgingRow, idx: number) => {
                   const suppKey = s.supplierId?.toString() ?? s.supplierName ?? `row-${idx}`;
                   const isExpanded = expandedSuppliers.has(suppKey);
+                  const days91To180 = s.days91To180 ?? s.daysOver90;
+                  const over180Amount = s.over180Amount ?? 0;
 
                   return (
                     <React.Fragment key={suppKey}>
@@ -288,11 +341,19 @@ export default function AgedPayablesPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <div className="font-semibold text-foreground flex items-center gap-1.5">
+                          <div className="font-semibold text-foreground flex flex-wrap items-center gap-1.5">
                             <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
-                            {s.supplierName}
+                            <span>{s.supplierName}</span>
+                            {over180Amount > 0 && (
+                              <Badge
+                                variant="outline"
+                                className="border-red-300 bg-red-50 px-1.5 py-0 text-[9px] font-semibold text-red-700"
+                              >
+                                VAT credit risk
+                              </Badge>
+                            )}
                           </div>
-                          <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-2 mt-0.5">
+                          <div className="text-[11px] text-muted-foreground font-mono flex flex-wrap items-center gap-2 mt-0.5">
                             <span>Code: {s.supplierCode || "-"}</span>
                             {s.supplierTaxId && <span>PAN/Tax ID: {s.supplierTaxId}</span>}
                           </div>
@@ -309,8 +370,18 @@ export default function AgedPayablesPage() {
                         <TableCell className="text-right font-mono text-rose-700">
                           {s.days61To90 > 0 ? formatMoney(s.days61To90) : "-"}
                         </TableCell>
+                        <TableCell className="text-right font-mono text-rose-800">
+                          {days91To180 > 0 ? formatMoney(days91To180) : "-"}
+                        </TableCell>
                         <TableCell className="text-right font-mono text-red-800 font-semibold">
-                          {s.daysOver90 > 0 ? formatMoney(s.daysOver90) : "-"}
+                          {over180Amount > 0 ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-red-50 px-1.5 py-0.5 text-red-800">
+                              <AlertTriangle className="h-3 w-3 shrink-0 text-red-600" />
+                              {formatMoney(over180Amount)}
+                            </span>
+                          ) : (
+                            "-"
+                          )}
                         </TableCell>
                         <TableCell className="text-right font-mono font-bold text-foreground">
                           {formatMoney(s.totalOutstanding)}
@@ -320,7 +391,7 @@ export default function AgedPayablesPage() {
                       {/* Expanded Bills Sub-table */}
                       {isExpanded && (
                         <TableRow className="bg-slate-50/80 hover:bg-slate-50/80">
-                          <TableCell colSpan={8} className="p-3 pl-10">
+                          <TableCell colSpan={9} className="p-3 pl-6 sm:pl-10">
                             <div className="border rounded-md bg-white overflow-hidden shadow-sm">
                               <Table>
                                 <TableHeader>
@@ -373,9 +444,22 @@ export default function AgedPayablesPage() {
                                         {formatMoney(bill.balanceAmount)}
                                       </TableCell>
                                       <TableCell className="text-center">
-                                        <Badge variant="secondary" className="text-[10px] font-mono">
-                                          {bill.agingBucket}
-                                        </Badge>
+                                        <div className="inline-flex flex-wrap items-center justify-center gap-1">
+                                          <Badge
+                                            variant={bill.over180Days || bill.daysOverdue > 180 ? "destructive" : "secondary"}
+                                            className="text-[10px] font-mono"
+                                          >
+                                            {bill.agingBucket}
+                                          </Badge>
+                                          {(bill.over180Days || bill.daysOverdue > 180) && (
+                                            <Badge
+                                              variant="outline"
+                                              className="border-amber-300 bg-amber-50 px-1.5 py-0 text-[9px] font-semibold text-amber-800"
+                                            >
+                                              VAT credit risk
+                                            </Badge>
+                                          )}
+                                        </div>
                                       </TableCell>
                                     </TableRow>
                                   ))}

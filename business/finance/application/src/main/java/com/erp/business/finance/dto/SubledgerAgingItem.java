@@ -14,6 +14,8 @@ public record SubledgerAgingItem(
         BigDecimal days31To60,
         BigDecimal days61To90,
         BigDecimal daysOver90,
+        BigDecimal days91To180,
+        BigDecimal over180Amount,
         BigDecimal totalOutstanding,
         List<AgedDocumentItem> documents
 ) {}

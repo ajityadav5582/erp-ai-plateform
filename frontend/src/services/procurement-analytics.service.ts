@@ -16,8 +16,10 @@ export interface SnapshotPayableKpi {
   authorized: boolean;
   unpaidCount: number;
   overdueCount: number;
+  over180Count?: number;
   unpaidByCurrency: ProcurementCurrencyAmount[];
   overdueByCurrency: ProcurementCurrencyAmount[];
+  over180ByCurrency?: ProcurementCurrencyAmount[];
   unallocatedAdvanceByCurrency: ProcurementCurrencyAmount[];
 }
 

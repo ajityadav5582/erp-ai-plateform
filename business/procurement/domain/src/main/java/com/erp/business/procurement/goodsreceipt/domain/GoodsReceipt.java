@@ -185,6 +185,44 @@ public class GoodsReceipt extends TenantScopedEntity<Long> implements BranchScop
     @Column(name = "delivery_challan_no", length = 100)
     private String deliveryChallanNo;
 
+    @Column(name = "is_import", nullable = false)
+    @Builder.Default
+    private Boolean isImport = false;
+
+    @Column(name = "customs_declaration_no", length = 80)
+    private String customsDeclarationNo;
+
+    @Column(name = "customs_declaration_date")
+    private LocalDate customsDeclarationDate;
+
+    @Column(name = "customs_declaration_date_np", length = 10)
+    private String customsDeclarationDateNp;
+
+    public void configureImport(Boolean isImport, String customsDeclarationNo,
+                                LocalDate customsDeclarationDate, String customsDeclarationDateNp) {
+        if (Boolean.TRUE.equals(isImport)) {
+            this.isImport = true;
+            this.customsDeclarationNo = (customsDeclarationNo != null && !customsDeclarationNo.isBlank())
+                    ? customsDeclarationNo.trim()
+                    : null;
+            this.customsDeclarationDate = customsDeclarationDate;
+            if (customsDeclarationDateNp != null && !customsDeclarationDateNp.isBlank()) {
+                this.customsDeclarationDateNp = customsDeclarationDateNp.trim();
+            } else if (customsDeclarationDate != null) {
+                try {
+                    this.customsDeclarationDateNp = com.erp.platform.common.nepali.date.NepaliDateConverter.format(customsDeclarationDate);
+                } catch (Exception ignored) {
+                    this.customsDeclarationDateNp = null;
+                }
+            }
+        } else {
+            this.isImport = false;
+            this.customsDeclarationNo = null;
+            this.customsDeclarationDate = null;
+            this.customsDeclarationDateNp = null;
+        }
+    }
+
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 

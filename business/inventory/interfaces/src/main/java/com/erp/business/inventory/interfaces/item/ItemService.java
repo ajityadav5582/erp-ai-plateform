@@ -151,6 +151,10 @@ public interface ItemService {
         default String getExciseType() { return null; }
         default BigDecimal getExciseRate() { return null; }
         default BigDecimal getExciseAmount() { return null; }
+        default Boolean getIsBatchTracked() { return false; }
+        default Boolean getIsExpiryTracked() { return false; }
+        default Boolean getIsSerialTracked() { return false; }
+        default Integer getWarrantyMonths() { return 0; }
     }
 
     /**

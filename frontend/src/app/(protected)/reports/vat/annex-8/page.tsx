@@ -314,7 +314,12 @@ export default function PurchaseBookAnnex8Page() {
                       {row.invoiceDate || "—"}
                     </TableCell>
                     <TableCell className="font-mono font-medium text-foreground">
-                      {row.invoiceNumber}
+                      <div>{row.invoiceNumber}</div>
+                      {row.customsDeclarationNumber && (
+                        <div className="text-[10px] font-normal text-primary">
+                          प्रज्ञापन पत्र: {row.customsDeclarationNumber}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="font-medium max-w-[200px] truncate" title={row.supplierName}>
                       {row.supplierName}

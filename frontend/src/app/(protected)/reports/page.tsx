@@ -96,6 +96,18 @@ const REPORT_DIRECTORY: ReportCardItem[] = [
     format: "Screen & CSV",
     requiresVat: true,
   },
+  {
+    id: "excise-return",
+    title: "Excise Return Worksheet (Schedule 4ङ)",
+    subtitleNp: "अन्तःशुल्क विवरण तथा दर्ता (अनुसूची ४ग / ४घ / ४ङ)",
+    description: "Monthly self-release excise return worksheet with output excise debit, export sales, purchase claim-back credit, and registers.",
+    category: "tax",
+    href: "/reports/tax/excise-return",
+    icon: ShieldCheck,
+    badge: "Excise Statutory",
+    badgeVariant: "default",
+    format: "Screen & CSV Export",
+  },
 
   // --- Sales & Revenue Operations ---
   {

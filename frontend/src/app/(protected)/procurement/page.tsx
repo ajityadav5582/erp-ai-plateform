@@ -1156,47 +1156,63 @@ export default function ProcurementDashboardPage() {
               </div>
             </Link>
 
-            <Link
-              href="/purchase-invoices"
-              className="group relative flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-rose-500/50 hover:shadow-md"
-            >
+            <div className="group relative flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-rose-500/50 hover:shadow-md">
               <div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Unpaid Invoices
-                  </span>
-                  <div className="flex size-7 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                    <CreditCard className="size-4" />
+                <Link href="/purchase-invoices" className="block focus-visible:outline-none">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Unpaid Invoices
+                    </span>
+                    <div className="flex size-7 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                      <CreditCard className="size-4" />
+                    </div>
                   </div>
-                </div>
-                <div className="mt-2 flex items-baseline gap-2 text-2xl font-bold tracking-tight text-foreground">
-                  {!branchReady ? (
-                    "—"
-                  ) : summaryLoading ? (
-                    <Skeleton className="h-8 w-14" />
-                  ) : invSummary?.authorized ? (
-                    <>
-                      <span>{invSummary.unpaidCount}</span>
-                      {invSummary.overdueCount > 0 && (
-                        <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
-                          {invSummary.overdueCount} overdue
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <Lock className="size-5 text-muted-foreground/60" />
+                  <div className="mt-2 flex items-baseline gap-2 text-2xl font-bold tracking-tight text-foreground">
+                    {!branchReady ? (
+                      "—"
+                    ) : summaryLoading ? (
+                      <Skeleton className="h-8 w-14" />
+                    ) : invSummary?.authorized ? (
+                      <>
+                        <span>{invSummary.unpaidCount}</span>
+                        {invSummary.overdueCount > 0 && (
+                          <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
+                            {invSummary.overdueCount} overdue
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <Lock className="size-5 text-muted-foreground/60" />
+                    )}
+                  </div>
+                </Link>
+                {!summaryLoading &&
+                  invSummary?.authorized &&
+                  ((invSummary.over180Count ?? 0) > 0 ||
+                    (invSummary.over180BalanceByCurrency?.length ?? 0) > 0) && (
+                    <Link
+                      href="/reports/aging/payables"
+                      className="mt-1.5 inline-flex max-w-full flex-wrap items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-500/25 dark:text-amber-300"
+                    >
+                      <span className="truncate">
+                        {formatBucketTotals(invSummary.over180BalanceByCurrency)} over 180 days
+                      </span>
+                      <span className="shrink-0 underline">• View</span>
+                    </Link>
                   )}
-                </div>
               </div>
-              <div className="mt-3 flex items-center justify-between gap-1 border-t border-border/50 pt-2 text-[11px] text-muted-foreground group-hover:text-foreground">
+              <Link
+                href="/purchase-invoices"
+                className="mt-3 flex items-center justify-between gap-1 border-t border-border/50 pt-2 text-[11px] text-muted-foreground group-hover:text-foreground"
+              >
                 <span className="truncate">
                   {invSummary?.authorized
                     ? `Payable: ${formatBucketTotals(invSummary.unpaidBalanceByCurrency)}`
                     : "Requires invoice view"}
                 </span>
                 <ArrowUpRight className="size-3.5 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </div>
-            </Link>
+              </Link>
+            </div>
 
             <Link
               href={canViewSuppliers ? "/suppliers" : "/purchase-returns"}

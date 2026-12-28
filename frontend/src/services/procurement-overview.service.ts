@@ -34,8 +34,10 @@ export interface ProcurementInvoiceSummary {
   totalCount: number;
   unpaidCount: number;
   overdueCount: number;
+  over180Count?: number;
   unpaidBalanceByCurrency: ProcurementCurrencyAmount[];
   overdueBalanceByCurrency: ProcurementCurrencyAmount[];
+  over180BalanceByCurrency?: ProcurementCurrencyAmount[];
 }
 
 export interface ProcurementReturnSummary {

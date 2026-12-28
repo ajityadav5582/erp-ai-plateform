@@ -3,6 +3,7 @@ import { axiosInstance } from "./http-client";
 export type InvoiceFormat = "SCHEDULE_5" | "SCHEDULE_5KHA" | "SCHEDULE_6";
 export type PaperSize = "A4" | "A5" | "THERMAL_80MM" | "THERMAL_58MM";
 export type LayoutTemplate = "BANNER_SOLID" | "BANNER_GRADIENT" | "MINIMAL";
+export type StampSignatureSize = "SMALL" | "MEDIUM" | "LARGE";
 
 export interface CompanyInvoiceSettings {
   id: number;
@@ -21,7 +22,26 @@ export interface CompanyInvoiceSettings {
   posPaperSize: PaperSize;
   fuelPaperSize: PaperSize;
   autoPrintPos: boolean;
+  stampImageUrl?: string | null;
+  signatureImageUrl?: string | null;
+  stampSignatureSize?: StampSignatureSize;
+  stampOnInvoices?: boolean;
+  stampOnReceipts?: boolean;
+  stampOnNotes?: boolean;
+  stampUpdatedBy?: number | null;
+  stampUpdatedAt?: string | null;
   updatedAt: string;
+}
+
+export interface UpdateStampSignatureRequest {
+  stampImageUrl?: string | null;
+  signatureImageUrl?: string | null;
+  clearStampImage?: boolean;
+  clearSignatureImage?: boolean;
+  stampSignatureSize?: StampSignatureSize;
+  stampOnInvoices?: boolean;
+  stampOnReceipts?: boolean;
+  stampOnNotes?: boolean;
 }
 
 export interface UpdateCompanyInvoiceSettingsRequest {
@@ -102,15 +122,25 @@ function withSafeDefaults(data: CompanyInvoiceSettings): CompanyInvoiceSettings 
     posPaperSize: data.posPaperSize ?? "THERMAL_80MM",
     fuelPaperSize: data.fuelPaperSize ?? "THERMAL_80MM",
     autoPrintPos: data.autoPrintPos ?? false,
+    stampImageUrl: data.stampImageUrl ?? null,
+    signatureImageUrl: data.signatureImageUrl ?? null,
+    stampSignatureSize: data.stampSignatureSize ?? "MEDIUM",
+    stampOnInvoices: data.stampOnInvoices ?? false,
+    stampOnReceipts: data.stampOnReceipts ?? false,
+    stampOnNotes: data.stampOnNotes ?? false,
+    stampUpdatedBy: data.stampUpdatedBy ?? null,
+    stampUpdatedAt: data.stampUpdatedAt ?? null,
   };
 }
 
 const BASE_URL = "/identity/company-invoice-settings";
 
 export const companyInvoiceSettingsService = {
-  async getSettings(_companyId: number): Promise<CompanyInvoiceSettings | null> {
+  async getSettings(companyId: number): Promise<CompanyInvoiceSettings | null> {
     try {
-      const res = await axiosInstance.get<CompanyInvoiceSettings>(BASE_URL);
+      const res = await axiosInstance.get<CompanyInvoiceSettings>(BASE_URL, {
+        params: companyId > 0 ? { companyId } : undefined,
+      });
       return withSafeDefaults(res.data);
     } catch (e: unknown) {
       const err = e as { response?: { status?: number } };
@@ -119,8 +149,43 @@ export const companyInvoiceSettingsService = {
     }
   },
 
-  async updateSettings(_companyId: number, payload: UpdateCompanyInvoiceSettingsRequest): Promise<CompanyInvoiceSettings> {
-    const res = await axiosInstance.put<CompanyInvoiceSettings>(BASE_URL, payload);
+  async updateSettings(
+    companyId: number,
+    payload: UpdateCompanyInvoiceSettingsRequest,
+  ): Promise<CompanyInvoiceSettings> {
+    const res = await axiosInstance.put<CompanyInvoiceSettings>(BASE_URL, payload, {
+      params: companyId > 0 ? { companyId } : undefined,
+    });
+    return withSafeDefaults(res.data);
+  },
+
+  async updateStampSignature(
+    companyId: number,
+    payload: UpdateStampSignatureRequest,
+  ): Promise<CompanyInvoiceSettings> {
+    const res = await axiosInstance.put<CompanyInvoiceSettings>(
+      `${BASE_URL}/stamp-signature`,
+      payload,
+      {
+        params: companyId > 0 ? { companyId } : undefined,
+      },
+    );
+    return withSafeDefaults(res.data);
+  },
+
+  async deleteStampSignature(
+    companyId: number,
+    target: "ALL" | "STAMP" | "SIGNATURE" = "ALL",
+  ): Promise<CompanyInvoiceSettings> {
+    const res = await axiosInstance.delete<CompanyInvoiceSettings>(
+      `${BASE_URL}/stamp-signature`,
+      {
+        params: {
+          ...(companyId > 0 ? { companyId } : {}),
+          target,
+        },
+      },
+    );
     return withSafeDefaults(res.data);
   },
 
@@ -134,21 +199,27 @@ export const companyInvoiceSettingsService = {
     documentType: string,
     totalAmount: number | null,
   ): InvoiceFormat {
-    const docType = (documentType ?? "").toUpperCase();
+    const docType = (documentType ?? "").trim().toUpperCase();
     const hasBuyerPan = buyerPan != null && buyerPan.trim() !== "";
-    const isCreditOrDebitNote = docType.includes("CREDIT") || docType.includes("DEBIT");
+    const isCreditOrDebitNote =
+      docType.includes("CREDIT") || docType.includes("DEBIT") || docType.includes("RETURN");
 
     if (isCreditOrDebitNote || hasBuyerPan) {
       return "SCHEDULE_5";
     }
 
+    const limit = settings?.abbreviatedLimit ?? 10000;
+    if (docType === "ABBREVIATED_TAX_INVOICE") {
+      return totalAmount == null || totalAmount <= limit ? "SCHEDULE_6" : "SCHEDULE_5";
+    }
+
     const defaultFormat = settings?.defaultFormat ?? "SCHEDULE_5";
 
     if (defaultFormat === "SCHEDULE_6") {
-      const limit = settings?.abbreviatedLimit ?? 10000;
       if (totalAmount != null && totalAmount <= limit) {
         return "SCHEDULE_6";
       }
+      return "SCHEDULE_5";
     }
 
     return defaultFormat;

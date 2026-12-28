@@ -203,4 +203,8 @@ public interface StockMovementService {
      */
     BigDecimal available(Long tenantId, Long companyId,
                          Long warehouseId, Long itemId, Long unitId);
+
+    void allocateLandedCostToBalance(Long tenantId, Long companyId,
+                                     Long warehouseId, Long itemId, String uomCode,
+                                     BigDecimal receivedQuantity, BigDecimal deltaExtraCost);
 }

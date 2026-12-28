@@ -7,6 +7,10 @@ import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.business.inventory.domain.TaxabilityType;
 import com.erp.business.inventory.items.ItemCsvService;
 import com.erp.business.inventory.items.ItemService;
+import com.erp.business.inventory.items.barcode.BarcodeLabelPdfService;
+import com.erp.business.inventory.items.barcode.BarcodeLabelsPdfRequest;
+import com.erp.business.inventory.items.barcode.GeneratedBarcodeResponse;
+import com.erp.business.inventory.items.barcode.InStoreBarcodeService;
 import com.erp.business.inventory.items.dto.CreateItemRequest;
 import com.erp.business.inventory.items.dto.ItemImportResult;
 import com.erp.business.inventory.items.dto.ItemListResponse;
@@ -45,6 +49,39 @@ public class ItemController {
     private final ItemService itemService;
     private final ItemCsvService itemCsvService;
     private final BusinessContextAccessor context;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private InStoreBarcodeService inStoreBarcodeService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BarcodeLabelPdfService barcodeLabelPdfService;
+
+    @PostMapping("/barcodes/generate")
+    @RequiresPermission(value = {InventoryPermissions.PRODUCT_CREATE, InventoryPermissions.PRODUCT_UPDATE}, logical = RequiresPermission.LogicalOperator.OR)
+    public ResponseEntity<GeneratedBarcodeResponse> generateInStoreBarcode() {
+        if (inStoreBarcodeService == null) {
+            throw new IllegalStateException("In-store barcode generator service is not configured");
+        }
+        Long tenantId = context.getTenantId();
+        Long companyId = context.getCompanyId();
+        String barcode = inStoreBarcodeService.generateNextEan13(tenantId, companyId);
+        return ResponseEntity.ok(new GeneratedBarcodeResponse(barcode, "EAN_13"));
+    }
+
+    @PostMapping(value = "/barcodes/labels-pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @RequiresPermission(InventoryPermissions.PRODUCT_VIEW)
+    public ResponseEntity<byte[]> generateBarcodeLabelsPdf(@Valid @RequestBody BarcodeLabelsPdfRequest request) {
+        if (barcodeLabelPdfService == null) {
+            throw new IllegalStateException("Barcode label PDF service is not configured");
+        }
+        Long tenantId = context.getTenantId();
+        Long companyId = context.getCompanyId();
+        byte[] pdf = barcodeLabelPdfService.generateLabelsPdf(tenantId, companyId, request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"barcode-labels.pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdf);
+    }
 
     @PostMapping
     @RequiresPermission(InventoryPermissions.PRODUCT_CREATE)

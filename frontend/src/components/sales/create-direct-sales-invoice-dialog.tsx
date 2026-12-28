@@ -61,6 +61,8 @@ interface DirectInvoiceLine {
   vatType: VatType;
   vatRate: number | "";
   description: string;
+  batchNumber: string;
+  serialNumbersText: string;
 }
 
 const createEmptyLine = (isVatRegistered = true): DirectInvoiceLine => ({
@@ -74,6 +76,8 @@ const createEmptyLine = (isVatRegistered = true): DirectInvoiceLine => ({
   vatType: isVatRegistered ? "TAXABLE" : "EXEMPT",
   vatRate: isVatRegistered ? 13 : 0,
   description: "",
+  batchNumber: "",
+  serialNumbersText: "",
 });
 
 export function CreateDirectSalesInvoiceDialog({
@@ -103,6 +107,8 @@ export function CreateDirectSalesInvoiceDialog({
   const [walkinPan, setWalkinPan] = React.useState("");
   const [warehouseId, setWarehouseId] = React.useState<string>("");
   const [invoiceDate, setInvoiceDate] = React.useState<string>(() => todayISO());
+  const [transactionDate, setTransactionDate] = React.useState<string>(() => todayISO());
+  const [txDateTouched, setTxDateTouched] = React.useState(false);
   const [dueDate, setDueDate] = React.useState<string>("");
   const [notes, setNotes] = React.useState<string>("");
 
@@ -124,6 +130,8 @@ export function CreateDirectSalesInvoiceDialog({
       setWalkinName("Walk-in Cash Customer");
       setWalkinPan("");
       setInvoiceDate(todayISO());
+      setTransactionDate(todayISO());
+      setTxDateTouched(false);
       setDueDate("");
       setNotes("");
       setIsSettled(true);
@@ -269,6 +277,7 @@ export function CreateDirectSalesInvoiceDialog({
         customerPanNumber,
         warehouseId: warehouseId ? Number(warehouseId) : null,
         invoiceDate,
+        transactionDate: transactionDate || invoiceDate,
         dueDate: dueDate || null,
         isSettled,
         paymentMethod: isSettled ? paymentMethod : null,
@@ -284,6 +293,15 @@ export function CreateDirectSalesInvoiceDialog({
           vatType: !isCompanyVatRegistered ? "EXEMPT" : l.vatType,
           vatRate: isCompanyVatRegistered && l.vatType === "TAXABLE" ? Number(l.vatRate) || 13 : 0,
           description: l.description.trim() || undefined,
+          ...(l.batchNumber.trim() ? { batchNumber: l.batchNumber.trim() } : {}),
+          ...(l.serialNumbersText.trim()
+            ? {
+                serialNumbers: l.serialNumbersText
+                  .split(/[\n,]+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              }
+            : {}),
         })),
       }).unwrap();
 
@@ -436,12 +454,36 @@ export function CreateDirectSalesInvoiceDialog({
                   min={minInvoiceDate}
                   max={maxInvoiceDate}
                   value={invoiceDate}
-                  onChange={(e) => setInvoiceDate(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setInvoiceDate(val);
+                    if (!txDateTouched) {
+                      setTransactionDate(val);
+                    }
+                  }}
                 />
                 <p className="text-[10px] text-muted-foreground font-mono">
                   BS: {nepaliDate || "—"}
                   {minInvoiceDate ? ` · Min: ${minInvoiceDate}` : ""}
                   {maxInvoiceDate ? ` · Max: ${maxInvoiceDate}` : ""}
+                </p>
+              </div>
+
+              {/* Transaction Date (Optional) */}
+              <div className="space-y-1">
+                <Label className="text-xs font-medium">Transaction Date (AD, Optional)</Label>
+                <Input
+                  type="date"
+                  className="h-8 text-xs"
+                  max={maxInvoiceDate}
+                  value={transactionDate}
+                  onChange={(e) => {
+                    setTxDateTouched(true);
+                    setTransactionDate(e.target.value);
+                  }}
+                />
+                <p className="text-[10px] text-muted-foreground font-mono">
+                  BS: {safeAdToBsISO(transactionDate) || "—"} (Defaults to Invoice Date)
                 </p>
               </div>
 
@@ -496,6 +538,17 @@ export function CreateDirectSalesInvoiceDialog({
                     const price = typeof line.unitPrice === "number" ? line.unitPrice : 0;
                     const disc = typeof line.discountPercentage === "number" ? line.discountPercentage : 0;
                     const lineAmt = qty * price * (1 - disc / 100);
+                    const isBatchOrExpiry =
+                      line.item != null &&
+                      line.item.itemType !== "SERVICE" &&
+                      line.item.itemType !== "FINISHED_GOODS" &&
+                      Boolean(line.item.isBatchTracked || line.item.isExpiryTracked);
+                    const isSerial =
+                      line.item != null &&
+                      line.item.itemType !== "SERVICE" &&
+                      line.item.itemType !== "FINISHED_GOODS" &&
+                      line.item.itemType !== "RAW_MATERIAL" &&
+                      Boolean(line.item.isSerialTracked);
 
                     return (
                       <tr key={line.id} className="hover:bg-muted/10">
@@ -515,6 +568,26 @@ export function CreateDirectSalesInvoiceDialog({
                               ))}
                             </SelectContent>
                           </Select>
+                          {isBatchOrExpiry && (
+                            <Input
+                              className="mt-1.5 h-7 text-[11px] font-mono"
+                              placeholder="Batch No. (blank = auto FEFO)"
+                              value={line.batchNumber}
+                              onChange={(e) =>
+                                handleUpdateLine(line.id, { batchNumber: e.target.value })
+                              }
+                            />
+                          )}
+                          {isSerial && (
+                            <Input
+                              className="mt-1.5 h-7 text-[11px] font-mono"
+                              placeholder="Serial No(s), comma-separated (optional)"
+                              value={line.serialNumbersText}
+                              onChange={(e) =>
+                                handleUpdateLine(line.id, { serialNumbersText: e.target.value })
+                              }
+                            />
+                          )}
                         </td>
                         <td className="p-2">
                           <Input

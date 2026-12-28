@@ -1,5 +1,6 @@
 package com.erp.business.sales.salesreturn;
 
+import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.dto.CreateReturnRequest;
 import com.erp.business.sales.salesreturn.dto.ReturnDecisionRequest;
@@ -20,6 +21,8 @@ public interface SalesReturnService {
     SalesReturnResponse createReturn(Long tenantId, Long companyId, CreateReturnRequest request);
 
     SalesReturnResponse getReturnById(Long tenantId, Long companyId, Long id);
+
+    TaxInvoiceView getCreditNoteView(Long tenantId, Long companyId, Long id);
 
     SalesReturnResponse getReturnByNumber(Long tenantId, Long companyId, String creditNoteNumber);
 

@@ -322,6 +322,31 @@ const navigation: NavItem[] = [
         ),
       },
       {
+        title: "Batches & Expiry",
+        href: "/stock/batches",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" />
+            <path d="M16 2v4" />
+            <path d="M8 2v4" />
+            <path d="M3 10h18" />
+          </svg>
+        ),
+      },
+      {
+        title: "Serial Numbers",
+        href: "/stock/serials",
+        requiredPermission: "INVENTORY_VIEW",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 7V4h16v3" />
+            <path d="M9 20h6" />
+            <path d="M12 4v16" />
+          </svg>
+        ),
+      },
+      {
         title: "Kitchen Wastage",
         href: "/stock/wastage",
         requiredPermission: "INVENTORY_VIEW",

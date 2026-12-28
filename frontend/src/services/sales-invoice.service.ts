@@ -49,6 +49,10 @@ export interface SalesInvoiceLine {
   vatAmount: number;
   exciseAmount?: number;
   description: string | null;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
+  serialNumber?: string | null;
+  warrantyUntil?: string | null;
 }
 
 export interface SalesInvoice {
@@ -68,12 +72,15 @@ export interface SalesInvoice {
   customerPanNumber: string | null;
   invoiceDate: string;
   invoiceDateNp: string;
+  transactionDate?: string | null;
+  transactionDateNp?: string | null;
   dueDate: string | null;
   isTaxInvoice: boolean;
   invoiceType?: SalesInvoiceType;
   currency: string;
   status: SalesInvoiceStatus;
   subtotalAmount: number;
+  exciseAmount?: number;
   taxableAmount: number;
   exemptAmount: number;
   zeroRatedAmount: number;
@@ -92,6 +99,8 @@ export interface SalesInvoice {
   printedBy?: string | null;
   lastPrintedAt?: string | null;
   lastPrintedBy?: string | null;
+  printPaperSize?: string | null;
+  billFormat?: string | null;
   version: number;
 }
 
@@ -109,6 +118,11 @@ export interface TaxInvoiceLineView {
   vatRate: number;
   lineAmount: number;
   vatAmount: number;
+  exciseAmount?: number;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
+  serialNumber?: string | null;
+  warrantyUntil?: string | null;
 }
 
 export interface TaxInvoiceView {
@@ -126,6 +140,7 @@ export interface TaxInvoiceView {
   currency: string;
   lines: TaxInvoiceLineView[];
   subtotal: number;
+  exciseAmount?: number;
   discountAmount?: number;
   taxableAmount?: number;
   exemptAmount?: number;
@@ -140,6 +155,19 @@ export interface TaxInvoiceView {
   issuedAt?: string | null;
   issuedBy?: string | null;
   transactionDate?: string | null;
+  transactionDateNp?: string | null;
+  printPaperSize?: string | null;
+  billFormat?: string | null;
+  originalInvoiceNumber?: string | null;
+  originalInvoiceDateAd?: string | null;
+  originalInvoiceDateNp?: string | null;
+  documentReason?: string | null;
+  stampImageUrl?: string | null;
+  signatureImageUrl?: string | null;
+  stampSignatureSize?: string | null;
+  stampOnInvoices?: boolean;
+  stampOnReceipts?: boolean;
+  stampOnNotes?: boolean;
 }
 
 export interface SalesInvoiceReprintResponse {
@@ -147,6 +175,7 @@ export interface SalesInvoiceReprintResponse {
   copyNumber: number;
   printCount: number;
   firstPrintedAt?: string | null;
+  printPaperSize?: string | null;
 }
 
 export interface InvoiceLineRequest {
@@ -159,12 +188,15 @@ export interface InvoiceLineRequest {
   vatRate?: number;
   description?: string;
   exciseAmount?: number;
+  batchNumber?: string;
+  serialNumbers?: string[];
 }
 
 export interface CreateInvoiceRequest {
   salesOrderId: number;
   deliveryId?: number;
   invoiceDate: string;
+  transactionDate?: string;
   dueDate?: string;
   notes?: string;
   lines: InvoiceLineRequest[];
@@ -178,6 +210,7 @@ export interface CreateDirectSalesInvoiceRequest {
   branchId?: number | null;
   warehouseId?: number | null;
   invoiceDate: string;
+  transactionDate?: string;
   dueDate?: string | null;
   isSettled?: boolean;
   paymentMethod?: string | null;
@@ -280,9 +313,23 @@ export const salesInvoiceApi = api.injectEndpoints({
       invalidatesTags: (_r, _e, { id }) => [{ type: "SalesInvoice", id }, "SalesInvoice"],
     }),
 
-    reprintInvoice: build.mutation<SalesInvoiceReprintResponse, number>({
-      query: (id) => ({ url: `${BASE_URL}/${id}/reprint`, method: "POST" }),
-      invalidatesTags: (_r, _e, id) => [{ type: "SalesInvoice", id }],
+    reprintInvoice: build.mutation<
+      SalesInvoiceReprintResponse,
+      number | { id: number; paperSize?: string }
+    >({
+      query: (arg) => {
+        const id = typeof arg === "number" ? arg : arg.id;
+        const paperSize = typeof arg === "number" ? undefined : arg.paperSize;
+        return {
+          url: `${BASE_URL}/${id}/reprint`,
+          method: "POST",
+          params: paperSize ? { paperSize } : undefined,
+        };
+      },
+      invalidatesTags: (_r, _e, arg) => {
+        const id = typeof arg === "number" ? arg : arg.id;
+        return [{ type: "SalesInvoice", id }];
+      },
     }),
 
     getInvoiceDateConstraints: build.query<

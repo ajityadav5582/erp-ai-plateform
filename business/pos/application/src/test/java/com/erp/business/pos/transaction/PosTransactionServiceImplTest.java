@@ -195,4 +195,198 @@ class PosTransactionServiceImplTest {
         verify(documentNumberService, times(2)).nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6);
         verify(posTableService).closeTakeawayOrderOnCheckout(tenantId, companyId, "TK-004", 101L);
     }
+
+    @Test
+    @DisplayName("getReceipt records authenticated numeric userId on reprint")
+    void getReceiptRecordsAuthenticatedUserId() {
+        PosTransaction tx = PosTransaction.open(
+                sessionId, registerId, 10L, "WH-1", "Main Warehouse",
+                "42", "Test Cashier",
+                java.time.LocalDate.now(), "2083-09-12",
+                fiscalYearId, 1L,
+                null, "WALK-IN", "Walk-in Customer", null,
+                "NPR", null);
+        tx.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(tx, "id", 201L);
+        ReflectionTestUtils.setField(tx, "status", com.erp.business.pos.domain.PosTransactionStatus.COMPLETED);
+        ReflectionTestUtils.setField(tx, "printCount", 1);
+
+        when(context.getUserId()).thenReturn("42");
+        when(transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 201L))
+                .thenReturn(Optional.of(tx));
+
+        service.getReceipt(tenantId, companyId, 201L);
+
+        assertEquals(2, tx.getPrintCount());
+        assertEquals(42L, tx.getLastPrintedBy());
+        verify(transactionRepository).save(tx);
+    }
+
+    @Test
+    @DisplayName("getReceipt leaves lastPrintedBy null when no numeric authenticated user is present")
+    void getReceiptLeavesPrintedByNullWhenUnauthenticated() {
+        PosTransaction tx = PosTransaction.open(
+                sessionId, registerId, 10L, "WH-1", "Main Warehouse",
+                "system", "System",
+                java.time.LocalDate.now(), "2083-09-12",
+                fiscalYearId, 1L,
+                null, "WALK-IN", "Walk-in Customer", null,
+                "NPR", null);
+        tx.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(tx, "id", 202L);
+        ReflectionTestUtils.setField(tx, "status", com.erp.business.pos.domain.PosTransactionStatus.COMPLETED);
+        ReflectionTestUtils.setField(tx, "printCount", 1);
+
+        when(context.getUserId()).thenReturn(null);
+        when(transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 202L))
+                .thenReturn(Optional.of(tx));
+
+        service.getReceipt(tenantId, companyId, 202L, "A4");
+        assertEquals("A4", tx.getPrintPaperSize());
+
+        service.getReceipt(tenantId, companyId, 202L, "A5");
+        assertEquals("A4", tx.getPrintPaperSize());
+        assertEquals(3, tx.getPrintCount());
+        assertNull(tx.getLastPrintedBy());
+        verify(transactionRepository, times(2)).save(tx);
+    }
+
+    @Test
+    @DisplayName("ABBREVIATED_TAX_INVOICE succeeds at exactly 10,000.00 NPR without excise duty")
+    void abbreviatedTaxInvoiceAt10000WithoutExciseSucceeds() {
+        ItemService.ItemResponse item = mock(ItemService.ItemResponse.class);
+        when(item.getId()).thenReturn(8L);
+        when(item.getName()).thenReturn("Standard Item");
+        when(item.getIsSellable()).thenReturn(true);
+        when(item.getIsStockable()).thenReturn(false);
+        when(item.getItemType()).thenReturn("GOODS");
+        when(item.getExciseType()).thenReturn("NONE");
+        when(itemService.findById(8L)).thenReturn(Optional.of(item));
+
+        PricedLine priced = new PricedLine(8L, "ITM-8", "Standard Item", "PCS",
+                new BigDecimal("1.000000"), new BigDecimal("10000.0000"), BigDecimal.ZERO,
+                PosVatType.EXEMPT, BigDecimal.ZERO, new BigDecimal("10000.0000"), BigDecimal.ZERO);
+        when(pricingService.priceLine(eq(item), any(), any(), eq(true))).thenReturn(priced);
+
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+                .thenReturn("POS000003-HO-" + expectedFyCode);
+        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000003-HO-" + expectedFyCode))
+                .thenReturn(false);
+
+        CheckoutRequest request = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(8L, new BigDecimal("1.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CASH, new BigDecimal("10000.00"), null, null,
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "TAKEAWAY", null, null, null, null, BigDecimal.ZERO,
+                com.erp.business.pos.domain.PosInvoiceType.ABBREVIATED_TAX_INVOICE
+        );
+
+        service.checkout(tenantId, companyId, null, request);
+
+        org.mockito.ArgumentCaptor<PosTransaction> savedCaptor = org.mockito.ArgumentCaptor.forClass(PosTransaction.class);
+        verify(transactionRepository, atLeastOnce()).save(savedCaptor.capture());
+        assertEquals(com.erp.business.pos.domain.PosInvoiceType.ABBREVIATED_TAX_INVOICE,
+                savedCaptor.getValue().getInvoiceType());
+    }
+
+    @Test
+    @DisplayName("ABBREVIATED_TAX_INVOICE is rejected when grand total exceeds 10,000.00 NPR")
+    void abbreviatedTaxInvoiceExceeding10000IsRejected() {
+        ItemService.ItemResponse item = mock(ItemService.ItemResponse.class);
+        when(item.getId()).thenReturn(9L);
+        when(item.getName()).thenReturn("Expensive Item");
+        when(item.getIsSellable()).thenReturn(true);
+        when(item.getIsStockable()).thenReturn(false);
+        when(item.getItemType()).thenReturn("GOODS");
+        when(item.getExciseType()).thenReturn("NONE");
+        when(itemService.findById(9L)).thenReturn(Optional.of(item));
+
+        PricedLine priced = new PricedLine(9L, "ITM-9", "Expensive Item", "PCS",
+                new BigDecimal("1.000000"), new BigDecimal("10001.0000"), BigDecimal.ZERO,
+                PosVatType.EXEMPT, BigDecimal.ZERO, new BigDecimal("10001.0000"), BigDecimal.ZERO);
+        when(pricingService.priceLine(eq(item), any(), any(), eq(true))).thenReturn(priced);
+
+        CheckoutRequest request = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(9L, new BigDecimal("1.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CASH, new BigDecimal("10001.00"), null, null,
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "TAKEAWAY", null, null, null, null, BigDecimal.ZERO,
+                com.erp.business.pos.domain.PosInvoiceType.ABBREVIATED_TAX_INVOICE
+        );
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.checkout(tenantId, companyId, null, request));
+        assertTrue(ex.getMessage().contains("10,000 NPR"));
+        assertTrue(ex.getMessage().contains("TAX_INVOICE"));
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("ABBREVIATED_TAX_INVOICE is rejected when any item has excise duty")
+    void abbreviatedTaxInvoiceWithExciseItemIsRejected() {
+        ItemService.ItemResponse item = mock(ItemService.ItemResponse.class);
+        when(item.getId()).thenReturn(10L);
+        when(item.getName()).thenReturn("Excise Beverage");
+        when(item.getIsSellable()).thenReturn(true);
+        when(item.getIsStockable()).thenReturn(false);
+        when(item.getItemType()).thenReturn("GOODS");
+        when(item.getExciseType()).thenReturn("PERCENTAGE");
+        when(item.getExciseRate()).thenReturn(new BigDecimal("10.00"));
+        when(itemService.findById(10L)).thenReturn(Optional.of(item));
+
+        PricedLine priced = new PricedLine(10L, "ITM-10", "Excise Beverage", "BTL",
+                new BigDecimal("1.000000"), new BigDecimal("500.0000"), BigDecimal.ZERO,
+                PosVatType.TAXABLE, new BigDecimal("13.00"), new BigDecimal("500.0000"), new BigDecimal("65.0000"));
+        when(pricingService.priceLine(eq(item), any(), any(), eq(true))).thenReturn(priced);
+
+        CheckoutRequest request = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(10L, new BigDecimal("1.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CASH, new BigDecimal("600.00"), null, null,
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "TAKEAWAY", null, null, null, null, BigDecimal.ZERO,
+                com.erp.business.pos.domain.PosInvoiceType.ABBREVIATED_TAX_INVOICE
+        );
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.checkout(tenantId, companyId, null, request));
+        assertTrue(ex.getMessage().contains("excise duty"));
+        assertTrue(ex.getMessage().contains("TAX_INVOICE"));
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("PosSalesIntegrationAdapter propagates invoiceType from PosTransaction")
+    void posSalesIntegrationAdapterPropagatesInvoiceType() {
+        com.erp.business.pos.domain.PosSalesIntegrationJob job = com.erp.business.pos.domain.PosSalesIntegrationJob.builder()
+                .posTransactionId(301L)
+                .status("PENDING")
+                .build();
+        job.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(job, "id", 55L);
+
+        PosTransaction tx = PosTransaction.open(
+                sessionId, registerId, 10L, "WH-1", "Main Warehouse",
+                "42", "Cashier",
+                java.time.LocalDate.now(), "2083-09-12",
+                fiscalYearId, 1L,
+                null, "WALK-IN", "Walk-in Customer", null,
+                "NPR", null);
+        tx.assignScope(tenantId, companyId);
+        tx.assignInvoiceType(com.erp.business.pos.domain.PosInvoiceType.ABBREVIATED_TAX_INVOICE);
+        ReflectionTestUtils.setField(tx, "id", 301L);
+
+        when(integrationJobRepository.findById(55L)).thenReturn(Optional.of(job));
+        when(transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 301L))
+                .thenReturn(Optional.of(tx));
+
+        com.erp.business.pos.interfaces.adapter.PosSalesIntegrationAdapter adapter =
+                new com.erp.business.pos.interfaces.adapter.PosSalesIntegrationAdapter(
+                        integrationJobRepository, transactionRepository);
+
+        var loaded = adapter.loadJobForProcessing(55L).orElseThrow();
+        assertEquals("ABBREVIATED_TAX_INVOICE", loaded.invoiceType());
+    }
 }

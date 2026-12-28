@@ -119,6 +119,18 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
     @Builder.Default
     private BigDecimal exciseAmount = BigDecimal.ZERO.setScale(MONEY_SCALE);
 
+    @Column(name = "batch_number", length = 100)
+    private String batchNumber;
+
+    @Column(name = "expiry_date")
+    private java.time.LocalDate expiryDate;
+
+    @Column(name = "serial_number", length = 120)
+    private String serialNumber;
+
+    @Column(name = "warranty_until")
+    private java.time.LocalDate warrantyUntil;
+
     @Column(name = "description", length = 500)
     private String description;
 
@@ -202,9 +214,31 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
         this.lineAmount = gross.subtract(discount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
-    /** The VAT carried by this line, at its own rate. Zero for non-taxable lines. */
+    /** The VAT carried by this line, at its own rate on (lineAmount + exciseAmount). Zero for non-taxable/export/zero-rated lines. */
     public BigDecimal vatAmount() {
-        return lineAmount.multiply(vatRate).divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
+        if (vatType == VatType.EXPORT || vatType == VatType.ZERO_RATED || vatType == VatType.EXEMPT) {
+            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        BigDecimal excise = exciseAmount != null ? exciseAmount : BigDecimal.ZERO;
+        return lineAmount.add(excise).multiply(vatRate).divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    public void assignTrackingMetadata(String batchNumber,
+                                       java.time.LocalDate expiryDate,
+                                       String serialNumber,
+                                       java.time.LocalDate warrantyUntil) {
+        if (batchNumber != null && !batchNumber.isBlank()) {
+            this.batchNumber = batchNumber.trim();
+        }
+        if (expiryDate != null) {
+            this.expiryDate = expiryDate;
+        }
+        if (serialNumber != null && !serialNumber.isBlank()) {
+            this.serialNumber = serialNumber.trim();
+        }
+        if (warrantyUntil != null) {
+            this.warrantyUntil = warrantyUntil;
+        }
     }
 
     void attachTo(SalesInvoice invoice) {

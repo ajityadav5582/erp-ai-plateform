@@ -26,7 +26,11 @@ import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.identity.application.CompanyInvoiceSettingsServiceImpl;
+import com.erp.platform.identity.application.CurrentTenantProvider;
 import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.domain.CompanyInvoiceSettings;
+import com.erp.platform.identity.infrastructure.persistence.CompanyInvoiceSettingsRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.shared.web.GlobalExceptionHandler;
 import com.erpai.integration.ird.outbox.service.IrdOutboxService;
@@ -304,11 +308,36 @@ class SalesInvoiceIrdComplianceTest {
 
         assertThatThrownBy(() -> service.cancelInvoice(TENANT_ID, COMPANY_ID, 92L, new InvoiceDecisionRequest("Duplicate")))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("books_closed_up_to")
+                .hasMessageContaining("books lock date")
                 .hasMessageContaining("credit note dated today instead");
 
         verify(invoiceRepository, never()).save(any());
         verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("cancelInvoice blocks cancellation when invoice date is on or before books_lock_date")
+    void cancelInvoiceBlocksOnOrBeforeBooksLockDate() {
+        LocalDate invoiceDate = LocalDate.now(ZoneId.of("Asia/Kathmandu"));
+        SalesInvoice invoice = sampleIssuedInvoice(invoiceDate);
+        Company company = Company.create(TENANT_ID, "CMP1", "Test Co");
+        company.updateBooksLockDate(invoiceDate);
+
+        assertThat(company.getBooksClosedUpTo()).isEqualTo(invoiceDate);
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 920L))
+                .thenReturn(Optional.of(invoice));
+        when(salesReturnRepository.existsByTenantIdAndCompanyIdAndInvoiceIdAndStatusNot(
+                TENANT_ID, COMPANY_ID, 920L, ReturnStatus.CANCELLED))
+                .thenReturn(false);
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.of(company));
+
+        assertThatThrownBy(() -> service.cancelInvoice(TENANT_ID, COMPANY_ID, 920L, new InvoiceDecisionRequest("Duplicate")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("books lock date")
+                .hasMessageContaining("credit note dated today instead");
+
+        verify(invoiceRepository, never()).save(any());
     }
 
     @Test
@@ -440,6 +469,161 @@ class SalesInvoiceIrdComplianceTest {
                 .hasMessageContaining(newerIssuedDate.toString());
 
         verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("transactionDate defaults to invoiceDate when omitted and preserves an earlier distinct date when provided")
+    void transactionDateDefaultsAndDistinctEarlierDateSupported() {
+        LocalDate invoiceDate = LocalDate.of(2026, 12, 20);
+        LocalDate earlierTxDate = LocalDate.of(2026, 12, 15);
+
+        SalesInvoice defaulted = SalesInvoice.draft(
+                SalesInvoice.newDraftNumber(), null, null, null, null,
+                1L, "C-1", "Buyer", "601234567", invoiceDate, null, null,
+                true, SalesInvoiceType.TAX_INVOICE, "NPR", 1L, 1L, null);
+        defaulted.assignScope(TENANT_ID, COMPANY_ID);
+        defaulted.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("500.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, null));
+
+        TaxInvoiceView defaultView = new TaxInvoiceMapper().toView(
+                defaulted, "Seller", "600000001", "Kathmandu", "Lalitpur", "083/84", null);
+        assertThat(defaulted.getTransactionDate()).isEqualTo(invoiceDate);
+        assertThat(defaulted.getTransactionDateNp()).isEqualTo(defaulted.getInvoiceDateNp());
+        assertThat(defaultView.transactionDate()).isEqualTo(invoiceDate);
+        assertThat(defaultView.transactionDateNp()).isEqualTo(defaulted.getInvoiceDateNp());
+
+        SalesInvoice distinct = SalesInvoice.draft(
+                SalesInvoice.newDraftNumber(), null, null, null, null,
+                1L, "C-1", "Buyer", "601234567", invoiceDate, earlierTxDate, null,
+                true, SalesInvoiceType.TAX_INVOICE, "NPR", 1L, 1L, null);
+        distinct.assignScope(TENANT_ID, COMPANY_ID);
+        distinct.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("500.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, null));
+
+        TaxInvoiceView distinctView = new TaxInvoiceMapper().toView(
+                distinct, "Seller", "600000001", "Kathmandu", "Lalitpur", "083/84", null);
+        assertThat(distinct.getInvoiceDate()).isEqualTo(invoiceDate);
+        assertThat(distinct.getTransactionDate()).isEqualTo(earlierTxDate);
+        assertThat(distinct.getTransactionDateNp()).isNotEqualTo(distinct.getInvoiceDateNp());
+        assertThat(distinctView.transactionDate()).isEqualTo(earlierTxDate);
+        assertThat(distinctView.transactionDateNp()).isEqualTo(distinct.getTransactionDateNp());
+    }
+
+    @Test
+    @DisplayName("getTaxInvoiceView resolves SCHEDULE_5KHA for non-PAN buyers and forces SCHEDULE_5 when buyer PAN is present")
+    void getTaxInvoiceViewResolvesSchedule5KhaAndForcesSchedule5ForBuyerPan() {
+        CompanyInvoiceSettingsRepository settingsRepo = org.mockito.Mockito.mock(CompanyInvoiceSettingsRepository.class);
+        CompanyInvoiceSettingsServiceImpl settingsService = new CompanyInvoiceSettingsServiceImpl(
+                settingsRepo, companyRepository, org.mockito.Mockito.mock(CurrentTenantProvider.class));
+
+        CompanyInvoiceSettings settings = CompanyInvoiceSettings.create(TENANT_ID, COMPANY_ID);
+        settings.setDefaultFormat(CompanyInvoiceSettings.InvoiceFormat.SCHEDULE_5KHA);
+        when(settingsRepo.findByTenantIdAndCompanyId(TENANT_ID, COMPANY_ID)).thenReturn(Optional.of(settings));
+
+        SalesInvoiceServiceImpl realMapperService = new SalesInvoiceServiceImpl(
+                invoiceRepository, salesOrderService, itemService, customerRepository,
+                new SalesInvoiceMapper(), new TaxInvoiceMapper(), documentNumberService, context,
+                companyRepository, taxRateService, irdOutboxService, stockMovementService,
+                customerCreditService);
+        realMapperService.setCompanyInvoiceSettingsSupport(settingsService, settingsRepo);
+
+        Company company = Company.create(TENANT_ID, "CMP-10", "Himalayan Store");
+        ReflectionTestUtils.setField(company, "panNumber", "600000001");
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.of(company));
+
+        // 1. Unregistered buyer (no PAN) -> gets company default SCHEDULE_5KHA
+        SalesInvoice b2cInvoice = SalesInvoice.draft(
+                "SL000010-HO-083/84", null, null, null, null,
+                1L, "C-B2C", "Walk-in Customer", null,
+                LocalDate.of(2026, 12, 20), null, true, SalesInvoiceType.TAX_INVOICE,
+                "NPR", 1L, null, null);
+        b2cInvoice.assignScope(TENANT_ID, COMPANY_ID);
+        b2cInvoice.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("1000.00"),
+                BigDecimal.ZERO, VatType.TAXABLE, new BigDecimal("13.00"), null));
+        b2cInvoice.issue("cashier");
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 910L))
+                .thenReturn(Optional.of(b2cInvoice));
+
+        TaxInvoiceView b2cView = realMapperService.getTaxInvoiceView(TENANT_ID, COMPANY_ID, 910L);
+        assertThat(b2cView.billFormat()).isEqualTo("SCHEDULE_5KHA");
+
+        // 2. Registered B2B buyer (9-digit PAN) -> forced to SCHEDULE_5
+        SalesInvoice b2bInvoice = SalesInvoice.draft(
+                "SL000011-HO-083/84", null, null, null, null,
+                2L, "C-B2B", "B2B Buyer Pvt Ltd", "601234567",
+                LocalDate.of(2026, 12, 20), null, true, SalesInvoiceType.TAX_INVOICE,
+                "NPR", 1L, null, null);
+        b2bInvoice.assignScope(TENANT_ID, COMPANY_ID);
+        b2bInvoice.addLine(SalesInvoiceLine.create(
+                1, 10L, "IT-1", "Item", "PCS",
+                BigDecimal.ONE, new BigDecimal("1000.00"),
+                BigDecimal.ZERO, VatType.TAXABLE, new BigDecimal("13.00"), null));
+        b2bInvoice.issue("cashier");
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 911L))
+                .thenReturn(Optional.of(b2bInvoice));
+
+        TaxInvoiceView b2bView = realMapperService.getTaxInvoiceView(TENANT_ID, COMPANY_ID, 911L);
+        assertThat(b2bView.billFormat()).isEqualTo("SCHEDULE_5");
+    }
+
+    @Test
+    @DisplayName("getTaxInvoiceView includes stamp/signature only on issued invoices and omits them on DRAFT/CANCELLED")
+    void getTaxInvoiceViewExposesStampSignatureOnlyWhenIssued() {
+        CompanyInvoiceSettingsRepository settingsRepo = org.mockito.Mockito.mock(CompanyInvoiceSettingsRepository.class);
+        CompanyInvoiceSettingsServiceImpl settingsService = new CompanyInvoiceSettingsServiceImpl(
+                settingsRepo, companyRepository, org.mockito.Mockito.mock(CurrentTenantProvider.class));
+
+        CompanyInvoiceSettings settings = CompanyInvoiceSettings.create(TENANT_ID, COMPANY_ID);
+        settings.setStampImageUrl("data:image/png;base64,STAMP");
+        settings.setSignatureImageUrl("data:image/png;base64,SIG");
+        settings.setStampSignatureSize(CompanyInvoiceSettings.StampSignatureSize.LARGE);
+        settings.setStampOnInvoices(true);
+        settings.setStampOnReceipts(false);
+        settings.setStampOnNotes(true);
+        when(settingsRepo.findByTenantIdAndCompanyId(TENANT_ID, COMPANY_ID)).thenReturn(Optional.of(settings));
+
+        SalesInvoiceServiceImpl realMapperService = new SalesInvoiceServiceImpl(
+                invoiceRepository, salesOrderService, itemService, customerRepository,
+                new SalesInvoiceMapper(), new TaxInvoiceMapper(), documentNumberService, context,
+                companyRepository, taxRateService, irdOutboxService, stockMovementService,
+                customerCreditService);
+        realMapperService.setCompanyInvoiceSettingsSupport(settingsService, settingsRepo);
+
+        Company company = Company.create(TENANT_ID, "CMP-10", "Himalayan Store");
+        ReflectionTestUtils.setField(company, "panNumber", "600000001");
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.of(company));
+
+        // 1. ISSUED invoice -> carries stamp/signature metadata
+        SalesInvoice issued = sampleIssuedInvoice(LocalDate.of(2026, 12, 20));
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 920L))
+                .thenReturn(Optional.of(issued));
+        TaxInvoiceView issuedView = realMapperService.getTaxInvoiceView(TENANT_ID, COMPANY_ID, 920L);
+        assertThat(issuedView.stampImageUrl()).isEqualTo("data:image/png;base64,STAMP");
+        assertThat(issuedView.signatureImageUrl()).isEqualTo("data:image/png;base64,SIG");
+        assertThat(issuedView.stampSignatureSize()).isEqualTo("LARGE");
+        assertThat(issuedView.stampOnInvoices()).isTrue();
+        assertThat(issuedView.stampOnNotes()).isTrue();
+
+        // 2. DRAFT invoice -> strips stamp/signature metadata completely
+        SalesInvoice draft = SalesInvoice.draft(
+                SalesInvoice.newDraftNumber(), null, null, null, null,
+                1L, "C-1", "Buyer", "601234567", LocalDate.of(2026, 12, 20), null,
+                true, SalesInvoiceType.TAX_INVOICE, "NPR", 1L, 1L, null);
+        draft.assignScope(TENANT_ID, COMPANY_ID);
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 921L))
+                .thenReturn(Optional.of(draft));
+        TaxInvoiceView draftView = realMapperService.getTaxInvoiceView(TENANT_ID, COMPANY_ID, 921L);
+        assertThat(draftView.stampImageUrl()).isNull();
+        assertThat(draftView.signatureImageUrl()).isNull();
+        assertThat(draftView.stampOnInvoices()).isFalse();
     }
 
     private SalesInvoice sampleIssuedInvoice(LocalDate invoiceDate) {

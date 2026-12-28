@@ -13,6 +13,8 @@ export interface PurchaseBookRow {
   totalAmount: number;
   status: string;
   branchId: number | null;
+  customsDeclarationNumber?: string | null;
+  isImport?: boolean;
 }
 
 export interface Annex8PurchaseBookResponse {

@@ -17,7 +17,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -117,6 +119,61 @@ class AgedReportServiceTest {
     }
 
     @Test
+    @DisplayName("generateAgedPayables keeps 180-day unpaid bill in 91-180, flags 181+ days in Over 180, and excludes PAID/CANCELLED")
+    void generateAgedPayables_handles180DayBoundaryAndExcludesPaidOrCancelled() {
+        Map<String, Object> comp = new HashMap<>();
+        comp.put("company_name", "Himalayan Tech Pvt Ltd");
+        comp.put("pan_number", "600123456");
+        when(jdbc.queryForList(contains("FROM companies"), eq(companyId), eq(tenantId)))
+                .thenReturn(List.of(comp));
+
+        // asOfDate is 2024-08-01
+        // 180 days before 2024-08-01 is 2024-02-03 -> must stay in 91-180 (not flagged)
+        // 181 days before 2024-08-01 is 2024-02-02 -> must land in 180+ and totalOver180Days
+        LocalDate exactly180DaysAgo = asOfDate.minusDays(180);
+        LocalDate over180DaysAgo = asOfDate.minusDays(181);
+        LocalDate ancientDate = asOfDate.minusDays(250);
+
+        List<Map<String, Object>> bills = new ArrayList<>();
+        bills.add(createBillRowWithStatus(301L, "PINV-180", exactly180DaysAgo.toString(), exactly180DaysAgo.toString(),
+                10L, "SUPP-01", "Everest Cement", "400111222", new BigDecimal("12000.00"), "APPROVED"));
+        bills.add(createBillRowWithStatus(302L, "PINV-181", over180DaysAgo.toString(), over180DaysAgo.toString(),
+                10L, "SUPP-01", "Everest Cement", "400111222", new BigDecimal("18000.00"), "PARTIALLY_PAID"));
+        // Paid / Cancelled / zero-balance bills must be excluded even if older than 180 days
+        bills.add(createBillRowWithStatus(303L, "PINV-PAID", ancientDate.toString(), ancientDate.toString(),
+                10L, "SUPP-01", "Everest Cement", "400111222", new BigDecimal("50000.00"), "PAID"));
+        bills.add(createBillRowWithStatus(304L, "PINV-CANC", ancientDate.toString(), ancientDate.toString(),
+                10L, "SUPP-01", "Everest Cement", "400111222", new BigDecimal("40000.00"), "CANCELLED"));
+
+        when(jdbc.queryForList(contains("FROM purchase_invoices"), eq(tenantId), eq(companyId), any(Date.class)))
+                .thenReturn(bills);
+
+        AgedPayablesResponse response = agedReportService.generateAgedPayables(tenantId, companyId, asOfDate);
+
+        assertEquals(0, response.totalDays91To180().compareTo(new BigDecimal("12000.00")));
+        assertEquals(0, response.totalOver180Days().compareTo(new BigDecimal("18000.00")));
+        assertEquals(1L, response.over180BillCount());
+        assertEquals(0, response.totalDaysOver90().compareTo(new BigDecimal("30000.00")));
+        assertEquals(0, response.grandTotalOutstanding().compareTo(new BigDecimal("30000.00")));
+
+        AgedPayablesResponse.SupplierAgingRow supp = response.suppliers().get(0);
+        assertEquals(0, supp.days91To180().compareTo(new BigDecimal("12000.00")));
+        assertEquals(0, supp.over180Amount().compareTo(new BigDecimal("18000.00")));
+        assertEquals(1L, supp.over180BillCount());
+        assertEquals(2, supp.bills().size());
+
+        AgedPayablesResponse.AgedBillItem bill180 = supp.bills().stream()
+                .filter(b -> "PINV-180".equals(b.invoiceNumber())).findFirst().orElseThrow();
+        assertEquals("91-180", bill180.agingBucket());
+        assertFalse(bill180.over180Days());
+
+        AgedPayablesResponse.AgedBillItem bill181 = supp.bills().stream()
+                .filter(b -> "PINV-181".equals(b.invoiceNumber())).findFirst().orElseThrow();
+        assertEquals("180+", bill181.agingBucket());
+        assertTrue(bill181.over180Days());
+    }
+
+    @Test
     @DisplayName("generateAgedReceivables with branchId applies a branch_id filter")
     void generateAgedReceivables_branchFiltered() {
         Map<String, Object> comp = new HashMap<>();
@@ -155,6 +212,12 @@ class AgedReportServiceTest {
     private Map<String, Object> createBillRow(Long id, String invoiceNo, String invoiceDate, String dueDate,
                                               Long supplierId, String supplierCode, String supplierName,
                                               String pan, BigDecimal balance) {
+        return createBillRowWithStatus(id, invoiceNo, invoiceDate, dueDate, supplierId, supplierCode, supplierName, pan, balance, null);
+    }
+
+    private Map<String, Object> createBillRowWithStatus(Long id, String invoiceNo, String invoiceDate, String dueDate,
+                                                        Long supplierId, String supplierCode, String supplierName,
+                                                        String pan, BigDecimal balance, String status) {
         Map<String, Object> r = new HashMap<>();
         r.put("id", id);
         r.put("invoice_number", invoiceNo);
@@ -167,6 +230,9 @@ class AgedReportServiceTest {
         r.put("total_amount", balance);
         r.put("paid_amount", BigDecimal.ZERO);
         r.put("balance_amount", balance);
+        if (status != null) {
+            r.put("status", status);
+        }
         return r;
     }
 }

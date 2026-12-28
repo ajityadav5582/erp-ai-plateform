@@ -126,6 +126,15 @@ public class SalesDeliveryLine extends TenantScopedEntity<Long> {
                 .build();
     }
 
+    public void assignBatch(String batchNumber, java.time.LocalDate expiryDate) {
+        if (batchNumber != null && !batchNumber.isBlank()) {
+            this.batchNumber = batchNumber.trim();
+        }
+        if (expiryDate != null) {
+            this.expiryDate = expiryDate;
+        }
+    }
+
     void attachTo(SalesDelivery delivery) {
         this.salesDelivery = delivery;
     }

@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,6 +28,7 @@ public class AgedReportServiceImpl implements AgedReportService {
 
     private static final int MONEY_SCALE = 2;
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    private static final ZoneId NEPAL_ZONE = ZoneId.of("Asia/Kathmandu");
 
     @Override
     public AgedReceivablesResponse generateAgedReceivables(Long tenantId, Long companyId, LocalDate asOfDate) {
@@ -174,7 +176,7 @@ public class AgedReportServiceImpl implements AgedReportService {
 
     @Override
     public AgedPayablesResponse generateAgedPayables(Long tenantId, Long companyId, LocalDate asOfDate, Long branchId) {
-        LocalDate effectiveAsOf = asOfDate != null ? asOfDate : LocalDate.now();
+        LocalDate effectiveAsOf = asOfDate != null ? asOfDate : LocalDate.now(NEPAL_ZONE);
         String asOfNp = safeBsDate(effectiveAsOf);
 
         String companyName = "Company";
@@ -197,6 +199,7 @@ public class AgedReportServiceImpl implements AgedReportService {
                 pi.invoice_number,
                 pi.invoice_date,
                 pi.due_date,
+                pi.status,
                 pi.supplier_id,
                 pi.supplier_code,
                 pi.supplier_name,
@@ -207,7 +210,7 @@ public class AgedReportServiceImpl implements AgedReportService {
             FROM purchase_invoices pi
             WHERE pi.tenant_id = ?
               AND pi.company_id = ?
-              AND pi.status != 'CANCELLED'
+              AND pi.status NOT IN ('CANCELLED', 'PAID')
               AND pi.balance_amount > 0
               AND pi.invoice_date <= ?
         """);
@@ -232,9 +235,21 @@ public class AgedReportServiceImpl implements AgedReportService {
         BigDecimal total31To60 = ZERO;
         BigDecimal total61To90 = ZERO;
         BigDecimal totalOver90 = ZERO;
+        BigDecimal total91To180 = ZERO;
+        BigDecimal totalOver180 = ZERO;
+        long totalOver180BillCount = 0L;
         BigDecimal grandTotal = ZERO;
 
         for (Map<String, Object> r : rows) {
+            String status = str(r.get("status"));
+            if ("CANCELLED".equalsIgnoreCase(status) || "PAID".equalsIgnoreCase(status)) {
+                continue;
+            }
+            BigDecimal balanceAmt = toMoney(r.get("balance_amount"));
+            if (balanceAmt.signum() <= 0) {
+                continue;
+            }
+
             Long supplierId = r.get("supplier_id") != null ? ((Number) r.get("supplier_id")).longValue() : null;
             String supplierCode = str(r.get("supplier_code"));
             String suppName = str(r.get("supplier_name"));
@@ -252,12 +267,12 @@ public class AgedReportServiceImpl implements AgedReportService {
             LocalDate dueDate = toLocalDate(r.get("due_date"));
             BigDecimal totalAmt = toMoney(r.get("total_amount"));
             BigDecimal paidAmt = toMoney(r.get("paid_amount"));
-            BigDecimal balanceAmt = toMoney(r.get("balance_amount"));
 
             LocalDate comparisonDate = (dueDate != null) ? dueDate : invoiceDate;
             long daysOverdue = ChronoUnit.DAYS.between(comparisonDate, effectiveAsOf);
 
             String bucket;
+            boolean isOver180 = false;
             if (daysOverdue <= 0) {
                 bucket = "CURRENT";
                 group.current = group.current.add(balanceAmt);
@@ -274,9 +289,20 @@ public class AgedReportServiceImpl implements AgedReportService {
                 bucket = "61-90";
                 group.days61To90 = group.days61To90.add(balanceAmt);
                 total61To90 = total61To90.add(balanceAmt);
-            } else {
-                bucket = "90+";
+            } else if (daysOverdue <= 180) {
+                bucket = "91-180";
+                group.days91To180 = group.days91To180.add(balanceAmt);
                 group.daysOver90 = group.daysOver90.add(balanceAmt);
+                total91To180 = total91To180.add(balanceAmt);
+                totalOver90 = totalOver90.add(balanceAmt);
+            } else {
+                bucket = "180+";
+                isOver180 = true;
+                group.over180Amount = group.over180Amount.add(balanceAmt);
+                group.over180BillCount += 1;
+                group.daysOver90 = group.daysOver90.add(balanceAmt);
+                totalOver180 = totalOver180.add(balanceAmt);
+                totalOver180BillCount += 1;
                 totalOver90 = totalOver90.add(balanceAmt);
             }
 
@@ -286,7 +312,7 @@ public class AgedReportServiceImpl implements AgedReportService {
             group.bills.add(new AgedPayablesResponse.AgedBillItem(
                     invoiceId, invoiceNumber, invoiceDate,
                     dueDate, Math.max(0, daysOverdue),
-                    totalAmt, paidAmt, balanceAmt, bucket
+                    totalAmt, paidAmt, balanceAmt, bucket, isOver180
             ));
         }
 
@@ -297,6 +323,7 @@ public class AgedReportServiceImpl implements AgedReportService {
         return new AgedPayablesResponse(
                 companyName, companyPan, effectiveAsOf, asOfNp,
                 totalCurrent, total1To30, total31To60, total61To90, totalOver90,
+                total91To180, totalOver180, totalOver180BillCount,
                 grandTotal, supplierRows
         );
     }
@@ -342,6 +369,9 @@ public class AgedReportServiceImpl implements AgedReportService {
         BigDecimal days31To60 = ZERO;
         BigDecimal days61To90 = ZERO;
         BigDecimal daysOver90 = ZERO;
+        BigDecimal days91To180 = ZERO;
+        BigDecimal over180Amount = ZERO;
+        long over180BillCount = 0L;
         BigDecimal totalOutstanding = ZERO;
         final List<AgedPayablesResponse.AgedBillItem> bills = new ArrayList<>();
 
@@ -356,6 +386,7 @@ public class AgedReportServiceImpl implements AgedReportService {
             return new AgedPayablesResponse.SupplierAgingRow(
                     supplierId, supplierCode, supplierName, supplierTaxId,
                     current, days1To30, days31To60, days61To90, daysOver90,
+                    days91To180, over180Amount, over180BillCount,
                     totalOutstanding, bills
             );
         }

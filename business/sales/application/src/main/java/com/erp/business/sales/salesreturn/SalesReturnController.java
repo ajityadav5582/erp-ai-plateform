@@ -1,5 +1,6 @@
 package com.erp.business.sales.salesreturn;
 
+import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.dto.CreateReturnRequest;
 import com.erp.business.sales.salesreturn.dto.ReturnDecisionRequest;
@@ -99,6 +100,12 @@ public class SalesReturnController {
     @GetMapping("/{id}")
     public ResponseEntity<SalesReturnResponse> getReturnById(@PathVariable Long id) {
         return ResponseEntity.ok(salesReturnService.getReturnById(
+                context.getTenantId(), context.getCompanyId(), id));
+    }
+
+    @GetMapping("/{id}/print-view")
+    public ResponseEntity<TaxInvoiceView> getCreditNotePrintView(@PathVariable Long id) {
+        return ResponseEntity.ok(salesReturnService.getCreditNoteView(
                 context.getTenantId(), context.getCompanyId(), id));
     }
 

@@ -219,6 +219,45 @@ public class PurchaseInvoice extends TenantScopedEntity<Long> implements BranchS
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 
+    @Column(name = "is_import", nullable = false)
+    @Builder.Default
+    private Boolean isImport = false;
+
+    @Column(name = "customs_declaration_no", length = 80)
+    private String customsDeclarationNo;
+
+    @Column(name = "customs_declaration_date")
+    private LocalDate customsDeclarationDate;
+
+    @Column(name = "customs_declaration_date_np", length = 10)
+    private String customsDeclarationDateNp;
+
+    public void configureImport(Boolean isImport, String customsDeclarationNo,
+                                LocalDate customsDeclarationDate, String customsDeclarationDateNp) {
+        if (Boolean.TRUE.equals(isImport)) {
+            this.isImport = true;
+            this.customsDeclarationNo = (customsDeclarationNo != null && !customsDeclarationNo.isBlank())
+                    ? customsDeclarationNo.trim()
+                    : null;
+            this.customsDeclarationDate = customsDeclarationDate;
+            if (customsDeclarationDateNp != null && !customsDeclarationDateNp.isBlank()) {
+                this.customsDeclarationDateNp = customsDeclarationDateNp.trim();
+            } else if (customsDeclarationDate != null) {
+                try {
+                    this.customsDeclarationDateNp = com.erp.platform.common.nepali.date.NepaliDateConverter.format(customsDeclarationDate);
+                } catch (Exception ignored) {
+                    this.customsDeclarationDateNp = null;
+                }
+            }
+        } else {
+            this.isImport = false;
+            this.customsDeclarationNo = null;
+            this.customsDeclarationDate = null;
+            this.customsDeclarationDateNp = null;
+        }
+        recalculateTotals();
+    }
+
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
 
@@ -338,15 +377,22 @@ public class PurchaseInvoice extends TenantScopedEntity<Long> implements BranchS
     }
 
     public void recalculateTotals() {
+        boolean importing = Boolean.TRUE.equals(this.isImport);
         BigDecimal net = BigDecimal.ZERO;
+        BigDecimal duty = BigDecimal.ZERO;
+        BigDecimal excise = BigDecimal.ZERO;
         BigDecimal tax = BigDecimal.ZERO;
         for (PurchaseInvoiceLine line : lines) {
             net = net.add(line.getLineAmount());
-            tax = tax.add(line.taxAmount());
+            excise = excise.add(line.getExciseAmount() != null ? line.getExciseAmount() : BigDecimal.ZERO);
+            if (importing) {
+                duty = duty.add(line.getCustomsDuty() != null ? line.getCustomsDuty() : BigDecimal.ZERO);
+            }
+            tax = tax.add(line.effectiveTaxAmount(importing));
         }
         this.subtotalAmount = net.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.taxAmount = tax.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        this.totalAmount = net.add(tax).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        this.totalAmount = net.add(duty).add(excise).add(tax).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
         if (Boolean.TRUE.equals(this.isTdsApplicable) && this.tdsRate != null && this.tdsRate.compareTo(BigDecimal.ZERO) > 0) {
             this.tdsAmount = this.subtotalAmount.multiply(this.tdsRate)

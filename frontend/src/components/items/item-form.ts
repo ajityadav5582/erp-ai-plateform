@@ -379,12 +379,25 @@ function optionalTextValue(value?: string): string | undefined {
  * form state — normalising here keeps it from reaching the API.
  */
 function resolveTrackingFlags(values: ItemFormValues) {
+  if (values.itemType === "SERVICE" || values.itemType === "FINISHED_GOODS") {
+    return {
+      isInventoryTracked: false,
+      isBatchTracked: false,
+      isExpiryTracked: false,
+      isSerialTracked: false,
+      warrantyMonths: 0,
+    };
+  }
   const isInventoryTracked = values.isInventoryTracked;
-  const isBatchTracked = isInventoryTracked && values.isBatchTracked;
+  const isSerialTracked =
+    values.itemType !== "RAW_MATERIAL" && isInventoryTracked && values.isSerialTracked;
+  const isBatchTracked = !isSerialTracked && isInventoryTracked && values.isBatchTracked;
   return {
     isInventoryTracked,
     isBatchTracked,
-    isExpiryTracked: isInventoryTracked && isBatchTracked && values.isExpiryTracked,
+    isExpiryTracked: isBatchTracked && values.isExpiryTracked,
+    isSerialTracked,
+    warrantyMonths: isSerialTracked && values.warrantyMonths ? Number(values.warrantyMonths) : 0,
   };
 }
 
@@ -423,8 +436,6 @@ export function toCreateItemRequest(values: ItemFormValues): CreateItemRequest {
     isComponent: values.isComponent,
     isManufactured: values.isManufactured,
     isPrescriptionRequired: values.isPrescriptionRequired,
-    isSerialTracked: values.isSerialTracked,
-    warrantyMonths: values.warrantyMonths ? Number(values.warrantyMonths) : 0,
     additionalBarcodes: values.additionalBarcodes?.length ? values.additionalBarcodes : undefined,
     minStockLevel: optionalNumber(values.minStockLevel),
     reorderLevel: optionalNumber(values.reorderLevel),
@@ -567,14 +578,14 @@ export function toUpdateItemDiff(
     ["isComponent", values.isComponent, original.isComponent],
     ["isManufactured", values.isManufactured, original.isManufactured],
     ["isPrescriptionRequired", values.isPrescriptionRequired, original.isPrescriptionRequired],
-    ["isSerialTracked", values.isSerialTracked, original.isSerialTracked],
+    ["isSerialTracked", tracking.isSerialTracked, original.isSerialTracked],
   ] as const;
 
   for (const [field, next, current] of flagFields) {
     if (next !== current) payload[field] = next;
   }
 
-  const warranty = values.warrantyMonths ? Number(values.warrantyMonths) : 0;
+  const warranty = tracking.warrantyMonths;
   if (warranty !== (original.warrantyMonths ?? 0)) {
     payload.warrantyMonths = warranty;
   }

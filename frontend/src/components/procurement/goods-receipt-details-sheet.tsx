@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/table";
 import { GoodsReceiptStatusBadge } from "@/components/procurement/procurement-status-badge";
 import { RecordPurchaseInvoiceDialog } from "@/components/procurement/record-purchase-invoice-dialog";
+import { AllocateLandedCostsDialog } from "@/components/procurement/allocate-landed-costs-dialog";
 import type { PurchaseInvoice } from "@/services/purchase-invoice.service";
 
 interface GoodsReceiptDetailsSheetProps {
@@ -70,6 +71,7 @@ export function GoodsReceiptDetailsSheet({
 }: GoodsReceiptDetailsSheetProps) {
   const [invoiceTarget, setInvoiceTarget] =
     useState<{ receiptId: number } | null>(null);
+  const [isLandedOpen, setIsLandedOpen] = useState(false);
 
   const [retryStockPost, { isLoading: isRetrying }] = useRetryGoodsReceiptStockPostMutation();
 
@@ -388,6 +390,16 @@ export function GoodsReceiptDetailsSheet({
               >
                 Close
               </Button>
+              {!isLoading && !error && receipt && receipt.status === "POSTED" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsLandedOpen(true)}
+                  className="w-full sm:w-auto"
+                >
+                  Allocate landed costs
+                </Button>
+              )}
               {!isLoading && !error && receipt && receipt.status === "POSTED" && !receipt.invoiceNumber && (
                 <Button
                   type="button"
@@ -402,6 +414,13 @@ export function GoodsReceiptDetailsSheet({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AllocateLandedCostsDialog
+        receipt={receipt ?? null}
+        open={isLandedOpen}
+        onOpenChange={setIsLandedOpen}
+        onAllocated={() => refetch()}
+      />
 
       {invoiceTarget && (
         <RecordPurchaseInvoiceDialog

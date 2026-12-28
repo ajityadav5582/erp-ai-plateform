@@ -2,6 +2,7 @@ package com.erp.business.inventory.supplier.dto;
 
 import com.erp.business.inventory.domain.SupplierType;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public record SupplierResponse(
@@ -26,6 +27,8 @@ public record SupplierResponse(
         LocalDateTime updatedAt,
         String createdBy,
         String updatedBy,
-        Integer version
+        Integer version,
+        BigDecimal over180Balance,
+        Long over180BillCount
 ) {
 }

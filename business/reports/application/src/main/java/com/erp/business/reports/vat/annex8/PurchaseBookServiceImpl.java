@@ -77,7 +77,12 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
                 SELECT pi.id, pi.invoice_number, pi.invoice_date,
                        pi.supplier_name, pi.supplier_tax_id AS supplier_vat_number,
                        pi.subtotal_amount, pi.tax_amount, pi.total_amount,
-                       pi.status, pi.branch_id
+                       pi.status, pi.branch_id,
+                       pi.is_import, pi.customs_declaration_no,
+                       (SELECT COALESCE(SUM(COALESCE(pil.customs_value, pil.line_amount)
+                               + COALESCE(pil.customs_duty, 0) + COALESCE(pil.excise_amount, 0)), pi.subtotal_amount)
+                        FROM purchase_invoice_lines pil
+                        WHERE pil.purchase_invoice_id = pi.id) AS import_taxable_base
                 FROM purchase_invoices pi
                 WHERE pi.tenant_id = ? AND pi.company_id = ? AND pi.status != 'CANCELLED'
             """);
@@ -119,13 +124,21 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
                 BigDecimal subtotal = bd(r.get("subtotal_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
                 BigDecimal vat = bd(r.get("tax_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
                 BigDecimal total = bd(r.get("total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                boolean isImport = Boolean.TRUE.equals(r.get("is_import"))
+                        || "true".equalsIgnoreCase(String.valueOf(r.get("is_import")));
+                String customsDeclNo = str(r.get("customs_declaration_no"));
+                BigDecimal effectiveSubtotal = isImport && r.get("import_taxable_base") != null
+                        ? bd(r.get("import_taxable_base")).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                        : subtotal;
 
                 BigDecimal taxable;
                 BigDecimal exempt;
 
                 if (vat.signum() > 0) {
-                    taxable = subtotal;
-                    exempt = total.subtract(taxable.add(vat)).max(BigDecimal.ZERO).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    taxable = effectiveSubtotal;
+                    exempt = isImport
+                            ? ZERO
+                            : total.subtract(taxable.add(vat)).max(BigDecimal.ZERO).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
                 } else {
                     taxable = ZERO;
                     exempt = total;
@@ -150,7 +163,9 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
                         vat,
                         total,
                         str(r.get("status")),
-                        bId
+                        bId,
+                        customsDeclNo,
+                        isImport
                 ));
             }
         } catch (Exception e) {

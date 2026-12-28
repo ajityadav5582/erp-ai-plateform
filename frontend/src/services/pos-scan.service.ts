@@ -16,6 +16,7 @@ export interface ScannedItem {
   vatRate: number;
   availableStock: number | null;
   isStockable: boolean;
+  hasExciseDuty?: boolean;
 }
 
 /** One requested cart line for a price preview. */

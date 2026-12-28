@@ -54,6 +54,11 @@ public class PosItemLookupServiceImpl implements PosItemLookupService {
                 .orElse(false);
 
         ResolvedPrice price = pricingService.resolvePrice(item, vatApplicable);
+        boolean hasExciseDuty = (item.getExciseType() != null
+                && !item.getExciseType().isBlank()
+                && !"NONE".equalsIgnoreCase(item.getExciseType().trim()))
+                || (item.getExciseRate() != null && item.getExciseRate().signum() > 0)
+                || (item.getExciseAmount() != null && item.getExciseAmount().signum() > 0);
 
         return new ScannedItemResponse(
                 item.getId(),
@@ -65,7 +70,8 @@ public class PosItemLookupServiceImpl implements PosItemLookupService {
                 price.vatType(),
                 price.vatRate(),
                 item.getAvailableStock(),
-                item.getIsStockable()
+                item.getIsStockable(),
+                hasExciseDuty
         );
     }
 }

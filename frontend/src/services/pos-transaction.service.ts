@@ -35,6 +35,9 @@ export const POS_PAYMENT_METHOD_LABELS: Record<PosPaymentMethod, string> = {
 export const POS_TRANSACTION_STATUSES = ["OPEN", "COMPLETED", "VOIDED"] as const;
 export type PosTransactionStatus = (typeof POS_TRANSACTION_STATUSES)[number];
 
+export const POS_INVOICE_TYPES = ["TAX_INVOICE", "ABBREVIATED_TAX_INVOICE", "PAN_INVOICE"] as const;
+export type PosInvoiceType = (typeof POS_INVOICE_TYPES)[number];
+
 export const POS_TRANSACTION_STATUS_LABELS: Record<PosTransactionStatus, string> = {
   OPEN: "Parked",
   COMPLETED: "Completed",
@@ -112,11 +115,13 @@ export interface PosTransaction {
   voidedBy: string | null;
   voidReason: string | null;
   isTaxInvoice: boolean;
+  invoiceType?: PosInvoiceType;
   cbmsSynced: boolean;
   cbmsRetryCount: number;
   notes: string | null;
   lines: PosTransactionLine[];
   printCount?: number;
+  printPaperSize?: string | null;
   version: number;
 }
 
@@ -159,6 +164,7 @@ export interface CheckoutRequest {
   deliveryAddress?: string;
   customerPhone?: string;
   deliveryCharge?: number;
+  invoiceType?: PosInvoiceType;
 }
 
 export interface ParkTransactionRequest {

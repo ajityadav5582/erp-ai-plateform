@@ -112,6 +112,14 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         this.branchRepository = branchRepository;
     }
 
+    private com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchSerialTrackingService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBatchSerialTrackingService(
+            com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchSerialTrackingService) {
+        this.batchSerialTrackingService = batchSerialTrackingService;
+    }
+
     @Override
     @Transactional
     @RequiresPermission(ProcurementPermissions.GOODS_RECEIPT_CREATE)
@@ -166,6 +174,11 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 actor);
         receipt.assignScope(tenantId, companyId);
         receipt.assignFiscalYear(activeFiscalYearId);
+        receipt.configureImport(
+                request.isImport(),
+                request.customsDeclarationNo(),
+                request.customsDeclarationDate(),
+                request.customsDeclarationDateNp());
 
         // The receipt line is built from the order line's outstanding quantity, and that
         // exact figure is what the order is then asked to record, so the note and the
@@ -175,7 +188,10 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         for (Arrival arrival : arriving) {
             PurchaseOrderLine orderLine = arrival.orderLine();
             GoodsReceiptLine receiptLine = GoodsReceiptLine.fromOrderLine(
-                    lineNumber, orderLine, arrival.quantity(), arrival.warehouseId(), arrival.remarks());
+                    lineNumber, orderLine, arrival.quantity(), arrival.warehouseId(), arrival.remarks(),
+                    arrival.batchNumber(), arrival.manufacturedDate(), arrival.expiryDate());
+            receiptLine.configureImportAndDimensions(
+                    arrival.customsValue(), arrival.customsDuty(), arrival.volumeCbm(), arrival.weightKg());
             receipt.addLine(receiptLine);
             order.receiveAgainstLine(orderLine.getLineNumber(), receiptLine.getReceivedQuantity());
             lineNumber++;
@@ -183,6 +199,30 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
         orderRepository.saveAndFlush(order);
         GoodsReceipt saved = receiptRepository.saveAndFlush(receipt);
+
+        if (batchSerialTrackingService != null) {
+            List<GoodsReceiptLine> savedLines = saved.getLines();
+            for (int i = 0; i < savedLines.size(); i++) {
+                GoodsReceiptLine savedLine = savedLines.get(i);
+                List<String> serials = i < arriving.size() ? arriving.get(i).serialNumbers() : null;
+                BigDecimal unitCostToRecord = savedLine.getEffectiveUnitCost() != null && savedLine.getEffectiveUnitCost().signum() > 0
+                        ? savedLine.getEffectiveUnitCost()
+                        : savedLine.getUnitPrice();
+                batchSerialTrackingService.recordInbound(
+                        new com.erp.business.inventory.interfaces.batch.InboundBatchSerialRequest(
+                                tenantId,
+                                companyId,
+                                saved.getBranchId(),
+                                savedLine.getItemId(),
+                                savedLine.getReceivedQuantity(),
+                                unitCostToRecord,
+                                savedLine.getBatchNumber(),
+                                savedLine.getManufacturedDate(),
+                                savedLine.getExpiryDate(),
+                                serials,
+                                null));
+            }
+        }
 
         // Land the stock movement after this transaction commits. The batch is
         // built here, while the lines are still managed, so the network call to
@@ -325,6 +365,16 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
 
         orderRepository.saveAndFlush(order);
         GoodsReceipt cancelled = receiptRepository.saveAndFlush(receipt);
+
+        if (batchSerialTrackingService != null) {
+            for (GoodsReceiptLine line : cancelled.getLines()) {
+                if (line.getBatchNumber() != null && !line.getBatchNumber().isBlank()) {
+                    batchSerialTrackingService.reverseInbound(
+                            tenantId, companyId, cancelled.getBranchId(),
+                            line.getItemId(), line.getReceivedQuantity(), line.getBatchNumber(), null);
+                }
+            }
+        }
 
         // Reverse the stock movements posted when the receipt was created, as
         // one idempotent batch keyed on the same reference. If Inventory is
@@ -483,7 +533,19 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                                 + order.getPoNumber());
             }
 
-            arrivals.add(new Arrival(line, entry.receivedQuantity(), entry.warehouseId(), entry.remarks()));
+            arrivals.add(new Arrival(
+                    line,
+                    entry.receivedQuantity(),
+                    entry.warehouseId(),
+                    entry.remarks(),
+                    entry.batchNumber(),
+                    entry.manufacturedDate(),
+                    entry.expiryDate(),
+                    entry.serialNumbers(),
+                    entry.customsValue(),
+                    entry.customsDuty(),
+                    entry.volumeCbm(),
+                    entry.weightKg()));
         }
         return arrivals;
     }
@@ -613,7 +675,15 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
      * @param remarks     per line remarks, may be null
      */
     private record Arrival(PurchaseOrderLine orderLine, BigDecimal quantity,
-                           Long warehouseId, String remarks) {
+                           Long warehouseId, String remarks,
+                           String batchNumber, LocalDate manufacturedDate,
+                           LocalDate expiryDate, List<String> serialNumbers,
+                           BigDecimal customsValue, BigDecimal customsDuty,
+                           BigDecimal volumeCbm, BigDecimal weightKg) {
+        private Arrival(PurchaseOrderLine orderLine, BigDecimal quantity, Long warehouseId, String remarks) {
+            this(orderLine, quantity, warehouseId, remarks, null, null, null, null,
+                    null, null, null, null);
+        }
     }
 
     /**
@@ -643,7 +713,13 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     line.getUnitPrice(),
                     line.getLineAmount(),
                     line.getWarehouseId(),
-                    line.getRemarks()));
+                    line.getRemarks(),
+                    line.getCustomsValue(),
+                    line.getCustomsDuty() != null ? line.getCustomsDuty() : BigDecimal.ZERO,
+                    line.getVolumeCbm() != null ? line.getVolumeCbm() : BigDecimal.ZERO,
+                    line.getWeightKg() != null ? line.getWeightKg() : BigDecimal.ZERO,
+                    line.getLandedCostAllocated() != null ? line.getLandedCostAllocated() : BigDecimal.ZERO,
+                    line.getEffectiveUnitCost() != null ? line.getEffectiveUnitCost() : line.getUnitPrice()));
         }
 
         String invoiceNumber = invoiceRepository
@@ -680,7 +756,11 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 receipt.getCancellationReason(),
                 invoiceNumber,
                 receipt.getCreatedAt(),
-                lines);
+                lines,
+                Boolean.TRUE.equals(receipt.getIsImport()),
+                receipt.getCustomsDeclarationNo(),
+                receipt.getCustomsDeclarationDate(),
+                receipt.getCustomsDeclarationDateNp());
     }
 
     /**
@@ -860,6 +940,23 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             throw new IllegalStateException("Receipt has no lines to allocate costs to");
         }
 
+        if (request.lineDimensions() != null && !request.lineDimensions().isEmpty()) {
+            for (AllocateLandedCostRequest.LineDimensionOverride dim : request.lineDimensions()) {
+                lines.stream()
+                        .filter(l -> (dim.goodsReceiptLineId() != null && dim.goodsReceiptLineId().equals(l.getId()))
+                                || (dim.lineNumber() != null && dim.lineNumber().equals(l.getLineNumber())))
+                        .findFirst()
+                        .ifPresent(l -> l.updateDimensions(dim.volumeCbm(), dim.weightKg()));
+            }
+        }
+
+        Map<Integer, BigDecimal> previousAllocations = new HashMap<>();
+        for (GoodsReceiptLine line : lines) {
+            previousAllocations.put(
+                    line.getLineNumber(),
+                    line.getLandedCostAllocated() != null ? line.getLandedCostAllocated() : BigDecimal.ZERO);
+        }
+
         if (request.allocationMethod() == LandedCostAllocationMethod.BY_AMOUNT) {
             BigDecimal totalLineAmount = lines.stream()
                     .map(GoodsReceiptLine::getLineAmount)
@@ -871,6 +968,34 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     BigDecimal allocatedAmount = totalExtraCost.multiply(lineRatio).setScale(4, java.math.RoundingMode.HALF_UP);
                     line.allocateLandedCost(allocatedAmount);
                 }
+            }
+        } else if (request.allocationMethod() == LandedCostAllocationMethod.BY_VOLUME) {
+            BigDecimal totalVolume = lines.stream()
+                    .map(l -> l.getVolumeCbm() != null ? l.getVolumeCbm() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (totalVolume.signum() <= 0) {
+                throw new ValidationException(
+                        "Total volume (CBM) must be greater than zero when allocating landed costs BY_VOLUME.");
+            }
+            for (GoodsReceiptLine line : lines) {
+                BigDecimal vol = line.getVolumeCbm() != null ? line.getVolumeCbm() : BigDecimal.ZERO;
+                BigDecimal lineRatio = vol.divide(totalVolume, 10, java.math.RoundingMode.HALF_UP);
+                BigDecimal allocatedAmount = totalExtraCost.multiply(lineRatio).setScale(4, java.math.RoundingMode.HALF_UP);
+                line.allocateLandedCost(allocatedAmount);
+            }
+        } else if (request.allocationMethod() == LandedCostAllocationMethod.BY_WEIGHT) {
+            BigDecimal totalWeight = lines.stream()
+                    .map(l -> l.getWeightKg() != null ? l.getWeightKg() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (totalWeight.signum() <= 0) {
+                throw new ValidationException(
+                        "Total weight (kg) must be greater than zero when allocating landed costs BY_WEIGHT.");
+            }
+            for (GoodsReceiptLine line : lines) {
+                BigDecimal wt = line.getWeightKg() != null ? line.getWeightKg() : BigDecimal.ZERO;
+                BigDecimal lineRatio = wt.divide(totalWeight, 10, java.math.RoundingMode.HALF_UP);
+                BigDecimal allocatedAmount = totalExtraCost.multiply(lineRatio).setScale(4, java.math.RoundingMode.HALF_UP);
+                line.allocateLandedCost(allocatedAmount);
             }
         } else {
             // BY_QUANTITY
@@ -888,6 +1013,22 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         }
 
         receiptRepository.save(receipt);
+
+        // Update stock_balances.unit_cost proportionally for units still on hand
+        if (stockMovementService != null) {
+            for (GoodsReceiptLine line : lines) {
+                BigDecimal prevExtra = previousAllocations.getOrDefault(line.getLineNumber(), BigDecimal.ZERO);
+                BigDecimal nextExtra = line.getLandedCostAllocated() != null ? line.getLandedCostAllocated() : BigDecimal.ZERO;
+                BigDecimal deltaExtra = nextExtra.subtract(prevExtra);
+                Long lineWarehouseId = line.getWarehouseId() != null ? line.getWarehouseId() : receipt.getWarehouseId();
+                if (deltaExtra.signum() != 0 && lineWarehouseId != null && line.getItemId() != null) {
+                    stockMovementService.allocateLandedCostToBalance(
+                            tenantId, companyId,
+                            lineWarehouseId, line.getItemId(), line.getUomCode(),
+                            line.getReceivedQuantity(), deltaExtra);
+                }
+            }
+        }
 
         if (totalExtraCost.signum() > 0) {
             List<GoodsReceiptLandedCostAllocatedEvent.LandedCostCharge> eventCharges = savedCosts.stream()
@@ -954,7 +1095,10 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 .map(l -> new LandedCostResponse.GoodsReceiptLineCostSummary(
                         l.getId(), l.getLineNumber(), l.getItemCode(), l.getItemName(),
                         l.getReceivedQuantity(), l.getUnitPrice(),
-                        l.getLandedCostAllocated(), l.getEffectiveUnitCost()))
+                        l.getLandedCostAllocated(), l.getEffectiveUnitCost(),
+                        l.getVolumeCbm() != null ? l.getVolumeCbm() : BigDecimal.ZERO,
+                        l.getWeightKg() != null ? l.getWeightKg() : BigDecimal.ZERO,
+                        l.getCustomsDuty() != null ? l.getCustomsDuty() : BigDecimal.ZERO))
                 .toList();
 
         return new LandedCostResponse(

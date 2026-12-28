@@ -97,7 +97,8 @@ public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
                 lines,
                 tx.getPaymentMethod() != null ? tx.getPaymentMethod().name() : null,
                 tx.getSplitCashAmount(),
-                tx.getSplitDigitalAmount()));
+                tx.getSplitDigitalAmount(),
+                tx.getInvoiceType() != null ? tx.getInvoiceType().name() : null));
     }
 
     @Override

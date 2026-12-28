@@ -96,4 +96,43 @@ class PosSalesJobProcessorBranchTest {
         assertThat(reqCaptor.getValue().branchId()).isEqualTo(7L);
         assertThat(BranchContext.getBranchId()).isNull();
     }
+
+    @Test
+    void processSingleJobPropagatesAbbreviatedInvoiceType() {
+        PosSalesJobProcessor processor = new PosSalesJobProcessor(posIntegrationPort, salesInvoiceService);
+
+        PosPendingSaleIntegrationJob job = new PosPendingSaleIntegrationJob(
+                100L,
+                1L,
+                10L,
+                56L,
+                4L,
+                "cashier-1",
+                7L,
+                null,
+                null,
+                "Walk-in",
+                null,
+                LocalDate.now(),
+                null,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                List.of(new PosSaleLineSnapshot(
+                        101L, "PCS", BigDecimal.ONE, new BigDecimal("100.00"),
+                        BigDecimal.ZERO, "TAXABLE", new BigDecimal("13.00"), "Coffee")),
+                "CASH",
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                "ABBREVIATED_TAX_INVOICE");
+
+        when(posIntegrationPort.loadJobForProcessing(100L)).thenReturn(Optional.of(job));
+
+        processor.processSingleJob(100L);
+
+        ArgumentCaptor<CreatePosInvoiceRequest> reqCaptor = ArgumentCaptor.forClass(CreatePosInvoiceRequest.class);
+        verify(salesInvoiceService).createPosInvoice(eq(1L), eq(10L), reqCaptor.capture());
+        assertThat(reqCaptor.getValue().invoiceType())
+                .isEqualTo(com.erp.business.sales.invoice.domain.SalesInvoiceType.ABBREVIATED_TAX_INVOICE);
+    }
 }

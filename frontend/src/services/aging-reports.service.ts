@@ -52,6 +52,7 @@ export interface AgedBillItem {
   paidAmount: number;
   balanceAmount: number;
   agingBucket: string;
+  over180Days?: boolean;
 }
 
 export interface SupplierAgingRow {
@@ -64,6 +65,9 @@ export interface SupplierAgingRow {
   days31To60: number;
   days61To90: number;
   daysOver90: number;
+  days91To180?: number;
+  over180Amount?: number;
+  over180BillCount?: number;
   totalOutstanding: number;
   bills: AgedBillItem[];
 }
@@ -78,6 +82,9 @@ export interface AgedPayablesResponse {
   totalDays31To60: number;
   totalDays61To90: number;
   totalDaysOver90: number;
+  totalDays91To180?: number;
+  totalOver180Days?: number;
+  over180BillCount?: number;
   grandTotalOutstanding: number;
   suppliers: SupplierAgingRow[];
 }

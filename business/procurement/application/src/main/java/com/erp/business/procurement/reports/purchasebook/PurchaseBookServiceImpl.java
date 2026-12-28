@@ -172,7 +172,7 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
 
     private PurchaseBookRow map(Object[] r, CategoryTotals ct, boolean hasLineData) {
         // r[0] = invoice id, r[1] = invoice_date, r[2] = invoice_number, r[3] = supplier_name, r[4] = tax_id (PAN)
-        // r[5] = total_amount, r[6] = subtotal_amount, r[7] = tax_amount
+        // r[5] = total_amount, r[6] = subtotal_amount, r[7] = tax_amount, r[8] = is_import, r[9] = customs_declaration_no
         LocalDate ad = (r[1] instanceof java.sql.Date) ? ((java.sql.Date) r[1]).toLocalDate()
                 : (r[1] instanceof java.sql.Timestamp ? ((java.sql.Timestamp) r[1]).toLocalDateTime().toLocalDate()
                 : (r[1] instanceof LocalDate ? (LocalDate) r[1] : LocalDate.parse(r[1].toString())));
@@ -183,6 +183,11 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
         BigDecimal total = toBd(r[5]);
         BigDecimal subtotal = toBd(r[6]);
         BigDecimal tax = toBd(r[7]);
+        boolean isImport = r.length > 8 && r[8] != null
+                && (Boolean.TRUE.equals(r[8]) || "true".equalsIgnoreCase(r[8].toString()));
+        String customDeclNo = (r.length > 9 && r[9] != null && !r[9].toString().isBlank())
+                ? r[9].toString()
+                : null;
         BigDecimal exemptAmt = ct.exempt;
         BigDecimal taxableAmt = ct.taxable;
         BigDecimal vatAmt = ct.vat;
@@ -192,7 +197,11 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
             vatAmt = tax;
             exemptAmt = BigDecimal.ZERO;
         }
-        return new PurchaseBookRow(miti, ad, invoice, null, supplier, pan, total, exemptAmt, taxableAmt, vatAmt,
+        if (isImport) {
+            return new PurchaseBookRow(miti, ad, invoice, customDeclNo, supplier, pan, total, exemptAmt,
+                    BigDecimal.ZERO, BigDecimal.ZERO, taxableAmt, vatAmt, false);
+        }
+        return new PurchaseBookRow(miti, ad, invoice, customDeclNo, supplier, pan, total, exemptAmt, taxableAmt, vatAmt,
                 BigDecimal.ZERO, BigDecimal.ZERO, false);
     }
 

@@ -13,7 +13,9 @@ import com.erp.business.pos.domain.PosCheckoutIdempotency;
 import com.erp.business.pos.domain.PosSalesIntegrationJob;
 import com.erp.business.pos.domain.PosTransaction;
 import com.erp.business.pos.domain.PosTransactionLine;
+import com.erp.business.pos.domain.PosInvoiceType;
 import com.erp.business.pos.domain.PosPaymentMethod;
+import com.erp.platform.common.constants.IrdBillingConstants;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.application.BranchService;
 import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessException;
@@ -51,9 +53,12 @@ import com.erp.business.pos.transaction.infrastructure.persistence.PosTransactio
 import com.erp.business.pos.transaction.mapper.PosTransactionMapper;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.security.annotation.RequiresPermission;
+import com.erp.platform.security.authentication.AuthenticatedUser;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -315,6 +320,15 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         // Allocate the number, then deduct stock, then complete — the domain
         // contract. All three share this transaction, so a failure at any step
         // rolls the whole sale back, number allocation included.
+        boolean hasExciseDuty = hasExciseItems(itemCache.values());
+        PosInvoiceType resolvedInvoiceType = resolvePosInvoiceType(
+                vatApplicable,
+                request.invoiceType(),
+                request.customerPanNumber(),
+                saved.getTotalAmount(),
+                hasExciseDuty);
+        saved.assignInvoiceType(resolvedInvoiceType);
+
         String transactionNumber = allocateNumber(tenantId, companyId, saved);
         saved = transactionRepository.save(saved);
         transactionRepository.flush();
@@ -592,9 +606,16 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     @Transactional
     @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_VIEW)
     public PosReceiptResponse getReceipt(Long tenantId, Long companyId, Long id) {
+        return getReceipt(tenantId, companyId, id, null);
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission(PosTransactionPermissions.POS_TRANSACTION_VIEW)
+    public PosReceiptResponse getReceipt(Long tenantId, Long companyId, Long id, String paperSize) {
         PosTransaction transaction = loadTransaction(tenantId, companyId, id);
         if (transaction.getStatus() == PosTransactionStatus.COMPLETED) {
-            transaction.recordReprint(null);
+            transaction.recordReprint(resolveCurrentUserId(), paperSize);
             transactionRepository.save(transaction);
         }
         PosSession session = loadSession(tenantId, companyId, transaction.getSessionId());
@@ -603,6 +624,26 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                 session.getSessionNumber(),
                 session.getRegisterCode(),
                 session.getRegisterName());
+    }
+
+    private Long resolveCurrentUserId() {
+        String rawUserId = context != null ? context.getUserId() : null;
+        if (rawUserId == null || rawUserId.isBlank()) {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication != null
+                    && authentication.isAuthenticated()
+                    && authentication.getPrincipal() instanceof AuthenticatedUser user) {
+                rawUserId = user.getUserId();
+            }
+        }
+        if (rawUserId == null || rawUserId.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(rawUserId.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     @Override
@@ -825,6 +866,59 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                 lineNumber, priced.itemId(), priced.itemCode(), priced.itemName(), item.getBarcode(),
                 priced.uomCode(), priced.quantity(), priced.unitPrice(), priced.discountPercentage(),
                 priced.vatType(), priced.vatRate(), null);
+    }
+
+    private boolean hasExciseItems(java.util.Collection<ItemService.ItemResponse> items) {
+        if (items == null || items.isEmpty()) {
+            return false;
+        }
+        return items.stream().anyMatch(this::isItemExciseApplicable);
+    }
+
+    private boolean isItemExciseApplicable(ItemService.ItemResponse item) {
+        if (item == null) {
+            return false;
+        }
+        String exciseType = item.getExciseType();
+        if (exciseType != null && !exciseType.isBlank() && !"NONE".equalsIgnoreCase(exciseType.trim())) {
+            return true;
+        }
+        if (item.getExciseRate() != null && item.getExciseRate().compareTo(BigDecimal.ZERO) > 0) {
+            return true;
+        }
+        return item.getExciseAmount() != null && item.getExciseAmount().compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    private PosInvoiceType resolvePosInvoiceType(boolean vatApplicable,
+                                                 PosInvoiceType requestedType,
+                                                 String customerPanNumber,
+                                                 BigDecimal grandTotal,
+                                                 boolean hasExciseDuty) {
+        if (!vatApplicable) {
+            if (requestedType == PosInvoiceType.ABBREVIATED_TAX_INVOICE) {
+                IrdBillingConstants.validateAbbreviatedTaxInvoice(grandTotal, hasExciseDuty);
+            }
+            return PosInvoiceType.PAN_INVOICE;
+        }
+        if (requestedType == PosInvoiceType.PAN_INVOICE) {
+            throw new IllegalArgumentException(
+                    "VAT-registered companies must issue TAX_INVOICE or ABBREVIATED_TAX_INVOICE.");
+        }
+        PosInvoiceType targetType;
+        if (requestedType != null) {
+            targetType = requestedType;
+        } else {
+            boolean hasBuyerPan = customerPanNumber != null && customerPanNumber.trim().length() == 9;
+            boolean exceedsLimit = grandTotal != null
+                    && grandTotal.compareTo(IrdBillingConstants.ABBREVIATED_MAX_GRAND_TOTAL) > 0;
+            targetType = (hasBuyerPan || hasExciseDuty || exceedsLimit)
+                    ? PosInvoiceType.TAX_INVOICE
+                    : PosInvoiceType.ABBREVIATED_TAX_INVOICE;
+        }
+        if (targetType == PosInvoiceType.ABBREVIATED_TAX_INVOICE) {
+            IrdBillingConstants.validateAbbreviatedTaxInvoice(grandTotal, hasExciseDuty);
+        }
+        return targetType;
     }
 
     /**

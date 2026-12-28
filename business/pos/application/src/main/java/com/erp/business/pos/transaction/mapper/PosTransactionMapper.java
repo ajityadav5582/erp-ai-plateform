@@ -1,5 +1,6 @@
 package com.erp.business.pos.transaction.mapper;
 
+import com.erp.business.pos.domain.PosInvoiceType;
 import com.erp.business.pos.domain.PosTransaction;
 import com.erp.business.pos.domain.PosTransactionLine;
 import com.erp.business.pos.transaction.dto.PosTransactionLineResponse;
@@ -71,11 +72,15 @@ public class PosTransactionMapper {
                 transaction.getVoidedBy(),
                 transaction.getVoidReason(),
                 transaction.isTaxInvoice(),
+                transaction.getInvoiceType() != null
+                        ? transaction.getInvoiceType()
+                        : (transaction.isTaxInvoice() ? PosInvoiceType.TAX_INVOICE : PosInvoiceType.PAN_INVOICE),
                 transaction.isCbmsSynced(),
                 transaction.getCbmsRetryCount(),
                 transaction.getNotes(),
                 toLineResponses(transaction.getLines()),
                 transaction.getPrintCount(),
+                transaction.getPrintPaperSize(),
                 transaction.getVersion()
         );
     }

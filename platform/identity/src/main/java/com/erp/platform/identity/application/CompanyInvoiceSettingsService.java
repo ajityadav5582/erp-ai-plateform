@@ -2,6 +2,7 @@ package com.erp.platform.identity.application;
 
 import com.erp.platform.identity.application.dto.CompanyInvoiceSettingsResponse;
 import com.erp.platform.identity.application.dto.UpdateCompanyInvoiceSettingsRequest;
+import com.erp.platform.identity.application.dto.UpdateStampSignatureRequest;
 import com.erp.platform.identity.domain.CompanyInvoiceSettings;
 
 /**
@@ -33,4 +34,10 @@ public interface CompanyInvoiceSettingsService {
 
     CompanyInvoiceSettingsResponse upsertSettings(Long tenantId, Long companyId,
                                                   UpdateCompanyInvoiceSettingsRequest request);
+
+    CompanyInvoiceSettingsResponse updateStampSignature(Long tenantId, Long companyId,
+                                                        UpdateStampSignatureRequest request);
+
+    CompanyInvoiceSettingsResponse deleteStampSignature(Long tenantId, Long companyId,
+                                                        String target);
 }

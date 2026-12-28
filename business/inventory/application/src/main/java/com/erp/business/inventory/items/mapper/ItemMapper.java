@@ -141,7 +141,9 @@ public class ItemMapper {
                 item.getIsPrescriptionRequired(),
                 item.getIsSerialTracked(),
                 item.getWarrantyMonths(),
-                item.getIsActive()
+                item.getIsActive(),
+                Boolean.TRUE.equals(item.getIsBatchTracked()),
+                Boolean.TRUE.equals(item.getIsExpiryTracked())
         );
     }
 }

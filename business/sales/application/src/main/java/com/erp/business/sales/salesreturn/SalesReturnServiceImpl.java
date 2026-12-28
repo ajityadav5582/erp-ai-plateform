@@ -6,7 +6,17 @@ import com.erp.business.inventory.interfaces.stock.StockMovementService;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
 import com.erp.business.sales.invoice.domain.VatType;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
+import com.erp.business.sales.invoice.dto.TaxInvoiceView;
 import com.erp.business.sales.invoice.SalesInvoiceService;
+import com.erp.business.sales.invoice.mapper.SalesPrintSupport;
+import com.erp.business.sales.invoice.mapper.TaxInvoiceMapper;
+import com.erp.business.sales.customer.domain.Customer;
+import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
+import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.infrastructure.persistence.CompanyInvoiceSettingsRepository;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.identity.infrastructure.persistence.DistrictRepository;
+import com.erp.platform.identity.infrastructure.persistence.LocalLevelRepository;
 import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.domain.SalesReturn;
 import com.erp.business.sales.salesreturn.domain.SalesReturnLine;
@@ -84,6 +94,36 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     private final CustomerReceiptRepository customerReceiptRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final JdbcTemplate jdbcTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TaxInvoiceMapper taxInvoiceMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CompanyRepository companyRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CustomerRepository customerRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DistrictRepository districtRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LocalLevelRepository localLevelRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CompanyInvoiceSettingsRepository companyInvoiceSettingsRepository;
+
+    void setPrintViewSupport(TaxInvoiceMapper taxInvoiceMapper,
+                             CompanyRepository companyRepository,
+                             CustomerRepository customerRepository,
+                             DistrictRepository districtRepository,
+                             LocalLevelRepository localLevelRepository) {
+        this.taxInvoiceMapper = taxInvoiceMapper;
+        this.companyRepository = companyRepository;
+        this.customerRepository = customerRepository;
+        this.districtRepository = districtRepository;
+        this.localLevelRepository = localLevelRepository;
+    }
 
     public SalesReturnServiceImpl(SalesReturnRepository returnRepository,
                                    SalesInvoiceService salesInvoiceService,
@@ -225,6 +265,45 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     public SalesReturnResponse getReturnById(Long tenantId, Long companyId, Long id) {
         SalesReturn salesReturn = loadReturn(tenantId, companyId, id);
         return returnMapper.toResponse(salesReturn);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @RequiresPermission(SalesReturnPermissions.SALES_RETURN_VIEW)
+    public TaxInvoiceView getCreditNoteView(Long tenantId, Long companyId, Long id) {
+        SalesReturn salesReturn = loadReturn(tenantId, companyId, id);
+        SalesInvoice originalInvoice = invoiceRepository
+                .findByTenantIdAndCompanyIdAndId(tenantId, companyId, salesReturn.getInvoiceId())
+                .orElse(null);
+
+        String buyerAddress = null;
+        if (customerRepository != null && salesReturn.getCustomerId() != null) {
+            buyerAddress = customerRepository
+                    .findByTenantIdAndCompanyIdAndId(tenantId, companyId, salesReturn.getCustomerId())
+                    .map(Customer::getAddress)
+                    .orElse(null);
+        }
+
+        Company company = companyRepository != null
+                ? companyRepository.findById(companyId).orElse(null)
+                : null;
+        String sellerName = SalesPrintSupport.resolveSellerName(company);
+        String sellerPan = company != null ? company.getPanNumber() : "";
+        String sellerAddress = SalesPrintSupport.resolveCompanyAddress(company, districtRepository, localLevelRepository);
+        String fiscalYear = resolveFiscalYearCode(companyId, salesReturn.getFiscalYearId());
+
+        TaxInvoiceMapper mapper = taxInvoiceMapper != null ? taxInvoiceMapper : new TaxInvoiceMapper();
+        TaxInvoiceView view = mapper.toCreditNoteView(
+                salesReturn,
+                originalInvoice,
+                sellerName,
+                sellerPan,
+                sellerAddress,
+                buyerAddress,
+                fiscalYear
+        );
+        return SalesPrintSupport.applyStampAndSignature(
+                view, tenantId, companyId, companyInvoiceSettingsRepository);
     }
 
     @Override

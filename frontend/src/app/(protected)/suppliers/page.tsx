@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
   Truck,
   Plus,
   Search,
@@ -27,6 +29,8 @@ import {
 import { CompanySelect } from "@/components/common/company-select";
 import { SupplierStatusBadge } from "@/components/suppliers/supplier-status-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { formatMoney } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -222,7 +226,7 @@ export default function SuppliersPage() {
       </div>
 
       {/* Main Suppliers Table */}
-      <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+      <div className="rounded-xl border border-border bg-card shadow-sm overflow-x-auto">
         <Table>
           <TableHeader className="bg-muted/40">
             <TableRow>
@@ -231,6 +235,7 @@ export default function SuppliersPage() {
               <TableHead>Type</TableHead>
               <TableHead>Contact</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Over 180 Days</TableHead>
               <TableHead>Created</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
@@ -253,13 +258,14 @@ export default function SuppliersPage() {
                   <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-40" /></TableCell>
                   <TableCell><Skeleton className="h-5 w-20 rounded-full" /></TableCell>
+                  <TableCell><Skeleton className="h-5 w-24 rounded-full" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                   <TableCell className="text-right"><Skeleton className="size-8 rounded-md ml-auto" /></TableCell>
                 </TableRow>
               ))
             ) : suppliers.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="h-64 text-center">
+                <TableCell colSpan={8} className="h-64 text-center">
                   <div className="flex flex-col items-center justify-center gap-2">
                     <div className="flex size-12 items-center justify-center rounded-full bg-muted">
                       <Truck className="size-6 text-muted-foreground" />
@@ -322,6 +328,28 @@ export default function SuppliersPage() {
 
                     <TableCell>
                       <SupplierStatusBadge isActive={supplier.isActive} />
+                    </TableCell>
+
+                    <TableCell className="whitespace-nowrap">
+                      {(supplier.over180Balance ?? 0) > 0 ? (
+                        <Link
+                          href="/reports/aging/payables"
+                          title="Finance Ordinance 2083: unpaid supplier bills over 180 days carry VAT credit disallowance risk"
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                        >
+                          <AlertTriangle className="size-3 shrink-0 text-red-600 dark:text-red-400" />
+                          <span>
+                            {formatMoney(supplier.over180Balance, supplier.currency ?? "NPR")}
+                          </span>
+                          {(supplier.over180BillCount ?? 0) > 0 && (
+                            <Badge variant="destructive" className="h-4 px-1 text-[9px]">
+                              {supplier.over180BillCount}
+                            </Badge>
+                          )}
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
 
                     <TableCell className="text-xs text-muted-foreground">

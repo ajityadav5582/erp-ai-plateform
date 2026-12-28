@@ -85,6 +85,10 @@ public interface PosTransactionService {
      */
     PosReceiptResponse getReceipt(Long tenantId, Long companyId, Long id);
 
+    default PosReceiptResponse getReceipt(Long tenantId, Long companyId, Long id, String paperSize) {
+        return getReceipt(tenantId, companyId, id);
+    }
+
     Page<PosTransactionResponse> listTransactions(Long tenantId, Long companyId, Pageable pageable);
 
     Page<PosTransactionResponse> listTransactionsByStatus(Long tenantId, Long companyId,

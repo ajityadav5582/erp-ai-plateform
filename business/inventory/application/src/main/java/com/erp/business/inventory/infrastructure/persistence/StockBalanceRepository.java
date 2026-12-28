@@ -145,11 +145,11 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                        sb.on_hand_qty AS onHand,
                        sb.reserved_qty AS reserved,
                        (sb.on_hand_qty - sb.reserved_qty) AS available,
-                       i.purchase_price AS unitCost,
-                       (sb.on_hand_qty * i.purchase_price) AS onHandValue,
-                       (sb.reserved_qty * i.purchase_price) AS reservedValue,
-                       ((sb.on_hand_qty - sb.reserved_qty) * i.purchase_price) AS availableValue,
-                       (i.purchase_price IS NULL) AS costBasisMissing,
+                       COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price) AS unitCost,
+                       (sb.on_hand_qty * COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price)) AS onHandValue,
+                       (sb.reserved_qty * COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price)) AS reservedValue,
+                       ((sb.on_hand_qty - sb.reserved_qty) * COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price)) AS availableValue,
+                       (COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price) IS NULL) AS costBasisMissing,
                        sb.last_movement_at AS lastMovementAt
                 FROM stock_balances sb
                 JOIN items i ON i.id = sb.item_id AND i.tenant_id = sb.tenant_id AND i.company_id = sb.company_id
@@ -160,7 +160,7 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
                   AND (:warehouseId IS NULL OR sb.warehouse_id = :warehouseId)
                   AND (:branchId IS NULL OR w.branch_id = :branchId)
                   AND sb.on_hand_qty > 0
-                ORDER BY (sb.on_hand_qty * i.purchase_price) DESC NULLS LAST
+                ORDER BY (sb.on_hand_qty * COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price)) DESC NULLS LAST
                 """,
             countQuery = """
                 SELECT COUNT(*)
@@ -178,11 +178,11 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
 
     @Query(nativeQuery = true,
             value = """
-                SELECT SUM(sb.on_hand_qty * i.purchase_price) AS totalOnHandValue,
-                       SUM(sb.reserved_qty * i.purchase_price) AS totalReservedValue,
-                       SUM((sb.on_hand_qty - sb.reserved_qty) * i.purchase_price) AS totalAvailableValue,
+                SELECT SUM(sb.on_hand_qty * COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price)) AS totalOnHandValue,
+                       SUM(sb.reserved_qty * COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price)) AS totalReservedValue,
+                       SUM((sb.on_hand_qty - sb.reserved_qty) * COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price)) AS totalAvailableValue,
                        COUNT(sb.item_id) AS itemsValued,
-                       COUNT(*) FILTER (WHERE i.purchase_price IS NULL) AS itemsMissingCost
+                       COUNT(*) FILTER (WHERE COALESCE(NULLIF(sb.unit_cost, 0), i.purchase_price) IS NULL) AS itemsMissingCost
                 FROM stock_balances sb
                 JOIN items i ON i.id = sb.item_id AND i.tenant_id = sb.tenant_id AND i.company_id = sb.company_id
                 JOIN warehouses w ON w.id = sb.warehouse_id AND w.tenant_id = sb.tenant_id AND w.company_id = sb.company_id

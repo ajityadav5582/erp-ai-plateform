@@ -29,6 +29,8 @@ public record SalesInvoiceResponse(
         String customerPanNumber,
         LocalDate invoiceDate,
         String invoiceDateNp,
+        LocalDate transactionDate,
+        String transactionDateNp,
         LocalDate dueDate,
         Boolean isTaxInvoice,
         SalesInvoiceType invoiceType,
@@ -53,8 +55,184 @@ public record SalesInvoiceResponse(
         String printedBy,
         Instant lastPrintedAt,
         String lastPrintedBy,
-        Integer version
+        String printPaperSize,
+        String billFormat,
+        Integer version,
+        BigDecimal exciseAmount
 ) {
+    public SalesInvoiceResponse(
+            Long id,
+            Long tenantId,
+            Long companyId,
+            String invoiceNumber,
+            Long fiscalYearId,
+            Long branchId,
+            Long salesOrderId,
+            String soNumber,
+            Long deliveryId,
+            String deliveryNumber,
+            Long customerId,
+            String customerCode,
+            String customerName,
+            String customerPanNumber,
+            LocalDate invoiceDate,
+            String invoiceDateNp,
+            LocalDate transactionDate,
+            String transactionDateNp,
+            LocalDate dueDate,
+            Boolean isTaxInvoice,
+            SalesInvoiceType invoiceType,
+            String currency,
+            SalesInvoiceStatus status,
+            BigDecimal subtotalAmount,
+            BigDecimal taxableAmount,
+            BigDecimal exemptAmount,
+            BigDecimal zeroRatedAmount,
+            BigDecimal vatAmount,
+            BigDecimal totalAmount,
+            BigDecimal paidAmount,
+            BigDecimal balanceAmount,
+            String notes,
+            String paymentMethod,
+            List<SalesInvoiceLineResponse> lines,
+            Instant issuedAt,
+            String issuedBy,
+            Instant createdAt,
+            Integer printCount,
+            Instant firstPrintedAt,
+            String printedBy,
+            Instant lastPrintedAt,
+            String lastPrintedBy,
+            String printPaperSize,
+            String billFormat,
+            Integer version
+    ) {
+        this(
+                id, tenantId, companyId, invoiceNumber, fiscalYearId, branchId,
+                salesOrderId, soNumber, deliveryId, deliveryNumber, customerId,
+                customerCode, customerName, customerPanNumber, invoiceDate,
+                invoiceDateNp, transactionDate, transactionDateNp, dueDate, isTaxInvoice,
+                invoiceType, currency, status, subtotalAmount, taxableAmount, exemptAmount,
+                zeroRatedAmount, vatAmount, totalAmount, paidAmount, balanceAmount, notes,
+                paymentMethod, lines, issuedAt, issuedBy, createdAt, printCount,
+                firstPrintedAt, printedBy, lastPrintedAt, lastPrintedBy, printPaperSize,
+                billFormat, version, BigDecimal.ZERO
+        );
+    }
+
+    public SalesInvoiceResponse(
+            Long id,
+            Long tenantId,
+            Long companyId,
+            String invoiceNumber,
+            Long fiscalYearId,
+            Long branchId,
+            Long salesOrderId,
+            String soNumber,
+            Long deliveryId,
+            String deliveryNumber,
+            Long customerId,
+            String customerCode,
+            String customerName,
+            String customerPanNumber,
+            LocalDate invoiceDate,
+            String invoiceDateNp,
+            LocalDate transactionDate,
+            String transactionDateNp,
+            LocalDate dueDate,
+            Boolean isTaxInvoice,
+            SalesInvoiceType invoiceType,
+            String currency,
+            SalesInvoiceStatus status,
+            BigDecimal subtotalAmount,
+            BigDecimal taxableAmount,
+            BigDecimal exemptAmount,
+            BigDecimal zeroRatedAmount,
+            BigDecimal vatAmount,
+            BigDecimal totalAmount,
+            BigDecimal paidAmount,
+            BigDecimal balanceAmount,
+            String notes,
+            String paymentMethod,
+            List<SalesInvoiceLineResponse> lines,
+            Instant issuedAt,
+            String issuedBy,
+            Instant createdAt,
+            Integer printCount,
+            Instant firstPrintedAt,
+            String printedBy,
+            Instant lastPrintedAt,
+            String lastPrintedBy,
+            String printPaperSize,
+            Integer version
+    ) {
+        this(
+                id, tenantId, companyId, invoiceNumber, fiscalYearId, branchId,
+                salesOrderId, soNumber, deliveryId, deliveryNumber, customerId,
+                customerCode, customerName, customerPanNumber, invoiceDate,
+                invoiceDateNp, transactionDate, transactionDateNp, dueDate, isTaxInvoice,
+                invoiceType, currency, status, subtotalAmount, taxableAmount, exemptAmount,
+                zeroRatedAmount, vatAmount, totalAmount, paidAmount, balanceAmount, notes,
+                paymentMethod, lines, issuedAt, issuedBy, createdAt, printCount,
+                firstPrintedAt, printedBy, lastPrintedAt, lastPrintedBy, printPaperSize,
+                "SCHEDULE_5", version
+        );
+    }
+    public SalesInvoiceResponse(
+            Long id,
+            Long tenantId,
+            Long companyId,
+            String invoiceNumber,
+            Long fiscalYearId,
+            Long branchId,
+            Long salesOrderId,
+            String soNumber,
+            Long deliveryId,
+            String deliveryNumber,
+            Long customerId,
+            String customerCode,
+            String customerName,
+            String customerPanNumber,
+            LocalDate invoiceDate,
+            String invoiceDateNp,
+            LocalDate dueDate,
+            Boolean isTaxInvoice,
+            SalesInvoiceType invoiceType,
+            String currency,
+            SalesInvoiceStatus status,
+            BigDecimal subtotalAmount,
+            BigDecimal taxableAmount,
+            BigDecimal exemptAmount,
+            BigDecimal zeroRatedAmount,
+            BigDecimal vatAmount,
+            BigDecimal totalAmount,
+            BigDecimal paidAmount,
+            BigDecimal balanceAmount,
+            String notes,
+            String paymentMethod,
+            List<SalesInvoiceLineResponse> lines,
+            Instant issuedAt,
+            String issuedBy,
+            Instant createdAt,
+            Integer printCount,
+            Instant firstPrintedAt,
+            String printedBy,
+            Instant lastPrintedAt,
+            String lastPrintedBy,
+            Integer version
+    ) {
+        this(
+                id, tenantId, companyId, invoiceNumber, fiscalYearId, branchId,
+                salesOrderId, soNumber, deliveryId, deliveryNumber, customerId,
+                customerCode, customerName, customerPanNumber, invoiceDate,
+                invoiceDateNp, invoiceDate, invoiceDateNp, dueDate, isTaxInvoice,
+                invoiceType, currency, status, subtotalAmount, taxableAmount, exemptAmount,
+                zeroRatedAmount, vatAmount, totalAmount, paidAmount, balanceAmount, notes,
+                paymentMethod, lines, issuedAt, issuedBy, createdAt, printCount,
+                firstPrintedAt, printedBy, lastPrintedAt, lastPrintedBy, null, "SCHEDULE_5", version
+        );
+    }
+
     public SalesInvoiceResponse(
             Long id,
             Long tenantId,
@@ -98,11 +276,11 @@ public record SalesInvoiceResponse(
                 id, tenantId, companyId, invoiceNumber, fiscalYearId, branchId,
                 salesOrderId, soNumber, deliveryId, deliveryNumber, customerId,
                 customerCode, customerName, customerPanNumber, invoiceDate,
-                invoiceDateNp, dueDate, isTaxInvoice, invoiceType, currency, status,
+                invoiceDateNp, null, null, dueDate, isTaxInvoice, invoiceType, currency, status,
                 subtotalAmount, taxableAmount, exemptAmount, zeroRatedAmount,
                 vatAmount, totalAmount, paidAmount, balanceAmount, notes, null, lines,
                 null, null, null, printCount, firstPrintedAt, printedBy,
-                lastPrintedAt, lastPrintedBy, version
+                lastPrintedAt, lastPrintedBy, null, "SCHEDULE_5", version
         );
     }
     public SalesInvoiceResponse(
@@ -145,10 +323,10 @@ public record SalesInvoiceResponse(
                 id, tenantId, companyId, invoiceNumber, fiscalYearId, branchId,
                 salesOrderId, soNumber, deliveryId, deliveryNumber, customerId,
                 customerCode, customerName, customerPanNumber, invoiceDate,
-                invoiceDateNp, dueDate, isTaxInvoice, SalesInvoiceType.TAX_INVOICE,
+                invoiceDateNp, null, null, dueDate, isTaxInvoice, SalesInvoiceType.TAX_INVOICE,
                 currency, status, subtotalAmount, taxableAmount, exemptAmount,
                 zeroRatedAmount, vatAmount, totalAmount, paidAmount, balanceAmount,
-                notes, null, lines, null, null, null, printCount, null, null, lastPrintedAt, lastPrintedBy, version
+                notes, null, lines, null, null, null, printCount, null, null, lastPrintedAt, lastPrintedBy, null, "SCHEDULE_5", version
         );
     }
 
@@ -189,10 +367,24 @@ public record SalesInvoiceResponse(
                 id, tenantId, companyId, invoiceNumber, fiscalYearId, branchId,
                 salesOrderId, soNumber, deliveryId, deliveryNumber, customerId,
                 customerCode, customerName, customerPanNumber, invoiceDate,
-                invoiceDateNp, dueDate, isTaxInvoice, SalesInvoiceType.TAX_INVOICE,
+                invoiceDateNp, null, null, dueDate, isTaxInvoice, SalesInvoiceType.TAX_INVOICE,
                 currency, status, subtotalAmount, taxableAmount, exemptAmount,
                 zeroRatedAmount, vatAmount, totalAmount, paidAmount, balanceAmount,
-                notes, null, lines, null, null, null, 0, null, null, null, null, version
+                notes, null, lines, null, null, null, 0, null, null, null, null, null, "SCHEDULE_5", version
+        );
+    }
+
+    public SalesInvoiceResponse withBillFormat(String resolvedBillFormat) {
+        return new SalesInvoiceResponse(
+                id, tenantId, companyId, invoiceNumber, fiscalYearId, branchId,
+                salesOrderId, soNumber, deliveryId, deliveryNumber, customerId,
+                customerCode, customerName, customerPanNumber, invoiceDate,
+                invoiceDateNp, transactionDate, transactionDateNp, dueDate, isTaxInvoice,
+                invoiceType, currency, status, subtotalAmount, taxableAmount, exemptAmount,
+                zeroRatedAmount, vatAmount, totalAmount, paidAmount, balanceAmount, notes,
+                paymentMethod, lines, issuedAt, issuedBy, createdAt, printCount,
+                firstPrintedAt, printedBy, lastPrintedAt, lastPrintedBy, printPaperSize,
+                resolvedBillFormat, version, exciseAmount
         );
     }
 }

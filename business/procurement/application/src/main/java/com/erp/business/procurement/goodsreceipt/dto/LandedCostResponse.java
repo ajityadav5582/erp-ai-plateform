@@ -27,7 +27,24 @@ public record LandedCostResponse(
             BigDecimal quantity,
             BigDecimal originalUnitPrice,
             BigDecimal landedCostAllocated,
-            BigDecimal effectiveUnitCost
-    ) {}
+            BigDecimal effectiveUnitCost,
+            BigDecimal volumeCbm,
+            BigDecimal weightKg,
+            BigDecimal customsDuty
+    ) {
+        public GoodsReceiptLineCostSummary(
+                Long lineId,
+                Integer lineNumber,
+                String itemCode,
+                String itemName,
+                BigDecimal quantity,
+                BigDecimal originalUnitPrice,
+                BigDecimal landedCostAllocated,
+                BigDecimal effectiveUnitCost
+        ) {
+            this(lineId, lineNumber, itemCode, itemName, quantity, originalUnitPrice,
+                    landedCostAllocated, effectiveUnitCost, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+    }
 }
 

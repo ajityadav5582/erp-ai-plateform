@@ -116,6 +116,18 @@ public class StockMovementServiceAdapter implements StockMovementService {
         return release(null, null, request);
     }
 
+    @Override
+    public void allocateLandedCostToBalance(Long tenantId, Long companyId,
+                                            Long warehouseId, Long itemId, String uomCode,
+                                            java.math.BigDecimal receivedQuantity,
+                                            java.math.BigDecimal deltaExtraCost) {
+        Long resolvedTenantId = resolveTenantId(tenantId);
+        Long resolvedCompanyId = resolveCompanyId(companyId);
+        internalStockMovementService.allocateLandedCostToBalance(
+                resolvedTenantId, resolvedCompanyId, warehouseId, itemId, uomCode,
+                receivedQuantity, deltaExtraCost);
+    }
+
     private Long resolveTenantId(Long explicitTenantId) {
         if (explicitTenantId != null) {
             return explicitTenantId;

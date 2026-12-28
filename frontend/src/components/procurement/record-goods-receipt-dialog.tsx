@@ -4,10 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Minus, Plus, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import {
+  useAllocateLandedCostsMutation,
   useRecordGoodsReceiptMutation,
   type GoodsReceipt,
   type GoodsReceiptLineRequest,
+  type LandedCostAllocationMethod,
 } from "@/services/goods-receipt.service";
+import { safeAdToBsISO } from "@/lib/nepali-date";
 import type {
   PurchaseOrder,
   PurchaseOrderLine,
@@ -17,6 +20,7 @@ import {
   NON_RECEIVING_WAREHOUSE_TYPES,
   formatWarehouseType,
 } from "@/services/warehouse.service";
+import { useGetActiveItemsQuery, type ItemListResponse } from "@/services/item.service";
 import { useGetBranchQuery } from "@/services/branch.service";
 import { useAppSelector } from "@/store/hooks";
 import { getApiErrorMessage } from "@/services/error-handler";
@@ -77,9 +81,33 @@ export function RecordGoodsReceiptDialog({
   const [lineWarehouseIds, setLineWarehouseIds] = useState<Record<number, string>>(
     {}
   );
+  const [lineLots, setLineLots] = useState<
+    Record<
+      number,
+      {
+        batchNumber: string;
+        manufacturedDate: string;
+        expiryDate: string;
+        serialNumbersText: string;
+        customsValue: string;
+        customsDuty: string;
+        volumeCbm: string;
+        weightKg: string;
+      }
+    >
+  >({});
+  const [isImport, setIsImport] = useState(false);
+  const [customsDeclarationNo, setCustomsDeclarationNo] = useState("");
+  const [customsDeclarationDate, setCustomsDeclarationDate] = useState("");
+  const [allocateLanded, setAllocateLanded] = useState(false);
+  const [allocationMethod, setAllocationMethod] = useState<LandedCostAllocationMethod>("BY_AMOUNT");
+  const [landedCharges, setLandedCharges] = useState<
+    Array<{ id: string; chargeType: string; amount: string; referenceNumber: string }>
+  >([{ id: "lc-1", chargeType: "FREIGHT", amount: "", referenceNumber: "" }]);
   const hasManualWarehouseRef = useRef(false);
 
   const [record, { isLoading }] = useRecordGoodsReceiptMutation();
+  const [allocateLandedCosts] = useAllocateLandedCostsMutation();
   const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
   const effectiveBranchId = order?.branchId ?? activeBranchId ?? null;
 
@@ -91,6 +119,19 @@ export function RecordGoodsReceiptDialog({
     { page: 0, size: 100, sort: "name,asc" },
     { skip: !open }
   );
+
+  const { data: itemsPage } = useGetActiveItemsQuery(
+    { page: 0, size: 500, sort: "nameEn,asc" },
+    { skip: !open }
+  );
+
+  const itemById = useMemo(() => {
+    const map = new Map<number, ItemListResponse>();
+    for (const item of itemsPage?.content ?? []) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [itemsPage]);
 
   const warehouses = useMemo(() => {
     const active = (warehouseData?.content ?? []).filter((w) => w.isActive);
@@ -144,6 +185,13 @@ export function RecordGoodsReceiptDialog({
     setNotes("");
     setWarehouseId("");
     setLineWarehouseIds({});
+    setLineLots({});
+    setIsImport(false);
+    setCustomsDeclarationNo("");
+    setCustomsDeclarationDate("");
+    setAllocateLanded(false);
+    setAllocationMethod("BY_AMOUNT");
+    setLandedCharges([{ id: `lc-${Date.now()}`, chargeType: "FREIGHT", amount: "", referenceNumber: "" }]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, order?.id]);
 
@@ -299,11 +347,95 @@ export function RecordGoodsReceiptDialog({
         return;
       }
       const lineWarehouseId = lineWarehouseIds[line.lineNumber];
+      const itemMeta = itemById.get(line.itemId);
+      const lot = lineLots[line.lineNumber];
+      const isBatchTracked =
+        itemMeta != null &&
+        itemMeta.itemType !== "SERVICE" &&
+        itemMeta.itemType !== "FINISHED_GOODS" &&
+        Boolean(itemMeta.isBatchTracked || itemMeta.isExpiryTracked);
+      const isExpiryRequired = Boolean(itemMeta?.isExpiryTracked);
+      const isSerialTracked =
+        itemMeta != null &&
+        itemMeta.itemType !== "SERVICE" &&
+        itemMeta.itemType !== "FINISHED_GOODS" &&
+        itemMeta.itemType !== "RAW_MATERIAL" &&
+        Boolean(itemMeta.isSerialTracked);
+
+      if (isBatchTracked && !(lot?.batchNumber ?? "").trim()) {
+        toast.error(`Batch number is required for ${line.itemName}`);
+        return;
+      }
+      if (isExpiryRequired && !(lot?.expiryDate ?? "").trim()) {
+        toast.error(`Expiry date is required for ${line.itemName}`);
+        return;
+      }
+      const serials = (lot?.serialNumbersText ?? "")
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (isSerialTracked && serials.length !== quantity) {
+        toast.error(
+          `Enter ${quantity} serial number(s) for ${line.itemName} (currently ${serials.length}).`
+        );
+        return;
+      }
+
+      const parsedCustomsVal = lot?.customsValue ? Number(lot.customsValue) : undefined;
+      const parsedCustomsDuty = lot?.customsDuty ? Number(lot.customsDuty) : undefined;
+      const parsedVol = lot?.volumeCbm ? Number(lot.volumeCbm) : undefined;
+      const parsedWeight = lot?.weightKg ? Number(lot.weightKg) : undefined;
+
       arriving.push({
         lineNumber: line.lineNumber,
         receivedQuantity: quantity,
         ...(lineWarehouseId ? { warehouseId: Number(lineWarehouseId) } : {}),
+        ...(isBatchTracked
+          ? {
+              batchNumber: lot?.batchNumber.trim(),
+              ...(lot?.manufacturedDate ? { manufacturedDate: lot.manufacturedDate } : {}),
+              ...(lot?.expiryDate ? { expiryDate: lot.expiryDate } : {}),
+            }
+          : {}),
+        ...(isSerialTracked ? { serialNumbers: serials } : {}),
+        ...(isImport && parsedCustomsVal !== undefined && Number.isFinite(parsedCustomsVal)
+          ? { customsValue: parsedCustomsVal }
+          : {}),
+        ...(isImport && parsedCustomsDuty !== undefined && Number.isFinite(parsedCustomsDuty) && parsedCustomsDuty > 0
+          ? { customsDuty: parsedCustomsDuty }
+          : {}),
+        ...(allocateLanded && allocationMethod === "BY_VOLUME" && parsedVol !== undefined && Number.isFinite(parsedVol)
+          ? { volumeCbm: parsedVol }
+          : {}),
+        ...(allocateLanded && allocationMethod === "BY_WEIGHT" && parsedWeight !== undefined && Number.isFinite(parsedWeight)
+          ? { weightKg: parsedWeight }
+          : {}),
       });
+    }
+
+    const validExpenses = allocateLanded
+      ? landedCharges
+          .map((ch) => ({
+            chargeType: ch.chargeType.trim() || "FREIGHT",
+            amount: Number(ch.amount),
+            ...(ch.referenceNumber.trim() ? { referenceNumber: ch.referenceNumber.trim() } : {}),
+          }))
+          .filter((ch) => Number.isFinite(ch.amount) && ch.amount > 0)
+      : [];
+
+    if (allocateLanded && validExpenses.length > 0 && allocationMethod === "BY_VOLUME") {
+      const totalCbm = arriving.reduce((acc, l) => acc + (l.volumeCbm ?? 0), 0);
+      if (totalCbm <= 0) {
+        toast.error("Enter Volume (CBM) on at least one received line to split BY_VOLUME");
+        return;
+      }
+    }
+    if (allocateLanded && validExpenses.length > 0 && allocationMethod === "BY_WEIGHT") {
+      const totalKg = arriving.reduce((acc, l) => acc + (l.weightKg ?? 0), 0);
+      if (totalKg <= 0) {
+        toast.error("Enter Weight (kg) on at least one received line to split BY_WEIGHT");
+        return;
+      }
     }
 
     const chosen = warehouseId
@@ -326,7 +458,31 @@ export function RecordGoodsReceiptDialog({
           ? { deliveryChallanNo: deliveryChallanNo.trim() }
           : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
+        ...(isImport
+          ? {
+              isImport: true,
+              ...(customsDeclarationNo.trim()
+                ? { customsDeclarationNo: customsDeclarationNo.trim() }
+                : {}),
+              ...(customsDeclarationDate
+                ? {
+                    customsDeclarationDate,
+                    ...(safeAdToBsISO(customsDeclarationDate)
+                      ? { customsDeclarationDateNp: safeAdToBsISO(customsDeclarationDate)! }
+                      : {}),
+                  }
+                : {}),
+            }
+          : {}),
       }).unwrap();
+
+      if (allocateLanded && validExpenses.length > 0) {
+        await allocateLandedCosts({
+          goodsReceiptId: receipt.id,
+          allocationMethod,
+          expenses: validExpenses,
+        }).unwrap();
+      }
 
       toast.success(`Goods receipt ${receipt.grnNumber} recorded`, {
         description: `Posted against order ${order.poNumber}.`,
@@ -484,6 +640,28 @@ export function RecordGoodsReceiptDialog({
                     const outstanding = outstandingQuantity(line);
                     const lineWarehouse = lineWarehouseIds[line.lineNumber] ?? "";
                     const computedAmount = lineAmountFor(line);
+                    const itemMeta = itemById.get(line.itemId);
+                    const isBatchLine =
+                      itemMeta != null &&
+                      itemMeta.itemType !== "SERVICE" &&
+                      itemMeta.itemType !== "FINISHED_GOODS" &&
+                      Boolean(itemMeta.isBatchTracked || itemMeta.isExpiryTracked);
+                    const isSerialLine =
+                      itemMeta != null &&
+                      itemMeta.itemType !== "SERVICE" &&
+                      itemMeta.itemType !== "FINISHED_GOODS" &&
+                      itemMeta.itemType !== "RAW_MATERIAL" &&
+                      Boolean(itemMeta.isSerialTracked);
+                    const lot = lineLots[line.lineNumber] ?? {
+                      batchNumber: "",
+                      manufacturedDate: "",
+                      expiryDate: "",
+                      serialNumbersText: "",
+                      customsValue: "",
+                      customsDuty: "",
+                      volumeCbm: "",
+                      weightKg: "",
+                    };
 
                     return (
                       <li
@@ -512,6 +690,172 @@ export function RecordGoodsReceiptDialog({
                                 <> · {formatQuantity(line.receivedQuantity)} already in</>
                               )}
                             </p>
+
+                            {checked && isBatchLine && (
+                              <div className="mt-2 grid grid-cols-1 gap-2 rounded-md border border-border/70 bg-muted/20 p-2 sm:grid-cols-3">
+                                <div>
+                                  <Label className="text-[11px] text-muted-foreground">
+                                    Batch No. *
+                                  </Label>
+                                  <Input
+                                    className="mt-0.5 h-8 text-xs font-mono"
+                                    placeholder="e.g. BATCH-01"
+                                    value={lot.batchNumber}
+                                    onChange={(e) =>
+                                      setLineLots((prev) => ({
+                                        ...prev,
+                                        [line.lineNumber]: {
+                                          ...lot,
+                                          batchNumber: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                  />
+                                </div>
+                                <div>
+                                  <Label className="text-[11px] text-muted-foreground">
+                                    Mfg Date
+                                  </Label>
+                                  <Input
+                                    type="date"
+                                    className="mt-0.5 h-8 text-xs"
+                                    value={lot.manufacturedDate}
+                                    onChange={(e) =>
+                                      setLineLots((prev) => ({
+                                        ...prev,
+                                        [line.lineNumber]: {
+                                          ...lot,
+                                          manufacturedDate: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                  />
+                                </div>
+                                <div>
+                                  <Label className="text-[11px] text-muted-foreground">
+                                    Expiry Date{itemMeta?.isExpiryTracked ? " *" : ""}
+                                  </Label>
+                                  <Input
+                                    type="date"
+                                    className="mt-0.5 h-8 text-xs"
+                                    value={lot.expiryDate}
+                                    onChange={(e) =>
+                                      setLineLots((prev) => ({
+                                        ...prev,
+                                        [line.lineNumber]: {
+                                          ...lot,
+                                          expiryDate: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {checked && isSerialLine && (
+                              <div className="mt-2 rounded-md border border-border/70 bg-muted/20 p-2">
+                                <Label className="text-[11px] text-muted-foreground">
+                                  Serial Numbers ({quantityFor(line) ?? 0} required — comma or newline separated) *
+                                </Label>
+                                <Textarea
+                                  rows={2}
+                                  className="mt-1 text-xs font-mono"
+                                  placeholder="SN-1001, SN-1002"
+                                  value={lot.serialNumbersText}
+                                  onChange={(e) =>
+                                    setLineLots((prev) => ({
+                                      ...prev,
+                                      [line.lineNumber]: {
+                                        ...lot,
+                                        serialNumbersText: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                />
+                              </div>
+                            )}
+
+                            {checked && (isImport || (allocateLanded && (allocationMethod === "BY_VOLUME" || allocationMethod === "BY_WEIGHT"))) && (
+                              <div className="mt-2 grid grid-cols-2 gap-2 rounded-md border border-border/70 bg-muted/20 p-2 sm:grid-cols-4">
+                                {isImport && (
+                                  <>
+                                    <div>
+                                      <Label className="text-[11px] text-muted-foreground">Customs Value</Label>
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        placeholder="Auto"
+                                        className="mt-0.5 h-8 text-xs font-mono"
+                                        value={lot.customsValue}
+                                        onChange={(e) =>
+                                          setLineLots((prev) => ({
+                                            ...prev,
+                                            [line.lineNumber]: { ...lot, customsValue: e.target.value },
+                                          }))
+                                        }
+                                      />
+                                    </div>
+                                    <div>
+                                      <Label className="text-[11px] text-muted-foreground">Customs Duty</Label>
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        className="mt-0.5 h-8 text-xs font-mono"
+                                        value={lot.customsDuty}
+                                        onChange={(e) =>
+                                          setLineLots((prev) => ({
+                                            ...prev,
+                                            [line.lineNumber]: { ...lot, customsDuty: e.target.value },
+                                          }))
+                                        }
+                                      />
+                                    </div>
+                                  </>
+                                )}
+                                {allocateLanded && allocationMethod === "BY_VOLUME" && (
+                                  <div>
+                                    <Label className="text-[11px] text-muted-foreground">Volume (CBM) *</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.0001"
+                                      placeholder="0.0000"
+                                      className="mt-0.5 h-8 text-xs font-mono"
+                                      value={lot.volumeCbm}
+                                      onChange={(e) =>
+                                        setLineLots((prev) => ({
+                                          ...prev,
+                                          [line.lineNumber]: { ...lot, volumeCbm: e.target.value },
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                )}
+                                {allocateLanded && allocationMethod === "BY_WEIGHT" && (
+                                  <div>
+                                    <Label className="text-[11px] text-muted-foreground">Weight (kg) *</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.0001"
+                                      placeholder="0.0000"
+                                      className="mt-0.5 h-8 text-xs font-mono"
+                                      value={lot.weightKg}
+                                      onChange={(e) =>
+                                        setLineLots((prev) => ({
+                                          ...prev,
+                                          [line.lineNumber]: { ...lot, weightKg: e.target.value },
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
 
                             {(anyLineOverride || lineWarehouse !== "") && checked && (
                               <div className="pt-1.5">
@@ -631,6 +975,155 @@ export function RecordGoodsReceiptDialog({
                       ))}
                     </ul>
                   </details>
+                )}
+              </div>
+
+              {/* Progressive disclosure: Import & Landed Costs */}
+              <div className="rounded-lg border bg-card p-3 sm:p-4 space-y-3">
+                <div className="flex flex-wrap gap-4">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <Checkbox
+                      checked={isImport}
+                      onCheckedChange={(v) => setIsImport(Boolean(v))}
+                    />
+                    <span>Import (प्रज्ञापन पत्र / Customs Declaration)</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <Checkbox
+                      checked={allocateLanded}
+                      onCheckedChange={(v) => setAllocateLanded(Boolean(v))}
+                    />
+                    <span>Allocate Landed Costs (Freight / Clearing / Insurance)</span>
+                  </label>
+                </div>
+
+                {isImport && (
+                  <div className="grid gap-3 rounded-md border border-border/70 bg-muted/20 p-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label className="text-xs text-muted-foreground">
+                        Declaration No. (प्रज्ञापन पत्र नं.)
+                      </Label>
+                      <Input
+                        className="h-8 text-xs font-mono"
+                        placeholder="e.g. CUS-2083-00412"
+                        value={customsDeclarationNo}
+                        onChange={(e) => setCustomsDeclarationNo(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs text-muted-foreground">
+                        Declaration Date (AD)
+                        {customsDeclarationDate && safeAdToBsISO(customsDeclarationDate) && (
+                          <span className="ml-2 font-mono text-[10px] text-primary">
+                            BS: {safeAdToBsISO(customsDeclarationDate)}
+                          </span>
+                        )}
+                      </Label>
+                      <Input
+                        type="date"
+                        className="h-8 text-xs"
+                        value={customsDeclarationDate}
+                        onChange={(e) => setCustomsDeclarationDate(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {allocateLanded && (
+                  <div className="space-y-3 rounded-md border border-border/70 bg-muted/20 p-3">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <Label className="text-xs font-medium">Split method</Label>
+                      <Select
+                        value={allocationMethod}
+                        onValueChange={(v) => setAllocationMethod(v as LandedCostAllocationMethod)}
+                      >
+                        <SelectTrigger className="h-8 w-full sm:w-56 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="BY_AMOUNT">Value (BY_AMOUNT)</SelectItem>
+                          <SelectItem value="BY_QUANTITY">Quantity (BY_QUANTITY)</SelectItem>
+                          <SelectItem value="BY_VOLUME">Volume — CBM (BY_VOLUME)</SelectItem>
+                          <SelectItem value="BY_WEIGHT">Weight — kg (BY_WEIGHT)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      {landedCharges.map((ch, idx) => (
+                        <div key={ch.id} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_7rem_1fr_auto] items-center">
+                          <Select
+                            value={ch.chargeType}
+                            onValueChange={(v) =>
+                              setLandedCharges((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, chargeType: v } : row))
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="FREIGHT">Sea / Air Freight</SelectItem>
+                              <SelectItem value="CLEARING">Clearing Agent</SelectItem>
+                              <SelectItem value="INSURANCE">Insurance</SelectItem>
+                              <SelectItem value="OTHER">Other Landed Charge</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="Amount"
+                            className="h-8 text-xs font-mono"
+                            value={ch.amount}
+                            onChange={(e) =>
+                              setLandedCharges((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, amount: e.target.value } : row))
+                              )
+                            }
+                          />
+                          <Input
+                            placeholder="Bill / Ref No."
+                            className="h-8 text-xs"
+                            value={ch.referenceNumber}
+                            onChange={(e) =>
+                              setLandedCharges((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, referenceNumber: e.target.value } : row))
+                              )
+                            }
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-8"
+                            disabled={landedCharges.length <= 1}
+                            onClick={() =>
+                              setLandedCharges((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() =>
+                          setLandedCharges((prev) => [
+                            ...prev,
+                            { id: `lc-${Date.now()}`, chargeType: "CLEARING", amount: "", referenceNumber: "" },
+                          ])
+                        }
+                      >
+                        <Plus className="mr-1 size-3" /> Add Charge
+                      </Button>
+                    </div>
+                  </div>
                 )}
               </div>
 

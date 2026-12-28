@@ -2,6 +2,20 @@ import { api } from "./api";
 import { axiosInstance } from "./http-client";
 import type { PageResponse } from "@/types/api";
 
+export type BarcodeLabelPaperFormat = "A4_24UP" | "ROLL_50X25";
+
+export interface GeneratedBarcodeResponse {
+  barcode: string;
+  format: string;
+}
+
+export interface BarcodeLabelsPdfRequest {
+  items: Array<{ itemId: number; quantity: number }>;
+  paperFormat: BarcodeLabelPaperFormat;
+  includePriceWithVat: boolean;
+  autoGenerateMissing: boolean;
+}
+
 export interface ItemImportResult {
   totalRows: number;
   importedCount: number;
@@ -428,6 +442,13 @@ export const itemApi = api.injectEndpoints({
       }),
       invalidatesTags: ["Item"],
     }),
+
+    generateInStoreBarcode: build.mutation<GeneratedBarcodeResponse, void>({
+      query: () => ({
+        url: "/inventory/items/barcodes/generate",
+        method: "POST",
+      }),
+    }),
   }),
 });
 
@@ -447,7 +468,19 @@ export const {
   useDeactivateItemMutation,
   useDeleteItemMutation,
   useImportItemsCsvMutation,
+  useGenerateInStoreBarcodeMutation,
 } = itemApi;
+
+export async function generateBarcodeLabelsPdf(
+  request: BarcodeLabelsPdfRequest,
+): Promise<Blob> {
+  const response = await axiosInstance.post(
+    "/inventory/items/barcodes/labels-pdf",
+    request,
+    { responseType: "blob" },
+  );
+  return new Blob([response.data], { type: "application/pdf" });
+}
 
 export async function downloadItemTemplateCsv(): Promise<void> {
   const response = await axiosInstance.get("/inventory/items/csv/template", {

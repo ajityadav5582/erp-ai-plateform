@@ -29,8 +29,36 @@ public record SalesInvoiceIssuedEvent(
         String invoiceType,
         Instant issuedAt,
         String issuedBy,
-        List<SalesInvoiceItemLine> lines
+        List<SalesInvoiceItemLine> lines,
+        BigDecimal exciseAmount
 ) {
+    public SalesInvoiceIssuedEvent(
+            Long tenantId,
+            Long companyId,
+            Long branchId,
+            Long fiscalYearId,
+            Long invoiceId,
+            String invoiceNumber,
+            Long customerId,
+            String customerName,
+            String customerPan,
+            LocalDate invoiceDate,
+            BigDecimal subtotal,
+            BigDecimal discountAmount,
+            BigDecimal taxableAmount,
+            BigDecimal nonTaxableAmount,
+            BigDecimal vatAmount,
+            BigDecimal totalAmount,
+            String invoiceType,
+            Instant issuedAt,
+            String issuedBy,
+            List<SalesInvoiceItemLine> lines
+    ) {
+        this(tenantId, companyId, branchId, fiscalYearId, invoiceId, invoiceNumber, customerId, customerName, customerPan,
+                invoiceDate, subtotal, discountAmount, taxableAmount, nonTaxableAmount, vatAmount,
+                totalAmount, invoiceType, issuedAt, issuedBy, lines, BigDecimal.ZERO);
+    }
+
     public SalesInvoiceIssuedEvent(
             Long tenantId,
             Long companyId,
@@ -54,7 +82,7 @@ public record SalesInvoiceIssuedEvent(
     ) {
         this(tenantId, companyId, branchId, null, invoiceId, invoiceNumber, customerId, customerName, customerPan,
                 invoiceDate, subtotal, discountAmount, taxableAmount, nonTaxableAmount, vatAmount,
-                totalAmount, invoiceType, issuedAt, issuedBy, lines);
+                totalAmount, invoiceType, issuedAt, issuedBy, lines, BigDecimal.ZERO);
     }
 
     /**
@@ -82,7 +110,7 @@ public record SalesInvoiceIssuedEvent(
     ) {
         this(tenantId, companyId, null, null, invoiceId, invoiceNumber, customerId, customerName, customerPan,
                 invoiceDate, subtotal, discountAmount, taxableAmount, nonTaxableAmount, vatAmount,
-                totalAmount, invoiceType, issuedAt, issuedBy, lines);
+                totalAmount, invoiceType, issuedAt, issuedBy, lines, BigDecimal.ZERO);
     }
 
     public record SalesInvoiceItemLine(

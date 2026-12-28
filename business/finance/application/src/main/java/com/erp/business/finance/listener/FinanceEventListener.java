@@ -275,15 +275,32 @@ public class FinanceEventListener {
                     SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
                     "Receivable for Invoice " + event.invoiceNumber(), event.invoiceNumber()));
 
-            // Cr. Sales Revenue (Subtotal: Taxable + Non-taxable)
+            // Cr. Sales Revenue (Subtotal: Taxable + Non-taxable, excluding Output Excise)
+            BigDecimal excise = event.exciseAmount() != null ? event.exciseAmount() : BigDecimal.ZERO;
             BigDecimal netSales = (event.taxableAmount() != null ? event.taxableAmount() : BigDecimal.ZERO)
-                    .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO);
+                    .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO)
+                    .subtract(excise)
+                    .max(BigDecimal.ZERO);
 
             if (netSales.signum() > 0) {
                 voucher.addLine(JournalVoucherLine.ofCredit(
                         lineNo++, sales, netSales,
                         SubledgerType.NONE, null, null,
                         "Sales revenue for Invoice " + event.invoiceNumber(), event.invoiceNumber()));
+            }
+
+            // Cr. Excise Duty Payable (Distinct from 2040 INPUT_VAT)
+            if (excise.signum() > 0) {
+                Account excisePayable = resolveOrCreateExcisePayableAccount(event.tenantId(), event.companyId(), config);
+                if (excisePayable != null) {
+                    voucher.addLine(JournalVoucherLine.ofCredit(
+                            lineNo++, excisePayable, excise,
+                            SubledgerType.NONE, null, null,
+                            "Excise Duty Payable for Invoice " + event.invoiceNumber(), event.invoiceNumber()));
+                } else {
+                    log.warn("Excise Duty {} present on invoice {} but no Excise Duty Payable account could be resolved.",
+                            excise, event.invoiceNumber());
+                }
             }
 
             // Cr. VAT Output 13%
@@ -772,27 +789,60 @@ public class FinanceEventListener {
 
             boolean isVat = isCompanyVatRegistered(event.tenantId(), event.companyId());
 
+            BigDecimal claimableExcise = event.claimableExciseAmount() != null ? event.claimableExciseAmount() : BigDecimal.ZERO;
+            BigDecimal nonClaimableExcise = event.nonClaimableExciseAmount() != null ? event.nonClaimableExciseAmount() : BigDecimal.ZERO;
+
             int lineNo = 1;
-            // Dr. Inventory Asset / Direct Expense (Net amount: Taxable + Non-taxable)
+            // Dr. Inventory Asset / Direct Expense (Net amount: Taxable + Non-taxable + Non-claimable Excise)
             BigDecimal netPurchase = (event.taxableAmount() != null ? event.taxableAmount() : BigDecimal.ZERO)
                     .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO);
             if (netPurchase.signum() == 0 && event.subtotalAmount() != null && event.subtotalAmount().signum() > 0) {
                 netPurchase = event.subtotalAmount();
             }
 
-            if (isVat && vatInput != null && event.vatAmount() != null && event.vatAmount().signum() > 0) {
-                // 1. VAT Registered Entity: Split into Net Inventory and Claimable Input VAT
-                if (netPurchase.signum() > 0) {
+            if (isVat && vatInput != null && (event.vatAmount() != null && event.vatAmount().signum() > 0 || claimableExcise.signum() > 0)) {
+                // 1. VAT Registered Entity: Split into Net Inventory (+ non-claimable excise), Claimable Excise, and Input VAT
+                BigDecimal capitalizedInventory = netPurchase.add(nonClaimableExcise);
+                if (capitalizedInventory.signum() > 0) {
                     voucher.addLine(JournalVoucherLine.ofDebit(
-                            lineNo++, inventory, netPurchase,
+                            lineNo++, inventory, capitalizedInventory,
                             SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
-                            "Purchase of goods/services on bill " + event.invoiceNumber(), event.invoiceNumber()));
+                            nonClaimableExcise.signum() > 0
+                                    ? "Purchase of goods/services (incl. capitalized excise) on bill " + event.invoiceNumber()
+                                    : "Purchase of goods/services on bill " + event.invoiceNumber(),
+                            event.invoiceNumber()));
                 }
 
-                voucher.addLine(JournalVoucherLine.ofDebit(
-                        lineNo++, vatInput, event.vatAmount(),
-                        SubledgerType.NONE, null, null,
-                        "13% Input VAT claim for bill " + event.invoiceNumber(), event.invoiceNumber()));
+                if (claimableExcise.signum() > 0) {
+                    Account exciseReceivable = resolveOrCreateExciseReceivableAccount(event.tenantId(), event.companyId(), config);
+                    if (exciseReceivable != null) {
+                        voucher.addLine(JournalVoucherLine.ofDebit(
+                                lineNo++, exciseReceivable, claimableExcise,
+                                SubledgerType.NONE, null, null,
+                                "Claimable input Excise Duty credit on bill " + event.invoiceNumber(), event.invoiceNumber()));
+                    } else if (capitalizedInventory.signum() == 0) {
+                        voucher.addLine(JournalVoucherLine.ofDebit(
+                                lineNo++, inventory, claimableExcise,
+                                SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                                "Input Excise Duty on bill " + event.invoiceNumber(), event.invoiceNumber()));
+                    }
+                }
+
+                if (event.vatAmount() != null && event.vatAmount().signum() > 0) {
+                    voucher.addLine(JournalVoucherLine.ofDebit(
+                            lineNo++, vatInput, event.vatAmount(),
+                            SubledgerType.NONE, null, null,
+                            "13% Input VAT claim for bill " + event.invoiceNumber(), event.invoiceNumber()));
+                }
+            } else if (isVat && nonClaimableExcise.signum() > 0) {
+                BigDecimal capitalizedInventory = netPurchase.add(nonClaimableExcise);
+                if (capitalizedInventory.signum() > 0) {
+                    voucher.addLine(JournalVoucherLine.ofDebit(
+                            lineNo++, inventory, capitalizedInventory,
+                            SubledgerType.SUPPLIER, event.supplierId(), event.supplierName(),
+                            "Purchase of goods/services (incl. capitalized excise) on bill " + event.invoiceNumber(),
+                            event.invoiceNumber()));
+                }
             } else {
                 // 2. PAN-Only (Non-VAT) Entity: Gross-Up Rule (Nepal Income Tax Act Sec 15)
                 // Non-recoverable VAT charged by supplier is capitalized into Inventory Asset / Cost
@@ -1600,6 +1650,41 @@ public class FinanceEventListener {
             log.debug("Error checking fiscal year lock: {}", ex.getMessage());
         }
         return false;
+    }
+
+    private Account resolveOrCreateExcisePayableAccount(Long tenantId, Long companyId, CompanyFinanceConfig config) {
+        return accountRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, "2060")
+                .orElseGet(() -> {
+                    Account ref = config.getDefaultVatOutputAccount() != null
+                            ? config.getDefaultVatOutputAccount()
+                            : accountRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, "2050")
+                                    .orElse(config.getDefaultPayableAccount());
+                    if (ref == null || ref.getAccountGroup() == null) {
+                        return null;
+                    }
+                    return accountRepository.save(Account.create(
+                            tenantId, companyId, ref.getAccountGroup(),
+                            "2060", "Excise Duty Payable", "अन्तःशुल्क तिर्नुपर्ने",
+                            AccountClassification.DUTIES_AND_TAXES,
+                            false, false, "NPR", true));
+                });
+    }
+
+    private Account resolveOrCreateExciseReceivableAccount(Long tenantId, Long companyId, CompanyFinanceConfig config) {
+        return accountRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, "1055")
+                .orElseGet(() -> {
+                    Account ref = config.getDefaultInventoryAccount() != null
+                            ? config.getDefaultInventoryAccount()
+                            : config.getDefaultReceivableAccount();
+                    if (ref == null || ref.getAccountGroup() == null) {
+                        return null;
+                    }
+                    return accountRepository.save(Account.create(
+                            tenantId, companyId, ref.getAccountGroup(),
+                            "1055", "Excise Duty Receivable", "दाबी गर्न मिल्ने अन्तःशुल्क",
+                            AccountClassification.OTHER_CURRENT_ASSET,
+                            false, false, "NPR", true));
+                });
     }
 
     private CompanyFinanceConfig getOrCreateConfig(Long tenantId, Long companyId) {
