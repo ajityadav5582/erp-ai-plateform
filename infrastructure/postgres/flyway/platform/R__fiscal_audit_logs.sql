@@ -56,7 +56,8 @@ FOR EACH ROW
 EXECUTE FUNCTION prevent_bill_mutation();
 
 -- Nepal IRD: sales invoices and their lines are immutable once issued/paid/cancelled.
--- Only balance_amount (= 0 on cancel), paid_amount, cancelled_*, cbms_* may be updated.
+-- Only settlement transitions (ISSUED <-> PARTIALLY_PAID <-> PAID), unpaid cancellation
+-- (ISSUED -> CANCELLED with paid_amount = 0), paid/balance, print_*, cancelled_*, and cbms_* may change.
 CREATE OR REPLACE FUNCTION prevent_sales_invoice_mutation()
 RETURNS TRIGGER AS $$
 DECLARE
@@ -80,13 +81,32 @@ BEGIN
         IF TG_OP = 'UPDATE' THEN
             IF OLD.status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID', 'CANCELLED') THEN
                 IF NEW.total_amount IS DISTINCT FROM OLD.total_amount
+                   OR NEW.subtotal_amount IS DISTINCT FROM OLD.subtotal_amount
+                   OR NEW.excise_amount IS DISTINCT FROM OLD.excise_amount
                    OR NEW.taxable_amount IS DISTINCT FROM OLD.taxable_amount
                    OR NEW.vat_amount IS DISTINCT FROM OLD.vat_amount
                    OR NEW.exempt_amount IS DISTINCT FROM OLD.exempt_amount
+                   OR NEW.zero_rated_amount IS DISTINCT FROM OLD.zero_rated_amount
                    OR NEW.invoice_number IS DISTINCT FROM OLD.invoice_number
                    OR NEW.invoice_date IS DISTINCT FROM OLD.invoice_date
-                   OR NEW.status IS DISTINCT FROM OLD.status THEN
+                   OR NEW.transaction_date IS DISTINCT FROM OLD.transaction_date
+                   OR NEW.customer_pan_number IS DISTINCT FROM OLD.customer_pan_number
+                   OR NEW.fiscal_year_id IS DISTINCT FROM OLD.fiscal_year_id THEN
                     RAISE EXCEPTION 'Nepal IRD Compliance Violation: Committed sales invoices are immutable.' USING ERRCODE = 'P0001';
+                END IF;
+
+                IF NEW.status IS DISTINCT FROM OLD.status THEN
+                    IF OLD.status = 'CANCELLED' THEN
+                        RAISE EXCEPTION 'Nepal IRD Compliance Violation: Committed sales invoices are immutable.' USING ERRCODE = 'P0001';
+                    ELSIF NOT (
+                        (OLD.status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID')
+                            AND NEW.status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID'))
+                        OR (OLD.status = 'ISSUED'
+                            AND NEW.status = 'CANCELLED'
+                            AND COALESCE(NEW.paid_amount, 0) = 0)
+                    ) THEN
+                        RAISE EXCEPTION 'Nepal IRD Compliance Violation: Committed sales invoices are immutable.' USING ERRCODE = 'P0001';
+                    END IF;
                 END IF;
             END IF;
             RETURN NEW;
