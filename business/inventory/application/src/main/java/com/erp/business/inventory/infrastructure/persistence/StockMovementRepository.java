@@ -114,23 +114,17 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                        u.code AS unitCode,
                        :from AS periodStart,
                        :to AS periodEnd,
-                       COALESCE((
-                           SELECT COALESCE(SUM(
-                               CASE sm2.movement_type
-                                   WHEN 'IN' THEN sm2.quantity
-                                   WHEN 'ADJUST' THEN sm2.quantity
-                                   WHEN 'RELEASE' THEN sm2.quantity
-                                   WHEN 'OUT' THEN -sm2.quantity
-                                   WHEN 'RESERVE' THEN -sm2.quantity
+                       COALESCE(SUM(
+                           CASE WHEN sm.movement_date < :from THEN
+                               CASE sm.movement_type
+                                   WHEN 'IN' THEN sm.quantity
+                                   WHEN 'ADJUST' THEN sm.quantity
+                                   WHEN 'RELEASE' THEN sm.quantity
+                                   WHEN 'OUT' THEN -sm.quantity
+                                   WHEN 'RESERVE' THEN -sm.quantity
                                    ELSE 0
                                END
-                           ), 0)
-                           FROM stock_movements sm2
-                           WHERE sm2.tenant_id = sm.tenant_id
-                             AND sm2.company_id = sm.company_id
-                             AND sm2.item_id = sm.item_id
-                             AND sm2.warehouse_id = sm.warehouse_id
-                             AND sm2.movement_date < :from
+                           ELSE 0 END
                        ), 0) AS openingQuantity,
                        COALESCE(SUM(
                            CASE WHEN sm.movement_date >= :from THEN
@@ -158,23 +152,15 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                                END
                            ELSE 0 END
                        ), 0) AS totalAdjust,
-                       COALESCE((
-                           SELECT COALESCE(SUM(
-                               CASE sm2.movement_type
-                                   WHEN 'IN' THEN sm2.quantity
-                                   WHEN 'ADJUST' THEN sm2.quantity
-                                   WHEN 'RELEASE' THEN sm2.quantity
-                                   WHEN 'OUT' THEN -sm2.quantity
-                                   WHEN 'RESERVE' THEN -sm2.quantity
-                                   ELSE 0
-                               END
-                           ), 0)
-                           FROM stock_movements sm2
-                           WHERE sm2.tenant_id = sm.tenant_id
-                             AND sm2.company_id = sm.company_id
-                             AND sm2.item_id = sm.item_id
-                             AND sm2.warehouse_id = sm.warehouse_id
-                             AND sm2.movement_date <= :to
+                       COALESCE(SUM(
+                           CASE sm.movement_type
+                               WHEN 'IN' THEN sm.quantity
+                               WHEN 'ADJUST' THEN sm.quantity
+                               WHEN 'RELEASE' THEN sm.quantity
+                               WHEN 'OUT' THEN -sm.quantity
+                               WHEN 'RESERVE' THEN -sm.quantity
+                               ELSE 0
+                           END
                        ), 0) AS closingQuantity
                 FROM stock_movements sm
                 JOIN items i ON i.id = sm.item_id AND i.tenant_id = sm.tenant_id AND i.company_id = sm.company_id

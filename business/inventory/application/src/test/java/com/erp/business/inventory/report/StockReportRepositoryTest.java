@@ -2,13 +2,17 @@ package com.erp.business.inventory.report;
 
 import com.erp.business.inventory.domain.Item;
 import com.erp.business.inventory.domain.StockBalance;
+import com.erp.business.inventory.domain.StockMovement;
+import com.erp.business.inventory.domain.StockMovementType;
 import com.erp.business.inventory.domain.Unit;
 import com.erp.business.inventory.domain.UnitDimension;
 import com.erp.business.inventory.domain.Warehouse;
 import com.erp.business.inventory.domain.WarehouseType;
 import com.erp.business.inventory.infrastructure.persistence.ItemRepository;
 import com.erp.business.inventory.infrastructure.persistence.StockBalanceRepository;
+import com.erp.business.inventory.infrastructure.persistence.StockMovementRepository;
 import com.erp.business.inventory.infrastructure.persistence.StockOnHandProjection;
+import com.erp.business.inventory.infrastructure.persistence.StockPeriodSummaryProjection;
 import com.erp.business.inventory.infrastructure.persistence.StockValuationProjection;
 import com.erp.business.inventory.infrastructure.persistence.StockValuationTotalsProjection;
 import com.erp.business.inventory.infrastructure.persistence.UnitRepository;
@@ -33,6 +37,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import com.erp.platform.security.filter.PlatformJwtAuthenticationFilter;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -77,6 +83,7 @@ class StockReportRepositoryTest {
     }
 
     @Autowired private StockBalanceRepository balanceRepository;
+    @Autowired private StockMovementRepository movementRepository;
     @Autowired private ItemRepository itemRepository;
     @Autowired private WarehouseRepository warehouseRepository;
     @Autowired private UnitRepository unitRepository;
@@ -102,6 +109,8 @@ class StockReportRepositoryTest {
 
     private Long warehouseA;
     private Long warehouseB;
+    private Long seededItemId;
+    private Long seededUnitId;
     private static final Long BRANCH_HO = 101L;
     private static final Long BRANCH_JNK = 102L;
 
@@ -128,6 +137,8 @@ class StockReportRepositoryTest {
                 .build();
         item.assignScope(TENANT, COMPANY);
         Item savedItem = itemRepository.save(item);
+        seededItemId = savedItem.getId();
+        seededUnitId = unit.getId();
 
         balanceRepository.save(balance(savedItem.getId(), unit.getId(), warehouseA, "10"));
         balanceRepository.save(balance(savedItem.getId(), unit.getId(), warehouseB, "5"));
@@ -237,5 +248,49 @@ class StockReportRepositoryTest {
 
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getTotalElements()).isZero();
+    }
+
+    @Test
+    void summarizePeriod_runsCleanlyOnPostgresAndCalculatesOpeningAndClosing() {
+        Instant beforePeriod = Instant.parse("2026-01-01T00:00:00Z");
+        Instant from = Instant.parse("2026-01-10T00:00:00Z");
+        Instant midPeriod = Instant.parse("2026-01-15T00:00:00Z");
+        Instant to = Instant.parse("2026-01-31T23:59:59Z");
+        Instant afterPeriod = Instant.parse("2026-02-05T00:00:00Z");
+
+        movementRepository.save(StockMovement.create(
+                TENANT, COMPANY, StockMovementType.IN,
+                warehouseA, seededItemId, seededUnitId, new BigDecimal("10"),
+                "PURCHASE", 1L, "PO-1", beforePeriod, "tester", "opening"));
+        movementRepository.save(StockMovement.create(
+                TENANT, COMPANY, StockMovementType.IN,
+                warehouseA, seededItemId, seededUnitId, new BigDecimal("5"),
+                "PURCHASE", 2L, "PO-2", midPeriod, "tester", "in"));
+        movementRepository.save(StockMovement.create(
+                TENANT, COMPANY, StockMovementType.OUT,
+                warehouseA, seededItemId, seededUnitId, new BigDecimal("3"),
+                "SALES", 3L, "SO-1", midPeriod, "tester", "out"));
+        movementRepository.save(StockMovement.create(
+                TENANT, COMPANY, StockMovementType.ADJUST,
+                warehouseA, seededItemId, seededUnitId, new BigDecimal("-1"),
+                "ADJUSTMENT", 4L, "ADJ-1", midPeriod, "tester", "adjust"));
+        movementRepository.save(StockMovement.create(
+                TENANT, COMPANY, StockMovementType.IN,
+                warehouseA, seededItemId, seededUnitId, new BigDecimal("99"),
+                "PURCHASE", 5L, "PO-3", afterPeriod, "tester", "after"));
+        entityManager.flush();
+
+        List<StockPeriodSummaryProjection> summary = movementRepository.summarizePeriod(
+                TENANT, COMPANY, null, null, from, to);
+
+        assertThat(summary).hasSize(1);
+        StockPeriodSummaryProjection row = summary.get(0);
+        assertThat(row.getItemId()).isEqualTo(seededItemId);
+        assertThat(row.getWarehouseId()).isEqualTo(warehouseA);
+        assertThat(row.getOpeningQuantity()).isEqualByComparingTo("10");
+        assertThat(row.getTotalIn()).isEqualByComparingTo("5");
+        assertThat(row.getTotalOut()).isEqualByComparingTo("3");
+        assertThat(row.getTotalAdjust()).isEqualByComparingTo("-1");
+        assertThat(row.getClosingQuantity()).isEqualByComparingTo("11");
     }
 }
