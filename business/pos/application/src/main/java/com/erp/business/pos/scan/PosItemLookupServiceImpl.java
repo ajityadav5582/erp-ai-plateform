@@ -11,7 +11,6 @@ import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.security.annotation.RequiresPermission;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Resolves a scanned code to a priced item in a single catalogue lookup, then
@@ -19,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
  * totals without a second round-trip.
  */
 @Service
-@Transactional(readOnly = true)
 public class PosItemLookupServiceImpl implements PosItemLookupService {
 
     private final BarcodeResolver barcodeResolver;

@@ -35,36 +35,24 @@ public class ItemServiceAdapter implements ItemService {
     public Optional<ItemService.ItemResponse> findById(Long itemId) {
         Long tenantId = contextAccessor.getTenantId();
         Long companyId = contextAccessor.getCompanyId();
-        try {
-            com.erp.business.inventory.items.dto.ItemResponse internal = internalItemService.getItemById(tenantId, companyId, itemId);
-            return Optional.of(mapToInterface(internal));
-        } catch (Exception e) {
-            return Optional.empty();
-        }
+        return internalItemService.findItemById(tenantId, companyId, itemId)
+                .map(this::mapToInterface);
     }
 
     @Override
     public Optional<ItemService.ItemResponse> findBySku(String sku) {
         Long tenantId = contextAccessor.getTenantId();
         Long companyId = contextAccessor.getCompanyId();
-        try {
-            com.erp.business.inventory.items.dto.ItemResponse internal = internalItemService.getItemBySku(tenantId, companyId, sku);
-            return Optional.of(mapToInterface(internal));
-        } catch (Exception e) {
-            return Optional.empty();
-        }
+        return internalItemService.findItemBySku(tenantId, companyId, sku)
+                .map(this::mapToInterface);
     }
 
     @Override
     public Optional<ItemService.ItemResponse> findByBarcode(String barcode) {
         Long tenantId = contextAccessor.getTenantId();
         Long companyId = contextAccessor.getCompanyId();
-        try {
-            com.erp.business.inventory.items.dto.ItemResponse internal = internalItemService.getItemByBarcode(tenantId, companyId, barcode);
-            return Optional.of(mapToInterface(internal));
-        } catch (Exception e) {
-            return Optional.empty();
-        }
+        return internalItemService.findItemByBarcode(tenantId, companyId, barcode)
+                .map(this::mapToInterface);
     }
 
     @Override

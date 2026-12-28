@@ -215,6 +215,16 @@ public class ItemServiceImpl implements ItemService {
 
     @Override
     @Transactional(readOnly = true)
+    public java.util.Optional<ItemResponse> findItemById(Long tenantId, Long companyId, Long itemId) {
+        if (tenantId == null || companyId == null || itemId == null) {
+            return java.util.Optional.empty();
+        }
+        return itemRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, itemId)
+                .map(itemMapper::toResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public ItemResponse getItemBySku(Long tenantId, Long companyId, String sku) {
         Item item = itemRepository.findByTenantIdAndCompanyIdAndSku(tenantId, companyId, sku.trim().toUpperCase())
                 .orElseThrow(() -> new ItemNotFoundException("Item not found with SKU: " + sku));
@@ -223,10 +233,30 @@ public class ItemServiceImpl implements ItemService {
 
     @Override
     @Transactional(readOnly = true)
+    public java.util.Optional<ItemResponse> findItemBySku(Long tenantId, Long companyId, String sku) {
+        if (tenantId == null || companyId == null || sku == null || sku.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return itemRepository.findByTenantIdAndCompanyIdAndSku(tenantId, companyId, sku.trim().toUpperCase())
+                .map(itemMapper::toResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public ItemResponse getItemByBarcode(Long tenantId, Long companyId, String barcode) {
         Item item = itemRepository.findByTenantIdAndCompanyIdAndAnyBarcode(tenantId, companyId, barcode.trim())
                 .orElseThrow(() -> new ItemNotFoundException("Item not found with barcode: " + barcode));
         return itemMapper.toResponse(item);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Optional<ItemResponse> findItemByBarcode(Long tenantId, Long companyId, String barcode) {
+        if (tenantId == null || companyId == null || barcode == null || barcode.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return itemRepository.findByTenantIdAndCompanyIdAndAnyBarcode(tenantId, companyId, barcode.trim())
+                .map(itemMapper::toResponse);
     }
 
     @Override

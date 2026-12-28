@@ -9,6 +9,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface ItemService {
 
@@ -19,6 +20,18 @@ public interface ItemService {
     ItemResponse getItemBySku(Long tenantId, Long companyId, String sku);
 
     ItemResponse getItemByBarcode(Long tenantId, Long companyId, String barcode);
+
+    default Optional<ItemResponse> findItemById(Long tenantId, Long companyId, Long itemId) {
+        return Optional.ofNullable(getItemById(tenantId, companyId, itemId));
+    }
+
+    default Optional<ItemResponse> findItemBySku(Long tenantId, Long companyId, String sku) {
+        return Optional.ofNullable(getItemBySku(tenantId, companyId, sku));
+    }
+
+    default Optional<ItemResponse> findItemByBarcode(Long tenantId, Long companyId, String barcode) {
+        return Optional.ofNullable(getItemByBarcode(tenantId, companyId, barcode));
+    }
 
     Page<ItemListResponse> listItems(Long tenantId, Long companyId, Pageable pageable);
 
