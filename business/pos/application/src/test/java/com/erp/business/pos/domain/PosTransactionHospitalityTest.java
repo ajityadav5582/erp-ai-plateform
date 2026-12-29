@@ -208,4 +208,60 @@ class PosTransactionHospitalityTest {
         assertEquals(new BigDecimal("360.0000"), tx.getExemptAmount());
         assertEquals(new BigDecimal("1026.7000"), tx.getTotalAmount());
     }
+
+    @Test
+    @DisplayName("Restaurant cash rounding accepts rounded tender (2610.00 on 2610.30 due) and blocks underpayment")
+    void testCashRoundingValidationAndUnderpaymentGuard() {
+        PosTransaction tx = PosTransaction.open(
+                1L, 1L, 1L, "WH-1", "Main Warehouse",
+                "cashier-1", "Cashier John",
+                LocalDate.now(), "2083-09-14",
+                1L, 1L, null, null, "Walk-in Customer", null,
+                null, "Restaurant Cash Rounding"
+        );
+        tx.assignScope(1L, 1L);
+        tx.setId(105L);
+        tx.setTaxInvoice(true);
+
+        // Subtotal 2100.00 + 10% SC (210.00) + 13% VAT (300.30) = 2610.30
+        PosTransactionLine line = PosTransactionLine.of(
+                1, 101L, "THALI", "Nepali Thali Set", null, "PLT",
+                new BigDecimal("3.000000"), new BigDecimal("700.0000"), BigDecimal.ZERO,
+                PosVatType.TAXABLE, new BigDecimal("13.00"), null
+        );
+        tx.addLine(line);
+        tx.applyHospitalityBilling(BigDecimal.ZERO, null, new BigDecimal("210.00"));
+
+        assertEquals(new BigDecimal("2610.3000"), tx.getTotalAmount());
+        assertEquals(new BigDecimal("-0.3000"), PosTransaction.computeCashRoundingAdjustment(tx.getTotalAmount()));
+
+        // Underpaid cash (2600.00 when rounded payable is 2610.00) must still be blocked
+        IllegalArgumentException underpaidEx = assertThrows(IllegalArgumentException.class, () ->
+                tx.complete("POS-2026-0105", PosPaymentMethod.CASH, new BigDecimal("2600.00"),
+                        null, "cashier-1", new BigDecimal("-0.30")));
+        assertTrue(underpaidEx.getMessage().contains("2600.0000"));
+        assertTrue(underpaidEx.getMessage().contains("2610.0000"));
+
+        // Non-cash payment must reject non-zero cash rounding
+        IllegalArgumentException nonCashEx = assertThrows(IllegalArgumentException.class, () ->
+                tx.complete("POS-2026-0105", PosPaymentMethod.CARD, new BigDecimal("2610.00"),
+                        "CARD-1", "cashier-1", new BigDecimal("-0.30")));
+        assertTrue(nonCashEx.getMessage().contains("CASH"));
+
+        // Arbitrary discount > ±0.50 must be rejected
+        IllegalArgumentException capEx = assertThrows(IllegalArgumentException.class, () ->
+                tx.complete("POS-2026-0105", PosPaymentMethod.CASH, new BigDecimal("2609.00"),
+                        null, "cashier-1", new BigDecimal("-1.30")));
+        assertTrue(capEx.getMessage().contains("±0.50"));
+
+        // Exact rounded tender 2610.00 settles cleanly
+        tx.complete("POS-2026-0105", PosPaymentMethod.CASH, new BigDecimal("2610.00"),
+                null, "cashier-1", new BigDecimal("-0.30"));
+
+        assertEquals(PosTransactionStatus.COMPLETED, tx.getStatus());
+        assertEquals(new BigDecimal("2610.0000"), tx.getAmountTendered());
+        assertEquals(new BigDecimal("0.0000"), tx.getChangeAmount());
+        assertEquals(new BigDecimal("-0.3000"), tx.getRoundingAmount());
+        assertEquals(new BigDecimal("2610.0000"), tx.getPayableAmount());
+    }
 }

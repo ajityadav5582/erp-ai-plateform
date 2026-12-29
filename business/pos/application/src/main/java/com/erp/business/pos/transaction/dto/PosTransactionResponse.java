@@ -98,6 +98,8 @@ public record PosTransactionResponse(
 
         BigDecimal totalAmount,
 
+        BigDecimal roundingAmount,
+
         PosPaymentMethod paymentMethod,
 
         String paymentReference,

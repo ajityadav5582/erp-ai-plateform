@@ -721,5 +721,77 @@ class FinanceEventListenerTest {
         assertEquals(6L, saved.getFiscalYearId());
         assertEquals(10L, saved.getBranchId());
     }
+
+    @Test
+    @DisplayName("onPosSaleCompleted with negative cash rounding (-0.30) posts balanced journal voucher")
+    void onPosSaleCompleted_withCashRounding_postsBalancedVoucher() {
+        AccountGroup liabGroup = AccountGroup.create(tenantId, companyId, "2000", "Liabilities", "दायित्व", AccountRootType.LIABILITY, null, 2);
+        Account vatOutputAccount = Account.create(tenantId, companyId, liabGroup, "2030", "VAT Output 13%", "बिक्री भ्याट", false, false, "NPR", true);
+        ReflectionTestUtils.setField(vatOutputAccount, "id", 203L);
+        config.updateAccounts(cashAccount, null, receivableAccount, payableAccount, salesAccount, cogsAccount, inventoryAccount, vatOutputAccount, vatInputAccount, null, null, qrAccount, cardAccount);
+
+        when(configRepository.findByTenantIdAndCompanyId(tenantId, companyId)).thenReturn(Optional.of(config));
+        when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
+                .thenReturn("POS-2083-000010");
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId))
+                .thenReturn(List.of());
+
+        // Subtotal 2100 + SC 210 = taxable 2310; VAT 13% = 300.30; unrounded = 2610.30; cash paid = 2610.00; rounding = -0.30
+        PosSaleCompletedEvent event = new PosSaleCompletedEvent(
+                tenantId, companyId, null, null, 2001L, "POS-000010",
+                null, "Walk-in Customer", null, "CASH",
+                new BigDecimal("2100.00"), BigDecimal.ZERO, new BigDecimal("2310.00"), BigDecimal.ZERO,
+                new BigDecimal("300.30"), new BigDecimal("2610.00"), new BigDecimal("2610.00"), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, LocalDate.of(2026, 12, 29), Instant.now(), "cashier-1", List.of(),
+                new BigDecimal("-0.30")
+        );
+
+        listener.onPosSaleCompleted(event);
+
+        ArgumentCaptor<JournalVoucher> captor = ArgumentCaptor.forClass(JournalVoucher.class);
+        verify(voucherRepository).save(captor.capture());
+
+        JournalVoucher saved = captor.getValue();
+        assertNotNull(saved);
+        assertEquals(JournalVoucherStatus.POSTED, saved.getStatus());
+        assertEquals(new BigDecimal("2610.3000"), saved.getTotalDebit());
+        assertEquals(new BigDecimal("2610.3000"), saved.getTotalCredit());
+    }
+
+    @Test
+    @DisplayName("onPosSaleCompleted with positive cash rounding (+0.40) posts balanced journal voucher")
+    void onPosSaleCompleted_withPositiveCashRounding_postsBalancedVoucher() {
+        AccountGroup liabGroup = AccountGroup.create(tenantId, companyId, "2000", "Liabilities", "दायित्व", AccountRootType.LIABILITY, null, 2);
+        Account vatOutputAccount = Account.create(tenantId, companyId, liabGroup, "2030", "VAT Output 13%", "बिक्री भ्याट", false, false, "NPR", true);
+        ReflectionTestUtils.setField(vatOutputAccount, "id", 203L);
+        config.updateAccounts(cashAccount, null, receivableAccount, payableAccount, salesAccount, cogsAccount, inventoryAccount, vatOutputAccount, vatInputAccount, null, null, qrAccount, cardAccount);
+
+        when(configRepository.findByTenantIdAndCompanyId(tenantId, companyId)).thenReturn(Optional.of(config));
+        when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
+                .thenReturn("POS-2083-000011");
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId))
+                .thenReturn(List.of());
+
+        // Taxable 1000 + VAT 130.60 = unrounded 1130.60; cash paid = 1131.00; rounding = +0.40
+        PosSaleCompletedEvent event = new PosSaleCompletedEvent(
+                tenantId, companyId, null, null, 2002L, "POS-000011",
+                null, "Walk-in Customer", null, "CASH",
+                new BigDecimal("1000.00"), BigDecimal.ZERO, new BigDecimal("1000.00"), BigDecimal.ZERO,
+                new BigDecimal("130.60"), new BigDecimal("1131.00"), new BigDecimal("1131.00"), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, LocalDate.of(2026, 12, 29), Instant.now(), "cashier-1", List.of(),
+                new BigDecimal("0.40")
+        );
+
+        listener.onPosSaleCompleted(event);
+
+        ArgumentCaptor<JournalVoucher> captor = ArgumentCaptor.forClass(JournalVoucher.class);
+        verify(voucherRepository).save(captor.capture());
+
+        JournalVoucher saved = captor.getValue();
+        assertNotNull(saved);
+        assertEquals(JournalVoucherStatus.POSTED, saved.getStatus());
+        assertEquals(new BigDecimal("1131.0000"), saved.getTotalDebit());
+        assertEquals(new BigDecimal("1131.0000"), saved.getTotalCredit());
+    }
 }
 

@@ -105,6 +105,7 @@ export interface PosTransaction {
   zeroRatedAmount: number;
   vatAmount: number;
   totalAmount: number;
+  roundingAmount?: number;
   paymentMethod: PosPaymentMethod | null;
   paymentReference: string | null;
   amountTendered: number | null;
@@ -165,6 +166,7 @@ export interface CheckoutRequest {
   customerPhone?: string;
   deliveryCharge?: number;
   invoiceType?: PosInvoiceType;
+  roundingAmount?: number;
 }
 
 export interface ParkTransactionRequest {

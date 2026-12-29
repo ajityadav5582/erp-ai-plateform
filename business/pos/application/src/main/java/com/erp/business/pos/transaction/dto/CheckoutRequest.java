@@ -94,8 +94,23 @@ public record CheckoutRequest(
         @DecimalMin(value = "0.00", message = "Delivery charge must not be negative")
         BigDecimal deliveryCharge,
 
-        PosInvoiceType invoiceType
+        PosInvoiceType invoiceType,
+
+        BigDecimal roundingAmount
 ) {
+    public CheckoutRequest(Long sessionId, Long tableId, Long customerId, String customerName, String customerPanNumber,
+                           List<CheckoutLineRequest> lines, PosPaymentMethod paymentMethod, BigDecimal amountTendered,
+                           String paymentReference, String notes, BigDecimal discountAmount, String discountReason,
+                           BigDecimal serviceChargeAmount, String roomNumber, String guestName, String splitPaymentDetails,
+                           BigDecimal splitCashAmount, BigDecimal splitDigitalAmount, String orderType, String tokenNumber,
+                           String deliveryPartner, String deliveryAddress, String customerPhone, BigDecimal deliveryCharge,
+                           PosInvoiceType invoiceType) {
+        this(sessionId, tableId, customerId, customerName, customerPanNumber, lines, paymentMethod, amountTendered, paymentReference, notes,
+                discountAmount, discountReason, serviceChargeAmount, roomNumber, guestName, splitPaymentDetails,
+                splitCashAmount, splitDigitalAmount, orderType, tokenNumber, deliveryPartner, deliveryAddress,
+                customerPhone, deliveryCharge, invoiceType, null);
+    }
+
     public CheckoutRequest(Long sessionId, Long tableId, Long customerId, String customerName, String customerPanNumber,
                            List<CheckoutLineRequest> lines, PosPaymentMethod paymentMethod, BigDecimal amountTendered,
                            String paymentReference, String notes, BigDecimal discountAmount, String discountReason,
@@ -105,21 +120,21 @@ public record CheckoutRequest(
         this(sessionId, tableId, customerId, customerName, customerPanNumber, lines, paymentMethod, amountTendered, paymentReference, notes,
                 discountAmount, discountReason, serviceChargeAmount, roomNumber, guestName, splitPaymentDetails,
                 splitCashAmount, splitDigitalAmount, orderType, tokenNumber, deliveryPartner, deliveryAddress,
-                customerPhone, deliveryCharge, null);
+                customerPhone, deliveryCharge, null, null);
     }
 
     public CheckoutRequest(Long sessionId, Long customerId, String customerName, String customerPanNumber,
                            List<CheckoutLineRequest> lines, PosPaymentMethod paymentMethod, BigDecimal amountTendered,
                            String paymentReference, String notes) {
         this(sessionId, null, customerId, customerName, customerPanNumber, lines, paymentMethod, amountTendered, paymentReference, notes,
-                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null, BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO, null);
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null, BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO, null, null);
     }
 
     public CheckoutRequest(Long sessionId, Long tableId, Long customerId, String customerName, String customerPanNumber,
                            List<CheckoutLineRequest> lines, PosPaymentMethod paymentMethod, BigDecimal amountTendered,
                            String paymentReference, String notes) {
         this(sessionId, tableId, customerId, customerName, customerPanNumber, lines, paymentMethod, amountTendered, paymentReference, notes,
-                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null, BigDecimal.ZERO, BigDecimal.ZERO, tableId != null ? "DINE_IN" : "TAKEAWAY", null, null, null, null, BigDecimal.ZERO, null);
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null, BigDecimal.ZERO, BigDecimal.ZERO, tableId != null ? "DINE_IN" : "TAKEAWAY", null, null, null, null, BigDecimal.ZERO, null, null);
     }
 
     public CheckoutRequest(Long sessionId, Long tableId, Long customerId, String customerName, String customerPanNumber,
@@ -128,6 +143,6 @@ public record CheckoutRequest(
                            BigDecimal serviceChargeAmount, String roomNumber, String guestName, String splitPaymentDetails) {
         this(sessionId, tableId, customerId, customerName, customerPanNumber, lines, paymentMethod, amountTendered, paymentReference, notes,
                 discountAmount, discountReason, serviceChargeAmount, roomNumber, guestName, splitPaymentDetails, BigDecimal.ZERO, BigDecimal.ZERO,
-                tableId != null ? "DINE_IN" : "TAKEAWAY", null, null, null, null, BigDecimal.ZERO, null);
+                tableId != null ? "DINE_IN" : "TAKEAWAY", null, null, null, null, BigDecimal.ZERO, null, null);
     }
 }

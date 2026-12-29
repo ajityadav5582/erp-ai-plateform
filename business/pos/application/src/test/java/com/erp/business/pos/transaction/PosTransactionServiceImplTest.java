@@ -389,4 +389,212 @@ class PosTransactionServiceImplTest {
         var loaded = adapter.loadJobForProcessing(55L).orElseThrow();
         assertEquals("ABBREVIATED_TAX_INVOICE", loaded.invoiceType());
     }
+
+    @Test
+    @DisplayName("Restaurant cash checkout (2100 + 210 SC + 300.30 VAT = 2610.30) settles cleanly at rounded 2610.00")
+    void restaurantCashRounding_2610_30_settlesAtRounded_2610_00() {
+        ItemService.ItemResponse thali = mock(ItemService.ItemResponse.class);
+        when(thali.getId()).thenReturn(21L);
+        when(thali.getName()).thenReturn("Thali Set");
+        when(thali.getIsSellable()).thenReturn(true);
+        when(thali.getIsStockable()).thenReturn(false);
+        when(thali.getItemType()).thenReturn("FINISHED_GOODS");
+        when(itemService.findById(21L)).thenReturn(Optional.of(thali));
+
+        PricedLine priced = new PricedLine(21L, "ITM-21", "Thali Set", "PLT",
+                new BigDecimal("3.000000"), new BigDecimal("700.0000"), BigDecimal.ZERO,
+                PosVatType.TAXABLE, new BigDecimal("13.00"), new BigDecimal("2100.0000"), new BigDecimal("273.0000"));
+        when(pricingService.priceLine(eq(thali), any(), any(), eq(true))).thenReturn(priced);
+
+        when(posCompanyConfigService.get(tenantId, companyId)).thenReturn(
+                new com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse(
+                        1L, tenantId, companyId, "CASH,CARD,DIGITAL_WALLET", true,
+                        new BigDecimal("10.00"), "NONE", registerId, 10L, null, null));
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+                .thenReturn("POS000010-HO-" + expectedFyCode);
+        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000010-HO-" + expectedFyCode))
+                .thenReturn(false);
+
+        CheckoutRequest request = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(21L, new BigDecimal("3.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CASH, new BigDecimal("2610.00"), null, null,
+                BigDecimal.ZERO, null, new BigDecimal("210.00"), null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, new BigDecimal("-0.30")
+        );
+
+        service.checkout(tenantId, companyId, null, request);
+
+        org.mockito.ArgumentCaptor<PosTransaction> savedCaptor = org.mockito.ArgumentCaptor.forClass(PosTransaction.class);
+        verify(transactionRepository, atLeastOnce()).save(savedCaptor.capture());
+        PosTransaction completed = savedCaptor.getValue();
+        assertEquals(com.erp.business.pos.domain.PosTransactionStatus.COMPLETED, completed.getStatus());
+        assertEquals(new BigDecimal("2610.3000"), completed.getTotalAmount());
+        assertEquals(new BigDecimal("-0.3000"), completed.getRoundingAmount());
+        assertEquals(new BigDecimal("2610.0000"), completed.getPayableAmount());
+        assertEquals(new BigDecimal("2610.0000"), completed.getAmountTendered());
+        assertEquals(new BigDecimal("0.0000"), completed.getChangeAmount());
+
+        org.mockito.ArgumentCaptor<com.erp.platform.shared.event.PosSaleCompletedEvent> eventCaptor =
+                org.mockito.ArgumentCaptor.forClass(com.erp.platform.shared.event.PosSaleCompletedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertEquals(new BigDecimal("2610.0000"), eventCaptor.getValue().totalAmount());
+        assertEquals(new BigDecimal("-0.3000"), eventCaptor.getValue().roundingAmount());
+    }
+
+    @Test
+    @DisplayName("Underpaid rounded cash bill (2600.00 tendered on 2610.00 rounded due) is blocked")
+    void restaurantCashRounding_underpaid_throwsException() {
+        ItemService.ItemResponse thali = mock(ItemService.ItemResponse.class);
+        when(thali.getId()).thenReturn(22L);
+        when(thali.getName()).thenReturn("Thali Set");
+        when(thali.getIsSellable()).thenReturn(true);
+        when(thali.getIsStockable()).thenReturn(false);
+        when(thali.getItemType()).thenReturn("FINISHED_GOODS");
+        when(itemService.findById(22L)).thenReturn(Optional.of(thali));
+
+        PricedLine priced = new PricedLine(22L, "ITM-22", "Thali Set", "PLT",
+                new BigDecimal("3.000000"), new BigDecimal("700.0000"), BigDecimal.ZERO,
+                PosVatType.TAXABLE, new BigDecimal("13.00"), new BigDecimal("2100.0000"), new BigDecimal("273.0000"));
+        when(pricingService.priceLine(eq(thali), any(), any(), eq(true))).thenReturn(priced);
+
+        when(posCompanyConfigService.get(tenantId, companyId)).thenReturn(
+                new com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse(
+                        1L, tenantId, companyId, "CASH,CARD,DIGITAL_WALLET", true,
+                        new BigDecimal("10.00"), "NONE", registerId, 10L, null, null));
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+                .thenReturn("POS000011-HO-" + expectedFyCode);
+        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000011-HO-" + expectedFyCode))
+                .thenReturn(false);
+
+        CheckoutRequest request = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(22L, new BigDecimal("3.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CASH, new BigDecimal("2600.00"), null, null,
+                BigDecimal.ZERO, null, new BigDecimal("210.00"), null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, new BigDecimal("-0.30")
+        );
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.checkout(tenantId, companyId, null, request));
+        assertTrue(ex.getMessage().contains("2600.0000"));
+        assertTrue(ex.getMessage().contains("2610.0000"));
+    }
+
+    @Test
+    @DisplayName("Non-rounded bill (2000.00) succeeds at exact 2000.00 and blocks underpayment (1999.00)")
+    void nonRoundedBill_exactSucceedsAndUnderpaymentBlocked() {
+        ItemService.ItemResponse platter = mock(ItemService.ItemResponse.class);
+        when(platter.getId()).thenReturn(23L);
+        when(platter.getName()).thenReturn("Family Platter");
+        when(platter.getIsSellable()).thenReturn(true);
+        when(platter.getIsStockable()).thenReturn(false);
+        when(platter.getItemType()).thenReturn("FINISHED_GOODS");
+        when(itemService.findById(23L)).thenReturn(Optional.of(platter));
+
+        PricedLine priced = new PricedLine(23L, "ITM-23", "Family Platter", "PLT",
+                new BigDecimal("1.000000"), new BigDecimal("2000.0000"), BigDecimal.ZERO,
+                PosVatType.EXEMPT, BigDecimal.ZERO, new BigDecimal("2000.0000"), BigDecimal.ZERO);
+        when(pricingService.priceLine(eq(platter), any(), any(), eq(true))).thenReturn(priced);
+
+        when(posCompanyConfigService.get(tenantId, companyId)).thenReturn(
+                new com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse(
+                        1L, tenantId, companyId, "CASH,CARD,DIGITAL_WALLET", true,
+                        BigDecimal.ZERO, "NONE", registerId, 10L, null, null));
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+                .thenReturn("POS000012-HO-" + expectedFyCode);
+        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000012-HO-" + expectedFyCode))
+                .thenReturn(false);
+
+        CheckoutRequest exactReq = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(23L, new BigDecimal("1.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CASH, new BigDecimal("2000.00"), null, null,
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, null
+        );
+        service.checkout(tenantId, companyId, null, exactReq);
+
+        CheckoutRequest shortReq = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(23L, new BigDecimal("1.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CASH, new BigDecimal("1999.00"), null, null,
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, null
+        );
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.checkout(tenantId, companyId, null, shortReq));
+        assertTrue(ex.getMessage().contains("1999.0000"));
+        assertTrue(ex.getMessage().contains("2000.0000"));
+    }
+
+    @Test
+    @DisplayName("Non-cash (CARD) and tampered roundingAmount are rejected when underpaying or tampering")
+    void nonCashAndTamperedRounding_areRejected() {
+        ItemService.ItemResponse thali = mock(ItemService.ItemResponse.class);
+        when(thali.getId()).thenReturn(24L);
+        when(thali.getName()).thenReturn("Thali Set");
+        when(thali.getIsSellable()).thenReturn(true);
+        when(thali.getIsStockable()).thenReturn(false);
+        when(thali.getItemType()).thenReturn("FINISHED_GOODS");
+        when(itemService.findById(24L)).thenReturn(Optional.of(thali));
+
+        PricedLine priced = new PricedLine(24L, "ITM-24", "Thali Set", "PLT",
+                new BigDecimal("3.000000"), new BigDecimal("700.0000"), BigDecimal.ZERO,
+                PosVatType.TAXABLE, new BigDecimal("13.00"), new BigDecimal("2100.0000"), new BigDecimal("273.0000"));
+        when(pricingService.priceLine(eq(thali), any(), any(), eq(true))).thenReturn(priced);
+
+        when(posCompanyConfigService.get(tenantId, companyId)).thenReturn(
+                new com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse(
+                        1L, tenantId, companyId, "CASH,CARD,DIGITAL_WALLET", true,
+                        new BigDecimal("10.00"), "NONE", registerId, 10L, null, null));
+
+        // Tampered arbitrary rounding discount (-5.00) must be blocked before number allocation
+        CheckoutRequest tamperedRounding = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(24L, new BigDecimal("3.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CASH, new BigDecimal("2605.30"), null, null,
+                BigDecimal.ZERO, null, new BigDecimal("210.00"), null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, new BigDecimal("-5.00")
+        );
+        assertThrows(IllegalArgumentException.class,
+                () -> service.checkout(tenantId, companyId, null, tamperedRounding));
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+
+        // Non-cash CARD with roundingAmount != 0 must be blocked
+        CheckoutRequest cardWithRounding = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(24L, new BigDecimal("3.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CARD, new BigDecimal("2610.00"), null, null,
+                BigDecimal.ZERO, null, new BigDecimal("210.00"), null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, new BigDecimal("-0.30")
+        );
+        assertThrows(IllegalArgumentException.class,
+                () -> service.checkout(tenantId, companyId, null, cardWithRounding));
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+
+        // Non-cash CARD without roundingAmount still requires exact 2610.30
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+                .thenReturn("POS000013-HO-" + expectedFyCode);
+        when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000013-HO-" + expectedFyCode))
+                .thenReturn(false);
+
+        CheckoutRequest cardShort = new CheckoutRequest(
+                sessionId, null, null, "Walk-in Customer", null,
+                List.of(new CheckoutLineRequest(24L, new BigDecimal("3.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CARD, new BigDecimal("2610.00"), null, null,
+                BigDecimal.ZERO, null, new BigDecimal("210.00"), null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, null
+        );
+        IllegalArgumentException cardShortEx = assertThrows(IllegalArgumentException.class,
+                () -> service.checkout(tenantId, companyId, null, cardShort));
+        assertTrue(cardShortEx.getMessage().contains("2610.3000"));
+    }
 }

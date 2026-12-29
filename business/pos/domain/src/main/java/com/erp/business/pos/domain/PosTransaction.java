@@ -735,9 +735,56 @@ public class PosTransaction extends TenantScopedEntity<Long> implements BranchSc
      * @throws IllegalArgumentException if no lines exist or the tendered amount
      *                                  is less than the total
      */
+    /**
+     * Computes the nearest-rupee paisa cash-rounding adjustment for an unrounded total
+     * (strictly within {@code ±0.50}, matching {@code Math.round} / {@link RoundingMode#HALF_UP}).
+     */
+    public static BigDecimal computeCashRoundingAdjustment(BigDecimal amount) {
+        if (amount == null) {
+            return ZERO;
+        }
+        BigDecimal scaled = amount.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal rounded = scaled.setScale(0, RoundingMode.HALF_UP).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        return rounded.subtract(scaled).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Derives the cash rounding adjustment applied at settlement without requiring a separate
+     * database column, from {@code (amountTendered - changeAmount) - totalAmount}.
+     */
+    public BigDecimal getRoundingAmount() {
+        if (paymentMethod == PosPaymentMethod.CASH
+                && status != PosTransactionStatus.OPEN
+                && amountTendered != null
+                && changeAmount != null
+                && totalAmount != null) {
+            BigDecimal settledCash = amountTendered.subtract(changeAmount);
+            BigDecimal diff = settledCash.subtract(totalAmount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            if (diff.abs().compareTo(new BigDecimal("0.5000")) <= 0) {
+                return diff;
+            }
+        }
+        return ZERO;
+    }
+
+    /**
+     * Returns the effective payable grand total after applying any cash rounding adjustment.
+     */
+    public BigDecimal getPayableAmount() {
+        BigDecimal total = totalAmount != null ? totalAmount : ZERO;
+        return total.add(getRoundingAmount()).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
     public void complete(
             String transactionNumber, PosPaymentMethod paymentMethod,
             BigDecimal amountTendered, String paymentReference, String actor) {
+        complete(transactionNumber, paymentMethod, amountTendered, paymentReference, actor, ZERO);
+    }
+
+    public void complete(
+            String transactionNumber, PosPaymentMethod paymentMethod,
+            BigDecimal amountTendered, String paymentReference, String actor,
+            BigDecimal roundingAmount) {
 
         requireStatus(PosTransactionStatus.OPEN, "complete");
 
@@ -747,19 +794,32 @@ public class PosTransaction extends TenantScopedEntity<Long> implements BranchSc
         }
         Objects.requireNonNull(paymentMethod, "Payment method is required");
 
-        BigDecimal tendered = (amountTendered != null ? amountTendered : totalAmount)
-                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        BigDecimal total = totalAmount;
+        BigDecimal rounding = roundingAmount != null
+                ? roundingAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                : ZERO;
+        if (paymentMethod != PosPaymentMethod.CASH && rounding.compareTo(BigDecimal.ZERO) != 0) {
+            throw new IllegalArgumentException(
+                    "Cash rounding adjustment is only allowed for CASH payments.");
+        }
+        if (rounding.abs().compareTo(new BigDecimal("0.5000")) > 0) {
+            throw new IllegalArgumentException(
+                    "Cash rounding adjustment (" + rounding.toPlainString() + ") must be within ±0.50.");
+        }
 
-        if (tendered.compareTo(total) < 0) {
+        BigDecimal total = totalAmount;
+        BigDecimal expectedPayable = total.add(rounding).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal tendered = (amountTendered != null ? amountTendered : expectedPayable)
+                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+
+        if (tendered.compareTo(expectedPayable) < 0) {
             throw new IllegalArgumentException(
                     "Amount tendered (" + tendered.toPlainString()
-                            + ") is less than the total due (" + total.toPlainString()
+                            + ") is less than the total due (" + expectedPayable.toPlainString()
                             + "). Please collect the full amount before completing the sale.");
         }
 
         BigDecimal change = paymentMethod == PosPaymentMethod.CASH
-                ? tendered.subtract(total).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                ? tendered.subtract(expectedPayable).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
                 : ZERO;
 
         this.transactionNumber = Objects.requireNonNull(transactionNumber,

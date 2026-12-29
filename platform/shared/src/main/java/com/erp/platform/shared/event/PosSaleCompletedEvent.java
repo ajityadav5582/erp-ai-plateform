@@ -34,8 +34,45 @@ public record PosSaleCompletedEvent(
         LocalDate transactionDate,
         Instant completedAt,
         String cashierId,
-        List<PosSaleItemLine> items
+        List<PosSaleItemLine> items,
+        BigDecimal roundingAmount
 ) {
+    /**
+     * Backwards-compatible constructor for callers without roundingAmount.
+     */
+    public PosSaleCompletedEvent(
+            Long tenantId,
+            Long companyId,
+            Long branchId,
+            Long fiscalYearId,
+            Long transactionId,
+            String invoiceNumber,
+            Long customerId,
+            String customerName,
+            String customerPan,
+            String paymentMethod,
+            BigDecimal subtotal,
+            BigDecimal discountAmount,
+            BigDecimal taxableAmount,
+            BigDecimal nonTaxableAmount,
+            BigDecimal vatAmount,
+            BigDecimal totalAmount,
+            BigDecimal tenderedAmount,
+            BigDecimal changeAmount,
+            BigDecimal splitCashAmount,
+            BigDecimal splitDigitalAmount,
+            LocalDate transactionDate,
+            Instant completedAt,
+            String cashierId,
+            List<PosSaleItemLine> items
+    ) {
+        this(tenantId, companyId, branchId, fiscalYearId, transactionId, invoiceNumber, customerId,
+                customerName, customerPan, paymentMethod, subtotal, discountAmount,
+                taxableAmount, nonTaxableAmount, vatAmount, totalAmount, tenderedAmount,
+                changeAmount, splitCashAmount, splitDigitalAmount, transactionDate, completedAt,
+                cashierId, items, BigDecimal.ZERO);
+    }
+
     /**
      * Backwards-compatible constructor for callers with branchId + split amounts, without fiscalYearId/transactionDate.
      */

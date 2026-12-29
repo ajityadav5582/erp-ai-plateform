@@ -62,6 +62,7 @@ public class PosTransactionMapper {
                 transaction.getZeroRatedAmount(),
                 transaction.getVatAmount(),
                 transaction.getTotalAmount(),
+                transaction.getRoundingAmount(),
                 transaction.getPaymentMethod(),
                 transaction.getPaymentReference(),
                 transaction.getAmountTendered(),

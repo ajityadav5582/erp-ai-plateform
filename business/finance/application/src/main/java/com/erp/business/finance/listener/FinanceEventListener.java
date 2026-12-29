@@ -697,6 +697,25 @@ public class FinanceEventListener {
                         "13% VAT for POS " + event.invoiceNumber(), event.invoiceNumber()));
             }
 
+            // Cash rounding adjustment (paisa rounding on cash settlement):
+            // negative rounding (e.g. -0.30) reduces cash collected, so debit rounding adjustment;
+            // positive rounding (e.g. +0.40) increases cash collected, so credit rounding adjustment.
+            BigDecimal rounding = event.roundingAmount() != null ? event.roundingAmount() : BigDecimal.ZERO;
+            if (rounding.compareTo(BigDecimal.ZERO) != 0) {
+                Account roundingAccount = resolveOrCreatePosRoundingAccount(event.tenantId(), event.companyId(), sales);
+                if (rounding.signum() < 0) {
+                    voucher.addLine(JournalVoucherLine.ofDebit(
+                            lineNo++, roundingAccount, rounding.abs(),
+                            SubledgerType.NONE, null, null,
+                            "Cash rounding adjustment for POS " + event.invoiceNumber(), event.invoiceNumber()));
+                } else {
+                    voucher.addLine(JournalVoucherLine.ofCredit(
+                            lineNo++, roundingAccount, rounding,
+                            SubledgerType.NONE, null, null,
+                            "Cash rounding adjustment for POS " + event.invoiceNumber(), event.invoiceNumber()));
+                }
+            }
+
             voucher.post("pos-integration");
             voucherRepository.save(voucher);
             log.info("Auto-posted POS voucher {} for receipt {}", voucherNumber, event.invoiceNumber());
@@ -1650,6 +1669,21 @@ public class FinanceEventListener {
             log.debug("Error checking fiscal year lock: {}", ex.getMessage());
         }
         return false;
+    }
+
+    private Account resolveOrCreatePosRoundingAccount(Long tenantId, Long companyId, Account fallbackSales) {
+        return accountRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, "4090")
+                .orElseGet(() -> {
+                    if (fallbackSales == null || fallbackSales.getAccountGroup() == null) {
+                        return fallbackSales;
+                    }
+                    Account created = accountRepository.save(Account.create(
+                            tenantId, companyId, fallbackSales.getAccountGroup(),
+                            "4090", "Cash Rounding Adjustment", "नगद मिलान हिसाब",
+                            AccountClassification.NON_OPERATING_REVENUE,
+                            false, false, "NPR", true));
+                    return created != null ? created : fallbackSales;
+                });
     }
 
     private Account resolveOrCreateExcisePayableAccount(Long tenantId, Long companyId, CompanyFinanceConfig config) {

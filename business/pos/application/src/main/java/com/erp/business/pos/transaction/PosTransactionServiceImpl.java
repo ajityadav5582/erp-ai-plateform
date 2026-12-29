@@ -27,6 +27,7 @@ import com.erp.business.pos.pricing.PosPricingService;
 import com.erp.business.pos.pricing.PricedLine;
 import com.erp.business.pos.restaurant.PosTableService;
 import com.erp.business.pos.poscompanyconfig.PosCompanyConfigService;
+import com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse;
 import com.erp.business.pos.register.exception.PosRegisterNotFoundException;
 import com.erp.business.pos.register.infrastructure.persistence.PosRegisterRepository;
 import com.erp.business.pos.session.exception.PosSessionNotFoundException;
@@ -63,6 +64,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -317,6 +319,14 @@ public class PosTransactionServiceImpl implements PosTransactionService {
             }
         }
 
+        PosCompanyConfigResponse posConfig = posCompanyConfigService.get(tenantId, companyId);
+        boolean cashRoundingEnabled = posConfig == null || posConfig.cashRounding();
+        BigDecimal roundingAmount = resolveValidatedRoundingAmount(
+                saved.getTotalAmount(),
+                request.paymentMethod(),
+                cashRoundingEnabled,
+                request.roundingAmount());
+
         // Allocate the number, then deduct stock, then complete — the domain
         // contract. All three share this transaction, so a failure at any step
         // rolls the whole sale back, number allocation included.
@@ -356,11 +366,11 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         }
 
         saved.complete(transactionNumber, request.paymentMethod(), request.amountTendered(),
-                request.paymentReference(), context.getUserId());
+                request.paymentReference(), context.getUserId(), roundingAmount);
         PosTransaction completed = transactionRepository.save(saved);
 
         session.recordCompletedTransaction(
-                completed.getPaymentMethod(), completed.getTotalAmount(), completed.getVatAmount(),
+                completed.getPaymentMethod(), completed.getPayableAmount(), completed.getVatAmount(),
                 completed.getSplitCashAmount(), completed.getSplitDigitalAmount());
         sessionRepository.save(session);
 
@@ -418,12 +428,13 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                     completed.getPaymentMethod() != null ? completed.getPaymentMethod().name() : "CASH",
                     completed.getSubtotalAmount(), completed.getDiscountAmount(),
                     completed.getTaxableAmount(), nonTaxable,
-                    completed.getVatAmount(), completed.getTotalAmount(),
+                    completed.getVatAmount(), completed.getPayableAmount(),
                     completed.getAmountTendered(), completed.getChangeAmount(),
                     completed.getSplitCashAmount(), completed.getSplitDigitalAmount(),
                     completed.getTransactionDate(),
                     completed.getCompletedAt() != null ? completed.getCompletedAt() : Instant.now(),
-                    completed.getCashierId(), itemLines
+                    completed.getCashierId(), itemLines,
+                    completed.getRoundingAmount()
             ));
         }
 
@@ -560,7 +571,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                 }
             }
             session.recordVoidedTransaction(
-                    transaction.getPaymentMethod(), transaction.getTotalAmount(), transaction.getVatAmount(),
+                    transaction.getPaymentMethod(), transaction.getPayableAmount(), transaction.getVatAmount(),
                     transaction.getSplitCashAmount(), transaction.getSplitDigitalAmount());
             sessionRepository.save(session);
         }
@@ -801,6 +812,35 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         }
 
         return transaction;
+    }
+
+    private BigDecimal resolveValidatedRoundingAmount(BigDecimal unroundedTotal,
+                                                      PosPaymentMethod paymentMethod,
+                                                      boolean cashRoundingEnabled,
+                                                      BigDecimal requestedRounding) {
+        if (paymentMethod != PosPaymentMethod.CASH || !cashRoundingEnabled) {
+            if (requestedRounding != null && requestedRounding.compareTo(BigDecimal.ZERO) != 0) {
+                throw new IllegalArgumentException(
+                        "Cash rounding adjustment is only permitted for CASH payments when cash rounding is enabled.");
+            }
+            return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+        }
+
+        BigDecimal expectedRounding = PosTransaction.computeCashRoundingAdjustment(unroundedTotal);
+        if (requestedRounding != null) {
+            if (requestedRounding.abs().compareTo(new BigDecimal("0.50")) > 0) {
+                throw new IllegalArgumentException(
+                        "Cash rounding adjustment (" + requestedRounding.toPlainString() + ") must be within ±0.50.");
+            }
+            if (requestedRounding.setScale(2, RoundingMode.HALF_UP)
+                    .compareTo(expectedRounding.setScale(2, RoundingMode.HALF_UP)) != 0) {
+                throw new IllegalArgumentException(
+                        "Cash rounding adjustment (" + requestedRounding.toPlainString()
+                                + ") does not match expected nearest-rupee rounding ("
+                                + expectedRounding.setScale(2, RoundingMode.HALF_UP).toPlainString() + ").");
+            }
+        }
+        return expectedRounding;
     }
 
     private PosSession loadSession(Long tenantId, Long companyId, Long id) {
