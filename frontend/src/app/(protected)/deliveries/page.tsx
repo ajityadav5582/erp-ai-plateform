@@ -331,42 +331,39 @@ export default function DeliveriesPage() {
         } : undefined}
         actions={
           selected ? (
-            <div className="flex w-full items-center justify-between gap-2">
+            <>
               {selected.status === "POSTED" ? (
                 <>
                   <Button
                     variant="outline"
-                    size="sm"
-                    className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                    className="text-red-600 hover:text-red-700 hover:bg-red-50 h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap"
                     onClick={() => handleCancelDelivery(selected.id)}
                   >
                     <X className="mr-1.5 h-3.5 w-3.5" />Cancel Delivery
                   </Button>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setChallanDelivery(selected)}
-                    >
-                      <Printer className="mr-1.5 h-3.5 w-3.5" />Print Challan
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => handleCreateInvoiceFromDelivery(selected)}
-                    >
-                      <FileText className="mr-1.5 h-3.5 w-3.5" />Create Tax Invoice
-                    </Button>
-                  </div>
+                  <Button
+                    variant="outline"
+                    className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap"
+                    onClick={() => setChallanDelivery(selected)}
+                  >
+                    <Printer className="mr-1.5 h-3.5 w-3.5" />Print Challan
+                  </Button>
+                  <Button
+                    className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap"
+                    onClick={() => handleCreateInvoiceFromDelivery(selected)}
+                  >
+                    <FileText className="mr-1.5 h-3.5 w-3.5" />Create Tax Invoice
+                  </Button>
                 </>
               ) : selected.status === "DRAFT" ? (
                 <Button
-                  className="w-full"
+                  className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap"
                   onClick={() => handlePostDelivery(selected.id)}
                 >
                   <Send className="mr-1.5 h-3.5 w-3.5" />Post Delivery (Issue Stock)
                 </Button>
               ) : null}
-            </div>
+            </>
           ) : undefined
         }
       />

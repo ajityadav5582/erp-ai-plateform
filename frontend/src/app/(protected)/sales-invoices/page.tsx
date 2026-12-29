@@ -39,6 +39,7 @@ import { formatMoney, formatDate, formatDateTime } from "@/lib/sales-format";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -160,16 +161,24 @@ export default function SalesInvoicesPage() {
     <div className="space-y-4 p-4">
       <ListPageHeader
         title="Sales Invoices"
-        description="IRD tax invoices issued to customers against confirmed sales orders."
         count={activeTab === "invoices" ? data?.totalElements : pendingOrders.length}
         countLabel={activeTab === "invoices" ? "Invoices" : "Pending Orders"}
         actions={
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setDirectOpen(true)} className="gap-1.5">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:w-auto sm:justify-end">
+            <Button
+              variant="outline"
+              onClick={() => setDirectOpen(true)}
+              className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap min-w-[0] gap-1.5"
+            >
               <Zap className="size-4 text-amber-500" />Direct / Cash Sale
             </Button>
-            <Button onClick={() => { setSelectedOrder(null); setCreateOpen(true); }}>
-              <Plus className="mr-1 h-4 w-4" />From Sales Order
+            <Button
+              onClick={() => { setSelectedOrder(null); setCreateOpen(true); }}
+              className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap min-w-[0] gap-1.5"
+            >
+              <span className="sm:hidden">+ From Order</span>
+              <span className="hidden sm:inline">+ From Sales Order</span>
+              <Plus className="mr-1 h-4 w-4" />
             </Button>
           </div>
         }
@@ -177,11 +186,11 @@ export default function SalesInvoicesPage() {
 
       <div className="flex items-center justify-between">
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "invoices" | "pending")}>
-          <TabsList>
-            <TabsTrigger value="invoices">
+          <TabsList className="flex overflow-x-auto no-scrollbar gap-1">
+            <TabsTrigger value="invoices" className="whitespace-nowrap">
               All Invoices ({data?.totalElements ?? 0})
             </TabsTrigger>
-            <TabsTrigger value="pending" className="flex items-center gap-1.5">
+            <TabsTrigger value="pending" className="flex items-center gap-1.5 whitespace-nowrap">
               <Receipt className="h-3.5 w-3.5" />
               Orders Ready for Invoicing ({pendingOrders.length})
             </TabsTrigger>
@@ -210,102 +219,210 @@ export default function SalesInvoicesPage() {
 
       {activeTab === "invoices" ? (
         <>
-          <div className="rounded-md border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Invoice #</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Date (BS)</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="text-right">Balance</TableHead>
-                  <TableHead className="w-10" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading || isFetching ? (
-                  <TableSkeletonRows columns={7} />
-                ) : invoices.length === 0 ? (
-                  <TableEmptyRow
-                    columns={7}
-                    title="No invoices yet"
-                    description={
-                      pendingOrders.length > 0
-                        ? `You have ${pendingOrders.length} confirmed order(s) waiting to be invoiced. Click 'Orders Ready for Invoicing' tab or 'New Invoice' to generate a tax invoice.`
-                        : "Confirmed sales orders appear here once tax invoices are generated."
-                    }
-                  />
-                ) : (
-                  invoices.map((i) => (
-                    <TableRow key={i.id}>
-                      <TableCell className="font-medium">
-                        {i.status === "DRAFT" || i.invoiceNumber.startsWith("DRAFT-") ? (
-                          <span className="text-muted-foreground italic" title="No. assigned when issued">
-                            Draft
-                          </span>
-                        ) : (
-                          i.invoiceNumber
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <CustomerLink customerId={i.customerId} name={i.customerName} />
-                      </TableCell>
-                      <TableCell>{i.invoiceDateNp}</TableCell>
-                      <TableCell><SalesInvoiceStatusBadge status={i.status} /></TableCell>
-                      <TableCell className="text-right">{formatMoney(i.totalAmount, i.currency)}</TableCell>
-                      <TableCell className="text-right">{formatMoney(i.balanceAmount, i.currency)}</TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon"><MoreVertical className="h-4 w-4" /></Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            {i.status !== "CANCELLED" && (
-                              <DropdownMenuItem onClick={() => setViewInvoiceId(i.id)}>
-                                <Printer className="mr-2 h-4 w-4" />
-                                {i.status === "DRAFT" ? "Preview Draft" : "Print Tax Invoice (अनुसूची ५)"}
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onClick={() => setSelected(i)}>
-                              <Eye className="mr-2 h-4 w-4" />View Details
-                            </DropdownMenuItem>
-                            {i.status === "DRAFT" && (
-                              <DropdownMenuItem onClick={() => handleIssueInvoice(i.id)}>
-                                <Send className="mr-2 h-4 w-4 text-emerald-600" />Issue
-                              </DropdownMenuItem>
-                            )}
-                            {(i.status === "ISSUED" || i.status === "PARTIALLY_PAID") && i.balanceAmount > 0 && (
-                              <>
-                                <DropdownMenuItem onClick={() => { setReceiptInvoice(i); setReceiptOpen(true); }}>
-                                  <Coins className="mr-2 h-4 w-4 text-primary" />Record Payment
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => { setAdvanceInvoice(i); setAdvanceOpen(true); }}>
-                                  <Sparkles className="mr-2 h-4 w-4 text-emerald-600" />Apply Advance (अग्रिम मिलान)
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                            {(i.status === "ISSUED" || i.status === "PARTIALLY_PAID" || i.status === "PAID") && (
-                              <DropdownMenuItem onClick={() => { setReturnInvoice(i); setReturnOpen(true); }}>
-                                <Undo className="mr-2 h-4 w-4 text-amber-600" />Sales Return (क्रेडिट नोट)
-                              </DropdownMenuItem>
-                            )}
-                            {(i.status === "DRAFT" || (i.status === "ISSUED" && i.paidAmount === 0)) && (
-                              <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem className="text-red-600" onClick={() => { setCancelInvoiceId(i.id); setCancelOpen(true); }}>
-                                  <X className="mr-2 h-4 w-4" />Cancel
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))
+          {/* Mobile cards */}
+          <div className="md:hidden space-y-3">
+            {isLoading || isFetching ? (
+              <div className="h-24 flex items-center justify-center">
+                <TableSkeletonRows columns={2} />
+              </div>
+            ) : invoices.length === 0 ? (
+              <div className="h-64 flex flex-col items-center justify-center gap-2">
+                <div className="flex size-12 items-center justify-center rounded-full bg-muted">
+                  <Receipt className="size-6 text-muted-foreground" />
+                </div>
+                <p className="text-base font-semibold text-foreground">No invoices yet</p>
+                <p className="text-sm text-muted-foreground max-w-sm">
+                  {pendingOrders.length > 0
+                    ? `You have ${pendingOrders.length} confirmed order(s) waiting to be invoiced. Click 'Orders Ready for Invoicing' tab or 'New Invoice' to generate a tax invoice.`
+                    : "Confirmed sales orders appear here once tax invoices are generated."}
+                </p>
+                {pendingOrders.length > 0 && (
+                  <Button variant="link" size="sm" onClick={() => setActiveTab("pending")}>
+                    View Orders Ready for Invoicing
+                  </Button>
                 )}
-              </TableBody>
-            </Table>
+              </div>
+            ) : (
+              invoices.map((i) => (
+                <Card key={i.id} className="rounded-lg border bg-card p-3 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-medium text-primary truncate">
+                          {i.status === "DRAFT" || i.invoiceNumber.startsWith("DRAFT-")
+                            ? "Draft"
+                            : i.invoiceNumber}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap">
+                          <SalesInvoiceStatusBadge status={i.status} />
+                        </span>
+                      </div>
+                      <p className="text-sm text-muted-foreground truncate">{i.invoiceDateNp}</p>
+                    </div>
+                    <span className="font-mono text-right font-semibold tabular-nums min-w-0">
+                      {formatMoney(i.totalAmount, i.currency)}
+                    </span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    <CustomerLink customerId={i.customerId} name={i.customerName} />
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-1 border-t">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-foreground">
+                          <MoreVertical className="size-4" />
+                          <span className="sr-only">Open menu</span>
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="z-[9999] w-48">
+                        {i.status !== "CANCELLED" && (
+                          <DropdownMenuItem onClick={() => setViewInvoiceId(i.id)}>
+                            <Printer className="mr-2 size-4" />
+                            {i.status === "DRAFT" ? "Preview Draft" : "Print Tax Invoice (अनुसूची ५)"}
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onClick={() => setSelected(i)}>
+                          <Eye className="mr-2 size-4" />View Details
+                        </DropdownMenuItem>
+                        {i.status === "DRAFT" && (
+                          <DropdownMenuItem onClick={() => handleIssueInvoice(i.id)}>
+                            <Send className="mr-2 size-4 text-emerald-600" />Issue
+                          </DropdownMenuItem>
+                        )}
+                        {(i.status === "ISSUED" || i.status === "PARTIALLY_PAID") && i.balanceAmount > 0 && (
+                          <>
+                            <DropdownMenuItem onClick={() => { setReceiptInvoice(i); setReceiptOpen(true); }}>
+                              <Coins className="mr-2 size-4 text-primary" />Record Payment
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => { setAdvanceInvoice(i); setAdvanceOpen(true); }}>
+                              <Sparkles className="mr-2 size-4 text-emerald-600" />Apply Advance
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {(i.status === "ISSUED" || i.status === "PARTIALLY_PAID" || i.status === "PAID") && (
+                          <DropdownMenuItem onClick={() => { setReturnInvoice(i); setReturnOpen(true); }}>
+                            <Undo className="mr-2 size-4 text-amber-600" />Sales Return
+                          </DropdownMenuItem>
+                        )}
+                        {(i.status === "DRAFT" || (i.status === "ISSUED" && i.paidAmount === 0)) && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="text-red-600" onClick={() => { setCancelInvoiceId(i.id); setCancelOpen(true); }}>
+                              <X className="mr-2 size-4" />Cancel
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden md:block overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
+            <div className="rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Invoice #</TableHead>
+                    <TableHead>Customer</TableHead>
+                    <TableHead>Date (BS)</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Total</TableHead>
+                    <TableHead className="text-right">Balance</TableHead>
+                    <TableHead className="w-10" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {isLoading || isFetching ? (
+                    <TableSkeletonRows columns={7} />
+                  ) : invoices.length === 0 ? (
+                    <TableEmptyRow
+                      columns={7}
+                      title="No invoices yet"
+                      description={
+                        pendingOrders.length > 0
+                          ? `You have ${pendingOrders.length} confirmed order(s) waiting to be invoiced. Click 'Orders Ready for Invoicing' tab or 'New Invoice' to generate a tax invoice.`
+                          : "Confirmed sales orders appear here once tax invoices are generated."
+                      }
+                    />
+                  ) : (
+                    invoices.map((i) => (
+                      <TableRow key={i.id}>
+                        <TableCell className="font-medium">
+                          {i.status === "DRAFT" || i.invoiceNumber.startsWith("DRAFT-") ? (
+                            <span className="text-muted-foreground italic" title="No. assigned when issued">
+                              Draft
+                            </span>
+                          ) : (
+                            i.invoiceNumber
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <CustomerLink customerId={i.customerId} name={i.customerName} />
+                        </TableCell>
+                        <TableCell>{i.invoiceDateNp}</TableCell>
+                        <TableCell><SalesInvoiceStatusBadge status={i.status} /></TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">
+                          {formatMoney(i.totalAmount, i.currency)}
+                        </TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">
+                          {formatMoney(i.balanceAmount, i.currency)}
+                        </TableCell>
+                        <TableCell>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon"><MoreVertical className="h-4 w-4" /></Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              {i.status !== "CANCELLED" && (
+                                <DropdownMenuItem onClick={() => setViewInvoiceId(i.id)}>
+                                  <Printer className="mr-2 h-4 w-4" />
+                                  {i.status === "DRAFT" ? "Preview Draft" : "Print Tax Invoice (अनुसूची ५)"}
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuItem onClick={() => setSelected(i)}>
+                                <Eye className="mr-2 h-4 w-4" />View Details
+                              </DropdownMenuItem>
+                              {i.status === "DRAFT" && (
+                                <DropdownMenuItem onClick={() => handleIssueInvoice(i.id)}>
+                                  <Send className="mr-2 h-4 w-4 text-emerald-600" />Issue
+                                </DropdownMenuItem>
+                              )}
+                              {(i.status === "ISSUED" || i.status === "PARTIALLY_PAID") && i.balanceAmount > 0 && (
+                                <>
+                                  <DropdownMenuItem onClick={() => { setReceiptInvoice(i); setReceiptOpen(true); }}>
+                                    <Coins className="mr-2 h-4 w-4 text-primary" />Record Payment
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => { setAdvanceInvoice(i); setAdvanceOpen(true); }}>
+                                    <Sparkles className="mr-2 h-4 w-4 text-emerald-600" />Apply Advance
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                              {(i.status === "ISSUED" || i.status === "PARTIALLY_PAID" || i.status === "PAID") && (
+                                <DropdownMenuItem onClick={() => { setReturnInvoice(i); setReturnOpen(true); }}>
+                                  <Undo className="mr-2 h-4 w-4 text-amber-600" />Sales Return
+                                </DropdownMenuItem>
+                              )}
+                              {(i.status === "DRAFT" || (i.status === "ISSUED" && i.paidAmount === 0)) && (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem className="text-red-600" onClick={() => { setCancelInvoiceId(i.id); setCancelOpen(true); }}>
+                                    <X className="mr-2 h-4 w-4" />Cancel
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
           </div>
 
           <ListPagination
@@ -536,60 +653,60 @@ export default function SalesInvoicesPage() {
         } : undefined}
         actions={
           selected ? (
-            <div className="flex w-full items-center justify-between gap-2">
+            <>
               {(selected.status === "DRAFT" || (selected.status === "ISSUED" && selected.paidAmount === 0)) && (
                 <Button
                   variant="outline"
-                  size="sm"
-                  className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                  className="text-red-600 hover:text-red-700 hover:bg-red-50 h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap border-red-200"
                   onClick={() => { setCancelInvoiceId(selected.id); setCancelOpen(true); }}
                 >
                   <X className="mr-1.5 h-3.5 w-3.5" />Cancel Invoice
                 </Button>
               )}
-              <div className="flex items-center gap-2 ml-auto">
-                {selected.status !== "CANCELLED" && (
+              {selected.status !== "CANCELLED" && (
+                <Button
+                  variant="outline"
+                  className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap"
+                  onClick={() => setViewInvoiceId(selected.id)}
+                >
+                  <Printer className="mr-1.5 h-3.5 w-3.5" />
+                  {selected.status === "DRAFT" ? "Preview Draft" : "Print Invoice"}
+                </Button>
+              )}
+              {selected.status === "DRAFT" && (
+                <Button
+                  className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap"
+                  onClick={() => handleIssueInvoice(selected.id)}
+                >
+                  <Send className="mr-1.5 h-3.5 w-3.5" />Issue Invoice
+                </Button>
+              )}
+              {(selected.status === "ISSUED" || selected.status === "PARTIALLY_PAID") && selected.balanceAmount > 0 && (
+                <>
                   <Button
                     variant="outline"
-                    size="sm"
-                    onClick={() => setViewInvoiceId(selected.id)}
+                    className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap"
+                    onClick={() => {
+                      setAdvanceInvoice(selected);
+                      setAdvanceOpen(true);
+                      setSelected(null);
+                    }}
                   >
-                    <Printer className="mr-1.5 h-3.5 w-3.5" />
-                    {selected.status === "DRAFT" ? "Preview Draft" : "Print Invoice"}
+                    <Sparkles className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />Apply Advance
                   </Button>
-                )}
-                {selected.status === "DRAFT" && (
-                  <Button size="sm" onClick={() => handleIssueInvoice(selected.id)}>
-                    <Send className="mr-1.5 h-3.5 w-3.5" />Issue Invoice
+                  <Button
+                    className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap"
+                    onClick={() => {
+                      setReceiptInvoice(selected);
+                      setReceiptOpen(true);
+                      setSelected(null);
+                    }}
+                  >
+                    <Coins className="mr-1.5 h-3.5 w-3.5" />Record Payment
                   </Button>
-                )}
-                {(selected.status === "ISSUED" || selected.status === "PARTIALLY_PAID") && selected.balanceAmount > 0 && (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setAdvanceInvoice(selected);
-                        setAdvanceOpen(true);
-                        setSelected(null);
-                      }}
-                    >
-                      <Sparkles className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />Apply Advance
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setReceiptInvoice(selected);
-                        setReceiptOpen(true);
-                        setSelected(null);
-                      }}
-                    >
-                      <Coins className="mr-1.5 h-3.5 w-3.5" />Record Payment
-                    </Button>
-                  </>
-                )}
-              </div>
-            </div>
+                </>
+              )}
+            </>
           ) : undefined
         }
       />

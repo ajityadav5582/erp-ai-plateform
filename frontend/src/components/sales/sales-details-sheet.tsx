@@ -121,12 +121,12 @@ export function SalesDetailsSheet({
                   {regularFields.map((f, i) => (
                     <div
                       key={i}
-                      className="flex items-center justify-between gap-3 py-2 text-sm border-b last:border-b-0"
+                      className="flex items-start justify-between gap-3 py-2 text-sm border-b last:border-b-0"
                     >
-                      <span className="font-medium text-muted-foreground min-w-0 truncate">
+                      <span className="shrink-0 text-muted-foreground min-w-0 truncate">
                         {f.label}
                       </span>
-                      <span className="text-right font-medium text-foreground tabular-nums min-w-0 overflow-hidden">
+                      <span className="text-right font-medium text-foreground tabular-nums min-w-0 break-words">
                         {f.value ?? "—"}
                       </span>
                     </div>
@@ -197,12 +197,12 @@ export function SalesDetailsSheet({
                 {regularFields.map((f, i) => (
                   <div
                     key={i}
-                    className="flex items-center justify-between gap-3 py-2 text-sm border-b last:border-b-0"
+                    className="flex items-start justify-between gap-3 py-2 text-sm border-b last:border-b-0"
                   >
-                    <span className="font-medium text-muted-foreground min-w-0 truncate">
+                    <span className="shrink-0 text-muted-foreground min-w-0 truncate">
                       {f.label}
                     </span>
-                    <span className="text-right font-medium text-foreground tabular-nums min-w-0 overflow-hidden">
+                    <span className="text-right font-medium text-foreground tabular-nums min-w-0 break-words">
                       {f.value ?? "—"}
                     </span>
                   </div>

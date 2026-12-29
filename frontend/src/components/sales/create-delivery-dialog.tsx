@@ -1,14 +1,22 @@
 "use client";
 
 import * as React from "react";
+import { XCircle } from "lucide-react";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Truck, Loader2 } from "lucide-react";
@@ -181,23 +189,38 @@ export function CreateDeliveryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Truck className="h-5 w-5 text-primary" />
-            Create Sales Delivery
-          </DialogTitle>
-          <DialogDescription>
-            Issue goods against a confirmed sales order. Choose the warehouse and quantities to deliver.
-          </DialogDescription>
+      <DialogContent
+        showCloseButton={false}
+        className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl max-h-[90dvh] overflow-hidden overflow-x-hidden"
+        style={{ maxWidth: "32rem" }}
+      >
+        {/* Pinned Header */}
+        <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4 flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1 items-start gap-2 pr-8 text-left">
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold leading-tight truncate">
+              <Truck className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
+              Create Sales Delivery
+            </DialogTitle>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 shrink-0 rounded-md border border-input flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground"
+            onClick={() => onOpenChange(false)}
+            aria-label="Close"
+          >
+            <XCircle className="size-4" />
+          </Button>
         </DialogHeader>
 
-        <div className="grid gap-4 text-sm py-2">
+        {/* Scrollable Body */}
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-3 sm:px-6 sm:py-4 space-y-4 text-sm">
           {!order && (
-            <div className="grid gap-1.5">
+            <div className="grid gap-1.5 min-w-0">
               <Label>Confirmed Sales Order</Label>
               <Select value={selectedOrderId} onValueChange={setSelectedOrderId}>
-                <SelectTrigger>
+                <SelectTrigger className="h-10 w-full min-w-0">
                   <SelectValue placeholder={ordersLoading ? "Loading open orders…" : "Select a confirmed sales order"} />
                 </SelectTrigger>
                 <SelectContent>
@@ -220,10 +243,10 @@ export function CreateDeliveryDialog({
           )}
 
           {activeOrder && (
-            <div className="rounded-lg border bg-muted/40 p-3 space-y-1 text-xs">
+            <div className="rounded-lg border bg-muted/40 p-3 space-y-1 text-xs min-w-0">
               <div className="flex justify-between">
-                <span className="font-medium text-foreground">{activeOrder.soNumber}</span>
-                <span className="text-muted-foreground">{activeOrder.customerName} ({activeOrder.customerCode})</span>
+                <span className="font-medium text-foreground truncate">{activeOrder.soNumber}</span>
+                <span className="text-muted-foreground truncate">{activeOrder.customerName} ({activeOrder.customerCode})</span>
               </div>
               <div className="text-muted-foreground">
                 Date: {activeOrder.orderDate} · Currency: {activeOrder.currency}
@@ -231,11 +254,11 @@ export function CreateDeliveryDialog({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="grid gap-1.5 min-w-0">
               <Label>Shipping Warehouse</Label>
               <Select value={warehouseId} onValueChange={setWarehouseId}>
-                <SelectTrigger>
+                <SelectTrigger className="h-10 w-full min-w-0">
                   <SelectValue placeholder={warehousesLoading ? "Loading warehouses…" : "Select warehouse"} />
                 </SelectTrigger>
                 <SelectContent>
@@ -256,16 +279,21 @@ export function CreateDeliveryDialog({
               </Select>
             </div>
 
-            <div className="grid gap-1.5">
+            <div className="grid gap-1.5 min-w-0">
               <Label>Delivery Date</Label>
-              <Input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} />
+              <Input
+                type="date"
+                value={deliveryDate}
+                onChange={(e) => setDeliveryDate(e.target.value)}
+                className="h-10 w-full min-w-0"
+              />
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center justify-between">
               <Label>Lines to Deliver</Label>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground whitespace-nowrap">
                 {selectedLinesToShip.length} of {lines.length} lines selected
               </span>
             </div>
@@ -277,22 +305,24 @@ export function CreateDeliveryDialog({
             ) : (
               <div className="rounded-md border divide-y">
                 {lines.map((l) => (
-                  <div key={l.salesOrderLineNumber} className="flex items-center justify-between p-3 gap-3">
-                    <div className="flex items-center gap-3 flex-1 min-w-0">
-                      <Checkbox
-                        checked={l.checked}
-                        onCheckedChange={() => handleToggleLine(l.salesOrderLineNumber)}
-                      />
-                      <div className="min-w-0">
-                        <p className="font-medium truncate">{l.itemCode} — {l.itemName}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Outstanding: {formatQty(l.outstandingQuantity)} {l.uomCode}
-                        </p>
+                  <div key={l.salesOrderLineNumber} className="rounded-lg border p-2.5 space-y-2 bg-card min-w-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 flex-1 min-w-0">
+                        <Checkbox
+                          checked={l.checked}
+                          onCheckedChange={() => handleToggleLine(l.salesOrderLineNumber)}
+                        />
+                        <div className="min-w-0">
+                          <p className="font-medium truncate">{l.itemCode} — {l.itemName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            Outstanding: {formatQty(l.outstandingQuantity)} {l.uomCode}
+                          </p>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <Label className="text-xs text-muted-foreground">Qty:</Label>
+                    <div className="grid gap-1.5 min-w-0">
+                      <Label className="text-xs text-muted-foreground">Qty to Deliver ({l.uomCode})</Label>
                       <Input
                         type="number"
                         min="0"
@@ -302,9 +332,8 @@ export function CreateDeliveryDialog({
                         inputMode="decimal"
                         value={l.quantity}
                         onChange={(e) => handleQuantityChange(l.salesOrderLineNumber, e.target.value)}
-                        className="w-24 text-right h-8"
+                        className="h-9 w-full min-w-0 text-right"
                       />
-                      <span className="text-xs text-muted-foreground w-10">{l.uomCode}</span>
                     </div>
                   </div>
                 ))}
@@ -312,38 +341,56 @@ export function CreateDeliveryDialog({
             )}
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid gap-1.5 min-w-0">
             <Label>Notes (Optional)</Label>
             <Input
               placeholder="e.g. Challan number, carrier, dispatch details"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
+              className="h-9 w-full min-w-0"
             />
           </div>
 
-          <div className="flex items-center space-x-2 pt-1 rounded-md border p-2.5 bg-muted/20">
+          <div className="flex items-start space-x-2 pt-1 rounded-md border p-2.5 bg-muted/20 min-w-0">
             <Checkbox
               id="auto-post"
               checked={autoPost}
               onCheckedChange={(checked) => setAutoPost(!!checked)}
+              className="shrink-0"
             />
-            <label
-              htmlFor="auto-post"
-              className="text-xs font-medium leading-none cursor-pointer text-foreground"
-            >
-              Dispatch immediately (issues stock and advances order progress)
-            </label>
+            <div className="min-w-0 flex-1">
+              <label
+                htmlFor="auto-post"
+                className="text-xs sm:text-sm leading-snug cursor-pointer text-foreground"
+              >
+                Dispatch immediately (issues stock and advances order progress)
+              </label>
+            </div>
           </div>
 
           {error && <p className="text-sm text-red-600 font-medium">{error}</p>}
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={handleSubmit} disabled={!canSubmit}>
+        {/* Pinned Footer */}
+        <div className="shrink-0 border-t bg-background px-4 py-2.5 sm:px-6 sm:py-3 flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={isLoading}
+            className="shrink-0 h-9 sm:h-10 px-4 whitespace-nowrap min-w-[0]"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            onClick={handleSubmit}
+            disabled={!canSubmit}
+            className="flex-1 h-9 sm:h-10 px-4 whitespace-nowrap min-w-[0] bg-blue-600 text-white hover:bg-blue-700 disabled:bg-blue-600/50 disabled:text-white"
+          >
             {isLoading ? "Processing…" : autoPost ? "Dispatch & Deliver" : "Save as Draft"}
           </Button>
-        </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );
