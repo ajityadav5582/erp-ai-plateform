@@ -191,12 +191,12 @@ export function CreateDeliveryDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="flex flex-col w-[calc(100vw-1rem)] sm:w-full max-w-2xl max-h-[90dvh] overflow-hidden overflow-x-hidden"
-        style={{ maxWidth: "32rem" }}
+        className="flex flex-col w-[calc(100vw-1rem)] sm:w-full sm:max-w-3xl max-h-[90dvh] overflow-hidden overflow-x-hidden"
+        style={{ maxWidth: "48rem" }}
       >
         {/* Pinned Header */}
-        <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4 flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1 items-start gap-2 pr-8 text-left">
+        <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 items-center gap-2 pr-8 text-left">
             <DialogTitle className="flex items-center gap-2 text-base font-semibold leading-tight truncate">
               <Truck className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
               Create Sales Delivery

@@ -12,6 +12,8 @@ import {
   Search,
   ShoppingCart,
   Truck,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -28,7 +30,6 @@ import { RequisitionStatusBadge } from "@/components/requisitions/requisition-st
 import { PurchaseOrderStatusBadge } from "@/components/procurement/procurement-status-badge";
 import { ListPageHeader } from "@/components/common/list-page-header";
 import { ListToolbar } from "@/components/common/list-toolbar";
-import { ListPagination } from "@/components/common/list-pagination";
 import { PageLoader } from "@/components/common/page-loading";
 import { ScopeTabs } from "@/components/common/scope-tabs";
 import {
@@ -40,6 +41,7 @@ import { formatMoney, formatDate } from "@/lib/procurement-format";
 import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -147,7 +149,7 @@ function PurchaseOrdersView() {
 
   const [scope, setScope] = useState<OrderScope>("orders");
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize] = useState(10);
   const [searchTerm, setSearchTerm] = useState("");
 
   const [convertTarget, setConvertTarget] =
@@ -247,6 +249,13 @@ function PurchaseOrdersView() {
   const isFetching = isAwaiting ? requisitionsFetching : ordersFetching;
   const isError = isAwaiting ? requisitionsError : ordersError;
 
+  const totalElements = activeData?.totalElements ?? 0;
+  const firstRowOnPage = totalElements === 0 ? 0 : page * pageSize + 1;
+  const lastRowOnPage = Math.min((page + 1) * pageSize, totalElements);
+  const safeTotalPages = Math.max(activeData?.totalPages ?? 1, 1);
+  const isFirstPage = page <= 0;
+  const isLastPage = page >= safeTotalPages - 1;
+
   const handleConverted = (order: PurchaseOrder) => {
     // Open the new draft straight away: the buyer has just committed spend and needs
     // to see what was actually created, especially since only they chose the supplier.
@@ -260,23 +269,17 @@ function PurchaseOrdersView() {
     setPage(0);
   };
 
-  const handlePageSizeChange = (size: number) => {
-    setPageSize(size);
-    setPage(0);
-  };
-
   return (
     <div className="flex flex-1 flex-col space-y-6 p-4 sm:p-6 lg:p-8">
       <ListPageHeader
         title="Purchase Orders"
-        description="Track commitments to suppliers, issue direct purchase orders, and convert approved requisitions."
-        count={orderData?.totalElements}
+        count={orderData?.totalElements ?? 0}
         countLabel="orders"
         actions={
           <Button
             onClick={() => setIsDirectOrderOpen(true)}
             size="sm"
-            className="gap-1.5 text-xs font-semibold shadow-sm"
+            className="gap-1.5 text-xs font-semibold shadow-sm h-10 w-full sm:w-auto whitespace-nowrap"
           >
             <Plus className="size-3.5" />
             <span>Direct Purchase Order</span>
@@ -413,196 +416,319 @@ function PurchaseOrdersView() {
         </p>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-        <Table>
-          <TableHeader className="bg-muted/40">
-            {isAwaiting ? (
-              <TableRow>
-                <TableHead>Requisition</TableHead>
-                <TableHead>Requested</TableHead>
-                <TableHead>Needed by</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Approved value</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            ) : (
-              <TableRow>
-                <TableHead>Order</TableHead>
-                <TableHead>Supplier</TableHead>
-                <TableHead>Order date</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead className="text-right">Outstanding</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            )}
-          </TableHeader>
-
-          <TableBody>
-            {isLoading ? (
-              <TableSkeletonRows columns={isAwaiting ? 6 : 7} />
-            ) : isError ? (
-              <TableErrorRow
-                columns={isAwaiting ? 6 : 7}
-                title={isAwaiting ? "Could not load requisitions" : "Could not load orders"}
-                description={
-                  isAwaiting
-                    ? "The approved requisition list could not be loaded."
-                    : "The order list could not be loaded. Check your connection and try again."
-                }
-                onRetry={isAwaiting ? refetchRequisitions : refetchOrders}
-              />
-            ) : loadedRows.length === 0 ? (
-              isAwaiting ? (
-                <TableEmptyRow
-                  icon={PackageCheck}
-                  title="No approved requisitions waiting"
-                  description="When a requisition is approved it appears here, ready to be turned into a purchase order."
-                  columns={6}
-                />
+      {/* Mobile cards */}
+      <div className="md:hidden space-y-3">
+        {isLoading ? (
+          <div className="h-32 flex flex-col items-center justify-center gap-2">
+            <TableSkeletonRows columns={2} />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="h-64 flex flex-col items-center justify-center gap-2">
+            <div className="flex size-12 items-center justify-center rounded-full bg-muted">
+              {isAwaiting ? (
+                <PackageCheck className="size-6 text-muted-foreground" />
               ) : (
-                <TableEmptyRow
-                  icon={ShoppingCart}
-                  title="No purchase orders yet"
-                  description="Once an approved requisition is converted into an order, it appears here with its supplier, value and delivery progress."
-                  columns={7}
-                />
-              )
-            ) : rows.length === 0 ? (
-              <TableEmptyRow
-                icon={Search}
-                title={isAwaiting ? "No requisition matches" : "No order matches that search"}
-                description="Nothing on this page matches. Try a different term, clear the filter, or look at another page."
-                columns={isAwaiting ? 6 : 7}
-                action={
-                  <Button variant="link" size="sm" onClick={() => setSearchTerm("")}>
-                    Clear search
-                  </Button>
-                }
-              />
-            ) : isAwaiting ? (
-              visibleRequisitions.map((requisition) => (
-                <TableRow
-                  key={requisition.id}
-                  className="group transition-colors hover:bg-muted/50"
-                >
-                  <TableCell>
-                    <p className="font-mono text-sm font-medium text-foreground">
-                      {requisition.prNumber}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Priority: {requisition.priority.toLowerCase()}
-                    </p>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {formatDate(requisition.requestDate)}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {formatDate(requisition.requiredByDate)}
-                  </TableCell>
-                  <TableCell>
-                    <RequisitionStatusBadge status={requisition.status} />
-                  </TableCell>
-                  <TableCell className="text-right text-sm font-medium text-foreground">
-                    {formatMoney(requisition.approvedTotalAmount, requisition.currency)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <DropdownMenu modal>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-8">
-                          <MoreVertical className="size-4" />
-                          <span className="sr-only">Open menu</span>
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="z-[9999] w-52">
-                        <DropdownMenuItem onClick={() => setConvertTarget(requisition)}>
-                          <ShoppingCart className="mr-2 size-4 text-muted-foreground" />
-                          Raise order
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem asChild>
-                          <Link href="/purchase-requisitions">
-                            <PackageOpen className="mr-2 size-4 text-muted-foreground" />
-                            All requisitions
-                          </Link>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))
-            ) : (
-              visibleOrders.map((order) => (
-                <TableRow
-                  key={order.id}
-                  className="group transition-colors hover:bg-muted/50"
-                >
-                  <TableCell>
-                    <button
-                      type="button"
-                      onClick={() => setDetailsId(order.id)}
-                      className="font-mono text-sm font-medium text-foreground underline-offset-4 hover:underline"
-                    >
-                      {order.poNumber}
-                    </button>
-                    <span className="block text-xs text-muted-foreground">
-                      {order.lines.length} line{order.lines.length === 1 ? "" : "s"}
+                <ShoppingCart className="size-6 text-muted-foreground" />
+              )}
+            </div>
+            <p className="text-base font-semibold text-foreground">
+              {isAwaiting ? "No approved requisitions waiting" : "No purchase orders yet"}
+            </p>
+            <p className="text-sm text-muted-foreground max-w-sm">
+              {normalizedTerm ? "No matches on this page." : isAwaiting ? "When a requisition is approved it appears here, ready to be turned into a purchase order." : "Once an approved requisition is converted into an order, it appears here."}
+            </p>
+          </div>
+        ) : (
+          rows.map((row) => {
+            const isReq = "prNumber" in row;
+            return (
+              <Card
+                key={row.id}
+                className="rounded-lg border bg-card p-3 space-y-2 hover:bg-muted/40 transition-colors cursor-pointer"
+                onClick={() => setDetailsId(row.id)}
+              >
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <span className="font-mono font-medium text-primary text-sm truncate min-w-0">
+                      {isReq ? row.prNumber : row.poNumber}
                     </span>
-                  </TableCell>
-                  <TableCell className="text-sm text-foreground">
-                    {order.supplierName}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {formatDate(order.orderDate)}
-                  </TableCell>
-                  <TableCell>
-                    <PurchaseOrderStatusBadge status={order.status} />
-                  </TableCell>
-                  <TableCell className="text-right text-sm font-medium text-foreground">
-                    {formatMoney(order.totalAmount, order.currency)}
-                  </TableCell>
-                  <TableCell className="text-right text-sm text-muted-foreground">
-                    {formatMoney(order.outstandingAmount, order.currency)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <DropdownMenu modal>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-8">
-                          <MoreVertical className="size-4" />
-                          <span className="sr-only">Open menu</span>
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="z-[9999] w-56">
-                        <DropdownMenuItem onClick={() => setDetailsId(order.id)}>
-                          <Eye className="mr-2 size-4 text-muted-foreground" />
-                          View details
-                        </DropdownMenuItem>
-                        {!RECEIPT_BLOCKED_STATUSES.includes(order.status) && (
-                          <DropdownMenuItem onClick={() => setRecordOrder(order)}>
-                            <Truck className="mr-2 size-4 text-muted-foreground" />
-                            Record goods receipt
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-
-        <ListPagination
-          page={page}
-          pageSize={pageSize}
-          onPageChange={setPage}
-          onPageSizeChange={handlePageSizeChange}
-          totalPages={activeData?.totalPages ?? 1}
-          totalElements={activeData?.totalElements ?? 0}
-          itemLabel={isAwaiting ? "approved requisitions" : "orders"}
-          isFetching={isFetching}
-        />
+                    {isReq ? (
+                      <p className="text-xs text-muted-foreground truncate min-w-0">
+                        Priority: {row.priority.toLowerCase()}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground truncate min-w-0">
+                        {row.lines.length} line{row.lines.length === 1 ? "" : "s"}
+                      </p>
+                    )}
+                  </div>
+                  <span className="shrink-0 whitespace-nowrap">
+                    {isReq ? (
+                      <RequisitionStatusBadge status={row.status} />
+                    ) : (
+                      <PurchaseOrderStatusBadge status={row.status} />
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 text-sm text-muted-foreground truncate min-w-0">
+                  <span className="font-medium truncate min-w-0">
+                    {isReq ? `Priority: ${row.priority}` : row.supplierName}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {isReq ? (
+                      <>
+                        <span className="font-medium text-foreground">
+                          {formatDate(row.requestDate)}
+                        </span>
+                        <span className="text-muted-foreground">·</span>
+                        <span className="text-muted-foreground">
+                          {row.requiredByDate
+                            ? formatDate(row.requiredByDate)
+                            : "—"}
+                        </span>
+                      </>
+                    ) : (
+                      formatDate(row.orderDate)
+                    )}
+                  </div>
+                  <span className="font-mono font-semibold tabular-nums min-w-0 text-right">
+                    {formatMoney(
+                      isReq
+                        ? row.approvedTotalAmount
+                        : row.totalAmount,
+                      row.currency,
+                    )}
+                  </span>
+                </div>
+              </Card>
+            );
+          })
+        )}
       </div>
+
+      {/* Desktop table */}
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader className="bg-muted/40">
+              {isAwaiting ? (
+                <TableRow>
+                  <TableHead>Requisition</TableHead>
+                  <TableHead>Requested</TableHead>
+                  <TableHead>Needed by</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Approved value</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              ) : (
+                <TableRow>
+                  <TableHead>Order</TableHead>
+                  <TableHead>Supplier</TableHead>
+                  <TableHead>Order date</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-right">Outstanding</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              )}
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableSkeletonRows columns={isAwaiting ? 6 : 7} />
+              ) : isError ? (
+                <TableErrorRow
+                  columns={isAwaiting ? 6 : 7}
+                  title={isAwaiting ? "Could not load requisitions" : "Could not load orders"}
+                  description={
+                    isAwaiting
+                      ? "The approved requisition list could not be loaded."
+                      : "The order list could not be loaded. Check your connection and try again."
+                  }
+                  onRetry={isAwaiting ? refetchRequisitions : refetchOrders}
+                />
+              ) : loadedRows.length === 0 ? (
+                isAwaiting ? (
+                  <TableEmptyRow
+                    icon={PackageCheck}
+                    title="No approved requisitions waiting"
+                    description="When a requisition is approved it appears here, ready to be turned into a purchase order."
+                    columns={6}
+                  />
+                ) : (
+                  <TableEmptyRow
+                    icon={ShoppingCart}
+                    title="No purchase orders yet"
+                    description="Once an approved requisition is converted into an order, it appears here with its supplier, value and delivery progress."
+                    columns={7}
+                  />
+                )
+              ) : rows.length === 0 ? (
+                <TableEmptyRow
+                  icon={Search}
+                  title={isAwaiting ? "No requisition matches" : "No order matches that search"}
+                  description="Nothing on this page matches. Try a different term, clear the filter, or look at another page."
+                  columns={isAwaiting ? 6 : 7}
+                  action={
+                    <Button variant="link" size="sm" onClick={() => setSearchTerm("")}>
+                      Clear search
+                    </Button>
+                  }
+                />
+              ) : isAwaiting ? (
+                visibleRequisitions.map((requisition) => (
+                  <TableRow
+                    key={requisition.id}
+                    className="group transition-colors hover:bg-muted/40 border-b last:border-b-0"
+                  >
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => setDetailsId(requisition.id)}
+                        className="font-mono text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                      >
+                        {requisition.prNumber}
+                      </button>
+                      <p className="text-xs text-muted-foreground">
+                        Priority: {requisition.priority.toLowerCase()}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {formatDate(requisition.requestDate)}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {formatDate(requisition.requiredByDate)}
+                    </TableCell>
+                    <TableCell>
+                      <RequisitionStatusBadge status={requisition.status} />
+                    </TableCell>
+                    <TableCell className="text-right text-sm font-medium text-foreground tabular-nums">
+                      {formatMoney(requisition.approvedTotalAmount, requisition.currency)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <DropdownMenu modal>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="size-8">
+                            <MoreVertical className="size-4" />
+                            <span className="sr-only">Open menu</span>
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="z-[9999] w-52">
+                          <DropdownMenuItem onClick={() => setConvertTarget(requisition)}>
+                            <ShoppingCart className="mr-2 size-4 text-muted-foreground" />
+                            Raise order
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem asChild>
+                            <Link href="/purchase-requisitions">
+                              <PackageOpen className="mr-2 size-4 text-muted-foreground" />
+                              All requisitions
+                            </Link>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : (
+                visibleOrders.map((order) => (
+                  <TableRow
+                    key={order.id}
+                    className="group transition-colors hover:bg-muted/40 border-b last:border-b-0"
+                  >
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => setDetailsId(order.id)}
+                        className="font-mono text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                      >
+                        {order.poNumber}
+                      </button>
+                      <span className="block text-xs text-muted-foreground">
+                        {order.lines.length} line{order.lines.length === 1 ? "" : "s"}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-sm text-foreground">
+                      {order.supplierName}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {formatDate(order.orderDate)}
+                    </TableCell>
+                    <TableCell>
+                      <PurchaseOrderStatusBadge status={order.status} />
+                    </TableCell>
+                    <TableCell className="text-right text-sm font-medium text-foreground tabular-nums">
+                      {formatMoney(order.totalAmount, order.currency)}
+                    </TableCell>
+                    <TableCell className="text-right text-sm text-muted-foreground tabular-nums">
+                      {formatMoney(order.outstandingAmount, order.currency)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <DropdownMenu modal>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="size-8">
+                            <MoreVertical className="size-4" />
+                            <span className="sr-only">Open menu</span>
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="z-[9999] w-56">
+                          <DropdownMenuItem onClick={() => setDetailsId(order.id)}>
+                            <Eye className="mr-2 size-4 text-muted-foreground" />
+                            View details
+                          </DropdownMenuItem>
+                          {!RECEIPT_BLOCKED_STATUSES.includes(order.status) && (
+                            <DropdownMenuItem onClick={() => setRecordOrder(order)}>
+                              <Truck className="mr-2 size-4 text-muted-foreground" />
+                              Record goods receipt
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      {/* Clean footer / pagination bar */}
+      {loadedRows.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-border px-3 py-2.5 sm:px-4 text-xs sm:text-sm text-muted-foreground">
+          <div className="tabular-nums font-medium text-foreground">
+            Showing {firstRowOnPage}–{lastRowOnPage} of {activeData?.totalElements ?? 0} {isAwaiting ? "approved requisitions" : "orders"}
+          </div>
+          <div className="flex items-center justify-between sm:justify-end gap-2">
+            <span className="whitespace-nowrap">
+              Page {page + 1} of {activeData?.totalPages ?? 1}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8 rounded-md border flex items-center justify-center disabled:opacity-40"
+                onClick={() => (isFirstPage || isFetching ? undefined : setPage(page - 1))}
+                disabled={isFirstPage || isFetching}
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8 rounded-md border flex items-center justify-center disabled:opacity-40"
+                onClick={() => (isLastPage || isFetching ? undefined : setPage(page + 1))}
+                disabled={isLastPage || isFetching}
+                aria-label="Next page"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConvertToPurchaseOrderDialog
         requisition={convertTarget}

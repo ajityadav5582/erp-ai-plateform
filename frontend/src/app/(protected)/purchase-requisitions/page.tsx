@@ -8,6 +8,8 @@ import {
   FileText,
   Plus,
   Inbox,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   useGetRequisitionsQuery,
@@ -27,7 +29,6 @@ import {
 import { RequisitionRowActions } from "@/components/requisitions/requisition-row-actions";
 import { ListPageHeader } from "@/components/common/list-page-header";
 import { ListToolbar } from "@/components/common/list-toolbar";
-import { ListPagination } from "@/components/common/list-pagination";
 import { ScopeTabs, type ScopeTab } from "@/components/common/scope-tabs";
 import {
   TableEmptyRow,
@@ -85,6 +86,7 @@ const ConvertToPurchaseOrderDialog = dynamic(
 );
 
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -128,7 +130,7 @@ const SCOPE_TABS: ScopeTab[] = [
 
 export default function PurchaseRequisitionsPage() {
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize] = useState(10);
   const activeBranchId = useAppSelector((state) => state.branch.activeBranchId);
   const [branchFilter, setBranchFilter] = useState<number | undefined>(
     activeBranchId ?? undefined
@@ -249,13 +251,12 @@ export default function PurchaseRequisitionsPage() {
     <div className="flex flex-1 flex-col space-y-6 p-4 sm:p-6 lg:p-8">
       <ListPageHeader
         title="Purchase Requisitions"
-        description="Branch requests to buy. Manage demand, view approvals, and issue purchase orders."
         count={totalElements}
         countLabel="requisitions"
         actions={
           <Button
             onClick={() => setIsCreateOpen(true)}
-            className="gap-2 shadow-sm"
+            className="gap-2 shadow-sm h-10 w-full sm:w-auto whitespace-nowrap"
           >
             <Plus className="size-4" />
             New Requisition
@@ -425,111 +426,199 @@ export default function PurchaseRequisitionsPage() {
       </ListToolbar>
 
       {/* Requisitions Table */}
-      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-        <Table>
-          <TableHeader className="bg-muted/40">
-            <TableRow>
-              <TableHead>Number</TableHead>
-              <TableHead>Branch</TableHead>
-              <TableHead>Priority</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Estimated</TableHead>
-              <TableHead className="text-right">Approved</TableHead>
-              <TableHead className="text-right">Outstanding</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-
-          <TableBody>
-            {isLoading ? (
-              <TableSkeletonRows columns={8} />
-            ) : filteredRequisitions.length === 0 ? (
-              <TableEmptyRow
-                icon={FileText}
-                title="No requisitions found"
-                description={
-                  branchFilter || statusFilter || searchQuery
-                    ? "No requisitions match the selected filters or search query."
-                    : "No requisitions raised yet. Click 'New Requisition' to raise the first one."
-                }
-                columns={8}
-              />
-            ) : (
-              filteredRequisitions.map((requisition) => (
-                <TableRow
-                  key={requisition.id}
-                  className="group transition-colors hover:bg-muted/50"
-                >
-                  <TableCell>
-                    <p className="font-mono text-sm font-medium text-foreground">
-                      {requisition.prNumber}
+      {/* Mobile cards */}
+      <div className="md:hidden space-y-3">
+        {isLoading ? (
+          <div className="h-32 flex flex-col items-center justify-center gap-2">
+            <TableSkeletonRows columns={2} />
+          </div>
+        ) : filteredRequisitions.length === 0 ? (
+          <div className="h-64 flex flex-col items-center justify-center gap-2">
+            <div className="flex size-12 items-center justify-center rounded-full bg-muted">
+              <FileText className="size-6 text-muted-foreground" />
+            </div>
+            <p className="text-base font-semibold text-foreground">No requisitions found</p>
+            <p className="text-sm text-muted-foreground max-w-sm">
+              {branchFilter || statusFilter || searchQuery
+                ? "No requisitions match the selected filters or search query."
+                : "No requisitions raised yet. Click 'New Requisition' to raise the first one."}
+            </p>
+          </div>
+        ) : (
+          filteredRequisitions.map((requisition) => (
+            <Card
+              key={requisition.id}
+              className="rounded-lg border bg-card p-3 space-y-2 hover:bg-muted/40 transition-colors cursor-pointer"
+              onClick={() => setDetailsId(requisition.id)}
+            >
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <span className="font-mono font-medium text-primary text-sm truncate min-w-0">
+                    {requisition.prNumber}
+                  </span>
+                  <p className="text-xs text-muted-foreground truncate min-w-0">
+                    {requisition.requestDate}
+                  </p>
+                  {requisition.requestDateNp ? (
+                    <p className="font-nepali text-xs text-muted-foreground truncate min-w-0">
+                      {requisition.requestDateNp}
                     </p>
-                    {/* Both calendars: the stored AD value and the BS projection the
-                        backend persists alongside it. */}
-                    <p className="text-xs text-muted-foreground">
-                      {requisition.requestDate}
-                    </p>
-                    {requisition.requestDateNp ? (
-                      <p className="font-nepali text-xs text-muted-foreground">
-                        {requisition.requestDateNp}
-                      </p>
-                    ) : null}
-                  </TableCell>
-
-                  <TableCell className="text-sm text-muted-foreground">
-                    {getBranchName(requisition.branchId)}
-                  </TableCell>
-
-                  <TableCell>
-                    <RequisitionPriorityBadge priority={requisition.priority} />
-                  </TableCell>
-
-                  <TableCell>
-                    <RequisitionStatusBadge status={requisition.status} />
-                  </TableCell>
-
-                  <TableCell className="text-right text-sm text-muted-foreground">
+                  ) : null}
+                </div>
+                <span className="shrink-0 whitespace-nowrap">
+                  <RequisitionStatusBadge status={requisition.status} />
+                </span>
+              </div>
+              <div className="flex items-center gap-1 text-sm text-muted-foreground truncate min-w-0">
+                <span className="font-medium truncate min-w-0">{getBranchName(requisition.branchId)}</span>
+                <span className="text-muted-foreground">·</span>
+                <span className="font-medium truncate min-w-0">
+                  Priority: {requisition.priority.toLowerCase()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-muted-foreground">Est.</span>
+                  <span className="font-medium text-foreground">
                     {Number(requisition.estimatedTotalAmount).toLocaleString()}
-                  </TableCell>
-
-                  <TableCell className="text-right text-sm font-medium text-foreground">
-                    {Number(requisition.approvedTotalAmount).toLocaleString()}
-                  </TableCell>
-
-                  <TableCell className="text-right text-sm text-muted-foreground">
-                    {Number(requisition.outstandingValue).toLocaleString()}
-                  </TableCell>
-
-                  <TableCell className="text-right">
-                    <RequisitionRowActions
-                      requisition={requisition}
-                      onView={setDetailsId}
-                      onEdit={setEditId}
-                      onDecide={setDecisionId}
-                      onCancel={setToCancel}
-                      onConvertToPO={setToConvert}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-
-        <ListPagination
-          page={page}
-          pageSize={pageSize}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(0);
-          }}
-          totalPages={totalPages}
-          totalElements={totalElements}
-          itemLabel="requisitions"
-          isFetching={isFetching}
-        />
+                  </span>
+                </div>
+                <span className="font-mono font-semibold tabular-nums min-w-0 text-right">
+                  {Number(requisition.approvedTotalAmount).toLocaleString()}
+                </span>
+              </div>
+            </Card>
+          ))
+        )}
       </div>
+
+      {/* Desktop table */}
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader className="bg-muted/40">
+              <TableRow>
+                <TableHead>Number</TableHead>
+                <TableHead>Branch</TableHead>
+                <TableHead>Priority</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Estimated</TableHead>
+                <TableHead className="text-right">Approved</TableHead>
+                <TableHead className="text-right">Outstanding</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableSkeletonRows columns={8} />
+              ) : filteredRequisitions.length === 0 ? (
+                <TableEmptyRow
+                  icon={FileText}
+                  title="No requisitions found"
+                  description={
+                    branchFilter || statusFilter || searchQuery
+                      ? "No requisitions match the selected filters or search query."
+                      : "No requisitions raised yet. Click 'New Requisition' to raise the first one."
+                  }
+                  columns={8}
+                />
+              ) : (
+                filteredRequisitions.map((requisition) => (
+                  <TableRow
+                    key={requisition.id}
+                    className="group transition-colors hover:bg-muted/40 border-b last:border-b-0"
+                  >
+                    <TableCell>
+                      <p className="font-mono text-sm font-medium text-foreground">
+                        {requisition.prNumber}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {requisition.requestDate}
+                      </p>
+                      {requisition.requestDateNp ? (
+                        <p className="font-nepali text-xs text-muted-foreground">
+                          {requisition.requestDateNp}
+                        </p>
+                      ) : null}
+                    </TableCell>
+
+                    <TableCell className="text-sm text-muted-foreground">
+                      {getBranchName(requisition.branchId)}
+                    </TableCell>
+
+                    <TableCell>
+                      <RequisitionPriorityBadge priority={requisition.priority} />
+                    </TableCell>
+
+                    <TableCell>
+                      <RequisitionStatusBadge status={requisition.status} />
+                    </TableCell>
+
+                    <TableCell className="text-right text-sm text-muted-foreground tabular-nums">
+                      {Number(requisition.estimatedTotalAmount).toLocaleString()}
+                    </TableCell>
+
+                    <TableCell className="text-right text-sm font-medium text-foreground tabular-nums">
+                      {Number(requisition.approvedTotalAmount).toLocaleString()}
+                    </TableCell>
+
+                    <TableCell className="text-right text-sm text-muted-foreground tabular-nums">
+                      {Number(requisition.outstandingValue).toLocaleString()}
+                    </TableCell>
+
+                    <TableCell className="text-right">
+                      <RequisitionRowActions
+                        requisition={requisition}
+                        onView={setDetailsId}
+                        onEdit={setEditId}
+                        onDecide={setDecisionId}
+                        onCancel={setToCancel}
+                        onConvertToPO={setToConvert}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      {/* Clean footer / pagination bar */}
+      {totalElements > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-border px-3 py-2.5 sm:px-4 text-xs sm:text-sm text-muted-foreground">
+          <div className="tabular-nums font-medium text-foreground">
+            Showing {page * pageSize + 1}–{Math.min((page + 1) * pageSize, totalElements)} of {totalElements} requisitions
+          </div>
+          <div className="flex items-center justify-between sm:justify-end gap-2">
+            <span className="whitespace-nowrap">
+              Page {page + 1} of {totalPages}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8 rounded-md border flex items-center justify-center disabled:opacity-40"
+                onClick={() => (page <= 0 || isFetching ? undefined : setPage(page - 1))}
+                disabled={page <= 0 || isFetching}
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8 rounded-md border flex items-center justify-center disabled:opacity-40"
+                onClick={() => (page >= totalPages - 1 || isFetching ? undefined : setPage(page + 1))}
+                disabled={page >= totalPages - 1 || isFetching}
+                aria-label="Next page"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Dialogs */}
       <CreateRequisitionDialog

@@ -101,12 +101,12 @@ export function RequisitionDetailsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         showCloseButton={false}
-        className="flex w-full flex-col overflow-hidden sm:max-w-3xl max-h-[90dvh]"
+        className="flex w-full flex-col overflow-hidden sm:max-w-xl max-h-[90dvh]"
       >
         {/* Pinned Header */}
         <div className="shrink-0 sticky top-0 z-30 border-b border-border bg-background px-4 py-3 sm:px-6 sm:py-4">
-          <div className="flex items-start justify-between gap-3 pr-4">
-            <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2 pr-4">
+            <div className="min-w-0 flex-1 items-center gap-2 pr-4 text-left">
               <SheetTitle className="truncate text-base font-semibold sm:text-lg leading-none">
                 {requisition?.prNumber ?? "Requisition"}
               </SheetTitle>

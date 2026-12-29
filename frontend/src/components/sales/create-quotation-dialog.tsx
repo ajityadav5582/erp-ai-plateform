@@ -363,8 +363,8 @@ export function CreateQuotationDialog({
       >
         {/* Header */}
         <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1 items-start gap-3 pr-10 text-left">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1 items-center gap-3 pr-8 text-left">
               <div className="flex flex-wrap items-center gap-2">
                 <DialogTitle
                   className="flex items-center gap-2 text-base font-semibold leading-tight text-left pr-8 truncate"
