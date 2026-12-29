@@ -149,4 +149,36 @@ public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
         }
         return result;
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PosUninvoicedCustomerTransactionSnapshot> loadUninvoicedCustomerTransactions(
+            Long tenantId,
+            Long companyId,
+            Long customerId,
+            Long branchId,
+            Collection<Long> invoicedPosTransactionIds) {
+        if (tenantId == null || companyId == null || customerId == null) {
+            return List.of();
+        }
+        java.util.Set<Long> excludedIds = invoicedPosTransactionIds != null
+                ? new java.util.HashSet<>(invoicedPosTransactionIds)
+                : java.util.Set.of();
+
+        return transactionRepository.findCompletedByCustomer(tenantId, companyId, customerId, branchId)
+                .stream()
+                .filter(tx -> tx.getId() != null && !excludedIds.contains(tx.getId()))
+                .map(tx -> new PosUninvoicedCustomerTransactionSnapshot(
+                        tx.getId(),
+                        tx.getTransactionNumber(),
+                        tx.getBranchId(),
+                        tx.getTransactionDate(),
+                        tx.getPaymentMethod() != null ? tx.getPaymentMethod().name() : null,
+                        tx.getTotalAmount(),
+                        tx.getSplitCashAmount(),
+                        tx.getSplitDigitalAmount(),
+                        tx.getNotes()
+                ))
+                .toList();
+    }
 }

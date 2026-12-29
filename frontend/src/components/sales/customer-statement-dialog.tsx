@@ -133,6 +133,12 @@ export function CustomerStatementDialog({
             <ArrowDownLeft className="size-3" /> POS Settlement
           </Badge>
         );
+      case "POS_CREDIT":
+        return (
+          <Badge variant="outline" className="gap-1 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
+            <Receipt className="size-3" /> POS Credit
+          </Badge>
+        );
       case "CREDIT_NOTE":
         return (
           <Badge variant="outline" className="gap-1 border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 text-[10px]">

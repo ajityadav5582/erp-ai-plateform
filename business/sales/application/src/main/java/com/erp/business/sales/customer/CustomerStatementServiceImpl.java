@@ -2,6 +2,7 @@ package com.erp.business.sales.customer;
 
 import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort;
 import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort.PosCheckoutTenderSnapshot;
+import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort.PosUninvoicedCustomerTransactionSnapshot;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.business.sales.customer.domain.Customer;
@@ -130,6 +131,67 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
         return tenderTotal.min(invTotal).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
+    private record UninvoicedCreditPosEntry(
+            PosUninvoicedCustomerTransactionSnapshot tx,
+            BigDecimal totalAmount,
+            BigDecimal immediateTender,
+            BigDecimal creditPortion) {}
+
+    private List<UninvoicedCreditPosEntry> loadUninvoicedCreditPosTransactions(
+            Long tenantId,
+            Long companyId,
+            Long customerId,
+            Long selectedBranch,
+            List<SalesInvoice> invoices) {
+        if (posSalesIntegrationPort == null || customerId == null) {
+            return List.of();
+        }
+        Set<Long> invoicedPosIds = (invoices == null ? List.<SalesInvoice>of() : invoices).stream()
+                .filter(inv -> inv.getPosTransactionId() != null && inv.getStatus() != SalesInvoiceStatus.CANCELLED)
+                .map(SalesInvoice::getPosTransactionId)
+                .collect(Collectors.toSet());
+
+        List<PosUninvoicedCustomerTransactionSnapshot> uninvoiced =
+                posSalesIntegrationPort.loadUninvoicedCustomerTransactions(
+                        tenantId, companyId, customerId, selectedBranch, invoicedPosIds);
+        if (uninvoiced == null || uninvoiced.isEmpty()) {
+            return List.of();
+        }
+
+        List<UninvoicedCreditPosEntry> entries = new ArrayList<>();
+        for (PosUninvoicedCustomerTransactionSnapshot tx : uninvoiced) {
+            if (tx == null || tx.paymentMethod() == null) {
+                continue;
+            }
+            BigDecimal total = tx.totalAmount() != null
+                    ? tx.totalAmount().setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                    : ZERO;
+            if (total.signum() <= 0) {
+                continue;
+            }
+            String method = tx.paymentMethod().trim().toUpperCase(Locale.ROOT);
+            BigDecimal immediateTender;
+            if ("CREDIT".equals(method) || "ROOM_CHARGE".equals(method)) {
+                immediateTender = ZERO;
+            } else if ("SPLIT".equals(method)) {
+                BigDecimal cash = tx.splitCashAmount() != null ? tx.splitCashAmount() : ZERO;
+                BigDecimal digital = tx.splitDigitalAmount() != null ? tx.splitDigitalAmount() : ZERO;
+                BigDecimal settled = cash.add(digital);
+                immediateTender = settled.signum() > 0
+                        ? settled.min(total).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                        : ZERO;
+            } else {
+                // Non-credit POS settlements (CASH, CARD, DIGITAL_WALLET, etc.) carry 0 AR balance.
+                continue;
+            }
+            BigDecimal creditPortion = total.subtract(immediateTender).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            if (creditPortion.signum() > 0) {
+                entries.add(new UninvoicedCreditPosEntry(tx, total, immediateTender, creditPortion));
+            }
+        }
+        return entries;
+    }
+
     private static boolean isWithinDateRange(LocalDate date, LocalDate fromDate, LocalDate toDate) {
         if (date == null) {
             return fromDate == null && toDate == null;
@@ -202,6 +264,19 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
                     && inv.getBalanceAmount() != null && inv.getBalanceAmount().signum() > 0) {
                 openBalance = openBalance.add(inv.getBalanceAmount());
             }
+        }
+
+        List<UninvoicedCreditPosEntry> uninvoicedPosEntries =
+                loadUninvoicedCreditPosTransactions(tenantId, companyId, customerId, selectedBranch, invoices);
+        for (UninvoicedCreditPosEntry posEntry : uninvoicedPosEntries) {
+            LocalDate txDate = posEntry.tx().transactionDate();
+            if (isWithinDateRange(txDate, fromDate, toDate)) {
+                totalInvoiced = totalInvoiced.add(posEntry.totalAmount());
+                if (posEntry.immediateTender().signum() > 0) {
+                    totalReceived = totalReceived.add(posEntry.immediateTender());
+                }
+            }
+            openBalance = openBalance.add(posEntry.creditPortion());
         }
 
         BigDecimal unallocatedAdvance = ZERO;
@@ -365,11 +440,32 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
                     desc, ZERO, ret.getTotalAmount() != null ? ret.getTotalAmount() : ZERO));
         }
 
+        List<UninvoicedCreditPosEntry> uninvoicedPosEntries =
+                loadUninvoicedCreditPosTransactions(tenantId, companyId, customerId, selectedBranch, invoices);
+        for (UninvoicedCreditPosEntry posEntry : uninvoicedPosEntries) {
+            PosUninvoicedCustomerTransactionSnapshot tx = posEntry.tx();
+            LocalDate d = tx.transactionDate() != null ? tx.transactionDate() : LocalDate.now();
+            String docNo = tx.transactionNumber() != null && !tx.transactionNumber().isBlank()
+                    ? tx.transactionNumber()
+                    : "POS-" + tx.transactionId();
+            String desc = "POS Credit Sale (" + tx.paymentMethod() + ")";
+            allEntries.add(new RawEntry(d, "POS_CREDIT", tx.transactionId(), docNo, null,
+                    desc, posEntry.totalAmount(), ZERO));
+
+            if (posEntry.immediateTender().signum() > 0) {
+                allEntries.add(new RawEntry(d, "POS_PAYMENT", tx.transactionId(), docNo, null,
+                        "POS payment settled at checkout (" + tx.paymentMethod() + ")",
+                        ZERO, posEntry.immediateTender()));
+            }
+        }
+
         allEntries.sort((a, b) -> {
             int dateCmp = a.date().compareTo(b.date());
             if (dateCmp != 0) return dateCmp;
-            if ("INVOICE".equals(a.type()) && !"INVOICE".equals(b.type())) return -1;
-            if (!"INVOICE".equals(a.type()) && "INVOICE".equals(b.type())) return 1;
+            boolean aDebit = "INVOICE".equals(a.type()) || "POS_CREDIT".equals(a.type());
+            boolean bDebit = "INVOICE".equals(b.type()) || "POS_CREDIT".equals(b.type());
+            if (aDebit && !bDebit) return -1;
+            if (!aDebit && bDebit) return 1;
             return a.id().compareTo(b.id());
         });
 

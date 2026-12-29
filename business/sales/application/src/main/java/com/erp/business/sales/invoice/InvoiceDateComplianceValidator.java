@@ -55,6 +55,22 @@ public class InvoiceDateComplianceValidator {
     }
 
     public void validate(Long tenantId, Long companyId, Long branchId, Long fiscalYearId, LocalDate invoiceDate) {
+        validate(tenantId, companyId, branchId, fiscalYearId, invoiceDate, true);
+    }
+
+    /**
+     * Validates invoice date compliance for asynchronous POS-to-SalesInvoice
+     * materialization, preserving the original {@code PosTransaction} date and
+     * skipping only the chronological-sequence check so out-of-order background
+     * retries never permanently fail a completed sale.
+     */
+    public void validateForPosMaterialization(Long tenantId, Long companyId, Long branchId,
+                                              Long fiscalYearId, LocalDate invoiceDate) {
+        validate(tenantId, companyId, branchId, fiscalYearId, invoiceDate, false);
+    }
+
+    private void validate(Long tenantId, Long companyId, Long branchId,
+                          Long fiscalYearId, LocalDate invoiceDate, boolean checkChronologicalSequence) {
         CompanyFiscalYear fy = resolveFiscalYear(tenantId, companyId, fiscalYearId);
 
         // 1. Fiscal year is not locked
@@ -108,14 +124,16 @@ public class InvoiceDateComplianceValidator {
         }
 
         // 6. Chronological sequence against latest ISSUED invoice in same company/branch/fiscal year
-        LocalDate maxIssued = (companyId != null && invoiceRepository != null)
-                ? invoiceRepository.findMaxIssuedInvoiceDate(companyId, branchId, fiscalYearId).orElse(null)
-                : null;
-        if (maxIssued != null && invoiceDate.isBefore(maxIssued)) {
-            throw new IllegalStateException(
-                    "Chronological order violation: Invoice date (" + invoiceDate
-                            + ") cannot be earlier than the latest issued invoice date ("
-                            + maxIssued + ") in this branch and fiscal year.");
+        if (checkChronologicalSequence) {
+            LocalDate maxIssued = (companyId != null && invoiceRepository != null)
+                    ? invoiceRepository.findMaxIssuedInvoiceDate(companyId, branchId, fiscalYearId).orElse(null)
+                    : null;
+            if (maxIssued != null && invoiceDate.isBefore(maxIssued)) {
+                throw new IllegalStateException(
+                        "Chronological order violation: Invoice date (" + invoiceDate
+                                + ") cannot be earlier than the latest issued invoice date ("
+                                + maxIssued + ") in this branch and fiscal year.");
+            }
         }
     }
 

@@ -218,6 +218,16 @@ public interface PosTransactionRepository extends JpaRepository<PosTransaction, 
     /** Every transaction still awaiting a CBMS push, for the status endpoint. */
     List<PosTransaction> findByTenantIdAndCompanyIdAndCbmsSyncedFalse(Long tenantId, Long companyId);
 
+    @Query("SELECT t FROM PosTransaction t WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
+            + "AND t.customerId = :customerId "
+            + "AND t.status = com.erp.business.pos.domain.PosTransactionStatus.COMPLETED "
+            + "AND (:branchId IS NULL OR t.branchId = :branchId)")
+    List<PosTransaction> findCompletedByCustomer(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("customerId") Long customerId,
+            @Param("branchId") Long branchId);
+
     @Query("SELECT COUNT(t) FROM PosTransaction t "
             + "WHERE t.tenantId = :tenantId AND t.companyId = :companyId "
             + "AND t.cbmsSynced = false "

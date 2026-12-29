@@ -597,4 +597,88 @@ class PosTransactionServiceImplTest {
                 () -> service.checkout(tenantId, companyId, null, cardShort));
         assertTrue(cardShortEx.getMessage().contains("2610.3000"));
     }
+
+    @Test
+    @DisplayName("POS checkout enforces customer credit limit synchronously for CREDIT and SPLIT credit remainder")
+    void posCheckout_enforcesCreditLimitSynchronously() {
+        var creditCheckPort = mock(com.erp.business.sales.interfaces.customer.CustomerCreditCheckPort.class);
+        service.setCustomerCreditCheckPort(creditCheckPort);
+
+        ItemService.ItemResponse thali = mock(ItemService.ItemResponse.class);
+        when(thali.getId()).thenReturn(25L);
+        when(thali.getName()).thenReturn("Thali Set");
+        when(thali.getIsSellable()).thenReturn(true);
+        when(thali.getIsStockable()).thenReturn(false);
+        when(thali.getItemType()).thenReturn("FINISHED_GOODS");
+        when(itemService.findById(25L)).thenReturn(Optional.of(thali));
+
+        PricedLine priced = new PricedLine(25L, "ITM-25", "Thali Set", "PLT",
+                new BigDecimal("1.000000"), new BigDecimal("1000.0000"), BigDecimal.ZERO,
+                PosVatType.EXEMPT, BigDecimal.ZERO, new BigDecimal("1000.0000"), BigDecimal.ZERO);
+        when(pricingService.priceLine(eq(thali), any(), any(), eq(true))).thenReturn(priced);
+
+        doThrow(new IllegalStateException("Credit limit exceeded"))
+                .when(creditCheckPort)
+                .validateCreditLimit(eq(tenantId), eq(companyId), eq(77L), eq(new BigDecimal("1000.0000")), anyString());
+
+        CheckoutRequest creditReq = new CheckoutRequest(
+                sessionId, null, 77L, "Customer1", null,
+                List.of(new CheckoutLineRequest(25L, new BigDecimal("1.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.CREDIT, BigDecimal.ZERO, null, null,
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, null
+        );
+        assertThrows(IllegalStateException.class,
+                () -> service.checkout(tenantId, companyId, null, creditReq));
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+
+        // SPLIT with 400 paid and 600 credit remainder validates only 600.0000
+        doThrow(new IllegalStateException("Credit limit exceeded for split"))
+                .when(creditCheckPort)
+                .validateCreditLimit(eq(tenantId), eq(companyId), eq(77L), eq(new BigDecimal("600.0000")), anyString());
+
+        CheckoutRequest splitReq = new CheckoutRequest(
+                sessionId, null, 77L, "Customer1", null,
+                List.of(new CheckoutLineRequest(25L, new BigDecimal("1.000000"), BigDecimal.ZERO)),
+                PosPaymentMethod.SPLIT, new BigDecimal("1000.00"), null, null,
+                BigDecimal.ZERO, null, BigDecimal.ZERO, null, null, null,
+                new BigDecimal("400.00"), BigDecimal.ZERO, "DINE_IN", null, null, null, null, BigDecimal.ZERO,
+                null, null
+        );
+        assertThrows(IllegalStateException.class,
+                () -> service.checkout(tenantId, companyId, null, splitReq));
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("PosSalesIntegrationAdapter anti-join returns only un-invoiced COMPLETED transactions")
+    void posSalesIntegrationAdapter_loadUninvoicedCustomerTransactions_filtersInvoiced() {
+        PosTransaction t1 = PosTransaction.open(
+                sessionId, registerId, 10L, "WH-1", "Main Warehouse",
+                "42", "Cashier", java.time.LocalDate.of(2026, 12, 20), "2083-09-05",
+                fiscalYearId, 1L, 77L, "C-1", "Customer1", null, "NPR", null);
+        ReflectionTestUtils.setField(t1, "id", 101L);
+        ReflectionTestUtils.setField(t1, "transactionNumber", "POS000003-HO-083/84");
+        ReflectionTestUtils.setField(t1, "paymentMethod", PosPaymentMethod.CREDIT);
+
+        PosTransaction t2 = PosTransaction.open(
+                sessionId, registerId, 10L, "WH-1", "Main Warehouse",
+                "42", "Cashier", java.time.LocalDate.of(2026, 12, 21), "2083-09-06",
+                fiscalYearId, 1L, 77L, "C-1", "Customer1", null, "NPR", null);
+        ReflectionTestUtils.setField(t2, "id", 102L);
+        ReflectionTestUtils.setField(t2, "transactionNumber", "POS000006-HO-083/84");
+        ReflectionTestUtils.setField(t2, "paymentMethod", PosPaymentMethod.CREDIT);
+
+        when(transactionRepository.findCompletedByCustomer(tenantId, companyId, 77L, 1L))
+                .thenReturn(List.of(t1, t2));
+
+        var adapter = new com.erp.business.pos.interfaces.adapter.PosSalesIntegrationAdapter(
+                integrationJobRepository, transactionRepository);
+
+        var result = adapter.loadUninvoicedCustomerTransactions(tenantId, companyId, 77L, 1L, List.of(101L));
+        assertEquals(1, result.size());
+        assertEquals(102L, result.get(0).transactionId());
+        assertEquals("POS000006-HO-083/84", result.get(0).transactionNumber());
+    }
 }

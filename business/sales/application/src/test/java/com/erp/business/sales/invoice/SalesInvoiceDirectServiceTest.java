@@ -291,4 +291,106 @@ class SalesInvoiceDirectServiceTest {
         assertThat(saved.getBranchId()).isEqualTo(1L);
         verify(irdOutboxService).enqueueSalesBill(eq(TENANT_ID), eq(COMPANY_ID), eq(601L), any(), any());
     }
+
+    @Test
+    @DisplayName("createPosInvoice skips credit limit re-validation and batch/serial allocation for completed POS sales")
+    void createPosInvoice_skipsCreditLimitAndBatchAllocation() {
+        var batchService = mock(com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService.class);
+        service.setBatchSerialTrackingService(batchService);
+
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(101L);
+        when(mockItem.getSku()).thenReturn("THALI-01");
+        when(mockItem.getName()).thenReturn("Thali Set");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(itemService.findById(101L)).thenReturn(Optional.of(mockItem));
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL000010-HO-083/84");
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> {
+            SalesInvoice invoice = inv.getArgument(0);
+            if (invoice.getId() == null) ReflectionTestUtils.setField(invoice, "id", 610L);
+            return invoice;
+        });
+
+        InvoiceLineRequest line = new InvoiceLineRequest(
+                101L, "PLT", BigDecimal.ONE, new BigDecimal("5000.00"),
+                BigDecimal.ZERO, VatType.EXEMPT, BigDecimal.ZERO, "Thali Set");
+        var request = new com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest(
+                710L, 701L, "C-701", "Customer1", null,
+                LocalDate.now().minusDays(2), "POS credit retry", List.of(line),
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                1L, "CREDIT", BigDecimal.ZERO, BigDecimal.ZERO);
+
+        lenient().when(invoiceRepository.findMaxIssuedInvoiceDate(COMPANY_ID, 1L, null))
+                .thenReturn(Optional.of(LocalDate.now()));
+
+        service.createPosInvoice(TENANT_ID, COMPANY_ID, request);
+
+        verify(customerCreditService, never()).validateCreditLimit(any(), any(), any(), any(), any());
+        verify(batchService, never()).allocateOutbound(any());
+        ArgumentCaptor<SalesInvoice> captor = ArgumentCaptor.forClass(SalesInvoice.class);
+        verify(invoiceRepository, atLeastOnce()).save(captor.capture());
+        SalesInvoice saved = captor.getValue();
+        assertThat(saved.getStatus()).isEqualTo(SalesInvoiceStatus.ISSUED);
+        assertThat(saved.getBalanceAmount()).isEqualByComparingTo("5000.00");
+        assertThat(saved.getInvoiceDate()).isEqualTo(LocalDate.now().minusDays(2));
+    }
+
+    @Test
+    @DisplayName("createPosInvoice applies discount, 10% service charge, and delivery charge to match POS totals")
+    void createPosInvoice_hospitalityAdjustments_matchPosTransactionTotal() {
+        com.erp.platform.identity.domain.Company vatCompany = mock(com.erp.platform.identity.domain.Company.class);
+        when(vatCompany.isVatEffectiveAsOf(any())).thenReturn(true);
+        when(vatCompany.isExciseSelfReleaseEnabled()).thenReturn(false);
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.of(vatCompany));
+
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(102L);
+        when(mockItem.getSku()).thenReturn("MOMO-01");
+        when(mockItem.getName()).thenReturn("Chicken Momo");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(itemService.findById(102L)).thenReturn(Optional.of(mockItem));
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("SL000011-HO-083/84");
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> {
+            SalesInvoice invoice = inv.getArgument(0);
+            if (invoice.getId() == null) ReflectionTestUtils.setField(invoice, "id", 611L);
+            return invoice;
+        });
+
+        // Subtotal: 2200.00, Discount: 100.00 -> Net: 2100.00, SC (10%): 210.00 -> Taxable: 2310.00
+        // VAT (13%): 300.30, Delivery: 50.00 -> Total: 2660.30
+        InvoiceLineRequest line = new InvoiceLineRequest(
+                102L, "PLT", new BigDecimal("2"), new BigDecimal("1100.00"),
+                BigDecimal.ZERO, VatType.TAXABLE, new BigDecimal("13.00"), "Chicken Momo");
+        var request = new com.erp.business.sales.invoice.dto.CreatePosInvoiceRequest(
+                711L, 701L, "C-701", "Customer1", null,
+                LocalDate.now(), "Hospitality CREDIT", List.of(line),
+                new BigDecimal("100.00"), new BigDecimal("210.00"), new BigDecimal("50.00"),
+                1L, "CREDIT", BigDecimal.ZERO, BigDecimal.ZERO);
+
+        service.createPosInvoice(TENANT_ID, COMPANY_ID, request);
+
+        ArgumentCaptor<SalesInvoice> captor = ArgumentCaptor.forClass(SalesInvoice.class);
+        verify(invoiceRepository, atLeastOnce()).save(captor.capture());
+        SalesInvoice saved = captor.getValue();
+        assertThat(saved.getSubtotalAmount()).isEqualByComparingTo("2200.00");
+        assertThat(saved.getTaxableAmount()).isEqualByComparingTo("2310.00");
+        assertThat(saved.getVatAmount()).isEqualByComparingTo("300.30");
+        assertThat(saved.getTotalAmount()).isEqualByComparingTo("2660.30");
+        assertThat(saved.getPaidAmount()).isEqualByComparingTo("0.00");
+        assertThat(saved.getBalanceAmount()).isEqualByComparingTo("2660.30");
+        assertThat(saved.getStatus()).isEqualTo(SalesInvoiceStatus.ISSUED);
+    }
+
+    @Test
+    @DisplayName("POS split with cash=0 and digital=0 treats entire total as unpaid credit")
+    void createPosInvoice_splitZeroTender_leavesFullBalanceOpen() {
+        SalesInvoice saved = createPosInvoiceWithTender("SPLIT", BigDecimal.ZERO, BigDecimal.ZERO, 54L);
+
+        assertThat(saved.getPaidAmount()).isEqualByComparingTo("0.00");
+        assertThat(saved.getBalanceAmount()).isEqualByComparingTo("100.00");
+        assertThat(saved.getStatus()).isEqualTo(SalesInvoiceStatus.ISSUED);
+    }
 }

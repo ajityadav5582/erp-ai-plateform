@@ -2,6 +2,7 @@ package com.erp.business.sales.customer;
 
 import com.erp.business.sales.customer.domain.Customer;
 import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
+import com.erp.business.sales.interfaces.customer.CustomerCreditCheckPort;
 import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
 import com.erp.business.sales.receipt.infrastructure.persistence.CustomerReceiptRepository;
 import com.erp.platform.security.context.SecurityContext;
@@ -19,7 +20,7 @@ import java.math.RoundingMode;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class CustomerCreditService {
+public class CustomerCreditService implements CustomerCreditCheckPort {
 
     public static final String PERM_OVERRIDE = "SALES_OVERRIDE_CREDIT_LIMIT";
     public static final String PERM_ORDER_OVERRIDE = "SALES_ORDER_OVERRIDE_CREDIT_LIMIT";

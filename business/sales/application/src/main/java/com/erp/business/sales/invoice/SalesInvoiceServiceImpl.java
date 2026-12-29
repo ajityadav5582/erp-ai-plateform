@@ -507,7 +507,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         if (fiscalYearId != null && fiscalYearId > 0) {
             context.assertFiscalYearWritable(fiscalYearId, request.invoiceDate());
         }
-        validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
+        validatePosInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
 
         java.util.Optional<com.erp.platform.identity.domain.Company> companyOpt = companyRepository.findById(companyId);
         boolean companyVatRegistered = companyOpt
@@ -541,32 +541,20 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             invoice.addLine(buildLine(lineNumber++, lineRequest, companyVatRegistered, companyExciseEnabled));
         }
 
-        invoice.validateAbbreviatedTaxInvoiceRules();
+        invoice.applyPosAdjustments(
+                request.discountAmount(),
+                request.serviceChargeAmount(),
+                request.deliveryCharge(),
+                companyVatRegistered);
 
-        if (request.customerId() != null) {
-            customerCreditService.validateCreditLimit(tenantId, companyId, request.customerId(),
-                    invoice.getTotalAmount(), "Direct Tax Invoice");
-        }
+        invoice.validateAbbreviatedTaxInvoiceRules();
 
         String invoiceNumber = allocateSequentialInvoiceNumber(
                 tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
-        validateInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
+        validatePosInvoiceDateCompliance(tenantId, companyId, branchId, fiscalYearId, request.invoiceDate());
         invoice.issue(currentActorDisplay(), invoiceNumber);
 
         SalesInvoice saved = invoiceRepository.save(invoice);
-        if (batchSerialTrackingService != null) {
-            List<InvoiceLineRequest> lineRequests = request.lines();
-            List<SalesInvoiceLine> savedLines = saved.getLines();
-            for (int i = 0; i < savedLines.size(); i++) {
-                SalesInvoiceLine line = savedLines.get(i);
-                InvoiceLineRequest lineReq = i < lineRequests.size() ? lineRequests.get(i) : null;
-                allocateTrackingForLine(
-                        tenantId, companyId, saved.getBranchId(), saved.getId(), saved.getInvoiceDate(),
-                        line,
-                        lineReq != null ? lineReq.batchNumber() : line.getBatchNumber(),
-                        lineReq != null ? lineReq.serialNumbers() : null);
-            }
-        }
         BigDecimal immediatePayment = resolvePosImmediatePayment(request, saved.getTotalAmount());
         if (immediatePayment.signum() > 0) {
             saved.recordPayment(immediatePayment);
@@ -1039,6 +1027,11 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         resolveValidator().validate(tenantId, companyId, branchId, fiscalYearId, invoiceDate);
     }
 
+    private void validatePosInvoiceDateCompliance(Long tenantId, Long companyId, Long branchId,
+                                                  Long fiscalYearId, java.time.LocalDate invoiceDate) {
+        resolveValidator().validateForPosMaterialization(tenantId, companyId, branchId, fiscalYearId, invoiceDate);
+    }
+
     private InvoiceDateComplianceValidator resolveValidator() {
         if (invoiceDateComplianceValidator != null) {
             return invoiceDateComplianceValidator;
@@ -1280,13 +1273,13 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         BigDecimal cash = request.splitCashAmount() != null ? request.splitCashAmount() : BigDecimal.ZERO;
         BigDecimal digital = request.splitDigitalAmount() != null ? request.splitDigitalAmount() : BigDecimal.ZERO;
         BigDecimal settled = cash.add(digital);
-        if (settled.signum() == 0) return invoiceTotal;
         if (settled.compareTo(invoiceTotal) > 0) {
             throw new IllegalArgumentException("POS split settled amount cannot exceed the invoice total");
         }
         if (settled.compareTo(invoiceTotal) < 0 && request.customerId() == null) {
             throw new IllegalArgumentException("A registered customer is required for the credit portion of a split POS sale");
         }
+        if (settled.signum() == 0) return BigDecimal.ZERO;
         return settled;
     }
 

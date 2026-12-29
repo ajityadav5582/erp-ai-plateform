@@ -105,6 +105,41 @@ function getThisMonthBsRange(): { from: string; to: string } {
   return { from, to: today };
 }
 
+function getStatementTypeMeta(type: CustomerStatementLine["documentType"]): {
+  label: string;
+  className: string;
+} {
+  switch (type) {
+    case "INVOICE":
+      return {
+        label: "Invoice",
+        className: "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+      };
+    case "POS_CREDIT":
+      return {
+        label: "POS Credit",
+        className: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+      };
+    case "POS_PAYMENT":
+      return {
+        label: "POS Settlement",
+        className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+      };
+    case "RECEIPT":
+      return {
+        label: "Receipt",
+        className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+      };
+    case "CREDIT_NOTE":
+      return {
+        label: "Credit Note",
+        className: "border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300",
+      };
+    default:
+      return { label: type, className: "" };
+  }
+}
+
 export default function Customer360Page() {
   const params = useParams<{ id: string }>();
   const customerId = Number(params?.id);
@@ -758,9 +793,14 @@ export default function Customer360Page() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className="text-[11px]">
-                          {line.documentType}
-                        </Badge>
+                        {(() => {
+                          const meta = getStatementTypeMeta(line.documentType);
+                          return (
+                            <Badge variant="outline" className={`text-[11px] ${meta.className}`}>
+                              {meta.label}
+                            </Badge>
+                          );
+                        })()}
                       </TableCell>
                       <TableCell className="text-xs max-w-xs">{line.description}</TableCell>
                       <TableCell className="text-right font-mono text-xs">

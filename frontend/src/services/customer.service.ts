@@ -76,7 +76,7 @@ export interface GetCustomersParams {
 
 export interface CustomerStatementLine {
   date: string;
-  documentType: "INVOICE" | "RECEIPT" | "POS_PAYMENT" | "CREDIT_NOTE";
+  documentType: "INVOICE" | "RECEIPT" | "POS_PAYMENT" | "POS_CREDIT" | "CREDIT_NOTE";
   documentId: number;
   documentNumber: string;
   referenceNumber: string | null;

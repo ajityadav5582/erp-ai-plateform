@@ -2,6 +2,7 @@ package com.erp.business.sales.customer;
 
 import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort;
 import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort.PosCheckoutTenderSnapshot;
+import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort.PosUninvoicedCustomerTransactionSnapshot;
 import com.erp.business.sales.customer.domain.Customer;
 import com.erp.business.sales.customer.domain.CustomerType;
 import com.erp.business.sales.customer.dto.CustomerStatementResponse;
@@ -367,5 +368,84 @@ class CustomerStatementServiceTest {
         assertThatThrownBy(() -> statementService.getCustomerStatement(TENANT_ID, COMPANY_ID, CUSTOMER_ID, null, null))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining("Customer not found");
+    }
+
+    @Test
+    @DisplayName("Anti-join fallback includes un-invoiced CREDIT/SPLIT POS orders, excludes CASH, and never double-counts materialized invoices")
+    void getCustomerOverviewAndStatement_uninvoicedCreditPosFallback_noDoubleCounting() {
+        Long hoBranchId = 10L;
+        when(branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(null, false))
+                .thenReturn(hoBranchId);
+        when(customerRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(testCustomer));
+
+        // Materialized SalesInvoice linked to POS tx #1 (already invoiced -> must not be double-counted)
+        SalesInvoice inv1 = SalesInvoice.builder()
+                .invoiceNumber("SL000001")
+                .posTransactionId(1L)
+                .customerId(CUSTOMER_ID)
+                .customerName("Customer1")
+                .branchId(hoBranchId)
+                .invoiceDate(LocalDate.of(2026, 12, 10))
+                .totalAmount(new BigDecimal("1000.00"))
+                .paidAmount(BigDecimal.ZERO)
+                .balanceAmount(new BigDecimal("1000.00"))
+                .status(SalesInvoiceStatus.ISSUED)
+                .build();
+        inv1.setId(501L);
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, hoBranchId))
+                .thenReturn(List.of(inv1));
+        when(receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, hoBranchId))
+                .thenReturn(Collections.emptyList());
+        when(returnRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, hoBranchId))
+                .thenReturn(Collections.emptyList());
+        when(posSalesIntegrationPort.loadCheckoutTenders(TENANT_ID, COMPANY_ID, Set.of(1L)))
+                .thenReturn(Map.of(1L, new PosCheckoutTenderSnapshot(
+                        1L, "POS000001-HO-083/84", "CREDIT", new BigDecimal("1000.00"),
+                        BigDecimal.ZERO, BigDecimal.ZERO)));
+
+        // Un-invoiced COMPLETED POS transactions returned by anti-join:
+        // - POS000003: CREDIT 12656.00 (included)
+        // - POS000006: SPLIT 2734.60 with 734.60 cash + 2000.00 credit (included: debit 2734.60, credit 734.60)
+        // - POS000007: CASH 500.00 (excluded from AR fallback because credit portion is 0)
+        when(posSalesIntegrationPort.loadUninvoicedCustomerTransactions(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, hoBranchId, Set.of(1L)))
+                .thenReturn(List.of(
+                        new PosUninvoicedCustomerTransactionSnapshot(
+                                3L, "POS000003-HO-083/84", hoBranchId,
+                                LocalDate.of(2026, 12, 15), "CREDIT",
+                                new BigDecimal("12656.00"), BigDecimal.ZERO, BigDecimal.ZERO, null),
+                        new PosUninvoicedCustomerTransactionSnapshot(
+                                6L, "POS000006-HO-083/84", hoBranchId,
+                                LocalDate.of(2026, 12, 16), "SPLIT",
+                                new BigDecimal("2734.60"), new BigDecimal("734.60"), BigDecimal.ZERO, null),
+                        new PosUninvoicedCustomerTransactionSnapshot(
+                                7L, "POS000007-HO-083/84", hoBranchId,
+                                LocalDate.of(2026, 12, 17), "CASH",
+                                new BigDecimal("500.00"), BigDecimal.ZERO, BigDecimal.ZERO, null)
+                ));
+
+        var overview = statementService.getCustomerOverview(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, null, false, null, null);
+        // Total Invoiced = 1000.00 + 12656.00 + 2734.60 = 16390.60
+        // Total Received = 734.60
+        // Open Balance = 1000.00 + 12656.00 + 2000.00 = 15656.00
+        assertThat(overview.totalInvoiced()).isEqualByComparingTo("16390.60");
+        assertThat(overview.totalReceived()).isEqualByComparingTo("734.60");
+        assertThat(overview.openBalance()).isEqualByComparingTo("15656.00");
+
+        CustomerStatementResponse stmt = statementService.getCustomerStatement(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, null, null, null, false);
+        assertThat(stmt.totalInvoiced()).isEqualByComparingTo("16390.60");
+        assertThat(stmt.totalReceived()).isEqualByComparingTo("734.60");
+        assertThat(stmt.closingBalance()).isEqualByComparingTo("15656.00");
+        assertThat(stmt.lines()).extracting("documentType")
+                .containsExactly("INVOICE", "POS_CREDIT", "POS_CREDIT", "POS_PAYMENT");
+        assertThat(stmt.lines()).extracting("documentNumber")
+                .containsExactly("SL000001", "POS000003-HO-083/84", "POS000006-HO-083/84", "POS000006-HO-083/84");
     }
 }

@@ -37,6 +37,7 @@ import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.business.pos.shared.numbering.PosDocumentNumberService;
 import com.erp.business.pos.shared.security.PosTransactionPermissions;
+import com.erp.business.sales.interfaces.customer.CustomerCreditCheckPort;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
 import com.erp.platform.shared.event.PosRecipeCogsPostedEvent;
 import org.springframework.context.ApplicationEventPublisher;
@@ -131,8 +132,15 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PosStockDeductionService posStockDeductionService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CustomerCreditCheckPort customerCreditCheckPort;
+
     public void setPosStockDeductionService(PosStockDeductionService posStockDeductionService) {
         this.posStockDeductionService = posStockDeductionService;
+    }
+
+    public void setCustomerCreditCheckPort(CustomerCreditCheckPort customerCreditCheckPort) {
+        this.customerCreditCheckPort = customerCreditCheckPort;
     }
 
     public PosTransactionServiceImpl(PosTransactionRepository transactionRepository,
@@ -312,10 +320,21 @@ public class PosTransactionServiceImpl implements PosTransactionService {
             if (settled.signum() > 0 && settled.compareTo(saved.getTotalAmount()) > 0) {
                 throw new IllegalArgumentException("Split tender amounts cannot exceed the POS transaction total");
             }
-            if (settled.signum() > 0 && settled.compareTo(saved.getTotalAmount()) < 0
-                    && request.customerId() == null) {
+            if (settled.compareTo(saved.getTotalAmount()) < 0 && request.customerId() == null) {
                 throw new IllegalArgumentException(
                         "A registered customer is required when a split POS sale leaves a credit balance");
+            }
+        }
+
+        if (request.customerId() != null && customerCreditCheckPort != null) {
+            BigDecimal creditExposure = resolveCreditExposure(
+                    request.paymentMethod(),
+                    saved.getTotalAmount(),
+                    request.splitCashAmount(),
+                    request.splitDigitalAmount());
+            if (creditExposure.signum() > 0) {
+                customerCreditCheckPort.validateCreditLimit(
+                        tenantId, companyId, request.customerId(), creditExposure, "POS Checkout");
             }
         }
 
@@ -812,6 +831,25 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         }
 
         return transaction;
+    }
+
+    private BigDecimal resolveCreditExposure(PosPaymentMethod paymentMethod,
+                                             BigDecimal totalAmount,
+                                             BigDecimal splitCashAmount,
+                                             BigDecimal splitDigitalAmount) {
+        if (totalAmount == null || totalAmount.signum() <= 0 || paymentMethod == null) {
+            return BigDecimal.ZERO;
+        }
+        if (paymentMethod == PosPaymentMethod.CREDIT || paymentMethod == PosPaymentMethod.ROOM_CHARGE) {
+            return totalAmount;
+        }
+        if (paymentMethod == PosPaymentMethod.SPLIT) {
+            BigDecimal cash = splitCashAmount != null ? splitCashAmount : BigDecimal.ZERO;
+            BigDecimal digital = splitDigitalAmount != null ? splitDigitalAmount : BigDecimal.ZERO;
+            BigDecimal remainder = totalAmount.subtract(cash).subtract(digital);
+            return remainder.signum() > 0 ? remainder : BigDecimal.ZERO;
+        }
+        return BigDecimal.ZERO;
     }
 
     private BigDecimal resolveValidatedRoundingAmount(BigDecimal unroundedTotal,

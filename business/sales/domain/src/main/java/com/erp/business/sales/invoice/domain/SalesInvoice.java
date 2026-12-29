@@ -15,6 +15,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -300,6 +301,24 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     @Builder.Default
     private List<SalesInvoiceLine> lines = new ArrayList<>();
 
+    // Transient POS billing adjustments (pos_transactions carries these; sales_invoices
+    // schema stores only the derived subtotal/taxable/exempt/zeroRated/vat/total totals).
+    @Transient
+    @Builder.Default
+    private BigDecimal posDiscountAmount = BigDecimal.ZERO;
+
+    @Transient
+    @Builder.Default
+    private BigDecimal posServiceChargeAmount = BigDecimal.ZERO;
+
+    @Transient
+    @Builder.Default
+    private BigDecimal posDeliveryCharge = BigDecimal.ZERO;
+
+    @Transient
+    @Builder.Default
+    private boolean posVatApplicable = true;
+
     // -----------------------------------------------------------------------
     // Construction
     // -----------------------------------------------------------------------
@@ -402,6 +421,30 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
     // -----------------------------------------------------------------------
 
     /**
+     * Applies POS-originated hospitality/delivery adjustments (header discount,
+     * service charge, and delivery charge) using the exact same rules as
+     * {@code PosTransaction.recalculateTotals()} so the materialized invoice
+     * matches the POS transaction and GL voucher to the paisa.
+     */
+    public void applyPosAdjustments(BigDecimal discountAmount,
+                                    BigDecimal serviceChargeAmount,
+                                    BigDecimal deliveryCharge,
+                                    boolean vatApplicable) {
+        requireDraft("apply POS adjustments on");
+        this.posDiscountAmount = (discountAmount != null && discountAmount.compareTo(BigDecimal.ZERO) > 0)
+                ? discountAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        this.posServiceChargeAmount = (serviceChargeAmount != null && serviceChargeAmount.compareTo(BigDecimal.ZERO) > 0)
+                ? serviceChargeAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        this.posDeliveryCharge = (deliveryCharge != null && deliveryCharge.compareTo(BigDecimal.ZERO) > 0)
+                ? deliveryCharge.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        this.posVatApplicable = vatApplicable;
+        recalculateTotals();
+    }
+
+    /**
      * Recomputes every derived money field from the lines, including the VAT
      * register breakdown, then re-derives the balance. The single writer.
      */
@@ -430,12 +473,51 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
         }
         this.subtotalAmount = net.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.exciseAmount = excise.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        this.taxableAmount = taxable.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        this.exemptAmount = exempt.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        this.zeroRatedAmount = zeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        this.vatAmount = vat.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        this.totalAmount = net.add(excise).add(vat).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        this.balanceAmount = this.totalAmount.subtract(this.paidAmount)
+
+        BigDecimal posDiscount = posDiscountAmount != null ? posDiscountAmount : BigDecimal.ZERO;
+        BigDecimal posSc = posServiceChargeAmount != null ? posServiceChargeAmount : BigDecimal.ZERO;
+        BigDecimal posDelivery = posDeliveryCharge != null ? posDeliveryCharge : BigDecimal.ZERO;
+
+        if (posDiscount.compareTo(BigDecimal.ZERO) > 0 || posSc.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal netTaxable = taxable;
+            BigDecimal netExempt = exempt;
+            BigDecimal netZeroRated = zeroRated;
+
+            if (posDiscount.compareTo(BigDecimal.ZERO) > 0 && net.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal taxableDisc = posDiscount.multiply(taxable).divide(net, MONEY_SCALE, RoundingMode.HALF_UP);
+                BigDecimal zeroRatedDisc = posDiscount.multiply(zeroRated).divide(net, MONEY_SCALE, RoundingMode.HALF_UP);
+                BigDecimal exemptDisc = posDiscount.subtract(taxableDisc).subtract(zeroRatedDisc).max(BigDecimal.ZERO);
+
+                netTaxable = taxable.subtract(taxableDisc).max(BigDecimal.ZERO);
+                netExempt = exempt.subtract(exemptDisc).max(BigDecimal.ZERO);
+                netZeroRated = zeroRated.subtract(zeroRatedDisc).max(BigDecimal.ZERO);
+            }
+
+            if (posVatApplicable) {
+                this.taxableAmount = netTaxable.add(posSc).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.vatAmount = this.taxableAmount.multiply(new BigDecimal("0.13")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.exemptAmount = netExempt.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.zeroRatedAmount = netZeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.totalAmount = this.taxableAmount.add(this.vatAmount).add(this.exemptAmount).add(this.zeroRatedAmount)
+                        .add(posDelivery).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            } else {
+                this.taxableAmount = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.vatAmount = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.exemptAmount = netTaxable.add(netExempt).add(posSc).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.zeroRatedAmount = netZeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                this.totalAmount = this.exemptAmount.add(this.zeroRatedAmount)
+                        .add(posDelivery).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            }
+        } else {
+            this.taxableAmount = taxable.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            this.exemptAmount = exempt.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            this.zeroRatedAmount = zeroRated.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            this.vatAmount = vat.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            this.totalAmount = net.add(excise).add(vat).add(posDelivery).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+
+        BigDecimal paid = this.paidAmount != null ? this.paidAmount : BigDecimal.ZERO;
+        this.balanceAmount = this.totalAmount.subtract(paid)
                 .max(BigDecimal.ZERO).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 

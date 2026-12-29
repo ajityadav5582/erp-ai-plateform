@@ -32,6 +32,7 @@ dependencies {
 
     // Inventory public contracts (item lookup, outbound stock-issue port).
     implementation project(':business:inventory:interfaces')
+    implementation project(':business:sales:interfaces')
     implementation project(':integration')
     // Identity public contracts (Company lookup for tax scheme / business type).
     implementation project(':platform:identity')

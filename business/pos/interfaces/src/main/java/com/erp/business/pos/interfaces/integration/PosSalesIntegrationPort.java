@@ -2,6 +2,7 @@ package com.erp.business.pos.interfaces.integration;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,35 @@ public interface PosSalesIntegrationPort {
     default Map<Long, PosCheckoutTenderSnapshot> loadCheckoutTenders(
             Long tenantId, Long companyId, Collection<Long> transactionIds) {
         return Map.of();
+    }
+
+    /**
+     * Completed POS transaction snapshot for customer AR fallback synthesis when
+     * the asynchronous SalesInvoice materialization job has not completed yet.
+     */
+    record PosUninvoicedCustomerTransactionSnapshot(
+            Long transactionId,
+            String transactionNumber,
+            Long branchId,
+            LocalDate transactionDate,
+            String paymentMethod,
+            BigDecimal totalAmount,
+            BigDecimal splitCashAmount,
+            BigDecimal splitDigitalAmount,
+            String notes
+    ) {}
+
+    /**
+     * Loads completed, non-voided POS transactions for the given customer whose
+     * IDs are not already materialized in {@code sales_invoices.pos_transaction_id}.
+     */
+    default List<PosUninvoicedCustomerTransactionSnapshot> loadUninvoicedCustomerTransactions(
+            Long tenantId,
+            Long companyId,
+            Long customerId,
+            Long branchId,
+            Collection<Long> invoicedPosTransactionIds) {
+        return List.of();
     }
 
     /**
