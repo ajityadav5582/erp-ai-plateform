@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -19,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Trash2, Loader2, FileText, Search, Package, Check } from "lucide-react";
+import { Trash2, Loader2, FileText, Search, Package, Check, XCircle } from "lucide-react";
 import {
   useCreateQuotationMutation,
   type CreateSalesQuotationRequest,
@@ -90,7 +91,7 @@ export function CreateQuotationDialog({
     return d.toISOString().slice(0, 10);
   });
   const [reference, setReference] = React.useState("");
-  const [termsAndConditions, setTermsAndConditions] = React.useState(
+  const [termsAndConditions] = React.useState(
     "1. Prices are inclusive of 13% VAT.\n2. Delivery within 7 business days from PO confirmation.\n3. Payment term: 30 days from invoice date."
   );
   const [notes, setNotes] = React.useState("");
@@ -355,24 +356,46 @@ export function CreateQuotationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-5xl max-h-[92vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <FileText className="h-5 w-5 text-primary" />
-            New Sales Quotation / Price Estimate
-          </DialogTitle>
-          <DialogDescription>
-            Issue a formal quotation or estimate to prospective or existing clients with pricing, discounts, and validity terms.
-          </DialogDescription>
+      <DialogContent
+        showCloseButton={false}
+        className="flex flex-col w-[calc(100vw-1.5rem)] sm:w-full max-w-4xl max-h-[90dvh] overflow-hidden overflow-x-hidden"
+        style={{ maxWidth: "64rem" }}
+      >
+        {/* Header */}
+        <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 items-start gap-3 pr-10 text-left">
+              <div className="flex flex-wrap items-center gap-2">
+                <DialogTitle
+                  className="flex items-center gap-2 text-base font-semibold leading-tight text-left pr-8 truncate"
+                >
+                  <FileText className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
+                  New Sales Quotation
+                </DialogTitle>
+              </div>
+            </div>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0 -mr-1 -mt-1 text-muted-foreground hover:text-foreground"
+                aria-label="Close"
+              >
+                <XCircle className="size-4" />
+              </Button>
+            </DialogClose>
+          </div>
         </DialogHeader>
 
-        <div className="grid gap-4 text-sm py-1">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {/* Scrollable Form Body */}
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-3 sm:px-6 sm:py-4 space-y-4 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
             <div className="grid gap-1">
               <Label>Customer *</Label>
               <div className="relative">
                 <Input
-                  placeholder={customersLoading ? "Loading customers…" : "Search customer by name, code, phone, email, PAN…"}
+                  placeholder={customersLoading ? "Loading customers…" : "Search name, code, phone…"}
                   value={customerSearch}
                   onChange={(e) => {
                     setCustomerSearch(e.target.value);
@@ -380,6 +403,7 @@ export function CreateQuotationDialog({
                   }}
                   onFocus={() => setCustomerDropdownOpen(true)}
                   onBlur={() => setTimeout(() => setCustomerDropdownOpen(false), 150)}
+                  className="h-10 min-w-0 w-full"
                 />
                 {customerDropdownOpen && (
                   <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-md max-h-60 overflow-y-auto">
@@ -439,6 +463,7 @@ export function CreateQuotationDialog({
                 type="date"
                 value={quotationDate}
                 onChange={(e) => setQuotationDate(e.target.value)}
+                className="h-10 min-w-0 w-full"
               />
             </div>
 
@@ -448,6 +473,7 @@ export function CreateQuotationDialog({
                 type="date"
                 value={validUntilDate}
                 onChange={(e) => setValidUntilDate(e.target.value)}
+                className="h-10 min-w-0 w-full"
               />
             </div>
           </div>
@@ -456,7 +482,7 @@ export function CreateQuotationDialog({
             <div className="grid gap-1">
               <Label>Warehouse / Branch</Label>
               <Select value={warehouseId} onValueChange={setWarehouseId}>
-                <SelectTrigger>
+                <SelectTrigger className="h-10 min-w-0 w-full">
                   <SelectValue placeholder={warehousesLoading ? "Loading…" : "Select fulfillment warehouse"} />
                 </SelectTrigger>
                 <SelectContent>
@@ -483,15 +509,16 @@ export function CreateQuotationDialog({
                 placeholder="e.g. RFQ-OCT-2081 or Email Ref"
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
+                className="h-10 min-w-0 w-full"
               />
             </div>
           </div>
 
           <div className="space-y-2 pt-1 border-t">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-start justify-between gap-2">
               <Label className="text-base font-semibold">Quoted Products & Services</Label>
-              <div className="flex items-center gap-2">
-                <div className="relative w-72">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
+                <div className="relative w-full sm:w-72 max-w-full">
                   <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
                     ref={searchInputRef}
@@ -504,7 +531,7 @@ export function CreateQuotationDialog({
                     onFocus={() => setDropdownOpen(true)}
                     onBlur={() => setTimeout(() => setDropdownOpen(false), 150)}
                     onKeyDown={handleSearchKeyDown}
-                    className="pl-8"
+                    className="pl-8 h-10 min-w-0 w-full"
                     aria-label="Search products"
                     aria-autocomplete="list"
                     aria-expanded={dropdownOpen}
@@ -572,116 +599,199 @@ export function CreateQuotationDialog({
               </div>
             </div>
 
-            {lines.length === 0 ? (
-              <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                Search above or browse all items to add products and services to this quotation.
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-12 gap-2 text-xs font-medium text-muted-foreground px-1">
-                  <div className="col-span-4">Item</div>
-                  <div className="col-span-1">UOM</div>
-                  <div className="col-span-2 text-right">Qty</div>
-                  <div className="col-span-2 text-right">Unit Price</div>
-                  <div className="col-span-1 text-right">Disc %</div>
-                  <div className="col-span-1 text-right">VAT %</div>
-                  <div className="col-span-1 text-center" />
-                </div>
+                {lines.length === 0 ? (
+                  <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                    Search above or browse all items to add products and services to this quotation.
+                  </div>
+                ) : (
+                  <>
+                    {/* Desktop header */}
+                    <div className="hidden md:grid md:grid-cols-[minmax(0,2.2fr)_72px_76px_96px_68px_68px_36px] gap-2 items-center text-[10px] font-medium text-muted-foreground uppercase tracking-wider px-2">
+                      <div className="min-w-0">Item</div>
+                      <div className="min-w-0 text-center">UOM</div>
+                      <div className="min-w-0 text-right">Qty</div>
+                      <div className="min-w-0 text-right">Unit Price</div>
+                      <div className="min-w-0 text-right">Disc %</div>
+                      <div className="min-w-0 text-right">VAT %</div>
+                      <div className="min-w-0" />
+                    </div>
 
-                <div className="space-y-2">
-                  {lines.map((l) => {
-                    const item = itemById.get(l.itemId);
-                    return (
-                      <div key={l.key} className="grid grid-cols-12 items-center gap-2 p-1.5 rounded-md border bg-card">
-                        <div className="col-span-4">
-                          <div className="text-sm font-medium truncate">
-                            {item?.nameEn ?? (l.itemId ? `Item #${l.itemId}` : "—")}
+                    <div className="space-y-2">
+                      {lines.map((l) => {
+                        const item = itemById.get(l.itemId);
+                        return (
+                          <div key={l.key}>
+                            {/* Mobile card */}
+                            <div className="md:hidden rounded-lg border p-2.5 space-y-2 bg-card">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="text-sm font-medium truncate">
+                                    {item?.nameEn ?? (l.itemId ? `Item #${l.itemId}` : "—")}
+                                  </div>
+                                  <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate">
+                                    {item?.sku ?? ""}
+                                    {warehouseId && stockMap.has(l.itemId) && (
+                                      <span className="ml-1">Stock: {stockMap.get(l.itemId) ?? 0}</span>
+                                    )}
+                                  </div>
+                                </div>
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 shrink-0 text-muted-foreground hover:text-red-600"
+                                  onClick={() => removeLine(l.key)}
+                                  aria-label="Remove line"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <Label className="text-[10px] text-muted-foreground">UOM</Label>
+                                  <Input
+                                    className="h-9 w-full min-w-0 text-xs"
+                                    placeholder="UOM"
+                                    value={l.uomCode}
+                                    onChange={(e) => updateLine(l.key, { uomCode: e.target.value })}
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label className="text-[10px] text-muted-foreground">Qty</Label>
+                                  <Input
+                                    className="h-9 w-full min-w-0 text-xs text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    inputMode="decimal"
+                                    value={l.quantity}
+                                    onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2">
+                                <div className="space-y-1">
+                                  <Label className="text-[10px] text-muted-foreground">Unit Price</Label>
+                                  <Input
+                                    className="h-9 w-full min-w-0 text-xs text-right tabular-nums px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    value={l.unitPrice}
+                                    onChange={(e) => updateLine(l.key, { unitPrice: Number(e.target.value) })}
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label className="text-[10px] text-muted-foreground">Disc %</Label>
+                                  <Input
+                                    className="h-9 w-full min-w-0 text-xs text-right tabular-nums px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    value={l.discountPercentage ?? 0}
+                                    onChange={(e) => updateLine(l.key, { discountPercentage: Number(e.target.value) })}
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label className="text-[10px] text-muted-foreground">VAT %</Label>
+                                  <Input
+                                    className="h-9 w-full min-w-0 text-xs text-right tabular-nums px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    value={l.taxRate ?? (isCompanyVatRegistered ? 13 : 0)}
+                                    onChange={(e) => updateLine(l.key, { taxRate: Number(e.target.value) })}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="text-right text-xs font-medium tabular-nums">
+                                Line total: {formatMoney(lineTotal(l))}
+                              </div>
+                            </div>
+
+                            {/* Desktop row */}
+                            <div className="hidden md:grid md:grid-cols-[minmax(0,2.2fr)_72px_76px_96px_68px_68px_36px] gap-2 items-center min-w-0">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="text-xs font-medium truncate">
+                                  {item?.nameEn ?? (l.itemId ? `Item #${l.itemId}` : "—")}
+                                </div>
+                                <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate">
+                                  {item?.sku ?? ""}
+                                  {warehouseId && stockMap.has(l.itemId) && (
+                                    <span className="ml-1">Stock: {stockMap.get(l.itemId) ?? 0}</span>
+                                  )}
+                                </div>
+                              </div>
+                              <Input
+                                className="h-9 w-full min-w-0 text-xs text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                placeholder="UOM"
+                                value={l.uomCode}
+                                onChange={(e) => updateLine(l.key, { uomCode: e.target.value })}
+                              />
+                              <Input
+                                className="h-9 w-full min-w-0 text-xs text-right tabular-nums px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                type="number"
+                                min="0"
+                                step="any"
+                                inputMode="decimal"
+                                value={l.quantity}
+                                onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
+                              />
+                              <Input
+                                className="h-9 w-full min-w-0 text-xs text-right tabular-nums px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={l.unitPrice}
+                                onChange={(e) => updateLine(l.key, { unitPrice: Number(e.target.value) })}
+                              />
+                              <Input
+                                className="h-9 w-full min-w-0 text-xs text-right tabular-nums px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                type="number"
+                                min="0"
+                                max="100"
+                                value={l.discountPercentage ?? 0}
+                                onChange={(e) => updateLine(l.key, { discountPercentage: Number(e.target.value) })}
+                              />
+                              <Input
+                                className="h-9 w-full min-w-0 text-xs text-right tabular-nums px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                type="number"
+                                min="0"
+                                max="100"
+                                value={l.taxRate ?? (isCompanyVatRegistered ? 13 : 0)}
+                                onChange={(e) => updateLine(l.key, { taxRate: Number(e.target.value) })}
+                              />
+                              <div className="flex justify-center">
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 shrink-0 text-muted-foreground hover:text-red-600"
+                                  onClick={() => removeLine(l.key)}
+                                  aria-label="Remove line"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[10px] text-muted-foreground truncate">
-                            {item?.sku ?? ""}
-                            {warehouseId && stockMap.has(l.itemId) && (
-                              <span className="ml-2">Stock: {stockMap.get(l.itemId) ?? 0}</span>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-muted-foreground">
-                            Line total: {formatMoney(lineTotal(l))}
-                          </div>
-                        </div>
-                        <Input
-                          className="col-span-1 text-xs"
-                          placeholder="UOM"
-                          value={l.uomCode}
-                          onChange={(e) => updateLine(l.key, { uomCode: e.target.value })}
-                        />
-                        <Input
-                          className="col-span-2 text-right"
-                          type="number"
-                          min="0"
-                          step="any"
-                          inputMode="decimal"
-                          value={l.quantity}
-                          onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
-                        />
-                        <Input
-                          className="col-span-2 text-right"
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={l.unitPrice}
-                          onChange={(e) => updateLine(l.key, { unitPrice: Number(e.target.value) })}
-                        />
-                        <Input
-                          className="col-span-1 text-right text-xs"
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={l.discountPercentage ?? 0}
-                          onChange={(e) => updateLine(l.key, { discountPercentage: Number(e.target.value) })}
-                        />
-                        <Input
-                          className="col-span-1 text-right text-xs"
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={l.taxRate ?? (isCompanyVatRegistered ? 13 : 0)}
-                          onChange={(e) => updateLine(l.key, { taxRate: Number(e.target.value) })}
-                        />
-                        <div className="col-span-1 flex justify-center">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-8 w-8 text-muted-foreground hover:text-red-600"
-                            onClick={() => removeLine(l.key)}
-                            aria-label="Remove line"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t">
             <div className="space-y-2">
-              <div className="space-y-1">
-                <Label>Terms & Conditions</Label>
-                <textarea
-                  rows={3}
-                  className="w-full rounded-md border border-input bg-transparent px-3 py-1.5 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={termsAndConditions}
-                  onChange={(e) => setTermsAndConditions(e.target.value)}
-                />
-              </div>
               <div className="space-y-1">
                 <Label>Internal Remarks</Label>
                 <Input
                   placeholder="e.g. Special price approved by Sales Director"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
+                  className="h-10 min-w-0 w-full"
                 />
               </div>
             </div>
@@ -715,11 +825,30 @@ export function CreateQuotationDialog({
           {error ? <p className="text-sm text-red-600 font-medium">{error}</p> : null}
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={submit} disabled={!canSubmit}>
-            {isLoading ? "Saving…" : "Generate Quotation"}
-          </Button>
+        {/* Sticky Footer */}
+        <DialogFooter className="shrink-0 border-t bg-background px-4 py-2.5 sm:px-6 sm:py-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+            <span className="text-xs text-muted-foreground mb-1.5 sm:mb-0 sm:mr-auto">
+              {validLines.length} items · Est. {formatMoney(grandTotal)}
+            </span>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <Button
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                className="shrink-0 h-9 sm:h-10 px-4 whitespace-nowrap min-w-[0]"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={submit}
+                disabled={!canSubmit}
+                className="flex-1 sm:flex-none sm:w-auto sm:min-w-[170px] h-9 sm:h-10 px-4 sm:px-5 text-sm font-medium whitespace-nowrap bg-blue-600 text-white hover:bg-blue-700 disabled:bg-blue-600/50 disabled:text-white"
+              >
+                <span className="sm:hidden">Generate</span>
+                <span className="hidden sm:inline">Generate Quotation</span>
+              </Button>
+            </div>
+          </div>
         </DialogFooter>
       </DialogContent>
 

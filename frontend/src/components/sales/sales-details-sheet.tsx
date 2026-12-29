@@ -1,13 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { XCircle } from "lucide-react";
 import {
   Sheet,
   SheetContent,
-  SheetHeader,
   SheetTitle,
   SheetDescription,
-  SheetFooter,
 } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -18,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export interface DetailField {
@@ -49,8 +49,8 @@ export interface SalesDetailsSheetProps {
 
 /**
  * Mobile-responsive details sheet shared across sales modules.
- * Consistent with procurement module detail sheets, featuring responsive tabs,
- * cleanly formatted key-value summary rows, scrollable tables, and sticky headers/footers.
+ * Pinned header with always-visible close button, scrollable body, sticky tabs,
+ * clean key-value summary rows, and a compact pinned action footer.
  */
 export function SalesDetailsSheet({
   open,
@@ -68,11 +68,15 @@ export function SalesDetailsSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col overflow-y-auto sm:max-w-2xl lg:max-w-3xl">
-        <SheetHeader className="sticky top-0 z-10 -mx-6 -mt-6 border-b border-border bg-background px-6 py-4">
-          <div className="flex items-center justify-between gap-3 pr-6">
-            <div className="min-w-0">
-              <SheetTitle className="truncate text-base font-semibold sm:text-lg">
+      <SheetContent
+        showCloseButton={false}
+        className="flex w-full flex-col overflow-hidden sm:max-w-2xl lg:max-w-3xl max-h-[90dvh]"
+      >
+        {/* Pinned Header */}
+        <div className="shrink-0 sticky top-0 z-30 border-b border-border bg-background px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex items-start justify-between gap-3 pr-4">
+            <div className="min-w-0 flex-1">
+              <SheetTitle className="truncate text-base font-semibold sm:text-lg leading-none">
                 {title}
               </SheetTitle>
               {subtitle ? (
@@ -80,30 +84,49 @@ export function SalesDetailsSheet({
                   {subtitle}
                 </SheetDescription>
               ) : null}
+              {badge ? (
+                <div className="mt-1 flex items-center gap-1">
+                  {badge}
+                </div>
+              ) : null}
             </div>
-            {badge ? <div className="shrink-0">{badge}</div> : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 shrink-0 rounded-md border border-input flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground"
+              onClick={() => onOpenChange(false)}
+              aria-label="Close"
+            >
+              <XCircle className="size-4" />
+            </Button>
           </div>
-        </SheetHeader>
+        </div>
 
-        <div className="flex-1 py-4">
+        {/* Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-3 sm:px-6 sm:py-4 space-y-3">
           {hasLines ? (
             <Tabs defaultValue="summary" className="w-full">
-              <TabsList className="grid w-full grid-cols-2 mb-4">
+              <TabsList
+                className="sticky top-0 z-20 grid w-full grid-cols-2 mb-2 bg-background pb-1 border-b border-border/50"
+              >
                 <TabsTrigger value="summary">Summary</TabsTrigger>
                 <TabsTrigger value="lines">
                   Items ({lines?.rows.length ?? 0})
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="summary" className="space-y-4 pt-1">
+              <TabsContent value="summary" className="space-y-3 pt-1">
                 <div className="divide-y divide-border/60 rounded-lg border bg-card p-3 sm:p-4">
                   {regularFields.map((f, i) => (
                     <div
                       key={i}
-                      className="flex items-start justify-between gap-4 py-2.5 text-xs sm:text-sm first:pt-1 last:pb-1"
+                      className="flex items-center justify-between gap-3 py-2 text-sm border-b last:border-b-0"
                     >
-                      <span className="font-medium text-muted-foreground">{f.label}</span>
-                      <span className="text-right font-medium text-foreground break-words max-w-[65%]">
+                      <span className="font-medium text-muted-foreground min-w-0 truncate">
+                        {f.label}
+                      </span>
+                      <span className="text-right font-medium text-foreground tabular-nums min-w-0 overflow-hidden">
                         {f.value ?? "—"}
                       </span>
                     </div>
@@ -115,7 +138,7 @@ export function SalesDetailsSheet({
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       {f.label}
                     </span>
-                    <div className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-foreground whitespace-pre-wrap">
+                    <div className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words">
                       {f.value ?? "—"}
                     </div>
                   </div>
@@ -174,10 +197,12 @@ export function SalesDetailsSheet({
                 {regularFields.map((f, i) => (
                   <div
                     key={i}
-                    className="flex items-start justify-between gap-4 py-2.5 text-xs sm:text-sm first:pt-1 last:pb-1"
+                    className="flex items-center justify-between gap-3 py-2 text-sm border-b last:border-b-0"
                   >
-                    <span className="font-medium text-muted-foreground">{f.label}</span>
-                    <span className="text-right font-medium text-foreground break-words max-w-[65%]">
+                    <span className="font-medium text-muted-foreground min-w-0 truncate">
+                      {f.label}
+                    </span>
+                    <span className="text-right font-medium text-foreground tabular-nums min-w-0 overflow-hidden">
                       {f.value ?? "—"}
                     </span>
                   </div>
@@ -189,7 +214,7 @@ export function SalesDetailsSheet({
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     {f.label}
                   </span>
-                  <div className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-foreground whitespace-pre-wrap">
+                  <div className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words">
                     {f.value ?? "—"}
                   </div>
                 </div>
@@ -198,10 +223,13 @@ export function SalesDetailsSheet({
           )}
         </div>
 
+        {/* Pinned Footer */}
         {actions ? (
-          <SheetFooter className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-auto border-t border-border bg-background px-6 py-3 flex-row flex-wrap gap-2">
-            {actions}
-          </SheetFooter>
+          <div className="shrink-0 sticky bottom-0 z-30 border-t border-border bg-background px-4 py-3 sm:px-6">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+              {actions}
+            </div>
+          </div>
         ) : null}
       </SheetContent>
     </Sheet>

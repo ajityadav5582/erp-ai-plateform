@@ -421,7 +421,10 @@ export default function StockAdjustmentsPage() {
 
       {/* Create Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="w-[calc(100vw-2rem)] sm:w-full max-w-4xl max-h-[90vh] flex flex-col p-0">
+        <DialogContent
+          className="w-[calc(100vw-2rem)] sm:w-full max-h-[90vh] flex flex-col p-0 overflow-x-hidden"
+          style={{ maxWidth: "56rem" }}
+        >
           <DialogHeader className="px-6 py-4 border-b shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <Warehouse className="h-5 w-5 text-primary" />
@@ -429,7 +432,7 @@ export default function StockAdjustmentsPage() {
             </DialogTitle>
           </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4 text-xs sm:text-sm">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden px-6 py-4 space-y-4 text-xs sm:text-sm">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
               <div className="space-y-1.5">
                 <Label className="text-xs">Warehouse (गोदाम)</Label>
@@ -498,7 +501,7 @@ export default function StockAdjustmentsPage() {
               </div>
 
               {/* Desktop header */}
-              <div className="hidden md:grid grid-cols-[minmax(220px,1fr)_190px_88px_110px_100px] gap-3 items-center whitespace-nowrap text-[11px] text-muted-foreground font-medium">
+              <div className="hidden md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_80px_100px_96px] gap-3 items-center whitespace-nowrap text-[11px] text-muted-foreground font-medium">
                 <div className="min-w-0">Item (SKU / Name)</div>
                 <div className="min-w-0">Type</div>
                 <div className="min-w-0 text-right">Quantity</div>
@@ -605,7 +608,7 @@ export default function StockAdjustmentsPage() {
                     </div>
 
                     {/* Desktop row */}
-                    <div className="hidden md:grid grid-cols-[minmax(220px,1fr)_190px_88px_110px_100px] gap-3 items-center min-w-0">
+                    <div className="hidden md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_80px_100px_96px] gap-3 items-center min-w-0">
                       <div className="space-y-1.5 min-w-0">
                         <Label className="md:hidden text-[11px]">Item (SKU / Name)</Label>
                         <Select

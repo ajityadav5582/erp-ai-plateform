@@ -122,8 +122,7 @@ export default function SalesQuotationsPage() {
         { label: "VAT (13%)", value: formatMoney(selected.taxAmount, selected.currency) },
         { label: "Total Amount", value: formatMoney(selected.totalAmount, selected.currency) },
         { label: "Converted Order ID", value: selected.salesOrderId ? `#${selected.salesOrderId}` : "—" },
-        { label: "Terms & Conditions", value: selected.termsAndConditions ?? "—", full: true },
-        { label: "Remarks", value: selected.notes ?? "—", full: true },
+        ...(selected.notes ? [{ label: "Remarks", value: selected.notes, full: true }] : []),
       ]
     : [];
 
@@ -253,22 +252,22 @@ export default function SalesQuotationsPage() {
         badge={selected ? <SalesQuotationStatusBadge status={selected.status} /> : null}
         actions={
           selected ? (
-            <div className="flex items-center gap-2 ml-auto flex-wrap justify-end">
+            <>
               {selected.status === "DRAFT" && (
-                <Button size="sm" variant="outline" onClick={() => handleSend(selected.id)}>
+                <Button variant="outline" onClick={() => handleSend(selected.id)} className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap">
                   <Send className="mr-1.5 h-3.5 w-3.5" />Mark Sent
                 </Button>
               )}
               {(selected.status === "DRAFT" || selected.status === "SENT") && (
-                <Button size="sm" variant="outline" className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50" onClick={() => handleAccept(selected.id)}>
+                <Button variant="outline" className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap" onClick={() => handleAccept(selected.id)}>
                   <CheckCircle className="mr-1.5 h-3.5 w-3.5" />Accept
                 </Button>
               )}
               {(selected.status === "DRAFT" || selected.status === "SENT" || selected.status === "ACCEPTED") && (
                 <Button
-                  size="sm"
                   onClick={() => handleConvert(selected)}
                   disabled={isConverting}
+                  className="h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap bg-blue-600 text-white hover:bg-blue-700 disabled:bg-blue-600/50 disabled:text-white"
                 >
                   <ArrowRightCircle className="mr-1.5 h-4 w-4" />Convert to Order
                 </Button>
@@ -276,14 +275,13 @@ export default function SalesQuotationsPage() {
               {selected.status !== "CONVERTED" && selected.status !== "REJECTED" && (
                 <Button
                   variant="outline"
-                  size="sm"
-                  className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                  className="text-red-600 hover:text-red-700 hover:bg-red-50 h-9 sm:h-10 text-xs sm:text-sm whitespace-nowrap border-red-200"
                   onClick={() => handleReject(selected.id)}
                 >
                   <XCircle className="mr-1.5 h-3.5 w-3.5" />Reject
                 </Button>
               )}
-            </div>
+            </>
           ) : null
         }
         fields={fields}
