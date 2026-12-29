@@ -1,5 +1,6 @@
 package com.erp.business.reports.export;
 
+import com.erp.business.reports.tax.vat.VatSummaryReportResponse;
 import com.erp.business.reports.vat.annex10.VatReturnResponse;
 import com.erp.business.reports.vat.annex5.Annex5SalesBookResponse;
 import com.erp.business.reports.vat.annex7.Annex7DebitNoteResponse;
@@ -667,6 +668,97 @@ public class VatReportExportServiceImpl implements VatReportExportService {
         } catch (Exception ex) {
             log.error("Failed to generate Annex 10 PDF", ex);
             throw new RuntimeException("PDF export failed: " + ex.getMessage(), ex);
+        }
+    }
+
+    // =========================================================================
+    // VAT SUMMARY BY BS MONTH
+    // =========================================================================
+
+    @Override
+    public byte[] exportVatSummaryExcel(VatSummaryReportResponse data) {
+        try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("VAT Summary (BS Month)");
+            CellStyle headerStyle = createHeaderStyle(wb);
+            CellStyle numStyle = createNumberStyle(wb);
+            CellStyle boldNumStyle = createBoldNumberStyle(wb);
+
+            CellStyle boldTextStyle = wb.createCellStyle();
+            org.apache.poi.ss.usermodel.Font boldFont = wb.createFont();
+            boldFont.setBold(true);
+            boldTextStyle.setFont(boldFont);
+
+            int rowIdx = createTitleBanner(
+                    sheet,
+                    wb,
+                    "VAT Summary by BS Month (IRD Fiscal Rollup)",
+                    data.companyName(),
+                    data.panNumber(),
+                    data.fiscalYearCode(),
+                    data.periodRangeBs());
+
+            Row header = sheet.createRow(rowIdx++);
+            String[] cols = {
+                    "MONTH (BS)",
+                    "TOTAL SALES",
+                    "TAXABLE SALES",
+                    "OUTPUT VAT",
+                    "TOTAL PURCHASES",
+                    "TAXABLE PURCHASES",
+                    "INPUT VAT",
+                    "VAT PAYABLE (+) / REFUNDABLE (-)"
+            };
+            for (int i = 0; i < cols.length; i++) {
+                Cell c = header.createCell(i);
+                c.setCellValue(cols[i]);
+                c.setCellStyle(headerStyle);
+            }
+
+            if (data.months() != null) {
+                for (VatSummaryReportResponse.VatMonthlySummaryRow r : data.months()) {
+                    Row row = sheet.createRow(rowIdx++);
+                    row.createCell(0).setCellValue(r.monthBs() != null ? r.monthBs() : "");
+                    setNumCell(row, 1, r.totalSales(), numStyle);
+                    setNumCell(row, 2, r.taxableSales(), numStyle);
+                    setNumCell(row, 3, r.outputVat(), numStyle);
+                    setNumCell(row, 4, r.totalPurchases(), numStyle);
+                    setNumCell(row, 5, r.taxablePurchases(), numStyle);
+                    setNumCell(row, 6, r.inputVat(), numStyle);
+                    setNumCell(row, 7, r.netVatPayable(), numStyle);
+                }
+            }
+
+            VatSummaryReportResponse.VatSummaryTotals totals = data.totals();
+            if (totals != null) {
+                Row totalRow = sheet.createRow(rowIdx++);
+                Cell labelCell = totalRow.createCell(0);
+                labelCell.setCellValue("Total");
+                labelCell.setCellStyle(boldTextStyle);
+                setNumCell(totalRow, 1, totals.totalSales(), boldNumStyle);
+                setNumCell(totalRow, 2, totals.taxableSales(), boldNumStyle);
+                setNumCell(totalRow, 3, totals.outputVat(), boldNumStyle);
+                setNumCell(totalRow, 4, totals.totalPurchases(), boldNumStyle);
+                setNumCell(totalRow, 5, totals.taxablePurchases(), boldNumStyle);
+                setNumCell(totalRow, 6, totals.inputVat(), boldNumStyle);
+                setNumCell(totalRow, 7, totals.netVatPayable(), boldNumStyle);
+            }
+
+            rowIdx++;
+            Row noteRow = sheet.createRow(rowIdx);
+            noteRow.createCell(0).setCellValue(
+                    "Note: Positive net VAT is payable to IRD by the 25th of the following month. Negative is carried forward as credit.");
+
+            sheet.setColumnWidth(0, 24 * 256);
+            for (int i = 1; i < cols.length - 1; i++) {
+                sheet.setColumnWidth(i, 18 * 256);
+            }
+            sheet.setColumnWidth(cols.length - 1, 28 * 256);
+
+            wb.write(out);
+            return out.toByteArray();
+        } catch (Exception ex) {
+            log.error("Failed to generate VAT Summary Excel export", ex);
+            throw new RuntimeException("Excel export failed: " + ex.getMessage(), ex);
         }
     }
 

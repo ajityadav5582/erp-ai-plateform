@@ -1,6 +1,7 @@
 package com.erp.business.reports.export;
 
 import com.erp.business.reports.vat.annex10.VatReturnResponse;
+import com.erp.business.reports.tax.vat.VatSummaryReportResponse;
 import com.erp.business.reports.vat.annex5.Annex5SalesBookResponse;
 import com.erp.business.reports.vat.annex7.Annex7DebitNoteResponse;
 import com.erp.business.reports.vat.annex8.Annex8PurchaseBookResponse;
@@ -21,6 +22,8 @@ public interface VatReportExportService {
 
     byte[] exportAnnex10Excel(VatReturnResponse data, String companyName, String companyPan, String fiscalYearCode);
     byte[] exportAnnex10Pdf(VatReturnResponse data, String companyName, String companyPan, String fiscalYearCode);
+
+    byte[] exportVatSummaryExcel(VatSummaryReportResponse data);
 
     byte[] exportToCsv(String[] headers, String[][] rows);
 }

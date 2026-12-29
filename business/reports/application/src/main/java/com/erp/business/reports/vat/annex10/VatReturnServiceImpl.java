@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -31,15 +32,21 @@ public class VatReturnServiceImpl implements VatReturnService {
 
     @Override
     public VatReturnResponse compute(Long tenantId, Long companyId, Long fiscalYearId, int nepaliMonth, Long branchId) {
+        Map<Integer, VatReturnResponse> byMonth = computeFiscalYearMonths(tenantId, companyId, fiscalYearId, branchId);
+        return byMonth.getOrDefault(nepaliMonth, emptyResponse(companyId, fiscalYearId, nepaliMonth));
+    }
+
+    @Override
+    public Map<Integer, VatReturnResponse> computeFiscalYearMonths(
+            Long tenantId, Long companyId, Long fiscalYearId, Long branchId) {
         if (fiscalYearId == null || fiscalYearId <= 0) {
             throw FiscalYearOperationException.missingContext();
         }
-        BigDecimal totalSales = BigDecimal.ZERO;
-        BigDecimal taxExemptSales = BigDecimal.ZERO;
-        BigDecimal zeroRatedExports = BigDecimal.ZERO;
-        BigDecimal taxableSales = BigDecimal.ZERO;
-        BigDecimal outputVat = BigDecimal.ZERO;
-        BigDecimal lessSalesReturnVat = BigDecimal.ZERO;
+
+        MonthlyAccumulator[] accumulators = new MonthlyAccumulator[13];
+        for (int m = 1; m <= 12; m++) {
+            accumulators[m] = new MonthlyAccumulator();
+        }
 
         StringBuilder salesSql = new StringBuilder(
                 "SELECT total_amount, taxable_amount, exempt_amount, zero_rated_amount, vat_amount, invoice_date, status " +
@@ -55,17 +62,17 @@ public class VatReturnServiceImpl implements VatReturnService {
         List<Map<String, Object>> sales = jdbc.queryForList(salesSql.toString(), salesParams.toArray());
         for (Map<String, Object> r : sales) {
             String status = str(r.get("status"));
-            if ("CANCELLED".equalsIgnoreCase(status)) continue;
+            if ("CANCELLED".equalsIgnoreCase(status) || "DRAFT".equalsIgnoreCase(status)) continue;
             LocalDate d = toLocalDate(r.get("invoice_date"));
             if (d == null) continue;
             NepaliDate nd;
             try { nd = NepaliDateConverter.fromAd(d); } catch (Exception e) { continue; }
-            if (nd.month() != nepaliMonth) continue;
-            totalSales = totalSales.add(bd(r.get("total_amount")));
-            taxExemptSales = taxExemptSales.add(bd(r.get("exempt_amount")));
-            zeroRatedExports = zeroRatedExports.add(bd(r.get("zero_rated_amount")));
-            taxableSales = taxableSales.add(bd(r.get("taxable_amount")));
-            outputVat = outputVat.add(bd(r.get("vat_amount")));
+            MonthlyAccumulator acc = accumulators[nd.month()];
+            acc.totalSales = acc.totalSales.add(bd(r.get("total_amount")));
+            acc.taxExemptSales = acc.taxExemptSales.add(bd(r.get("exempt_amount")));
+            acc.zeroRatedExports = acc.zeroRatedExports.add(bd(r.get("zero_rated_amount")));
+            acc.taxableSales = acc.taxableSales.add(bd(r.get("taxable_amount")));
+            acc.outputVat = acc.outputVat.add(bd(r.get("vat_amount")));
         }
 
         // Incorporate retail POS transactions that were not converted to wholesale B2B invoices
@@ -90,12 +97,12 @@ public class VatReturnServiceImpl implements VatReturnService {
                 if (d == null) continue;
                 NepaliDate nd;
                 try { nd = NepaliDateConverter.fromAd(d); } catch (Exception e) { continue; }
-                if (nd.month() != nepaliMonth) continue;
-                totalSales = totalSales.add(bd(r.get("total_amount")));
-                taxExemptSales = taxExemptSales.add(bd(r.get("exempt_amount")));
-                zeroRatedExports = zeroRatedExports.add(bd(r.get("zero_rated_amount")));
-                taxableSales = taxableSales.add(bd(r.get("taxable_amount")));
-                outputVat = outputVat.add(bd(r.get("vat_amount")));
+                MonthlyAccumulator acc = accumulators[nd.month()];
+                acc.totalSales = acc.totalSales.add(bd(r.get("total_amount")));
+                acc.taxExemptSales = acc.taxExemptSales.add(bd(r.get("exempt_amount")));
+                acc.zeroRatedExports = acc.zeroRatedExports.add(bd(r.get("zero_rated_amount")));
+                acc.taxableSales = acc.taxableSales.add(bd(r.get("taxable_amount")));
+                acc.outputVat = acc.outputVat.add(bd(r.get("vat_amount")));
             }
         } catch (Exception ignored) {
             // Allows standalone operation when pos_transactions is not queried
@@ -117,19 +124,9 @@ public class VatReturnServiceImpl implements VatReturnService {
             if (d == null) continue;
             NepaliDate nd;
             try { nd = NepaliDateConverter.fromAd(d); } catch (Exception e) { continue; }
-            if (nd.month() != nepaliMonth) continue;
-            lessSalesReturnVat = lessSalesReturnVat.add(bd(r.get("vat_amount")));
+            accumulators[nd.month()].lessSalesReturnVat =
+                    accumulators[nd.month()].lessSalesReturnVat.add(bd(r.get("vat_amount")));
         }
-
-        BigDecimal netOutputVat = outputVat.subtract(lessSalesReturnVat);
-
-        BigDecimal totalLocalPurchases = BigDecimal.ZERO;
-        BigDecimal taxExemptPurchases = BigDecimal.ZERO;
-        BigDecimal taxableLocalPurchases = BigDecimal.ZERO;
-        BigDecimal importPurchasesTaxable = BigDecimal.ZERO;
-        BigDecimal capitalGoodsPurchases = BigDecimal.ZERO;
-        BigDecimal totalEligibleInputVat = BigDecimal.ZERO;
-        BigDecimal lessPurchaseReturnVat = BigDecimal.ZERO;
 
         StringBuilder purSql = new StringBuilder(
                 "SELECT pi.total_amount, pi.subtotal_amount, pi.tax_amount, pi.invoice_date, pi.status, pi.is_import, " +
@@ -148,12 +145,12 @@ public class VatReturnServiceImpl implements VatReturnService {
         List<Map<String, Object>> purchases = jdbc.queryForList(purSql.toString(), purParams.toArray());
         for (Map<String, Object> r : purchases) {
             String status = str(r.get("status"));
-            if ("CANCELLED".equalsIgnoreCase(status)) continue;
+            if ("CANCELLED".equalsIgnoreCase(status) || "DRAFT".equalsIgnoreCase(status)) continue;
             LocalDate d = toLocalDate(r.get("invoice_date"));
             if (d == null) continue;
             NepaliDate nd;
             try { nd = NepaliDateConverter.fromAd(d); } catch (Exception e) { continue; }
-            if (nd.month() != nepaliMonth) continue;
+            MonthlyAccumulator acc = accumulators[nd.month()];
             BigDecimal total = bd(r.get("total_amount"));
             BigDecimal subtotal = bd(r.get("subtotal_amount"));
             BigDecimal tax = bd(r.get("tax_amount"));
@@ -163,12 +160,12 @@ public class VatReturnServiceImpl implements VatReturnService {
                 BigDecimal customsTaxable = r.get("import_taxable_base") != null
                         ? bd(r.get("import_taxable_base"))
                         : subtotal;
-                importPurchasesTaxable = importPurchasesTaxable.add(customsTaxable);
+                acc.importPurchasesTaxable = acc.importPurchasesTaxable.add(customsTaxable);
             } else {
-                totalLocalPurchases = totalLocalPurchases.add(total);
-                taxableLocalPurchases = taxableLocalPurchases.add(subtotal);
+                acc.totalLocalPurchases = acc.totalLocalPurchases.add(total);
+                acc.taxableLocalPurchases = acc.taxableLocalPurchases.add(subtotal);
             }
-            totalEligibleInputVat = totalEligibleInputVat.add(tax);
+            acc.totalEligibleInputVat = acc.totalEligibleInputVat.add(tax);
         }
 
         try {
@@ -188,31 +185,59 @@ public class VatReturnServiceImpl implements VatReturnService {
                 if (d == null) continue;
                 NepaliDate nd;
                 try { nd = NepaliDateConverter.fromAd(d); } catch (Exception e) { continue; }
-                if (nd.month() != nepaliMonth) continue;
-                lessPurchaseReturnVat = lessPurchaseReturnVat.add(bd(r.get("tax_amount")));
+                accumulators[nd.month()].lessPurchaseReturnVat =
+                        accumulators[nd.month()].lessPurchaseReturnVat.add(bd(r.get("tax_amount")));
             }
         } catch (Exception ignored) {
         }
 
-        BigDecimal netEligibleInputVat = totalEligibleInputVat.subtract(lessPurchaseReturnVat);
-
-        BigDecimal previousCredit = BigDecimal.ZERO;
-        BigDecimal netVatPayable = netOutputVat.subtract(netEligibleInputVat).subtract(previousCredit);
-        BigDecimal carriedForward = BigDecimal.ZERO;
-        BigDecimal payableToGoN = BigDecimal.ZERO;
-        if (netVatPayable.compareTo(BigDecimal.ZERO) >= 0) {
-            payableToGoN = netVatPayable;
-        } else {
-            carriedForward = netVatPayable.abs();
+        Map<Integer, VatReturnResponse> result = new LinkedHashMap<>();
+        for (int m = 1; m <= 12; m++) {
+            result.put(m, accumulators[m].toResponse(companyId, fiscalYearId, m));
         }
+        return result;
+    }
 
-        return new VatReturnResponse(
-                companyId, fiscalYearId, nepaliMonth,
-                totalSales, taxExemptSales, zeroRatedExports, taxableSales, outputVat, lessSalesReturnVat, netOutputVat,
-                totalLocalPurchases, taxExemptPurchases, taxableLocalPurchases, importPurchasesTaxable, capitalGoodsPurchases,
-                totalEligibleInputVat, lessPurchaseReturnVat, netEligibleInputVat,
-                previousCredit, payableToGoN, carriedForward
-        );
+    private static VatReturnResponse emptyResponse(Long companyId, Long fiscalYearId, int nepaliMonth) {
+        return new MonthlyAccumulator().toResponse(companyId, fiscalYearId, nepaliMonth);
+    }
+
+    private static final class MonthlyAccumulator {
+        BigDecimal totalSales = BigDecimal.ZERO;
+        BigDecimal taxExemptSales = BigDecimal.ZERO;
+        BigDecimal zeroRatedExports = BigDecimal.ZERO;
+        BigDecimal taxableSales = BigDecimal.ZERO;
+        BigDecimal outputVat = BigDecimal.ZERO;
+        BigDecimal lessSalesReturnVat = BigDecimal.ZERO;
+        BigDecimal totalLocalPurchases = BigDecimal.ZERO;
+        BigDecimal taxExemptPurchases = BigDecimal.ZERO;
+        BigDecimal taxableLocalPurchases = BigDecimal.ZERO;
+        BigDecimal importPurchasesTaxable = BigDecimal.ZERO;
+        BigDecimal capitalGoodsPurchases = BigDecimal.ZERO;
+        BigDecimal totalEligibleInputVat = BigDecimal.ZERO;
+        BigDecimal lessPurchaseReturnVat = BigDecimal.ZERO;
+
+        VatReturnResponse toResponse(Long companyId, Long fiscalYearId, int nepaliMonth) {
+            BigDecimal netOutputVat = outputVat.subtract(lessSalesReturnVat);
+            BigDecimal netEligibleInputVat = totalEligibleInputVat.subtract(lessPurchaseReturnVat);
+            BigDecimal previousCredit = BigDecimal.ZERO;
+            BigDecimal netVatPayable = netOutputVat.subtract(netEligibleInputVat).subtract(previousCredit);
+            BigDecimal carriedForward = BigDecimal.ZERO;
+            BigDecimal payableToGoN = BigDecimal.ZERO;
+            if (netVatPayable.compareTo(BigDecimal.ZERO) >= 0) {
+                payableToGoN = netVatPayable;
+            } else {
+                carriedForward = netVatPayable.abs();
+            }
+
+            return new VatReturnResponse(
+                    companyId, fiscalYearId, nepaliMonth,
+                    totalSales, taxExemptSales, zeroRatedExports, taxableSales, outputVat, lessSalesReturnVat, netOutputVat,
+                    totalLocalPurchases, taxExemptPurchases, taxableLocalPurchases, importPurchasesTaxable, capitalGoodsPurchases,
+                    totalEligibleInputVat, lessPurchaseReturnVat, netEligibleInputVat,
+                    previousCredit, payableToGoN, carriedForward
+            );
+        }
     }
 
     @Override

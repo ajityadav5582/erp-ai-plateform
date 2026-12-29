@@ -173,6 +173,55 @@ export interface RecordVatReturnRequest {
 
 /**
  * =============================================================================
+ * VAT Summary by BS Month (IRD Fiscal Rollup)
+ * =============================================================================
+ */
+export interface VatMonthlySummaryRow {
+  monthBs: string;
+  nepaliYear: number;
+  nepaliMonth: number;
+  monthOrder: number;
+  startDateAd: string;
+  endDateAd: string;
+  totalSales: number;
+  taxableSales: number;
+  outputVat: number;
+  totalPurchases: number;
+  taxablePurchases: number;
+  inputVat: number;
+  netVatPayable: number;
+}
+
+export interface VatSummaryTotals {
+  totalSales: number;
+  taxableSales: number;
+  outputVat: number;
+  totalPurchases: number;
+  taxablePurchases: number;
+  inputVat: number;
+  netVatPayable: number;
+}
+
+export interface VatSummaryReportResponse {
+  companyId: number;
+  companyName: string;
+  panNumber: string;
+  fiscalYearId: number;
+  fiscalYearCode: string;
+  periodRangeBs: string;
+  branchId?: number | null;
+  months: VatMonthlySummaryRow[];
+  totals: VatSummaryTotals;
+}
+
+export interface GetVatSummaryParams {
+  fiscalYearId?: number;
+  branchId?: number;
+  includeAllBranches?: boolean;
+}
+
+/**
+ * =============================================================================
  * Self-Release Excise Duty Return & Registers (Schedule 4ग / 4घ / 4ङ)
  * =============================================================================
  */
@@ -303,6 +352,15 @@ export const reportApi = api.injectEndpoints({
       providesTags: ["VatReturn"],
     }),
 
+    getVatSummary: build.query<VatSummaryReportResponse, GetVatSummaryParams>({
+      query: (params) => ({
+        url: "/reports/tax/vat-summary",
+        method: "GET",
+        params,
+      }),
+      providesTags: ["VatReturn"],
+    }),
+
     getFiledVatReturns: build.query<VatReturnFilingRecord[], { fiscalYearId?: number } | void>({
       query: (params) => ({
         url: "/reports/vat/annex-10/returns",
@@ -352,6 +410,7 @@ export const {
   useGetCreditNotesQuery,
   useGetPurchaseBookQuery,
   useGetVatReturnQuery,
+  useGetVatSummaryQuery,
   useGetFiledVatReturnsQuery,
   useRecordFiledVatReturnMutation,
   useGetExciseWorksheetQuery,
