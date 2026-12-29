@@ -21,6 +21,7 @@ import com.erp.platform.shared.event.CustomerReceiptPostedEvent;
 import com.erp.platform.shared.event.CustomerReceiptCancelledEvent;
 import com.erp.platform.shared.event.CustomerAdvanceAppliedEvent;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
+import com.erp.platform.shared.event.PosSaleVoidedEvent;
 import com.erp.platform.shared.event.PosRecipeCogsPostedEvent;
 import com.erp.platform.shared.event.PosSessionClosedEvent;
 import com.erp.platform.shared.event.GoodsReceiptLandedCostAllocatedEvent;
@@ -721,6 +722,154 @@ public class FinanceEventListener {
             log.info("Auto-posted POS voucher {} for receipt {}", voucherNumber, event.invoiceNumber());
         } catch (Exception ex) {
             log.error("Failed to auto-post POS sale {} to finance ledger", event.invoiceNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPosSaleVoided(PosSaleVoidedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            validateEventBranch(event);
+            String voidSourceRef = event.invoiceNumber() + "-VOID";
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "POS", voidSourceRef)) {
+                log.info("Void reversal voucher already exists for POS sale {}. Skipping duplicate.", event.invoiceNumber());
+                return;
+            }
+            CompanyFinanceConfig config = getOrCreateConfig(event.tenantId(), event.companyId());
+            if (!Boolean.TRUE.equals(config.getAutoPostPosSales())) {
+                return;
+            }
+            LocalDate txDate = event.effectiveTransactionDate();
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), txDate)) {
+                log.warn("Cannot auto-post POS void reversal {}: Fiscal year is locked", event.invoiceNumber());
+                return;
+            }
+
+            Account sales = config.getDefaultSalesAccount();
+            Account vatOutput = config.getDefaultVatOutputAccount();
+            if (sales == null) {
+                log.warn("Cannot auto-post POS void reversal {}: sales account not mapped", event.invoiceNumber());
+                return;
+            }
+
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), txDate);
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, txDate);
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "POSV-" + periodKey + "-");
+
+            String reasonSuffix = event.voidReason() != null && !event.voidReason().isBlank()
+                    ? " — " + event.voidReason().trim()
+                    : "";
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, txDate,
+                    fiscalYearId, event.branchId(),
+                    "POS Void Reversal: " + event.invoiceNumber() + " (" + event.paymentMethod() + ")" + reasonSuffix,
+                    "POS", voidSourceRef
+            );
+
+            int lineNo = 1;
+
+            // Dr. Sales Revenue (reversing Cr. Sales Revenue)
+            BigDecimal netSales = (event.taxableAmount() != null ? event.taxableAmount() : BigDecimal.ZERO)
+                    .add(event.nonTaxableAmount() != null ? event.nonTaxableAmount() : BigDecimal.ZERO);
+            if (netSales.signum() > 0) {
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, sales, netSales,
+                        SubledgerType.NONE, null, null,
+                        "Reverse retail revenue for voided POS " + event.invoiceNumber(), event.invoiceNumber()));
+            }
+
+            // Dr. VAT Output (reversing Cr. VAT Output)
+            if (event.vatAmount() != null && event.vatAmount().signum() > 0 && vatOutput != null) {
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, vatOutput, event.vatAmount(),
+                        SubledgerType.NONE, null, null,
+                        "Reverse 13% VAT for voided POS " + event.invoiceNumber(), event.invoiceNumber()));
+            }
+
+            // Reverse cash rounding adjustment if applied on the original POS sale
+            BigDecimal rounding = event.roundingAmount() != null ? event.roundingAmount() : BigDecimal.ZERO;
+            if (rounding.compareTo(BigDecimal.ZERO) != 0) {
+                Account roundingAccount = resolveOrCreatePosRoundingAccount(event.tenantId(), event.companyId(), sales);
+                if (rounding.signum() < 0) {
+                    voucher.addLine(JournalVoucherLine.ofCredit(
+                            lineNo++, roundingAccount, rounding.abs(),
+                            SubledgerType.NONE, null, null,
+                            "Reverse cash rounding adjustment for voided POS " + event.invoiceNumber(), event.invoiceNumber()));
+                } else {
+                    voucher.addLine(JournalVoucherLine.ofDebit(
+                            lineNo++, roundingAccount, rounding,
+                            SubledgerType.NONE, null, null,
+                            "Reverse cash rounding adjustment for voided POS " + event.invoiceNumber(), event.invoiceNumber()));
+                }
+            }
+
+            // Cr. Payment / Receivable account(s) (reversing original Debits)
+            boolean isSplit = "SPLIT".equalsIgnoreCase(event.paymentMethod());
+            if (isSplit) {
+                BigDecimal cashAmt = event.splitCashAmount() != null ? event.splitCashAmount() : BigDecimal.ZERO;
+                BigDecimal digitalAmt = event.splitDigitalAmount() != null ? event.splitDigitalAmount() : BigDecimal.ZERO;
+                if (cashAmt.signum() == 0 && digitalAmt.signum() == 0 && event.totalAmount() != null && event.customerId() == null) {
+                    cashAmt = event.totalAmount();
+                }
+                BigDecimal splitTotal = cashAmt.add(digitalAmt);
+                BigDecimal creditAmount = (event.totalAmount() != null ? event.totalAmount() : BigDecimal.ZERO)
+                        .subtract(splitTotal);
+                if (creditAmount.signum() > 0 && config.getDefaultReceivableAccount() == null) {
+                    log.warn("Cannot post split POS void reversal {} for customer credit: receivable account missing", event.invoiceNumber());
+                    return;
+                }
+                if (cashAmt.signum() > 0) {
+                    Account cashAcc = resolveCashAccount(event.tenantId(), event.companyId(), event.branchId(), config);
+                    if (cashAcc != null) {
+                        voucher.addLine(JournalVoucherLine.ofCredit(
+                                lineNo++, cashAcc, cashAmt,
+                                event.customerId() != null ? SubledgerType.CUSTOMER : SubledgerType.NONE,
+                                event.customerId(), event.customerName(),
+                                "Reverse POS split tender (Cash) " + event.invoiceNumber(), event.invoiceNumber()));
+                    }
+                }
+                if (digitalAmt.signum() > 0) {
+                    Account digitalAcc = config.getDefaultQrAccount() != null
+                            ? config.getDefaultQrAccount()
+                            : (config.getDefaultCardAccount() != null ? config.getDefaultCardAccount() : config.getDefaultBankAccount());
+                    if (digitalAcc != null) {
+                        voucher.addLine(JournalVoucherLine.ofCredit(
+                                lineNo++, digitalAcc, digitalAmt,
+                                event.customerId() != null ? SubledgerType.CUSTOMER : SubledgerType.NONE,
+                                event.customerId(), event.customerName(),
+                                "Reverse POS split tender (Digital) " + event.invoiceNumber(), event.invoiceNumber()));
+                    }
+                }
+                if (creditAmount.signum() > 0) {
+                    voucher.addLine(JournalVoucherLine.ofCredit(
+                            lineNo++, config.getDefaultReceivableAccount(), creditAmount,
+                            SubledgerType.CUSTOMER, event.customerId(), event.customerName(),
+                            "Reverse POS split tender (Customer Credit) " + event.invoiceNumber(), event.invoiceNumber()));
+                }
+            } else {
+                Account creditAccount = resolvePaymentAccount(event.paymentMethod(), event.tenantId(), event.companyId(), event.branchId(), config);
+                if (creditAccount == null) {
+                    log.warn("Cannot auto-post POS void reversal {}: payment account not mapped for method {}", event.invoiceNumber(), event.paymentMethod());
+                    return;
+                }
+                boolean isCredit = "CREDIT".equalsIgnoreCase(event.paymentMethod()) || "ROOM_CHARGE".equalsIgnoreCase(event.paymentMethod());
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, creditAccount, event.totalAmount(),
+                        (isCredit || event.customerId() != null) ? SubledgerType.CUSTOMER : SubledgerType.NONE,
+                        event.customerId(), event.customerName(),
+                        "Reverse POS receipt " + event.invoiceNumber() + " via " + tenderLabel(event.paymentMethod()), event.invoiceNumber()));
+            }
+
+            voucher.post("pos-void-reversal");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted POS void reversal voucher {} for transaction {}", voucherNumber, event.invoiceNumber());
+        } catch (Exception ex) {
+            log.error("Failed to auto-post POS void reversal {} to finance ledger", event.invoiceNumber(), ex);
         }
     }
 

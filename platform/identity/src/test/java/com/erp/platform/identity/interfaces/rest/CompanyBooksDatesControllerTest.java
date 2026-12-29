@@ -126,4 +126,50 @@ class CompanyBooksDatesControllerTest {
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
                         .isEqualTo(HttpStatus.BAD_REQUEST));
     }
+
+    @Test
+    @DisplayName("Advancing booksLockDate with PENDING/FAILED POS jobs on or before date fails with 409 Conflict")
+    void advancingBooksLockDateBlockedByPendingPosJobs() {
+        var preCheckPort = org.mockito.Mockito.mock(com.erp.platform.shared.pos.PosLockDatePreCheckPort.class);
+        ReflectionTestUtils.setField(controller, "posLockDatePreCheckPort", preCheckPort);
+        when(authorizationService.isAnyAdmin()).thenReturn(true);
+        LocalDate targetLock = LocalDate.of(2026, 12, 31);
+        when(preCheckPort.countBlockingJobsUpToDate(1L, 10L, targetLock)).thenReturn(3L);
+
+        UpdateCompanyRequest req = new UpdateCompanyRequest(
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null,
+                null, targetLock, false, false);
+
+        assertThatThrownBy(() -> controller.updateCompany(10L, req))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(rse.getReason()).contains("3 POS integration job(s) are still PENDING or FAILED");
+                });
+    }
+
+    @Test
+    @DisplayName("Advancing booksLockDate succeeds when all POS jobs on or before date are COMPLETED or CANCELLED (0 blocking)")
+    void advancingBooksLockDateSucceedsWithZeroBlockingJobs() {
+        var preCheckPort = org.mockito.Mockito.mock(com.erp.platform.shared.pos.PosLockDatePreCheckPort.class);
+        ReflectionTestUtils.setField(controller, "posLockDatePreCheckPort", preCheckPort);
+        when(authorizationService.isAnyAdmin()).thenReturn(true);
+        LocalDate targetLock = LocalDate.of(2026, 12, 31);
+        when(preCheckPort.countBlockingJobsUpToDate(1L, 10L, targetLock)).thenReturn(0L);
+        when(companyRepository.save(any(Company.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateCompanyRequest req = new UpdateCompanyRequest(
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null,
+                null, targetLock, false, false);
+
+        var response = controller.updateCompany(10L, req);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().booksLockDate()).isEqualTo(targetLock);
+    }
 }

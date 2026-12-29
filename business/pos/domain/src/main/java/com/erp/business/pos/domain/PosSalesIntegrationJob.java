@@ -89,4 +89,10 @@ public class PosSalesIntegrationJob extends TenantScopedEntity<Long> {
             this.lastError = error;
         }
     }
+
+    public void cancel(String reason) {
+        this.status = "CANCELLED";
+        this.leaseExpiresAt = null;
+        this.lastError = reason;
+    }
 }

@@ -59,11 +59,20 @@ public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
     public Optional<PosPendingSaleIntegrationJob> loadJobForProcessing(Long jobId) {
         PosSalesIntegrationJob job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new IllegalStateException("Integration job not found: " + jobId));
+        if ("CANCELLED".equalsIgnoreCase(job.getStatus())) {
+            log.debug("Skipping cancelled POS integration job {}", job.getId());
+            return Optional.empty();
+        }
 
         PosTransaction tx = transactionRepository
                 .findByTenantIdAndCompanyIdAndId(job.getTenantId(), job.getCompanyId(), job.getPosTransactionId())
                 .orElseThrow(() -> new IllegalStateException(
                         "POS transaction not found: " + job.getPosTransactionId()));
+        if (tx.getStatus() == PosTransactionStatus.VOIDED) {
+            log.debug("Skipping POS integration job {} because transaction {} is VOIDED",
+                    job.getId(), tx.getId());
+            return Optional.empty();
+        }
 
         List<PosSaleLineSnapshot> lines = tx.getLines().stream()
                 .map(line -> new PosSaleLineSnapshot(
@@ -106,6 +115,10 @@ public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
     public void markJobCompleted(Long jobId) {
         PosSalesIntegrationJob job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new IllegalStateException("Integration job not found: " + jobId));
+        if ("CANCELLED".equalsIgnoreCase(job.getStatus())) {
+            log.debug("Skipping completion update for cancelled POS integration job {}", job.getId());
+            return;
+        }
         job.markCompleted();
         job.setLeaseExpiresAt(null);
         jobRepository.save(job);
@@ -115,6 +128,10 @@ public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markJobFailedForRetry(Long jobId, String errorMessage, Instant nextRetryAt) {
         jobRepository.findById(jobId).ifPresent(job -> {
+            if ("CANCELLED".equalsIgnoreCase(job.getStatus())) {
+                log.debug("Skipping failure retry update for cancelled POS integration job {}", job.getId());
+                return;
+            }
             job.markPending(errorMessage, nextRetryAt);
             job.setLeaseExpiresAt(null);
             jobRepository.save(job);

@@ -9,8 +9,10 @@ import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.shared.pos.PosLockDatePreCheckPort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,13 @@ public class VatReturnFilingServiceImpl implements VatReturnFilingService {
     private final CompanyRepository companyRepository;
     private final CompanyFiscalYearRepository companyFiscalYearRepository;
     private final BusinessContextAccessor context;
+
+    @Autowired(required = false)
+    private PosLockDatePreCheckPort posLockDatePreCheckPort;
+
+    public void setPosLockDatePreCheckPort(PosLockDatePreCheckPort posLockDatePreCheckPort) {
+        this.posLockDatePreCheckPort = posLockDatePreCheckPort;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -92,6 +101,17 @@ public class VatReturnFilingServiceImpl implements VatReturnFilingService {
                     "VAT return for BS " + bsYear + "-" + String.format("%02d", bsMonth) + " has already been recorded.");
         }
 
+        LocalDate currentLockDate = company.getBooksLockDate();
+        boolean advancingLockDate = currentLockDate == null || periodEndDate.isAfter(currentLockDate);
+        if (advancingLockDate && posLockDatePreCheckPort != null) {
+            long blockingJobs = posLockDatePreCheckPort.countBlockingJobsUpToDate(tenantId, companyId, periodEndDate);
+            if (blockingJobs > 0) {
+                throw new ConflictException(
+                        "Cannot advance Books Lock Date to " + periodEndDate + ": " + blockingJobs
+                                + " POS integration job(s) are still PENDING or FAILED on or before this date. Resolve or retry them first.");
+            }
+        }
+
         BigDecimal outputVat = (request.outputVat() != null ? request.outputVat() : BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal inputVat = (request.inputVat() != null ? request.inputVat() : BigDecimal.ZERO)
@@ -128,8 +148,7 @@ public class VatReturnFilingServiceImpl implements VatReturnFilingService {
 
         // Forward-only monotonic advancement: advance books_lock_date (and books_closed_up_to)
         // only when currently null or strictly earlier than the filed BS month end.
-        LocalDate currentLockDate = company.getBooksLockDate();
-        if (currentLockDate == null || periodEndDate.isAfter(currentLockDate)) {
+        if (advancingLockDate) {
             company.updateBooksLockDate(periodEndDate);
             company = companyRepository.save(company);
         }

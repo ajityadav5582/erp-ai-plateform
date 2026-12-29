@@ -310,4 +310,85 @@ class VatReturnFilingServiceImplTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("Filing a VAT return that advances booksLockDate is rejected with ConflictException when blocking POS jobs exist")
+    void recordFiledReturnBlockedByPendingPosJobs() {
+        var preCheckPort = org.mockito.Mockito.mock(com.erp.platform.shared.pos.PosLockDatePreCheckPort.class);
+        service.setPosLockDatePreCheckPort(preCheckPort);
+
+        int bsYear = 2083;
+        int bsMonth = 4;
+        LocalDate expectedEnd = NepaliDate.of(bsYear, bsMonth, BsCalendarData.daysInMonth(bsYear, bsMonth)).toAdDate();
+
+        Company company = Company.create(TENANT_ID, "CMP-10", "Himalayan Traders");
+        ReflectionTestUtils.setField(company, "id", COMPANY_ID);
+
+        when(context.isAnyAdmin()).thenReturn(true);
+        when(companyRepository.findByIdForUpdate(COMPANY_ID)).thenReturn(Optional.of(company));
+        when(vatReturnRepository.existsByTenantIdAndCompanyIdAndBsYearAndBsMonth(TENANT_ID, COMPANY_ID, bsYear, bsMonth))
+                .thenReturn(false);
+        when(preCheckPort.countBlockingJobsUpToDate(TENANT_ID, COMPANY_ID, expectedEnd)).thenReturn(2L);
+
+        RecordVatReturnRequest request = new RecordVatReturnRequest(
+                FISCAL_YEAR_ID,
+                bsYear,
+                bsMonth,
+                "IRD-2083-04-0002",
+                expectedEnd.plusDays(5),
+                new BigDecimal("13000.00"),
+                new BigDecimal("5000.00"),
+                new BigDecimal("8000.00"),
+                null
+        );
+
+        assertThatThrownBy(() -> service.recordFiledReturn(TENANT_ID, COMPANY_ID, request))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("2 POS integration job(s) are still PENDING or FAILED");
+
+        verify(vatReturnRepository, never()).saveAndFlush(any());
+        verify(companyRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Filing a VAT return that advances booksLockDate succeeds when zero blocking POS jobs exist")
+    void recordFiledReturnSucceedsWhenPosJobsClear() {
+        var preCheckPort = org.mockito.Mockito.mock(com.erp.platform.shared.pos.PosLockDatePreCheckPort.class);
+        service.setPosLockDatePreCheckPort(preCheckPort);
+
+        int bsYear = 2083;
+        int bsMonth = 4;
+        LocalDate expectedEnd = NepaliDate.of(bsYear, bsMonth, BsCalendarData.daysInMonth(bsYear, bsMonth)).toAdDate();
+
+        Company company = Company.create(TENANT_ID, "CMP-10", "Himalayan Traders");
+        ReflectionTestUtils.setField(company, "id", COMPANY_ID);
+
+        when(context.isAnyAdmin()).thenReturn(true);
+        when(context.getUserId()).thenReturn("42");
+        when(companyRepository.findByIdForUpdate(COMPANY_ID)).thenReturn(Optional.of(company));
+        when(vatReturnRepository.existsByTenantIdAndCompanyIdAndBsYearAndBsMonth(TENANT_ID, COMPANY_ID, bsYear, bsMonth))
+                .thenReturn(false);
+        when(preCheckPort.countBlockingJobsUpToDate(TENANT_ID, COMPANY_ID, expectedEnd)).thenReturn(0L);
+        when(vatReturnRepository.saveAndFlush(any(VatReturn.class))).thenAnswer(inv -> {
+            VatReturn saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 502L);
+            return saved;
+        });
+        when(companyRepository.save(any(Company.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        RecordVatReturnRequest request = new RecordVatReturnRequest(
+                FISCAL_YEAR_ID,
+                bsYear,
+                bsMonth,
+                "IRD-2083-04-0003",
+                expectedEnd.plusDays(5),
+                new BigDecimal("13000.00"),
+                new BigDecimal("5000.00"),
+                new BigDecimal("8000.00"),
+                null
+        );
+
+        VatReturnFilingResponse response = service.recordFiledReturn(TENANT_ID, COMPANY_ID, request);
+        assertThat(response.companyBooksLockDate()).isEqualTo(expectedEnd);
+    }
 }

@@ -47,6 +47,7 @@ import {
   useGetPosTransactionsQuery,
   useGetPosReceiptQuery,
   type PosTransaction,
+  type PosTransactionStatus,
 } from "@/services/pos-transaction.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
@@ -162,6 +163,7 @@ export default function Customer360Page() {
   const [invoicesPage, setInvoicesPage] = React.useState(0);
   const [receiptsPage, setReceiptsPage] = React.useState(0);
   const [posPage, setPosPage] = React.useState(0);
+  const [posStatusFilter, setPosStatusFilter] = React.useState<"ALL" | PosTransactionStatus>("ALL");
 
   // Dialog & action states
   const [receivePaymentOpen, setReceivePaymentOpen] = React.useState(false);
@@ -255,6 +257,7 @@ export default function Customer360Page() {
       customerId: validCustomerId,
       branchId: effectiveBranchId,
       includeAllBranches: effectiveIncludeAllBranches,
+      status: posStatusFilter === "ALL" ? undefined : posStatusFilter,
       page: posPage,
       size: 20,
     },
@@ -1087,6 +1090,35 @@ export default function Customer360Page() {
 
         {/* Tab 4: POS Orders */}
         <TabsContent value="pos" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { value: "ALL", label: "All Statuses" },
+                  { value: "COMPLETED", label: "Completed" },
+                  { value: "OPEN", label: "Open / Parked" },
+                  { value: "VOIDED", label: "Voided" },
+                ] as const
+              ).map((option) => (
+                <Button
+                  key={option.value}
+                  size="sm"
+                  variant={posStatusFilter === option.value ? "default" : "outline"}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => {
+                    setPosStatusFilter(option.value);
+                    setPosPage(0);
+                  }}
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Voided and open orders are excluded from customer AR &amp; open balance totals.
+            </p>
+          </div>
+
           <div className="rounded-md border">
             <Table>
               <TableHeader>
@@ -1107,29 +1139,53 @@ export default function Customer360Page() {
                   <TableEmptyRow
                     columns={7}
                     title="No POS orders found"
-                    description="No POS bills linked to this customer in the selected branch scope."
+                    description="No POS bills linked to this customer in the selected branch and status filter."
                   />
                 ) : (
-                  posTransactions.map((tx) => (
-                    <TableRow key={tx.id}>
-                      <TableCell className="font-mono text-xs font-medium">
-                        {tx.transactionNumber ?? "Parked"}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {tx.transactionDateNp}
-                      </TableCell>
-                      <TableCell className="text-xs">{tx.cashierName}</TableCell>
-                      <TableCell className="text-xs">
-                        {tx.paymentMethod
-                          ? POS_PAYMENT_METHOD_LABELS[tx.paymentMethod]
-                          : "—"}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs font-semibold">
-                        {formatMoney(tx.totalAmount, tx.currency)}
-                      </TableCell>
-                      <TableCell>
-                        <PosTransactionStatusBadge status={tx.status} />
-                      </TableCell>
+                  posTransactions.map((tx) => {
+                    const isVoided = tx.status === "VOIDED";
+                    const isOpen = tx.status === "OPEN";
+                    return (
+                      <TableRow
+                        key={tx.id}
+                        className={
+                          isVoided
+                            ? "bg-muted/35 text-muted-foreground opacity-75"
+                            : isOpen
+                            ? "bg-amber-50/40 dark:bg-amber-950/15"
+                            : undefined
+                        }
+                      >
+                        <TableCell className="font-mono text-xs font-medium">
+                          {tx.transactionNumber ?? "Parked"}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {tx.transactionDateNp}
+                        </TableCell>
+                        <TableCell className="text-xs">{tx.cashierName}</TableCell>
+                        <TableCell className="text-xs">
+                          {tx.paymentMethod
+                            ? POS_PAYMENT_METHOD_LABELS[tx.paymentMethod]
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs font-semibold">
+                          <span className={isVoided ? "line-through text-muted-foreground" : undefined}>
+                            {formatMoney(tx.totalAmount, tx.currency)}
+                          </span>
+                          {isVoided && (
+                            <span className="block text-[10px] font-normal text-muted-foreground">
+                              Excluded from AR
+                            </span>
+                          )}
+                          {isOpen && (
+                            <span className="block text-[10px] font-normal text-amber-700 dark:text-amber-400">
+                              Not settled
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <PosTransactionStatusBadge status={tx.status} />
+                        </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1.5">
                           <Button
@@ -1151,7 +1207,8 @@ export default function Customer360Page() {
                         </div>
                       </TableCell>
                     </TableRow>
-                  ))
+                    );
+                  })
                 )}
               </TableBody>
             </Table>

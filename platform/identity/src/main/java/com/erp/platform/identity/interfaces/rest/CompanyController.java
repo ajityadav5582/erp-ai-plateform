@@ -14,6 +14,7 @@ import com.erp.platform.identity.domain.CompanyStatus;
 import com.erp.platform.identity.domain.RoleConstants;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
+import com.erp.platform.shared.pos.PosLockDatePreCheckPort;
 import com.erp.platform.security.annotation.RequiresPermission;
 import com.erp.platform.security.authentication.AuthenticatedUser;
 import jakarta.validation.Valid;
@@ -46,6 +47,9 @@ public class CompanyController {
 
     @Autowired(required = false)
     private CompanyFiscalYearRepository companyFiscalYearRepository;
+
+    @Autowired(required = false)
+    private PosLockDatePreCheckPort posLockDatePreCheckPort;
 
     @GetMapping("/current")
     @RequiresPermission(IdentityPermissions.COMPANY_VIEW)
@@ -159,6 +163,19 @@ public class CompanyController {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Books Lock Date (" + nextLockDate + ") cannot be earlier than Books Start Date (" + nextStartDate + ").");
+        }
+
+        boolean advancingLockDate = !Boolean.TRUE.equals(request.clearBooksLockDate())
+                && requestedLockDate != null
+                && (company.getBooksLockDate() == null || nextLockDate.isAfter(company.getBooksLockDate()));
+        if (advancingLockDate && posLockDatePreCheckPort != null) {
+            long blockingJobs = posLockDatePreCheckPort.countBlockingJobsUpToDate(tenantId, company.getId(), nextLockDate);
+            if (blockingJobs > 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Cannot advance Books Lock Date to " + nextLockDate + ": " + blockingJobs
+                                + " POS integration job(s) are still PENDING or FAILED on or before this date. Resolve or retry them first.");
+            }
         }
 
         if (Boolean.TRUE.equals(request.clearBooksStartDate()) || request.booksStartDate() != null) {

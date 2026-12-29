@@ -681,4 +681,187 @@ class PosTransactionServiceImplTest {
         assertEquals(102L, result.get(0).transactionId());
         assertEquals("POS000006-HO-083/84", result.get(0).transactionNumber());
     }
+
+    @Test
+    @DisplayName("voidTransaction throws ConflictException when an active fiscal SalesInvoice already exists")
+    void voidTransaction_blockedWhenSalesInvoiceExists() {
+        var lookupPort = mock(com.erp.business.sales.interfaces.invoice.PosSalesInvoiceLookupPort.class);
+        service.setPosSalesInvoiceLookupPort(lookupPort);
+
+        PosTransaction tx = PosTransaction.open(
+                sessionId, registerId, 10L, "WH-1", "Main Warehouse",
+                "user-1", "Test Cashier",
+                java.time.LocalDate.of(2026, 12, 29), "2083-09-14",
+                fiscalYearId, 1L, 77L, "C-1", "Customer1", null, "NPR", null);
+        tx.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(tx, "id", 201L);
+        tx.addLine(com.erp.business.pos.domain.PosTransactionLine.of(
+                1, 25L, "ITM-25", "Thali Set", null, "PLT",
+                new BigDecimal("1.000000"), new BigDecimal("1000.0000"), BigDecimal.ZERO,
+                PosVatType.EXEMPT, BigDecimal.ZERO, null));
+        tx.complete("POS000010-HO-083/84", PosPaymentMethod.CREDIT, new BigDecimal("1000.00"), null, "user-1");
+
+        when(transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 201L))
+                .thenReturn(Optional.of(tx));
+        when(lookupPort.findActiveByPosTransactionId(tenantId, companyId, 201L))
+                .thenReturn(Optional.of(new com.erp.business.sales.interfaces.invoice.PosSalesInvoiceLookupPort.LinkedInvoiceSummary(
+                        901L, "SL000045-HO-083/84", "ISSUED")));
+
+        assertThrows(com.erp.platform.common.exception.ConflictException.class,
+                () -> service.voidTransaction(tenantId, companyId, 201L,
+                        new com.erp.business.pos.transaction.dto.VoidTransactionRequest("Duplicate bill")));
+
+        assertEquals(com.erp.business.pos.domain.PosTransactionStatus.COMPLETED, tx.getStatus());
+        verify(integrationJobRepository, never()).save(any());
+        verify(transactionRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(com.erp.platform.shared.event.PosSaleVoidedEvent.class));
+    }
+
+    @Test
+    @DisplayName("voidTransaction cancels PENDING integration job and emits PosSaleVoidedEvent when no SalesInvoice exists")
+    void voidTransaction_cancelsPendingIntegrationJobAndPublishesReversalEvent() {
+        var lookupPort = mock(com.erp.business.sales.interfaces.invoice.PosSalesInvoiceLookupPort.class);
+        service.setPosSalesInvoiceLookupPort(lookupPort);
+
+        PosTransaction tx = PosTransaction.open(
+                sessionId, registerId, 10L, "WH-1", "Main Warehouse",
+                "user-1", "Test Cashier",
+                java.time.LocalDate.of(2026, 12, 29), "2083-09-14",
+                fiscalYearId, 1L, 77L, "C-1", "Customer1", null, "NPR", null);
+        tx.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(tx, "id", 202L);
+        tx.addLine(com.erp.business.pos.domain.PosTransactionLine.of(
+                1, 25L, "ITM-25", "Thali Set", null, "PLT",
+                new BigDecimal("1.000000"), new BigDecimal("1000.0000"), BigDecimal.ZERO,
+                PosVatType.EXEMPT, BigDecimal.ZERO, null));
+        tx.complete("POS000011-HO-083/84", PosPaymentMethod.CREDIT, new BigDecimal("1000.00"), null, "user-1");
+
+        com.erp.business.pos.domain.PosSalesIntegrationJob pendingJob =
+                com.erp.business.pos.domain.PosSalesIntegrationJob.builder()
+                        .posTransactionId(202L)
+                        .status("PENDING")
+                        .attemptCount(0)
+                        .nextRetryAt(java.time.Instant.now())
+                        .leaseExpiresAt(java.time.Instant.now().plusSeconds(60))
+                        .createdAt(java.time.Instant.now())
+                        .build();
+        pendingJob.assignScope(tenantId, companyId);
+
+        when(transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 202L))
+                .thenReturn(Optional.of(tx));
+        when(lookupPort.findActiveByPosTransactionId(tenantId, companyId, 202L))
+                .thenReturn(Optional.empty());
+        when(integrationJobRepository.findByTenantIdAndCompanyIdAndPosTransactionId(tenantId, companyId, 202L))
+                .thenReturn(Optional.of(pendingJob));
+        when(transactionRepository.save(any(PosTransaction.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(transactionMapper.toResponse(any(PosTransaction.class)))
+                .thenReturn(mock(PosTransactionResponse.class));
+
+        service.voidTransaction(tenantId, companyId, 202L,
+                new com.erp.business.pos.transaction.dto.VoidTransactionRequest("Customer cancelled"));
+
+        assertEquals(com.erp.business.pos.domain.PosTransactionStatus.VOIDED, tx.getStatus());
+        assertEquals("CANCELLED", pendingJob.getStatus());
+        assertEquals("POS transaction voided", pendingJob.getLastError());
+        assertNull(pendingJob.getLeaseExpiresAt());
+        verify(integrationJobRepository).save(pendingJob);
+        verify(eventPublisher).publishEvent(any(com.erp.platform.shared.event.PosSaleVoidedEvent.class));
+    }
+
+    @Test
+    @DisplayName("PosLockDatePreCheckAdapter delegates blocking job count to repository")
+    void posLockDatePreCheckAdapter_countsBlockingJobs() {
+        java.time.LocalDate target = java.time.LocalDate.of(2026, 12, 31);
+        when(integrationJobRepository.countBlockingJobsUpToDate(tenantId, companyId, target)).thenReturn(3L);
+
+        var adapter = new com.erp.business.pos.integration.PosLockDatePreCheckAdapter(integrationJobRepository);
+        assertEquals(3L, adapter.countBlockingJobsUpToDate(tenantId, companyId, target));
+        assertEquals(0L, adapter.countBlockingJobsUpToDate(tenantId, companyId, null));
+    }
+
+    @Test
+    @DisplayName("PosSalesIntegrationAdapter.loadJobForProcessing returns empty when job is CANCELLED")
+    void posSalesIntegrationAdapter_loadJobForProcessing_returnsEmptyWhenJobCancelled() {
+        var cancelledJob = com.erp.business.pos.domain.PosSalesIntegrationJob.builder()
+                .posTransactionId(301L)
+                .status("CANCELLED")
+                .attemptCount(1)
+                .nextRetryAt(java.time.Instant.now())
+                .createdAt(java.time.Instant.now())
+                .build();
+        cancelledJob.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(cancelledJob, "id", 501L);
+
+        when(integrationJobRepository.findById(501L)).thenReturn(Optional.of(cancelledJob));
+
+        var adapter = new com.erp.business.pos.interfaces.adapter.PosSalesIntegrationAdapter(
+                integrationJobRepository, transactionRepository);
+
+        assertTrue(adapter.loadJobForProcessing(501L).isEmpty());
+        verify(transactionRepository, never()).findByTenantIdAndCompanyIdAndId(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("PosSalesIntegrationAdapter.loadJobForProcessing returns empty when transaction is VOIDED")
+    void posSalesIntegrationAdapter_loadJobForProcessing_returnsEmptyWhenTransactionVoided() {
+        var inProgressJob = com.erp.business.pos.domain.PosSalesIntegrationJob.builder()
+                .posTransactionId(302L)
+                .status("IN_PROGRESS")
+                .attemptCount(1)
+                .nextRetryAt(java.time.Instant.now())
+                .leaseExpiresAt(java.time.Instant.now().plusSeconds(60))
+                .createdAt(java.time.Instant.now())
+                .build();
+        inProgressJob.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(inProgressJob, "id", 502L);
+
+        PosTransaction voidedTx = PosTransaction.open(
+                sessionId, registerId, 10L, "WH-1", "Main Warehouse",
+                "user-1", "Test Cashier",
+                java.time.LocalDate.of(2026, 12, 29), "2083-09-14",
+                fiscalYearId, 1L, 77L, "C-1", "Customer1", null, "NPR", null);
+        voidedTx.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(voidedTx, "id", 302L);
+        voidedTx.addLine(com.erp.business.pos.domain.PosTransactionLine.of(
+                1, 25L, "ITM-25", "Thali Set", null, "PLT",
+                new BigDecimal("1.000000"), new BigDecimal("1000.0000"), BigDecimal.ZERO,
+                PosVatType.EXEMPT, BigDecimal.ZERO, null));
+        voidedTx.complete("POS000012-HO-083/84", PosPaymentMethod.CREDIT, new BigDecimal("1000.00"), null, "user-1");
+        voidedTx.voidTransaction("user-1", "Concurrent void");
+
+        when(integrationJobRepository.findById(502L)).thenReturn(Optional.of(inProgressJob));
+        when(transactionRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 302L))
+                .thenReturn(Optional.of(voidedTx));
+
+        var adapter = new com.erp.business.pos.interfaces.adapter.PosSalesIntegrationAdapter(
+                integrationJobRepository, transactionRepository);
+
+        assertTrue(adapter.loadJobForProcessing(502L).isEmpty());
+    }
+
+    @Test
+    @DisplayName("PosSalesIntegrationAdapter.markJobCompleted leaves a CANCELLED job untouched")
+    void posSalesIntegrationAdapter_markJobCompleted_skipsCancelledJob() {
+        var cancelledJob = com.erp.business.pos.domain.PosSalesIntegrationJob.builder()
+                .posTransactionId(303L)
+                .status("CANCELLED")
+                .attemptCount(1)
+                .lastError("POS transaction voided")
+                .nextRetryAt(java.time.Instant.now())
+                .createdAt(java.time.Instant.now())
+                .build();
+        cancelledJob.assignScope(tenantId, companyId);
+        ReflectionTestUtils.setField(cancelledJob, "id", 503L);
+
+        when(integrationJobRepository.findById(503L)).thenReturn(Optional.of(cancelledJob));
+
+        var adapter = new com.erp.business.pos.interfaces.adapter.PosSalesIntegrationAdapter(
+                integrationJobRepository, transactionRepository);
+
+        adapter.markJobCompleted(503L);
+
+        assertEquals("CANCELLED", cancelledJob.getStatus());
+        assertEquals("POS transaction voided", cancelledJob.getLastError());
+        verify(integrationJobRepository, never()).save(any());
+    }
 }

@@ -793,5 +793,41 @@ class FinanceEventListenerTest {
         assertEquals(new BigDecimal("1131.0000"), saved.getTotalDebit());
         assertEquals(new BigDecimal("1131.0000"), saved.getTotalCredit());
     }
+
+    @Test
+    @DisplayName("onPosSaleVoided posts balanced GL reversal voucher for voided CREDIT POS sale")
+    void onPosSaleVoided_creditSale_postsBalancedReversalVoucher() {
+        AccountGroup liabGroup = AccountGroup.create(tenantId, companyId, "2000", "Liabilities", "दायित्व", AccountRootType.LIABILITY, null, 2);
+        Account vatOutputAccount = Account.create(tenantId, companyId, liabGroup, "2030", "VAT Output 13%", "बिक्री भ्याट", false, false, "NPR", true);
+        ReflectionTestUtils.setField(vatOutputAccount, "id", 203L);
+        config.updateAccounts(cashAccount, null, receivableAccount, payableAccount, salesAccount, cogsAccount, inventoryAccount, vatOutputAccount, vatInputAccount, null, null, qrAccount, cardAccount);
+
+        when(configRepository.findByTenantIdAndCompanyId(tenantId, companyId)).thenReturn(Optional.of(config));
+        when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
+                .thenReturn("POSV-2083-000012");
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId))
+                .thenReturn(List.of());
+
+        com.erp.platform.shared.event.PosSaleVoidedEvent event = new com.erp.platform.shared.event.PosSaleVoidedEvent(
+                tenantId, companyId, null, null, 2003L, "POS-000012",
+                77L, "Customer1", null, "CREDIT",
+                new BigDecimal("1000.00"), BigDecimal.ZERO, new BigDecimal("1000.00"), BigDecimal.ZERO,
+                new BigDecimal("130.00"), new BigDecimal("1130.00"),
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                LocalDate.of(2026, 12, 29), Instant.now(), "user-1", "Customer cancelled"
+        );
+
+        listener.onPosSaleVoided(event);
+
+        ArgumentCaptor<JournalVoucher> captor = ArgumentCaptor.forClass(JournalVoucher.class);
+        verify(voucherRepository).save(captor.capture());
+
+        JournalVoucher saved = captor.getValue();
+        assertNotNull(saved);
+        assertEquals(JournalVoucherStatus.POSTED, saved.getStatus());
+        assertEquals("POS-000012-VOID", saved.getSourceReference());
+        assertEquals(new BigDecimal("1130.0000"), saved.getTotalDebit());
+        assertEquals(new BigDecimal("1130.0000"), saved.getTotalCredit());
+    }
 }
 

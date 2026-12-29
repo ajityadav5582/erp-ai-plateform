@@ -13,9 +13,9 @@ import {
 } from "@/services/pos-register.service";
 
 const TRANSACTION_VARIANTS: Record<PosTransactionStatus, string> = {
-  OPEN: "bg-amber-100 text-amber-800 hover:bg-amber-100 dark:bg-amber-900/30 dark:text-amber-300",
+  OPEN: "border border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
   COMPLETED: "bg-emerald-100 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-300",
-  VOIDED: "bg-rose-100 text-rose-800 hover:bg-rose-100 dark:bg-rose-900/30 dark:text-rose-300",
+  VOIDED: "border border-slate-300 bg-slate-100 text-slate-600 line-through decoration-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400",
 };
 
 const SESSION_VARIANTS: Record<PosSessionStatus, string> = {

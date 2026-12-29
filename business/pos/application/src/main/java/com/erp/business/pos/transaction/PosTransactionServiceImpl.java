@@ -38,7 +38,10 @@ import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.business.pos.shared.numbering.PosDocumentNumberService;
 import com.erp.business.pos.shared.security.PosTransactionPermissions;
 import com.erp.business.sales.interfaces.customer.CustomerCreditCheckPort;
+import com.erp.business.sales.interfaces.invoice.PosSalesInvoiceLookupPort;
+import com.erp.platform.common.exception.ConflictException;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
+import com.erp.platform.shared.event.PosSaleVoidedEvent;
 import com.erp.platform.shared.event.PosRecipeCogsPostedEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import com.erp.business.pos.transaction.dto.CheckoutLineRequest;
@@ -135,12 +138,19 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CustomerCreditCheckPort customerCreditCheckPort;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PosSalesInvoiceLookupPort posSalesInvoiceLookupPort;
+
     public void setPosStockDeductionService(PosStockDeductionService posStockDeductionService) {
         this.posStockDeductionService = posStockDeductionService;
     }
 
     public void setCustomerCreditCheckPort(CustomerCreditCheckPort customerCreditCheckPort) {
         this.customerCreditCheckPort = customerCreditCheckPort;
+    }
+
+    public void setPosSalesInvoiceLookupPort(PosSalesInvoiceLookupPort posSalesInvoiceLookupPort) {
+        this.posSalesInvoiceLookupPort = posSalesInvoiceLookupPort;
     }
 
     public PosTransactionServiceImpl(PosTransactionRepository transactionRepository,
@@ -575,9 +585,30 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         assertTransactionFiscalYearWritable(transaction);
         boolean wasCompleted = transaction.getStatus() == PosTransactionStatus.COMPLETED;
 
+        if (wasCompleted && posSalesInvoiceLookupPort != null) {
+            posSalesInvoiceLookupPort.findActiveByPosTransactionId(tenantId, companyId, transaction.getId())
+                    .ifPresent(inv -> {
+                        throw new ConflictException(
+                                "Cannot void POS transaction " + transaction.getTransactionNumber()
+                                        + " because fiscal Sales Invoice " + inv.invoiceNumber()
+                                        + " (" + inv.status() + ") has already been issued. "
+                                        + "Issue a credit note / sales return via POS Returns instead.");
+                    });
+        }
+
         // A completed sale has stock out and session totals up: reverse both
         // before the aggregate flips to VOIDED. An OPEN cart has neither.
         if (wasCompleted) {
+            integrationJobRepository.findByTenantIdAndCompanyIdAndPosTransactionId(
+                            tenantId, companyId, transaction.getId())
+                    .ifPresent(job -> {
+                        if (!"COMPLETED".equalsIgnoreCase(job.getStatus())
+                                && !"CANCELLED".equalsIgnoreCase(job.getStatus())) {
+                            job.cancel("POS transaction voided");
+                            integrationJobRepository.save(job);
+                        }
+                    });
+
             PosSession session = loadSession(tenantId, companyId, transaction.getSessionId());
             if (posStockDeductionService != null) {
                 validateWarehouseBranch(transaction);
@@ -596,7 +627,29 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         }
 
         transaction.voidTransaction(context.getUserId(), request.reason());
-        return transactionMapper.toResponse(transactionRepository.save(transaction));
+        PosTransaction voided = transactionRepository.save(transaction);
+
+        if (wasCompleted && eventPublisher != null) {
+            BigDecimal nonTaxable = (voided.getExemptAmount() != null ? voided.getExemptAmount() : BigDecimal.ZERO)
+                    .add(voided.getZeroRatedAmount() != null ? voided.getZeroRatedAmount() : BigDecimal.ZERO);
+            eventPublisher.publishEvent(new PosSaleVoidedEvent(
+                    tenantId, companyId, voided.getBranchId(), voided.getFiscalYearId(),
+                    voided.getId(), voided.getTransactionNumber(),
+                    voided.getCustomerId(), voided.getCustomerName(), voided.getCustomerPanNumber(),
+                    voided.getPaymentMethod() != null ? voided.getPaymentMethod().name() : "CASH",
+                    voided.getSubtotalAmount(), voided.getDiscountAmount(),
+                    voided.getTaxableAmount(), nonTaxable,
+                    voided.getVatAmount(), voided.getPayableAmount(),
+                    voided.getSplitCashAmount(), voided.getSplitDigitalAmount(),
+                    voided.getRoundingAmount(),
+                    voided.getTransactionDate(),
+                    voided.getVoidedAt() != null ? voided.getVoidedAt() : Instant.now(),
+                    voided.getVoidedBy(),
+                    voided.getVoidReason()
+            ));
+        }
+
+        return transactionMapper.toResponse(voided);
     }
 
     // -----------------------------------------------------------------------
