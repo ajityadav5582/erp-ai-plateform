@@ -115,6 +115,7 @@ class CreditNoteRegisterServiceTest {
                         return List.of(wholesaleRow);
                     }
                     if (sql.contains("FROM companies")) {
+                        assertThat(sql).contains("WHERE id = ? AND tenant_id = ?").doesNotContain("WHERE company_id = ?");
                         return Collections.emptyList();
                     }
                     if (sql.contains("FROM company_fiscal_years")) {

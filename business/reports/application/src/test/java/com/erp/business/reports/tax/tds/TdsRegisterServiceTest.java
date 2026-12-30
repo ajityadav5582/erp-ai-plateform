@@ -3,6 +3,7 @@ package com.erp.business.reports.tax.tds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -18,6 +19,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -135,6 +138,124 @@ class TdsRegisterServiceTest {
         assertThat(res.sectionSummaries())
                 .extracting(TdsRegisterResponse.TdsSectionSummary::section)
                 .containsExactlyInAnyOrder("SEC_88_RENT", "SEC_88_CONSULTANCY", "SEC_88_89_CONTRACT");
+    }
+
+    @Test
+    @DisplayName("Loan interest TDS (LP-1 / Ram yadav / null PAN) returns cleanly under SEC_88_INTEREST and queries companies.id")
+    void generateReport_includesPostedLoanInterestTdsWithNullPan() {
+        Long tenantId = 1L;
+        Long companyId = 3L;
+        Long fiscalYearId = 3L;
+        Long branchId = 5L;
+
+        Map<String, Object> loanPaymentRow = new HashMap<>();
+        loanPaymentRow.put("id", 501L);
+        loanPaymentRow.put("payment_number", "LP-1");
+        loanPaymentRow.put("payment_date", Date.valueOf(LocalDate.of(2026, 12, 30)));
+        loanPaymentRow.put("lender_name", "Ram yadav");
+        loanPaymentRow.put("lender_pan", null);
+        loanPaymentRow.put("loan_number", "LN-2083-84-000001");
+        loanPaymentRow.put("tds_rate", new BigDecimal("15.00"));
+        loanPaymentRow.put("interest_amount", new BigDecimal("8125.00"));
+        loanPaymentRow.put("tds_amount", new BigDecimal("1218.75"));
+        loanPaymentRow.put("net_amount_paid", new BigDecimal("6906.25"));
+        loanPaymentRow.put("status", "POSTED");
+
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            if (sql.contains("FROM companies")) {
+                assertThat(sql).contains("WHERE id = ? AND tenant_id = ?");
+                assertThat(sql).doesNotContain("WHERE company_id = ?");
+                Map<String, Object> c = new HashMap<>();
+                c.put("company_name", "Staging Co.");
+                c.put("pan_number", "600999888");
+                return List.of(c);
+            }
+            if (sql.contains("FROM company_fiscal_years")) {
+                Map<String, Object> fy = new HashMap<>();
+                fy.put("code", "2083/84");
+                return List.of(fy);
+            }
+            if (sql.contains("FROM purchase_invoices")) {
+                return List.of();
+            }
+            if (sql.contains("FROM loan_payments lp")) {
+                assertThat(sql).contains("lp.tds_amount > 0");
+                assertThat(sql).contains("lp.status = 'POSTED'");
+                assertThat(sql).contains("COALESCE(lp.fiscal_year_id, l.fiscal_year_id) = ?");
+                assertThat(sql).contains("lp.branch_id = ?");
+                return List.of(loanPaymentRow);
+            }
+            return List.of();
+        });
+
+        TdsRegisterResponse res = service.generateReport(
+                tenantId, companyId, fiscalYearId, null, null, null, null, branchId);
+
+        assertThat(res.companyName()).isEqualTo("Staging Co.");
+        assertThat(res.companyPan()).isEqualTo("600999888");
+        assertThat(res.fiscalYearCode()).isEqualTo("2083/84");
+        assertThat(res.totalRecords()).isEqualTo(1);
+        assertThat(res.totalTaxableBaseAmount()).isEqualByComparingTo("8125.00");
+        assertThat(res.totalTdsWithheld()).isEqualByComparingTo("1218.75");
+        assertThat(res.totalNetPayable()).isEqualByComparingTo("6906.25");
+
+        TdsRegisterResponse.TdsRegisterRow row = res.entries().get(0);
+        assertThat(row.invoiceNumber()).isEqualTo("LP-1");
+        assertThat(row.supplierCode()).isEqualTo("LN-2083-84-000001");
+        assertThat(row.supplierName()).isEqualTo("Ram yadav");
+        assertThat(row.supplierPan()).isEqualTo("—");
+        assertThat(row.tdsAmount()).isEqualByComparingTo("1218.75");
+        assertThat(row.tdsRate()).isEqualByComparingTo("15.00");
+
+        assertThat(res.sectionSummaries()).hasSize(1);
+        assertThat(res.sectionSummaries().get(0).section()).isEqualTo("SEC_88_INTEREST");
+        assertThat(res.sectionSummaries().get(0).totalTdsAmount()).isEqualByComparingTo("1218.75");
+    }
+
+    @Test
+    @DisplayName("Excludes CANCELLED loan payments and tds_amount = 0.00 rows in SQL predicates")
+    void generateReport_excludesCancelledAndZeroTdsLoanPayments() {
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            if (sql.contains("FROM loan_payments lp")) {
+                assertThat(sql).contains("AND lp.tds_amount > 0");
+                assertThat(sql).contains("AND lp.status = 'POSTED'");
+            }
+            return List.of();
+        });
+
+        TdsRegisterResponse res = service.generateReport(1L, 3L, 3L, null, null, null, null, 5L);
+
+        assertThat(res.totalRecords()).isZero();
+        assertThat(res.totalTdsWithheld()).isEqualByComparingTo("0.00");
+        assertThat(res.sectionSummaries()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Null optional filters (fromDate, toDate, nepaliMonth) omit null SQL parameters and never throw")
+    void generateReport_nullOptionalFiltersDoNotBindNullSqlParams() {
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());
+
+        TdsRegisterResponse res = service.generateReport(1L, 3L, 3L, null, null, null, null, null);
+
+        assertThat(res).isNotNull();
+        assertThat(res.nepaliMonth()).isNull();
+        assertThat(res.nepaliMonthName()).isEqualTo("All Months");
+        assertThat(res.fromDate()).isNull();
+        assertThat(res.toDate()).isNull();
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> paramsCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, atLeastOnce()).queryForList(sqlCaptor.capture(), paramsCaptor.capture());
+
+        for (int i = 0; i < sqlCaptor.getAllValues().size(); i++) {
+            String sql = sqlCaptor.getAllValues().get(i);
+            Object[] bound = paramsCaptor.getAllValues().get(i);
+            assertThat(bound).doesNotContainNull();
+            assertThat(sql).doesNotContain("payment_date >=").doesNotContain("payment_date <=");
+            assertThat(sql).doesNotContain("invoice_date >=").doesNotContain("invoice_date <=");
+        }
     }
 }
 

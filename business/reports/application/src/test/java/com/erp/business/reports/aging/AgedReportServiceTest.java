@@ -47,7 +47,7 @@ class AgedReportServiceTest {
         Map<String, Object> comp = new HashMap<>();
         comp.put("company_name", "Himalayan Tech Pvt Ltd");
         comp.put("pan_number", "600123456");
-        when(jdbc.queryForList(contains("FROM companies"), eq(companyId), eq(tenantId)))
+        when(jdbc.queryForList(contains("FROM companies WHERE id = ? AND tenant_id = ?"), eq(companyId), eq(tenantId)))
                 .thenReturn(List.of(comp));
 
         // Rows for sales invoices:
@@ -95,7 +95,7 @@ class AgedReportServiceTest {
         Map<String, Object> comp = new HashMap<>();
         comp.put("company_name", "Himalayan Tech Pvt Ltd");
         comp.put("pan_number", "600123456");
-        when(jdbc.queryForList(contains("FROM companies"), eq(companyId), eq(tenantId)))
+        when(jdbc.queryForList(contains("FROM companies WHERE id = ? AND tenant_id = ?"), eq(companyId), eq(tenantId)))
                 .thenReturn(List.of(comp));
 
         List<Map<String, Object>> bills = new ArrayList<>();
@@ -124,7 +124,7 @@ class AgedReportServiceTest {
         Map<String, Object> comp = new HashMap<>();
         comp.put("company_name", "Himalayan Tech Pvt Ltd");
         comp.put("pan_number", "600123456");
-        when(jdbc.queryForList(contains("FROM companies"), eq(companyId), eq(tenantId)))
+        when(jdbc.queryForList(contains("FROM companies WHERE id = ? AND tenant_id = ?"), eq(companyId), eq(tenantId)))
                 .thenReturn(List.of(comp));
 
         // asOfDate is 2024-08-01
@@ -179,7 +179,7 @@ class AgedReportServiceTest {
         Map<String, Object> comp = new HashMap<>();
         comp.put("company_name", "Himalayan Tech Pvt Ltd");
         comp.put("pan_number", "600123456");
-        when(jdbc.queryForList(contains("FROM companies"), eq(companyId), eq(tenantId)))
+        when(jdbc.queryForList(contains("FROM companies WHERE id = ? AND tenant_id = ?"), eq(companyId), eq(tenantId)))
                 .thenReturn(List.of(comp));
         when(jdbc.queryForList(contains("branch_id"), any(Object[].class)))
                 .thenReturn(new ArrayList<>());

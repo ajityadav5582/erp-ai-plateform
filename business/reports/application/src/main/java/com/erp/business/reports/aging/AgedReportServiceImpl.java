@@ -42,16 +42,15 @@ public class AgedReportServiceImpl implements AgedReportService {
 
         String companyName = "Company";
         String companyPan = "—";
-        try {
-            List<Map<String, Object>> comp = jdbc.queryForList(
-                    "SELECT company_name, pan_number FROM companies WHERE company_id = ? AND tenant_id = ?",
-                    companyId, tenantId);
-            if (!comp.isEmpty()) {
-                companyName = str(comp.get(0).get("company_name"));
-                companyPan = str(comp.get(0).get("pan_number"));
+        List<Map<String, Object>> comp = jdbc.queryForList(
+                "SELECT company_name, pan_number FROM companies WHERE id = ? AND tenant_id = ?",
+                companyId, tenantId);
+        if (!comp.isEmpty()) {
+            companyName = str(comp.get(0).get("company_name"));
+            String rawPan = str(comp.get(0).get("pan_number"));
+            if (!rawPan.isEmpty()) {
+                companyPan = rawPan;
             }
-        } catch (Exception e) {
-            log.warn("Could not load company info for Aged Receivables: {}", e.getMessage());
         }
 
         StringBuilder sql = new StringBuilder("""
@@ -181,16 +180,15 @@ public class AgedReportServiceImpl implements AgedReportService {
 
         String companyName = "Company";
         String companyPan = "—";
-        try {
-            List<Map<String, Object>> comp = jdbc.queryForList(
-                    "SELECT company_name, pan_number FROM companies WHERE company_id = ? AND tenant_id = ?",
-                    companyId, tenantId);
-            if (!comp.isEmpty()) {
-                companyName = str(comp.get(0).get("company_name"));
-                companyPan = str(comp.get(0).get("pan_number"));
+        List<Map<String, Object>> comp = jdbc.queryForList(
+                "SELECT company_name, pan_number FROM companies WHERE id = ? AND tenant_id = ?",
+                companyId, tenantId);
+        if (!comp.isEmpty()) {
+            companyName = str(comp.get(0).get("company_name"));
+            String rawPan = str(comp.get(0).get("pan_number"));
+            if (!rawPan.isEmpty()) {
+                companyPan = rawPan;
             }
-        } catch (Exception e) {
-            log.warn("Could not load company info for Aged Payables: {}", e.getMessage());
         }
 
         StringBuilder sql = new StringBuilder("""

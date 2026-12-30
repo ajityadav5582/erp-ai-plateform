@@ -42,28 +42,28 @@ public class CreditNoteRegisterServiceImpl implements CreditNoteRegisterService 
     public Annex9CreditNoteResponse generateReport(Long tenantId, Long companyId, Long fiscalYearId, Integer nepaliMonth, Long branchId) {
         String companyName = "Company";
         String companyPan = "—";
-        try {
-            List<Map<String, Object>> comp = jdbc.queryForList(
-                    "SELECT company_name, pan_number FROM companies WHERE company_id = ? AND tenant_id = ?",
-                    companyId, tenantId);
-            if (!comp.isEmpty()) {
-                companyName = str(comp.get(0).get("company_name"));
-                companyPan = str(comp.get(0).get("pan_number"));
+        List<Map<String, Object>> comp = jdbc.queryForList(
+                "SELECT company_name, pan_number FROM companies WHERE id = ? AND tenant_id = ?",
+                companyId, tenantId);
+        if (!comp.isEmpty()) {
+            companyName = str(comp.get(0).get("company_name"));
+            String rawPan = str(comp.get(0).get("pan_number"));
+            if (!rawPan.isEmpty()) {
+                companyPan = rawPan;
             }
-        } catch (Exception e) {
-            log.warn("Could not load company info for Annex 9: {}", e.getMessage());
         }
 
         String fiscalYearCode = "All";
         if (fiscalYearId != null) {
-            try {
-                List<Map<String, Object>> fy = jdbc.queryForList(
-                        "SELECT code FROM company_fiscal_years WHERE id = ? AND company_id = ? AND tenant_id = ?",
-                        fiscalYearId, companyId, tenantId);
-                if (!fy.isEmpty()) {
-                    fiscalYearCode = str(fy.get(0).get("code"));
+            List<Map<String, Object>> fy = jdbc.queryForList(
+                    "SELECT code FROM company_fiscal_years WHERE id = ? AND company_id = ? AND tenant_id = ?",
+                    fiscalYearId, companyId, tenantId);
+            if (!fy.isEmpty()) {
+                String code = str(fy.get(0).get("code"));
+                if (!code.isEmpty()) {
+                    fiscalYearCode = code;
                 }
-            } catch (Exception ignored) {}
+            }
         }
 
         // 1. Fetch Wholesale Sales Returns (B2B Credit Notes)

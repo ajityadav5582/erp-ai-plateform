@@ -64,6 +64,7 @@ class PurchaseBookServiceTest {
         when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> {
             String sql = invocation.getArgument(0, String.class);
             if (sql.contains("FROM companies")) {
+                assertThat(sql).contains("WHERE id = ? AND tenant_id = ?").doesNotContain("WHERE company_id = ?");
                 return List.of(Map.of("company_name", "Himalayan Tech Pvt Ltd", "pan_number", "600123456"));
             }
             if (sql.contains("FROM company_fiscal_years")) {
