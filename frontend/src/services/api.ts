@@ -121,6 +121,7 @@ export const api = createApi({
     "GeneralLedger",
     "FinancialReports",
     "FinanceConfig",
+    "Loan",
     "Inventory",
     "Category",
     "Brand",

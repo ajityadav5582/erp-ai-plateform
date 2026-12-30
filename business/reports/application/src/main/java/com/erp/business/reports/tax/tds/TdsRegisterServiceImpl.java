@@ -198,6 +198,94 @@ public class TdsRegisterServiceImpl implements TdsRegisterService {
             ));
         }
 
+        // Include loan interest TDS withholdings from loan_payments (Income Tax Act §88(1))
+        if (supplierId == null) {
+            try {
+                StringBuilder loanSql = new StringBuilder("""
+                    SELECT lp.id, lp.payment_number, lp.payment_date,
+                           l.lender_name, l.lender_pan, l.loan_number, l.tds_rate,
+                           lp.interest_amount, lp.tds_amount, lp.net_amount_paid, lp.status
+                    FROM loan_payments lp
+                    JOIN loans l ON l.id = lp.loan_id
+                    WHERE lp.tenant_id = ? AND lp.company_id = ?
+                      AND lp.tds_amount > 0
+                      AND lp.status = 'POSTED'
+                """);
+                List<Object> loanParams = new ArrayList<>();
+                loanParams.add(tenantId);
+                loanParams.add(companyId);
+                if (fiscalYearId != null) {
+                    loanSql.append(" AND lp.fiscal_year_id = ?");
+                    loanParams.add(fiscalYearId);
+                }
+                if (fromDate != null) {
+                    loanSql.append(" AND lp.payment_date >= ?");
+                    loanParams.add(Date.valueOf(fromDate));
+                }
+                if (toDate != null) {
+                    loanSql.append(" AND lp.payment_date <= ?");
+                    loanParams.add(Date.valueOf(toDate));
+                }
+                if (branchId != null) {
+                    loanSql.append(" AND lp.branch_id = ?");
+                    loanParams.add(branchId);
+                }
+                loanSql.append(" ORDER BY lp.payment_date ASC, lp.id ASC");
+
+                List<Map<String, Object>> loanRows = jdbc.queryForList(loanSql.toString(), loanParams.toArray());
+                if (loanRows != null) {
+                    for (Map<String, Object> lr : loanRows) {
+                        LocalDate payDate = ((Date) lr.get("payment_date")).toLocalDate();
+                        if (nepaliMonth != null && nepaliMonth >= 1 && nepaliMonth <= 12) {
+                            try {
+                                if (NepaliDateConverter.fromAd(payDate).month() != nepaliMonth) {
+                                    continue;
+                                }
+                            } catch (Exception ignored) {
+                                continue;
+                            }
+                        }
+                        Long payId = ((Number) lr.get("id")).longValue();
+                        String payNum = str(lr.get("payment_number"));
+                        String payDateNp = NepaliDateConverter.format(payDate);
+                        String lenderName = str(lr.get("lender_name"));
+                        String lenderPan = lr.get("lender_pan") != null ? str(lr.get("lender_pan")) : "—";
+                        String loanNum = str(lr.get("loan_number"));
+                        BigDecimal tdsRate = dec(lr.get("tds_rate"));
+                        BigDecimal interestAmt = dec(lr.get("interest_amount"));
+                        BigDecimal tdsAmt = dec(lr.get("tds_amount"));
+                        BigDecimal netPay = interestAmt.subtract(tdsAmt);
+                        String status = str(lr.get("status"));
+
+                        String sectionCode = "SEC_88_INTEREST";
+                        String sectionName = "Sec 88(1) - Interest on Loan (ऋण ब्याज कर कट्टी)";
+
+                        totalTaxableBase = totalTaxableBase.add(interestAmt);
+                        totalGross = totalGross.add(interestAmt);
+                        totalTds = totalTds.add(tdsAmt);
+                        totalNetPayable = totalNetPayable.add(netPay);
+
+                        SectionSummaryAccumulator acc = summaryMap.computeIfAbsent(
+                                sectionCode + "_" + tdsRate.stripTrailingZeros().toPlainString(),
+                                k -> new SectionSummaryAccumulator(sectionCode, sectionName, tdsRate)
+                        );
+                        acc.totalTaxableBase = acc.totalTaxableBase.add(interestAmt);
+                        acc.totalTdsAmount = acc.totalTdsAmount.add(tdsAmt);
+                        acc.count++;
+
+                        entries.add(new TdsRegisterResponse.TdsRegisterRow(
+                                payId, payNum, payDate, payDateNp,
+                                null, loanNum, lenderName, lenderPan,
+                                sectionName, tdsRate,
+                                interestAmt, ZERO, interestAmt, tdsAmt, netPay, status
+                        ));
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("Skipping loan TDS register lookup: {}", ex.getMessage());
+            }
+        }
+
         List<TdsRegisterResponse.TdsSectionSummary> sectionSummaries = new ArrayList<>();
         for (SectionSummaryAccumulator acc : summaryMap.values()) {
             sectionSummaries.add(new TdsRegisterResponse.TdsSectionSummary(

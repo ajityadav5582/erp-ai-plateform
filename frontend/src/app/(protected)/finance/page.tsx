@@ -65,6 +65,14 @@ export default function FinanceDashboardPage() {
       stats: `${bankAccounts.length} Bank Account${bankAccounts.length === 1 ? "" : "s"}`,
     },
     {
+      title: "ऋण तथा सापटी (Loans & Borrowings)",
+      description: "Manage bank term loans, hire purchase, interest-only loans, overdrafts, and EMI amortization schedules.",
+      href: "/finance/loans",
+      icon: Coins,
+      color: "text-indigo-600 bg-indigo-50 border-indigo-200 dark:bg-indigo-950/40 dark:border-indigo-900/60 dark:text-indigo-400",
+      stats: "EMI & Schedule Engine",
+    },
+    {
       title: "वित्तीय विवरण (Financial Reports)",
       description: "Generate Trial Balance, Profit & Loss Statement, Balance Sheet, and Cash Flow compliant with NFRS/NAS.",
       href: "/finance/reports",

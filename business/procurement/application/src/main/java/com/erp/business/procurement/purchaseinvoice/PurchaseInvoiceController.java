@@ -94,6 +94,15 @@ public class PurchaseInvoiceController {
                 context.getTenantId(), context.getCompanyId(), supplierId, pageable));
     }
 
+    @PostMapping("/{invoiceId}/cancel")
+    public ResponseEntity<PurchaseInvoiceResponse> cancel(
+            @PathVariable Long invoiceId,
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        String reason = body != null && body.get("reason") != null ? body.get("reason") : "Cancelled by user";
+        return ResponseEntity.ok(invoiceService.cancel(
+                context.getTenantId(), context.getCompanyId(), invoiceId, reason, currentUser()));
+    }
+
     private String currentUser() {
         String userId = context.getUserId();
         if (userId == null || userId.isBlank()) {

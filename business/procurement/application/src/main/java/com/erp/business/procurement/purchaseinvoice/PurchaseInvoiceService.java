@@ -42,4 +42,6 @@ public interface PurchaseInvoiceService {
             Long tenantId, Long companyId,
             com.erp.business.procurement.purchaseinvoice.dto.FastMatchPoRequest request,
             String actor);
+
+    PurchaseInvoiceResponse cancel(Long tenantId, Long companyId, Long id, String reason, String actor);
 }

@@ -19,7 +19,9 @@ import com.erp.business.inventory.interfaces.supplier.SupplierService;
 import com.erp.business.inventory.interfaces.tax.TaxRateService;
 import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.exception.ConflictException;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.shared.finance.ActiveLoanPurchaseBillCheckPort;
 import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
@@ -76,9 +78,15 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
 
     private BranchScopeGuard branchScopeGuard;
     private CompanyRepository companyRepository;
+    private ActiveLoanPurchaseBillCheckPort activeLoanPurchaseBillCheckPort;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setCompanyRepository(CompanyRepository companyRepository) { this.companyRepository = companyRepository; }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setActiveLoanPurchaseBillCheckPort(ActiveLoanPurchaseBillCheckPort activeLoanPurchaseBillCheckPort) {
+        this.activeLoanPurchaseBillCheckPort = activeLoanPurchaseBillCheckPort;
+    }
 
     private boolean isVatRegistered(Long tenantId, Long companyId) {
         return companyRepository == null || companyRepository.findByTenantIdAndId(tenantId, companyId)
@@ -779,6 +787,42 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         } catch (Exception ex) {
             log.error("Failed to publish PurchaseInvoicePostedEvent for invoice {}", invoice.getInvoiceNumber(), ex);
         }
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission(ProcurementPermissions.PURCHASE_INVOICE_CANCEL)
+    public PurchaseInvoiceResponse cancel(Long tenantId, Long companyId, Long id, String reason, String actor) {
+        PurchaseInvoice invoice = invoiceRepository
+                .findByTenantIdAndCompanyIdAndId(tenantId, companyId, id)
+                .orElseThrow(() -> new ResourceNotFoundException("Purchase invoice " + id + " was not found"));
+
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (selectedBranch != null && invoice.getBranchId() != null
+                && !selectedBranch.equals(invoice.getBranchId())) {
+            throw new UnauthorizedBranchAccessException(
+                    "Purchase invoice " + id + " does not belong to branch " + selectedBranch);
+        }
+        if (branchScopeGuard != null && invoice.getBranchId() != null) {
+            branchScopeGuard.assertBranchAccess(invoice.getBranchId());
+        }
+
+        if (activeLoanPurchaseBillCheckPort != null
+                && activeLoanPurchaseBillCheckPort.hasActiveLoanForPurchaseBill(tenantId, companyId, id)) {
+            throw new ConflictException(
+                    "Cannot cancel purchase bill " + invoice.getInvoiceNumber()
+                            + " while an ACTIVE loan references it");
+        }
+
+        try {
+            invoice.cancel(actor, reason);
+        } catch (IllegalStateException ex) {
+            throw new ConflictException(ex.getMessage());
+        } catch (IllegalArgumentException ex) {
+            throw new ValidationException(ex.getMessage());
+        }
+
+        return toResponse(invoiceRepository.save(invoice));
     }
 
     private Long resolveReadBranch() {
