@@ -5,6 +5,7 @@ import com.erp.business.finance.application.loan.dto.LoanDetailResponse;
 import com.erp.business.finance.application.loan.dto.LoanResponse;
 import com.erp.business.finance.application.loan.dto.LoansReportRowResponse;
 import com.erp.business.finance.application.loan.dto.LoansSummaryReportResponse;
+import com.erp.business.finance.application.loan.dto.UpdateLoanRequest;
 import com.erp.business.finance.application.loan.dto.YearEndInterestPreviewResponse;
 import com.erp.business.finance.domain.loan.DisbursementMode;
 import com.erp.business.finance.domain.loan.LenderType;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -25,9 +27,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -166,5 +171,67 @@ class LoanControllerRouteTest {
                 .andExpect(jsonPath("$.loan.loanNumber").value("LN-2083-84-000001"));
 
         verify(loanService).getLoanDetail(1L, 2L, 1L);
+    }
+
+    @Test
+    void putLoanByNumericIdRoutesToUpdateLoan() throws Exception {
+        when(contextAccessor.getUserId()).thenReturn("admin");
+        LoanResponse updated = new LoanResponse(
+                1L,
+                1L,
+                2L,
+                3L,
+                82L,
+                "LN-2083-84-000001",
+                LenderType.BANK,
+                "Nabil Bank Corporate",
+                "601234567",
+                LoanType.TERM_EMI,
+                DisbursementMode.BANK_CASH,
+                100L,
+                null,
+                new BigDecimal("1000000.00"),
+                new BigDecimal("1000000.00"),
+                null,
+                BigDecimal.ZERO,
+                new BigDecimal("9.5000"),
+                new BigDecimal("2.0000"),
+                new BigDecimal("11.5000"),
+                36,
+                0,
+                0,
+                36,
+                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2026, 2, 1),
+                LocalDate.of(2026, 2, 1),
+                new BigDecimal("32976.00"),
+                false,
+                BigDecimal.ZERO,
+                "NPR",
+                LoanStatus.ACTIVE,
+                false,
+                "Updated metadata",
+                Instant.now(),
+                Instant.now()
+        );
+        when(loanService.updateLoan(eq(1L), eq(2L), eq(1L), any(UpdateLoanRequest.class), eq("admin")))
+                .thenReturn(updated);
+
+        mockMvc.perform(put("/api/v1/finance/loans/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "lenderName": "Nabil Bank Corporate",
+                                  "lenderPan": "601234567",
+                                  "notes": "Updated metadata",
+                                  "tenureMonths": 36
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.lenderName").value("Nabil Bank Corporate"))
+                .andExpect(jsonPath("$.tenureMonths").value(36));
+
+        verify(loanService).updateLoan(eq(1L), eq(2L), eq(1L), any(UpdateLoanRequest.class), eq("admin"));
     }
 }

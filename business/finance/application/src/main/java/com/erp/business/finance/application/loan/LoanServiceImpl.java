@@ -14,6 +14,7 @@ import com.erp.business.finance.application.loan.dto.LoanStatementResponse;
 import com.erp.business.finance.application.loan.dto.LoansReportRowResponse;
 import com.erp.business.finance.application.loan.dto.LoansSummaryReportResponse;
 import com.erp.business.finance.application.loan.dto.RecordLoanPaymentRequest;
+import com.erp.business.finance.application.loan.dto.UpdateLoanRequest;
 import com.erp.business.finance.application.loan.dto.YearEndInterestItemResponse;
 import com.erp.business.finance.application.loan.dto.YearEndInterestPreviewResponse;
 import com.erp.business.finance.domain.loan.DisbursementMode;
@@ -244,6 +245,103 @@ public class LoanServiceImpl implements LoanService {
 
         LocalDate today = LocalDate.now(NEPAL_ZONE);
         return toLoanResponse(saved, 0, today);
+    }
+
+    @Override
+    @Transactional
+    @RequiresPermission(FinancePermissions.FINANCE_UPDATE)
+    public LoanResponse updateLoan(Long tenantId, Long companyId, Long loanId, UpdateLoanRequest request, String actor) {
+        Loan loan = loadAuthorizedLoan(tenantId, companyId, loanId);
+        if (loan.getStatus() == LoanStatus.CLOSED) {
+            throw new ConflictException("Cannot edit closed loan " + loan.getLoanNumber());
+        }
+        if (request.lenderName() != null && request.lenderName().isBlank()) {
+            throw new ValidationException("Lender name cannot be blank");
+        }
+
+        boolean currentWithholdTds = Boolean.TRUE.equals(loan.getWithholdTdsOnInterest());
+        BigDecimal currentTdsRate = loan.getTdsRate() != null
+                ? loan.getTdsRate().setScale(2, RoundingMode.HALF_UP)
+                : ZERO_MONEY;
+        BigDecimal requestedTdsRate = request.tdsRate() != null
+                ? request.tdsRate().setScale(2, RoundingMode.HALF_UP)
+                : null;
+
+        boolean firstDueDateChanged = request.firstDueDate() != null
+                && !request.firstDueDate().equals(loan.getFirstDueDate());
+        boolean tenureChanged = request.tenureMonths() != null
+                && !request.tenureMonths().equals(loan.getTenureMonths());
+        boolean withholdTdsChanged = request.withholdTdsOnInterest() != null
+                && !request.withholdTdsOnInterest().equals(currentWithholdTds);
+        boolean tdsRateChanged = requestedTdsRate != null
+                && requestedTdsRate.compareTo(currentTdsRate) != 0;
+
+        if (firstDueDateChanged || tenureChanged || withholdTdsChanged || tdsRateChanged) {
+            boolean hasPostedPayments = paymentRepository != null
+                    && paymentRepository.existsByTenantIdAndCompanyIdAndLoanIdAndStatus(
+                            tenantId, companyId, loanId, LoanPaymentStatus.POSTED);
+            boolean hasYearEndAccruals = yearEndAccrualRepository != null
+                    && yearEndAccrualRepository.existsByTenantIdAndCompanyIdAndLoanId(
+                            tenantId, companyId, loanId);
+            if (hasPostedPayments || hasYearEndAccruals) {
+                throw new ConflictException(
+                        "Cannot modify financial terms after payments or year-end accruals have been posted. "
+                                + "Cancel posted payments first or use Change Rate.");
+            }
+
+            int nextTenureMonths = request.tenureMonths() != null
+                    ? request.tenureMonths()
+                    : (loan.getTenureMonths() != null ? loan.getTenureMonths() : 0);
+            if ((loan.getLoanType() == LoanType.TERM_EMI || loan.getLoanType() == LoanType.HIRE_PURCHASE)
+                    && nextTenureMonths <= 0) {
+                throw new ValidationException("Tenure months must be positive for " + loan.getLoanType());
+            }
+            int openingPaid = loan.getInstalmentsPaidOpening() != null ? loan.getInstalmentsPaidOpening() : 0;
+            if (nextTenureMonths > 0 && openingPaid > nextTenureMonths) {
+                throw new ValidationException("Opening paid instalments cannot exceed total tenure months");
+            }
+
+            boolean nextWithholdTds = request.withholdTdsOnInterest() != null
+                    ? request.withholdTdsOnInterest()
+                    : currentWithholdTds;
+            BigDecimal nextTdsRate = nextWithholdTds
+                    ? (requestedTdsRate != null
+                            ? requestedTdsRate
+                            : (currentTdsRate.signum() > 0 ? currentTdsRate : DEFAULT_NON_BANK_TDS_RATE))
+                    : ZERO_MONEY;
+            LocalDate nextFirstDueDate = request.firstDueDate() != null
+                    ? request.firstDueDate()
+                    : loan.getFirstDueDate();
+
+            int remainingTenure = Math.max(0, nextTenureMonths - openingPaid);
+            BigDecimal recalculatedEmi = resolveEmiAmount(
+                    loan.getLoanType(),
+                    safeMoney(loan.getOutstandingPrincipal()),
+                    loan.getAnnualInterestRate(),
+                    remainingTenure,
+                    null
+            );
+
+            loan.updateFinancialTerms(
+                    nextFirstDueDate,
+                    nextTenureMonths,
+                    nextWithholdTds,
+                    nextTdsRate,
+                    recalculatedEmi
+            );
+        }
+
+        loan.updateMetadata(
+                request.lenderName(),
+                request.lenderPan(),
+                request.sanctionedLimit(),
+                request.notes(),
+                actor
+        );
+
+        Loan saved = loanRepository.save(loan);
+        int postedInstalments = countPostedInstalments(tenantId, companyId, saved.getId());
+        return toLoanResponse(saved, postedInstalments, LocalDate.now(NEPAL_ZONE));
     }
 
     @Override

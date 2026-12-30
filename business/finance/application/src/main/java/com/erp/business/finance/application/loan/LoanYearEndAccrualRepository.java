@@ -10,6 +10,9 @@ import java.util.Optional;
 @Repository
 public interface LoanYearEndAccrualRepository extends JpaRepository<LoanYearEndAccrual, Long> {
 
+    boolean existsByTenantIdAndCompanyIdAndLoanId(
+            Long tenantId, Long companyId, Long loanId);
+
     boolean existsByTenantIdAndCompanyIdAndLoanIdAndFiscalYearId(
             Long tenantId, Long companyId, Long loanId, Long fiscalYearId);
 

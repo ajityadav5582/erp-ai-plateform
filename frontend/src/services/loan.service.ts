@@ -304,6 +304,17 @@ export interface ChangeLoanRateRequest {
   reason?: string;
 }
 
+export interface UpdateLoanRequest {
+  lenderName: string;
+  lenderPan?: string;
+  notes?: string;
+  sanctionedLimit?: number;
+  firstDueDate?: string;
+  tenureMonths?: number;
+  withholdTdsOnInterest?: boolean;
+  tdsRate?: number;
+}
+
 export function isTdsDefaultForLender(lenderType: LenderType): boolean {
   return lenderType !== "BANK" && lenderType !== "BFI";
 }
@@ -444,6 +455,22 @@ export const loanApi = api.injectEndpoints({
       ],
     }),
 
+    updateLoan: build.mutation<
+      LoanItem,
+      { loanId: number; body: UpdateLoanRequest }
+    >({
+      query: ({ loanId, body }) => ({
+        url: `/finance/loans/${loanId}`,
+        method: "PUT",
+        data: body,
+      }),
+      invalidatesTags: (_r, _e, { loanId }) => [
+        { type: "Loan", id: loanId },
+        { type: "Loan", id: "LIST" },
+        { type: "Loan", id: "YEAR_END" },
+      ],
+    }),
+
     recordLoanPayment: build.mutation<
       LoanPaymentItem,
       { loanId: number; body: RecordLoanPaymentRequest }
@@ -519,6 +546,7 @@ export const {
   useGetLoanStatementQuery,
   useGetLoansSummaryReportQuery,
   useCreateLoanMutation,
+  useUpdateLoanMutation,
   useRecordLoanPaymentMutation,
   useCancelLoanPaymentMutation,
   useChangeLoanRateMutation,

@@ -10,6 +10,7 @@ import com.erp.business.finance.application.loan.dto.LoanResponse;
 import com.erp.business.finance.application.loan.dto.LoanStatementResponse;
 import com.erp.business.finance.application.loan.dto.LoansSummaryReportResponse;
 import com.erp.business.finance.application.loan.dto.RecordLoanPaymentRequest;
+import com.erp.business.finance.application.loan.dto.UpdateLoanRequest;
 import com.erp.business.finance.application.loan.dto.YearEndInterestPreviewResponse;
 import com.erp.business.finance.domain.loan.LoanYearEndAccrual;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
@@ -794,6 +795,111 @@ class LoanServiceTest {
         assertThat(xlsxBytes.length).isGreaterThan(100);
         assertThat(xlsxBytes[0]).isEqualTo((byte) 'P');
         assertThat(xlsxBytes[1]).isEqualTo((byte) 'K');
+    }
+
+    @Test
+    @DisplayName("Edit Loan (1): Metadata edits (lenderName, lenderPan, notes) succeed even after POSTED payment exists")
+    void editLoanMetadataSucceedsAfterPostedPayment() {
+        Loan loan = sampleTermLoan(801L, LenderType.PERSON, true, new BigDecimal("15.00"), new BigDecimal("950000.00"));
+        when(loanRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 801L))
+                .thenReturn(Optional.of(loan));
+        when(loanRepository.save(any(Loan.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.existsByTenantIdAndCompanyIdAndLoanIdAndStatus(
+                tenantId, companyId, 801L, LoanPaymentStatus.POSTED)).thenReturn(true);
+
+        UpdateLoanRequest request = new UpdateLoanRequest(
+                "Updated Lender Pvt. Ltd.",
+                "601234567",
+                "Corrected PAN and agreement reference",
+                null,
+                loan.getFirstDueDate(),
+                loan.getTenureMonths(),
+                true,
+                new BigDecimal("15.00")
+        );
+
+        LoanResponse updated = service.updateLoan(tenantId, companyId, 801L, request, "admin");
+
+        assertThat(updated.lenderName()).isEqualTo("Updated Lender Pvt. Ltd.");
+        assertThat(updated.lenderPan()).isEqualTo("601234567");
+        assertThat(updated.notes()).isEqualTo("Corrected PAN and agreement reference");
+        assertThat(updated.emiAmount()).isEqualByComparingTo("21992.61");
+    }
+
+    @Test
+    @DisplayName("Edit Loan (2): Editing tenureMonths and withholdTdsOnInterest succeeds before payment and recalculates EMI")
+    void editLoanFinancialTermsSucceedsBeforePaymentAndRecalculatesEmi() {
+        Loan loan = sampleTermLoan(802L, LenderType.BANK, false, BigDecimal.ZERO, new BigDecimal("1000000.00"));
+        when(loanRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 802L))
+                .thenReturn(Optional.of(loan));
+        when(loanRepository.save(any(Loan.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.existsByTenantIdAndCompanyIdAndLoanIdAndStatus(
+                tenantId, companyId, 802L, LoanPaymentStatus.POSTED)).thenReturn(false);
+        when(yearEndAccrualRepository.existsByTenantIdAndCompanyIdAndLoanId(tenantId, companyId, 802L))
+                .thenReturn(false);
+
+        LocalDate newFirstDue = LocalDate.of(2026, 4, 1);
+        UpdateLoanRequest request = new UpdateLoanRequest(
+                "Nabil Bank Corporate",
+                "300012345",
+                "Shortened to 36 months",
+                null,
+                newFirstDue,
+                36,
+                true,
+                new BigDecimal("15.00")
+        );
+
+        LoanResponse updated = service.updateLoan(tenantId, companyId, 802L, request, "admin");
+
+        assertThat(updated.tenureMonths()).isEqualTo(36);
+        assertThat(updated.firstDueDate()).isEqualTo(newFirstDue);
+        assertThat(updated.withholdTdsOnInterest()).isTrue();
+        assertThat(updated.tdsRate()).isEqualByComparingTo("15.00");
+        assertThat(updated.emiAmount()).isNotEqualByComparingTo("21992.61");
+        assertThat(updated.emiAmount()).isGreaterThan(new BigDecimal("30000.00"));
+    }
+
+    @Test
+    @DisplayName("Edit Loan (3): Editing tenureMonths or withholdTdsOnInterest fails with 409 Conflict after POSTED payment")
+    void editLoanFinancialTermsFailsWithConflictAfterPostedPayment() {
+        Loan loan = sampleTermLoan(803L, LenderType.BANK, false, BigDecimal.ZERO, new BigDecimal("950000.00"));
+        when(loanRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 803L))
+                .thenReturn(Optional.of(loan));
+        when(paymentRepository.existsByTenantIdAndCompanyIdAndLoanIdAndStatus(
+                tenantId, companyId, 803L, LoanPaymentStatus.POSTED)).thenReturn(true);
+
+        UpdateLoanRequest request = new UpdateLoanRequest(
+                "Test Lender",
+                null,
+                null,
+                null,
+                loan.getFirstDueDate(),
+                48,
+                true,
+                new BigDecimal("15.00")
+        );
+
+        assertThatThrownBy(() -> service.updateLoan(tenantId, companyId, 803L, request, "admin"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Cancel posted payments first or use Change Rate");
+    }
+
+    @Test
+    @DisplayName("Edit Loan (4): Editing a CLOSED loan fails with 409 Conflict")
+    void editClosedLoanFailsWithConflict() {
+        Loan loan = sampleTermLoan(804L, LenderType.BANK, false, BigDecimal.ZERO, BigDecimal.ZERO);
+        loan.close();
+        when(loanRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 804L))
+                .thenReturn(Optional.of(loan));
+
+        UpdateLoanRequest request = new UpdateLoanRequest(
+                "Edited Name", null, "Note", null, null, null, null, null
+        );
+
+        assertThatThrownBy(() -> service.updateLoan(tenantId, companyId, 804L, request, "admin"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("closed");
     }
 
     private Loan sampleTermLoan(Long id, LenderType lenderType, boolean withholdTds,

@@ -23,5 +23,8 @@ public interface LoanPaymentRepository extends JpaRepository<LoanPayment, Long> 
 
     long countByTenantIdAndCompanyIdAndLoanIdAndPaymentTypeAndStatus(
             Long tenantId, Long companyId, Long loanId, LoanPaymentType paymentType, LoanPaymentStatus status);
+
+    boolean existsByTenantIdAndCompanyIdAndLoanIdAndStatus(
+            Long tenantId, Long companyId, Long loanId, LoanPaymentStatus status);
 }
 

@@ -12,6 +12,7 @@ import {
   FileText,
   History,
   Landmark,
+  Pencil,
   Percent,
   PlusCircle,
   Printer,
@@ -23,6 +24,7 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -41,6 +43,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NepaliDatePicker } from "@/components/ui/nepali-date-picker";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -82,6 +85,7 @@ import {
   useGetLoanDetailQuery,
   useGetLoanStatementQuery,
   useRecordLoanPaymentMutation,
+  useUpdateLoanMutation,
   type LoanPaymentItem,
   type LoanPaymentType,
 } from "@/services/loan.service";
@@ -117,6 +121,7 @@ export default function LoanDetailPage() {
   const [cancelPayment, { isLoading: cancellingPayment }] = useCancelLoanPaymentMutation();
   const [changeRate, { isLoading: changingRate }] = useChangeLoanRateMutation();
   const [closeLoan, { isLoading: closingLoan }] = useCloseLoanMutation();
+  const [updateLoan, { isLoading: updatingLoan }] = useUpdateLoanMutation();
 
   // Payment Dialog State
   const [paymentModalOpen, setPaymentModalOpen] = React.useState(false);
@@ -138,6 +143,17 @@ export default function LoanDetailPage() {
   const [newBaseRate, setNewBaseRate] = React.useState("0");
   const [newPremiumRate, setNewPremiumRate] = React.useState("0");
   const [rateReason, setRateReason] = React.useState("");
+
+  // Edit Loan Dialog State
+  const [editModalOpen, setEditModalOpen] = React.useState(false);
+  const [editLenderName, setEditLenderName] = React.useState("");
+  const [editLenderPan, setEditLenderPan] = React.useState("");
+  const [editSanctionedLimit, setEditSanctionedLimit] = React.useState("");
+  const [editNotes, setEditNotes] = React.useState("");
+  const [editFirstDueDate, setEditFirstDueDate] = React.useState("");
+  const [editTenureMonths, setEditTenureMonths] = React.useState("0");
+  const [editWithholdTds, setEditWithholdTds] = React.useState(false);
+  const [editTdsRate, setEditTdsRate] = React.useState("0");
 
   const bankOrCashAccounts = React.useMemo(
     () => (accounts ?? []).filter((a) => Boolean(a.isBankOrCash) && a.isActive),
@@ -192,6 +208,8 @@ export default function LoanDetailPage() {
   const { loan, schedule, rateHistory, payments = [] } = data;
   const isActive = loan.status === "ACTIVE";
   const canClose = isActive && Number(loan.outstandingPrincipal) === 0;
+  const postedPaymentsCount = payments.filter((p) => p.status === "POSTED").length;
+  const financialTermsEditable = postedPaymentsCount === 0;
 
   const openPaymentModal = (type: LoanPaymentType) => {
     setPaymentType(type);
@@ -229,6 +247,20 @@ export default function LoanDetailPage() {
     setNewPremiumRate(loan.premiumRate.toFixed(4));
     setRateReason("");
     setRateModalOpen(true);
+  };
+
+  const openEditModal = () => {
+    setEditLenderName(loan.lenderName ?? "");
+    setEditLenderPan(loan.lenderPan ?? "");
+    setEditSanctionedLimit(
+      loan.sanctionedLimit != null ? String(loan.sanctionedLimit) : ""
+    );
+    setEditNotes(loan.notes ?? "");
+    setEditFirstDueDate(loan.firstDueDate ?? "");
+    setEditTenureMonths(String(loan.tenureMonths ?? 0));
+    setEditWithholdTds(Boolean(loan.withholdTdsOnInterest));
+    setEditTdsRate(String(loan.tdsRate ?? 0));
+    setEditModalOpen(true);
   };
 
   const parsedPrincipalPay = Number(principalAmount) || 0;
@@ -325,6 +357,44 @@ export default function LoanDetailPage() {
     }
   };
 
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editLenderName.trim()) {
+      toast.error("Lender name is required");
+      return;
+    }
+    const parsedSanctionedLimit =
+      loan.loanType === "OVERDRAFT" && editSanctionedLimit.trim() !== ""
+        ? Number(editSanctionedLimit)
+        : undefined;
+    const parsedTenure = Number(editTenureMonths);
+    const parsedTdsRate = editWithholdTds ? Number(editTdsRate) || 0 : 0;
+
+    try {
+      await updateLoan({
+        loanId: loan.id,
+        body: {
+          lenderName: editLenderName.trim(),
+          lenderPan: editLenderPan.trim() || undefined,
+          notes: editNotes.trim() || undefined,
+          sanctionedLimit: parsedSanctionedLimit,
+          ...(financialTermsEditable
+            ? {
+                firstDueDate: editFirstDueDate.trim() || undefined,
+                tenureMonths: Number.isFinite(parsedTenure) ? parsedTenure : loan.tenureMonths,
+                withholdTdsOnInterest: editWithholdTds,
+                tdsRate: parsedTdsRate,
+              }
+            : {}),
+        },
+      }).unwrap();
+      toast.success("Loan updated successfully");
+      setEditModalOpen(false);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to update loan"));
+    }
+  };
+
   return (
     <TooltipProvider>
       <div className="space-y-6 p-4 sm:p-6">
@@ -380,6 +450,10 @@ export default function LoanDetailPage() {
               <Button size="sm" variant="outline" onClick={openChangeRateModal}>
                 <Percent className="mr-1.5 h-4 w-4" />
                 Change rate
+              </Button>
+              <Button size="sm" variant="outline" onClick={openEditModal}>
+                <Pencil className="mr-1.5 h-4 w-4" />
+                Edit
               </Button>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1195,6 +1269,167 @@ export default function LoanDetailPage() {
                 </Button>
                 <Button type="submit" disabled={changingRate}>
                   {changingRate ? "Updating..." : "Update rate"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Edit Loan Dialog */}
+        <Dialog open={editModalOpen} onOpenChange={setEditModalOpen}>
+          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Edit Loan · {loan.loanNumber}</DialogTitle>
+              <DialogDescription>
+                Update lender metadata or pre-payment terms. Principal, disbursement details, and interest rate remain locked for audit integrity.
+              </DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={handleEditSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="editLenderName">Lender Name *</Label>
+                  <Input
+                    id="editLenderName"
+                    value={editLenderName}
+                    onChange={(e) => setEditLenderName(e.target.value)}
+                    placeholder="e.g., Nabil Bank Ltd."
+                    required
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="editLenderPan">Lender PAN (Optional)</Label>
+                  <Input
+                    id="editLenderPan"
+                    value={editLenderPan}
+                    onChange={(e) => setEditLenderPan(e.target.value)}
+                    placeholder="9-digit PAN"
+                  />
+                </div>
+
+                {loan.loanType === "OVERDRAFT" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="editSanctionedLimit">Sanctioned Limit ({loan.currencyCode})</Label>
+                    <Input
+                      id="editSanctionedLimit"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={editSanctionedLimit}
+                      onChange={(e) => setEditSanctionedLimit(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Pre-payment financial terms */}
+              <div className="rounded-lg border p-3.5 space-y-3 bg-muted/20">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Schedule &amp; TDS Terms</p>
+                  {!financialTermsEditable && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      Locked because {postedPaymentsCount} posted payment{postedPaymentsCount === 1 ? "" : "s"} exist. Use{" "}
+                      <span className="font-semibold">Change rate</span> to revise interest or{" "}
+                      <span className="font-semibold">Cancel payment</span> in the Payments tab first.
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {loan.loanType !== "OVERDRAFT" && (
+                    <>
+                      <div className="space-y-1.5">
+                        <Label>First Due Date</Label>
+                        <NepaliDatePicker
+                          value={editFirstDueDate}
+                          onChange={setEditFirstDueDate}
+                          locale="en"
+                          disabled={!financialTermsEditable}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="editTenureMonths">Tenure (Months)</Label>
+                        <Input
+                          id="editTenureMonths"
+                          type="number"
+                          min={loan.instalmentsPaidOpening || 1}
+                          step="1"
+                          value={editTenureMonths}
+                          onChange={(e) => setEditTenureMonths(e.target.value)}
+                          disabled={!financialTermsEditable}
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div className="sm:col-span-2 flex items-start justify-between gap-4 pt-1">
+                    <div className="flex items-start gap-2.5">
+                      <Checkbox
+                        id="editWithholdTds"
+                        checked={editWithholdTds}
+                        disabled={!financialTermsEditable}
+                        onCheckedChange={(checked) => {
+                          const enabled = Boolean(checked);
+                          setEditWithholdTds(enabled);
+                          setEditTdsRate((prev) =>
+                            enabled ? (Number(prev) > 0 ? prev : "15") : "0"
+                          );
+                        }}
+                      />
+                      <div className="space-y-0.5">
+                        <Label htmlFor="editWithholdTds" className="cursor-pointer font-medium">
+                          Withhold TDS on Interest
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          Recalculates TDS withholding for future payments.
+                        </p>
+                      </div>
+                    </div>
+
+                    {editWithholdTds && (
+                      <div className="w-24 shrink-0 space-y-1">
+                        <Label htmlFor="editTdsRate" className="text-xs">
+                          TDS %
+                        </Label>
+                        <Input
+                          id="editTdsRate"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={editTdsRate}
+                          onChange={(e) => setEditTdsRate(e.target.value)}
+                          disabled={!financialTermsEditable}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editNotes">Notes (Optional)</Label>
+                <Textarea
+                  id="editNotes"
+                  rows={3}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Agreement references, collateral details, or remarks..."
+                />
+              </div>
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditModalOpen(false)}
+                  disabled={updatingLoan}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={updatingLoan}>
+                  {updatingLoan ? "Saving..." : "Save changes"}
                 </Button>
               </DialogFooter>
             </form>
