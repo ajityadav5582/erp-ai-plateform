@@ -171,6 +171,7 @@ export const api = createApi({
     "BankReconciliation",
     "PosRestaurant",
     "IrdConfig",
+    "PaymentConfig",
     "PosCompanyConfig",
     "FuelTank",
     "FuelTankDip",
