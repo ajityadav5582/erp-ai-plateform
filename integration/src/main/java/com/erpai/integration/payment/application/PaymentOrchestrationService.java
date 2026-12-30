@@ -1,9 +1,12 @@
 package com.erpai.integration.payment.application;
 
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ConflictException;
+import com.erp.platform.common.exception.ForbiddenException;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.shared.payment.*;
+import com.erpai.integration.ird.config.IntegrationAccessGuard;
 import com.erpai.integration.payment.adapter.out.persistence.PaymentTransactionRepository;
 import com.erpai.integration.payment.adapter.out.persistence.TenantPaymentConfigRepository;
 import com.erpai.integration.payment.domain.PaymentTransaction;
@@ -31,12 +34,23 @@ import java.util.stream.Collectors;
 @Service
 public class PaymentOrchestrationService implements PaymentGatewayPort {
 
+    private static final long EXPIRY_GRACE_SECONDS = 120L;
+    private static final Set<PaymentStatus> TERMINAL_STATUSES = EnumSet.of(
+            PaymentStatus.CONFIRMED,
+            PaymentStatus.FAILED,
+            PaymentStatus.EXPIRED,
+            PaymentStatus.CANCELLED,
+            PaymentStatus.REFUNDED
+    );
+
     private final PaymentTransactionRepository transactionRepository;
     private final TenantPaymentConfigRepository configRepository;
     private final Map<PaymentProviderType, PaymentProviderStrategy> strategies;
     private final ApplicationEventPublisher eventPublisher;
 
     private TransactionTemplate txTemplate;
+    private IntegrationAccessGuard accessGuard;
+    private BusinessContextAccessor businessContextAccessor;
 
     public PaymentOrchestrationService(
             PaymentTransactionRepository transactionRepository,
@@ -61,6 +75,16 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
             tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             this.txTemplate = tpl;
         }
+    }
+
+    @Autowired(required = false)
+    public void setAccessGuard(IntegrationAccessGuard accessGuard) {
+        this.accessGuard = accessGuard;
+    }
+
+    @Autowired(required = false)
+    public void setBusinessContextAccessor(BusinessContextAccessor businessContextAccessor) {
+        this.businessContextAccessor = businessContextAccessor;
     }
 
     @Override
@@ -192,6 +216,138 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
     }
 
     /**
+     * Scoped convenience entry point for on-demand recheck using active tenant/company guards.
+     */
+    public PaymentStatusResponse recheckPayment(String internalRef) {
+        if (accessGuard == null || businessContextAccessor == null) {
+            throw new ForbiddenException("Tenant and company guard context is required for recheckPayment");
+        }
+        Long tenantId = accessGuard.resolveTenantId(null);
+        Long companyId = accessGuard.requireAuthorizedCompanyId(businessContextAccessor.getCompanyId());
+        return recheckPayment(tenantId, companyId, internalRef, businessContextAccessor.getUserId());
+    }
+
+    /**
+     * Performs race-condition-safe on-demand verification against the gateway (outside DB write locks)
+     * and transitions pending/initiated intents via atomic conditional SQL.
+     */
+    public PaymentStatusResponse recheckPayment(
+            Long tenantId,
+            Long companyId,
+            String internalRef,
+            String actor) {
+        if (internalRef == null || internalRef.isBlank()) {
+            throw new ValidationException("internalRef is required");
+        }
+        PaymentTransaction tx = transactionRepository
+                .findByTenantIdAndCompanyIdAndInternalRef(tenantId, companyId, internalRef.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Payment transaction", internalRef));
+
+        TenantPaymentConfig cfg = configRepository
+                .resolveEffectiveConfig(tenantId, companyId, tx.getBranchId(), tx.getProvider())
+                .orElse(null);
+
+        if (isTerminalStatus(tx.getStatus())) {
+            return toStatusResponse(tx, cfg);
+        }
+
+        Instant now = Instant.now();
+        if (tx.getProvider() == PaymentProviderType.BANK_TRANSFER
+                || (cfg != null && cfg.getQrMode() == PaymentQrMode.STATIC_QR)) {
+            if (isExpiredWithGrace(tx, now)) {
+                return applyAtomicTransition(
+                        tenantId, companyId, tx, cfg,
+                        PaymentStatus.EXPIRED, null, tx.getProviderRef(),
+                        "{\"reason\":\"EXPIRED_PAST_GRACE_WINDOW\"}");
+            }
+            return toStatusResponse(tx, cfg);
+        }
+
+        if (cfg == null) {
+            throw new ResourceNotFoundException(
+                    "Payment configuration for provider " + tx.getProvider(), companyId);
+        }
+
+        PaymentProviderStrategy strategy = strategies.get(tx.getProvider());
+        if (strategy == null) {
+            throw new ConflictException("No payment strategy registered for provider " + tx.getProvider());
+        }
+
+        PaymentProviderStrategy.ProviderCallResult result;
+        try {
+            result = strategy.verify(cfg, tx, Map.of());
+        } catch (ConflictException ex) {
+            String discrepancyJson = String.format(
+                    "{\"error\":\"VERIFICATION_CONFLICT\",\"message\":\"%s\"}",
+                    escapeJson(ex.getMessage()));
+            inTransaction(() -> {
+                transactionRepository.transitionPendingTransaction(
+                        tx.getId(), tx.getStatus().name(), null, tx.getProviderRef(), discrepancyJson);
+                if (!isTerminalStatus(tx.getStatus())) {
+                    tx.setRawResponseSanitized(discrepancyJson);
+                }
+                return null;
+            });
+            throw ex;
+        }
+
+        PaymentStatus remoteStatus = result != null && result.status() != null
+                ? result.status()
+                : PaymentStatus.PENDING;
+        String providerRef = result != null ? result.providerRef() : tx.getProviderRef();
+        String sanitizedResponse = result != null ? result.sanitizedResponse() : null;
+
+        if (remoteStatus == PaymentStatus.CONFIRMED) {
+            return applyAtomicTransition(
+                    tenantId, companyId, tx, cfg,
+                    PaymentStatus.CONFIRMED, Instant.now(), providerRef, sanitizedResponse);
+        }
+
+        if (remoteStatus == PaymentStatus.FAILED) {
+            return applyAtomicTransition(
+                    tenantId, companyId, tx, cfg,
+                    PaymentStatus.FAILED, null, providerRef, sanitizedResponse);
+        }
+
+        if (isExpiredWithGrace(tx, Instant.now())) {
+            String expiredPayload = sanitizedResponse != null
+                    ? sanitizedResponse
+                    : "{\"reason\":\"EXPIRED_PAST_GRACE_WINDOW\"}";
+            return applyAtomicTransition(
+                    tenantId, companyId, tx, cfg,
+                    PaymentStatus.EXPIRED, null, providerRef, expiredPayload);
+        }
+
+        if (tx.getStatus() == PaymentStatus.INITIATED || sanitizedResponse != null || providerRef != null) {
+            return applyAtomicTransition(
+                    tenantId, companyId, tx, cfg,
+                    PaymentStatus.PENDING, null, providerRef, sanitizedResponse);
+        }
+
+        return toStatusResponse(tx, cfg);
+    }
+
+    /**
+     * Atomically transitions a non-terminal intent to {@link PaymentStatus#EXPIRED} if it has
+     * exceeded {@code expires_at + 120s} grace window. Used when gateway polling errors after expiry.
+     */
+    public PaymentStatusResponse expireIfPastGrace(Long tenantId, Long companyId, String internalRef) {
+        PaymentTransaction tx = transactionRepository
+                .findByTenantIdAndCompanyIdAndInternalRef(tenantId, companyId, internalRef)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment transaction", internalRef));
+        TenantPaymentConfig cfg = configRepository
+                .resolveEffectiveConfig(tenantId, companyId, tx.getBranchId(), tx.getProvider())
+                .orElse(null);
+        if (isTerminalStatus(tx.getStatus()) || !isExpiredWithGrace(tx, Instant.now())) {
+            return toStatusResponse(tx, cfg);
+        }
+        return applyAtomicTransition(
+                tenantId, companyId, tx, cfg,
+                PaymentStatus.EXPIRED, null, tx.getProviderRef(),
+                "{\"reason\":\"EXPIRED_PAST_GRACE_WINDOW\"}");
+    }
+
+    /**
      * Transitions an existing payment transaction using strict state-machine rules and publishes
      * {@link PaymentVerifiedEvent} when transitioning to {@link PaymentStatus#CONFIRMED}.
      */
@@ -269,6 +425,68 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
                         cfg.getStaticQrPayload(),
                         cfg.getClearingAccountId()))
                 .toList();
+    }
+
+    private PaymentStatusResponse applyAtomicTransition(
+            Long tenantId,
+            Long companyId,
+            PaymentTransaction tx,
+            TenantPaymentConfig cfg,
+            PaymentStatus targetStatus,
+            Instant verifiedAt,
+            String providerRef,
+            String sanitizedResponse) {
+        return inTransaction(() -> {
+            int rowsUpdated = transactionRepository.transitionPendingTransaction(
+                    tx.getId(),
+                    targetStatus.name(),
+                    verifiedAt,
+                    providerRef,
+                    sanitizedResponse
+            );
+            PaymentTransaction latest = transactionRepository
+                    .findByTenantIdAndCompanyIdAndInternalRef(tenantId, companyId, tx.getInternalRef())
+                    .orElse(tx);
+
+            if (rowsUpdated == 1) {
+                if (latest.getStatus() != targetStatus) {
+                    latest.setStatus(targetStatus);
+                    if (verifiedAt != null) {
+                        latest.setVerifiedAt(verifiedAt);
+                    }
+                    if (providerRef != null && !providerRef.isBlank()) {
+                        latest.setProviderRef(providerRef);
+                    }
+                    if (sanitizedResponse != null) {
+                        latest.setRawResponseSanitized(sanitizedResponse);
+                    }
+                }
+                if (targetStatus == PaymentStatus.CONFIRMED) {
+                    publishVerifiedEvent(latest, cfg);
+                }
+            }
+            return toStatusResponse(latest, cfg);
+        });
+    }
+
+    private static boolean isTerminalStatus(PaymentStatus status) {
+        return status != null && TERMINAL_STATUSES.contains(status);
+    }
+
+    private static boolean isExpiredWithGrace(PaymentTransaction tx, Instant now) {
+        return tx.getExpiresAt() != null
+                && now.isAfter(tx.getExpiresAt().plusSeconds(EXPIRY_GRACE_SECONDS));
+    }
+
+    private static String escapeJson(String input) {
+        if (input == null) {
+            return "";
+        }
+        return input
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\r", " ")
+                .replace("\n", " ");
     }
 
     private PaymentProviderStrategy.ProviderCallResult invokeStrategyInitiate(

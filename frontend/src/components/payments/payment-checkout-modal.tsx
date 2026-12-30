@@ -26,6 +26,7 @@ import {
   useGetEnabledProvidersForBranchQuery,
   useInitiatePaymentMutation,
   useLazyGetPaymentStatusQuery,
+  useRecheckPaymentMutation,
 } from "@/services/payment-config.service";
 
 import { Badge } from "@/components/ui/badge";
@@ -104,6 +105,7 @@ export function PaymentCheckoutModal({
 
   const [initiatePayment, { isLoading: initiating }] = useInitiatePaymentMutation();
   const [fetchStatus] = useLazyGetPaymentStatusQuery();
+  const [recheckPayment, { isLoading: rechecking }] = useRecheckPaymentMutation();
   const [confirmManualPayment, { isLoading: confirmingManual }] =
     useConfirmManualPaymentMutation();
 
@@ -281,6 +283,42 @@ export function PaymentCheckoutModal({
     }
   };
 
+  const handleRecheck = async () => {
+    if (!intent) return;
+    setErrorText(null);
+    try {
+      const res = await recheckPayment({
+        internalRef: intent.internalRef,
+        companyId,
+      }).unwrap();
+      setLiveStatus(res.status);
+      if (res.status === "CONFIRMED") {
+        if (notifiedRef.current !== res.internalRef) {
+          notifiedRef.current = res.internalRef;
+          toast.success("Payment confirmed!");
+          onConfirmed({
+            provider: res.provider,
+            internalRef: res.internalRef,
+            providerRef: res.providerRef,
+          });
+        }
+      } else if (res.status === "EXPIRED") {
+        setSecondsLeft(0);
+        toast.warning("Payment intent expired.");
+      } else if (res.status === "FAILED") {
+        setErrorText("Payment was marked FAILED by the gateway.");
+      } else {
+        toast.info("Payment is still pending confirmation at the gateway.");
+      }
+    } catch (err) {
+      setErrorText(getApiErrorMessage(err, "Failed to re-check payment status"));
+    }
+  };
+
+  const canManualRecheck =
+    Boolean(intent) &&
+    (liveStatus === "INITIATED" || liveStatus === "PENDING");
+
   const isExpired =
     liveStatus === "EXPIRED" || (Boolean(intent) && !isManualFlow && secondsLeft <= 0);
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
@@ -389,6 +427,20 @@ export function PaymentCheckoutModal({
                       <div className="text-[11px] font-mono text-muted-foreground">
                         Ref: {intent.internalRef}
                       </div>
+                      {canManualRecheck && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleRecheck()}
+                          disabled={rechecking}
+                        >
+                          <RefreshCw
+                            className={`mr-1.5 h-3.5 w-3.5 ${rechecking ? "animate-spin" : ""}`}
+                          />
+                          {rechecking ? "Re-checking..." : "Re-check Status"}
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>
@@ -429,6 +481,20 @@ export function PaymentCheckoutModal({
                       <div className="text-[11px] font-mono text-muted-foreground">
                         Ref: {intent.internalRef} · Status: {liveStatus ?? "PENDING"}
                       </div>
+                      {canManualRecheck && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleRecheck()}
+                          disabled={rechecking}
+                        >
+                          <RefreshCw
+                            className={`mr-1.5 h-3.5 w-3.5 ${rechecking ? "animate-spin" : ""}`}
+                          />
+                          {rechecking ? "Re-checking..." : "Re-check Status"}
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>

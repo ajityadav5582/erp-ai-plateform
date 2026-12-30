@@ -110,4 +110,24 @@ class PaymentControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
     }
+
+    @Test
+    void recheckRoute_callsOrchestrationRecheckAndReturnsStatus() throws Exception {
+        when(accessGuard.resolveTenantId(null)).thenReturn(1L);
+        when(context.getCompanyId()).thenReturn(10L);
+        when(accessGuard.requireAuthorizedCompanyId(10L)).thenReturn(10L);
+        when(context.getUserId()).thenReturn("cashier-1");
+        when(orchestrationService.recheckPayment(1L, 10L, "PAY-123", "cashier-1"))
+                .thenReturn(new PaymentStatusResponse(
+                        1L, "PAY-123", "EXT-9", PaymentProviderType.KHALTI,
+                        PaymentSourceType.POS_ORDER, 99L, PaymentStatus.CONFIRMED,
+                        new BigDecimal("500.00"), "NPR", 1021L, Instant.now(), null));
+
+        mockMvc.perform(post("/api/v1/integration/payments/PAY-123/recheck"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.internalRef").value("PAY-123"))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        verify(orchestrationService).recheckPayment(1L, 10L, "PAY-123", "cashier-1");
+    }
 }

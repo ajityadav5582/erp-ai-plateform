@@ -78,6 +78,21 @@ public class PaymentController {
                 orchestrationService.getStatus(effectiveTenantId, authorizedCompanyId, internalRef));
     }
 
+    @PostMapping("/{internalRef}/recheck")
+    public ResponseEntity<PaymentStatusResponse> recheck(
+            @PathVariable("internalRef") String internalRef,
+            @RequestParam(name = "tenantId", required = false) Long tenantId,
+            @RequestParam(name = "companyId", required = false) Long companyId) {
+        Long effectiveTenantId = accessGuard.resolveTenantId(tenantId);
+        Long targetCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Long authorizedCompanyId = accessGuard.requireAuthorizedCompanyId(targetCompanyId);
+        return ResponseEntity.ok(orchestrationService.recheckPayment(
+                effectiveTenantId,
+                authorizedCompanyId,
+                internalRef,
+                context.getUserId()));
+    }
+
     @PostMapping("/{internalRef}/confirm-manual")
     public ResponseEntity<PaymentStatusResponse> confirmManual(
             @PathVariable("internalRef") String internalRef,

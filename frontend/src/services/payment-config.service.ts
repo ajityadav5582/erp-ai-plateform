@@ -262,6 +262,17 @@ export const paymentConfigApi = api.injectEndpoints({
         },
       }),
     }),
+
+    recheckPayment: build.mutation<PaymentStatusResponse, GetPaymentStatusParams>({
+      query: ({ internalRef, tenantId, companyId }) => ({
+        url: `/integration/payments/${encodeURIComponent(internalRef)}/recheck`,
+        method: "POST",
+        params: {
+          ...(tenantId !== undefined ? { tenantId } : {}),
+          ...(companyId !== undefined ? { companyId } : {}),
+        },
+      }),
+    }),
   }),
 });
 
@@ -274,4 +285,5 @@ export const {
   useInitiatePaymentMutation,
   useLazyGetPaymentStatusQuery,
   useConfirmManualPaymentMutation,
+  useRecheckPaymentMutation,
 } = paymentConfigApi;

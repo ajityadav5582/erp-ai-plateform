@@ -205,4 +205,129 @@ class PaymentOrchestrationServiceTest {
         assertThat(branch5Providers.get(0).provider()).isEqualTo(PaymentProviderType.BANK_TRANSFER);
         assertThat(branch5Providers.get(0).clearingAccountId()).isEqualTo(1020L);
     }
+
+    @Test
+    void recheckPayment_raceCondition_rowsUpdatedZero_doesNotPublishSecondEventAndReturnsConfirmed() {
+        PaymentTransaction pendingTx = pendingKhaltiTx(801L, "PAY-RACE-1", Instant.now().plusSeconds(300));
+        PaymentTransaction alreadyConfirmedTx = pendingKhaltiTx(801L, "PAY-RACE-1", Instant.now().plusSeconds(300));
+        alreadyConfirmedTx.setStatus(PaymentStatus.CONFIRMED);
+        alreadyConfirmedTx.setProviderRef("KHL-WIN-1");
+        alreadyConfirmedTx.setVerifiedAt(Instant.now());
+
+        TenantPaymentConfig cfg = activeKhaltiConfig();
+
+        when(transactionRepository.findByTenantIdAndCompanyIdAndInternalRef(1L, 10L, "PAY-RACE-1"))
+                .thenReturn(Optional.of(pendingTx))
+                .thenReturn(Optional.of(alreadyConfirmedTx));
+        when(configRepository.resolveEffectiveConfig(1L, 10L, 5L, PaymentProviderType.KHALTI))
+                .thenReturn(Optional.of(cfg));
+        when(khaltiStrategy.verify(eq(cfg), eq(pendingTx), anyMap()))
+                .thenReturn(new PaymentProviderStrategy.ProviderCallResult(
+                        PaymentStatus.CONFIRMED, "KHL-WIN-1", null, null, null, null, "{\"status\":\"Completed\"}"));
+        when(transactionRepository.transitionPendingTransaction(
+                eq(801L), eq("CONFIRMED"), any(Instant.class), eq("KHL-WIN-1"), anyString()))
+                .thenReturn(0);
+
+        PaymentStatusResponse res = service.recheckPayment(1L, 10L, "PAY-RACE-1", "RECONCILER");
+
+        assertThat(res.status()).isEqualTo(PaymentStatus.CONFIRMED);
+        assertThat(res.providerRef()).isEqualTo("KHL-WIN-1");
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void recheckPayment_terminalConfirmed_doesNotCallProviderAdapter() {
+        PaymentTransaction confirmedTx = pendingKhaltiTx(802L, "PAY-TERM-1", Instant.now().plusSeconds(300));
+        confirmedTx.setStatus(PaymentStatus.CONFIRMED);
+        confirmedTx.setVerifiedAt(Instant.now());
+
+        TenantPaymentConfig cfg = activeKhaltiConfig();
+
+        when(transactionRepository.findByTenantIdAndCompanyIdAndInternalRef(1L, 10L, "PAY-TERM-1"))
+                .thenReturn(Optional.of(confirmedTx));
+        when(configRepository.resolveEffectiveConfig(1L, 10L, 5L, PaymentProviderType.KHALTI))
+                .thenReturn(Optional.of(cfg));
+
+        PaymentStatusResponse res = service.recheckPayment(1L, 10L, "PAY-TERM-1", "cashier-1");
+
+        assertThat(res.status()).isEqualTo(PaymentStatus.CONFIRMED);
+        verify(khaltiStrategy, never()).verify(any(), any(), any());
+        verify(transactionRepository, never()).transitionPendingTransaction(any(), any(), any(), any(), any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void recheckPayment_delayedPendingConfirmedByProvider_transitionsAtomicallyAndPublishesOnce() {
+        PaymentTransaction pendingTx = pendingKhaltiTx(803L, "PAY-DELAY-1", Instant.now().plusSeconds(300));
+        TenantPaymentConfig cfg = activeKhaltiConfig();
+
+        when(transactionRepository.findByTenantIdAndCompanyIdAndInternalRef(1L, 10L, "PAY-DELAY-1"))
+                .thenReturn(Optional.of(pendingTx));
+        when(configRepository.resolveEffectiveConfig(1L, 10L, 5L, PaymentProviderType.KHALTI))
+                .thenReturn(Optional.of(cfg));
+        when(khaltiStrategy.verify(eq(cfg), eq(pendingTx), anyMap()))
+                .thenReturn(new PaymentProviderStrategy.ProviderCallResult(
+                        PaymentStatus.CONFIRMED, "KHL-OK-99", null, null, null, null, "{\"status\":\"Completed\"}"));
+        when(transactionRepository.transitionPendingTransaction(
+                eq(803L), eq("CONFIRMED"), any(Instant.class), eq("KHL-OK-99"), anyString()))
+                .thenReturn(1);
+
+        PaymentStatusResponse res = service.recheckPayment(1L, 10L, "PAY-DELAY-1", "cashier-1");
+
+        assertThat(res.status()).isEqualTo(PaymentStatus.CONFIRMED);
+        assertThat(res.providerRef()).isEqualTo("KHL-OK-99");
+        verify(eventPublisher, times(1)).publishEvent(any(PaymentVerifiedEvent.class));
+    }
+
+    @Test
+    void recheckPayment_expiredPendingPastGrace_transitionsAtomicallyToExpired() {
+        PaymentTransaction expiredTx = pendingKhaltiTx(804L, "PAY-EXP-1", Instant.now().minusSeconds(180));
+        TenantPaymentConfig cfg = activeKhaltiConfig();
+
+        when(transactionRepository.findByTenantIdAndCompanyIdAndInternalRef(1L, 10L, "PAY-EXP-1"))
+                .thenReturn(Optional.of(expiredTx));
+        when(configRepository.resolveEffectiveConfig(1L, 10L, 5L, PaymentProviderType.KHALTI))
+                .thenReturn(Optional.of(cfg));
+        when(khaltiStrategy.verify(eq(cfg), eq(expiredTx), anyMap()))
+                .thenReturn(new PaymentProviderStrategy.ProviderCallResult(
+                        PaymentStatus.PENDING, "PIDX-EXP", null, null, null, null, "{\"status\":\"Pending\"}"));
+        when(transactionRepository.transitionPendingTransaction(
+                eq(804L), eq("EXPIRED"), eq(null), eq("PIDX-EXP"), anyString()))
+                .thenReturn(1);
+
+        PaymentStatusResponse res = service.recheckPayment(1L, 10L, "PAY-EXP-1", "RECONCILER");
+
+        assertThat(res.status()).isEqualTo(PaymentStatus.EXPIRED);
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    private static PaymentTransaction pendingKhaltiTx(Long id, String internalRef, Instant expiresAt) {
+        PaymentTransaction tx = new PaymentTransaction();
+        tx.setId(id);
+        tx.setTenantId(1L);
+        tx.setCompanyId(10L);
+        tx.setBranchId(5L);
+        tx.setProvider(PaymentProviderType.KHALTI);
+        tx.setSourceType(PaymentSourceType.POS_ORDER);
+        tx.setSourceId(12L);
+        tx.setInternalRef(internalRef);
+        tx.setAmount(new BigDecimal("1200.00"));
+        tx.setCurrency("NPR");
+        tx.setStatus(PaymentStatus.PENDING);
+        tx.setExpiresAt(expiresAt);
+        return tx;
+    }
+
+    private static TenantPaymentConfig activeKhaltiConfig() {
+        TenantPaymentConfig cfg = new TenantPaymentConfig();
+        cfg.setTenantId(1L);
+        cfg.setCompanyId(10L);
+        cfg.setBranchId(5L);
+        cfg.setProvider(PaymentProviderType.KHALTI);
+        cfg.setMode(PaymentMode.SANDBOX);
+        cfg.setQrMode(PaymentQrMode.DYNAMIC_API);
+        cfg.setClearingAccountId(1021L);
+        cfg.setEnabled(true);
+        return cfg;
+    }
 }
