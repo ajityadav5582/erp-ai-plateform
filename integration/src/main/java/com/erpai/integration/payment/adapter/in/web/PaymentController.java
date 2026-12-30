@@ -14,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/integration/payments")
@@ -75,5 +76,22 @@ public class PaymentController {
         Long authorizedCompanyId = accessGuard.requireAuthorizedCompanyId(targetCompanyId);
         return ResponseEntity.ok(
                 orchestrationService.getStatus(effectiveTenantId, authorizedCompanyId, internalRef));
+    }
+
+    @PostMapping("/{internalRef}/confirm-manual")
+    public ResponseEntity<PaymentStatusResponse> confirmManual(
+            @PathVariable("internalRef") String internalRef,
+            @RequestParam(name = "tenantId", required = false) Long tenantId,
+            @RequestParam(name = "companyId", required = false) Long companyId,
+            @RequestBody Map<String, String> body) {
+        Long effectiveTenantId = accessGuard.resolveTenantId(tenantId);
+        Long targetCompanyId = companyId != null ? companyId : context.getCompanyId();
+        Long authorizedCompanyId = accessGuard.requireAuthorizedCompanyId(targetCompanyId);
+        return ResponseEntity.ok(orchestrationService.verifyWithProvider(
+                effectiveTenantId,
+                authorizedCompanyId,
+                internalRef,
+                body != null ? body : Map.of(),
+                context.getUserId()));
     }
 }

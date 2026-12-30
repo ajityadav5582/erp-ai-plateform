@@ -21,7 +21,6 @@ import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ConflictException;
 import com.erp.platform.common.exception.ResourceNotFoundException;
-import com.erp.platform.shared.finance.ActiveFixedAssetPurchaseBillCheckPort;
 import com.erp.platform.shared.finance.ActiveLoanPurchaseBillCheckPort;
 import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
@@ -80,7 +79,6 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     private BranchScopeGuard branchScopeGuard;
     private CompanyRepository companyRepository;
     private ActiveLoanPurchaseBillCheckPort activeLoanPurchaseBillCheckPort;
-    private ActiveFixedAssetPurchaseBillCheckPort activeFixedAssetPurchaseBillCheckPort;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setCompanyRepository(CompanyRepository companyRepository) { this.companyRepository = companyRepository; }
@@ -88,11 +86,6 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setActiveLoanPurchaseBillCheckPort(ActiveLoanPurchaseBillCheckPort activeLoanPurchaseBillCheckPort) {
         this.activeLoanPurchaseBillCheckPort = activeLoanPurchaseBillCheckPort;
-    }
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setActiveFixedAssetPurchaseBillCheckPort(ActiveFixedAssetPurchaseBillCheckPort activeFixedAssetPurchaseBillCheckPort) {
-        this.activeFixedAssetPurchaseBillCheckPort = activeFixedAssetPurchaseBillCheckPort;
     }
 
     private boolean isVatRegistered(Long tenantId, Long companyId) {
@@ -819,13 +812,6 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             throw new ConflictException(
                     "Cannot cancel purchase bill " + invoice.getInvoiceNumber()
                             + " while an ACTIVE loan references it");
-        }
-
-        if (activeFixedAssetPurchaseBillCheckPort != null
-                && activeFixedAssetPurchaseBillCheckPort.hasActiveAssetForPurchaseBill(tenantId, companyId, id)) {
-            throw new ConflictException(
-                    "Cannot cancel purchase bill " + invoice.getInvoiceNumber()
-                            + " while an ACTIVE fixed asset references it");
         }
 
         try {

@@ -305,6 +305,177 @@ public class FixedAssetServiceImpl implements FixedAssetService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Annex5ScheduleResponse calculateAnnex5Schedule(
+            Long tenantId, Long companyId, Long fiscalYearId, Long branchId) {
+        Long selectedBranch = BranchReadScope.resolveReadBranchId();
+        if (branchId != null) {
+            if (branchScopeGuard != null) {
+                branchScopeGuard.assertBranchAccess(tenantId, companyId, branchId);
+            }
+            if (selectedBranch != null && !selectedBranch.equals(branchId)) {
+                throw new UnauthorizedBranchAccessException(
+                        "Branch " + branchId + " does not match selected branch " + selectedBranch);
+            }
+        }
+        Long effectiveBranch = branchId != null ? branchId : selectedBranch;
+
+        CompanyFiscalYear fiscalYear = (fiscalYearId != null && fiscalYearRepository != null)
+                ? fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId)
+                        .orElseGet(() -> resolveFiscalYear(tenantId, companyId, null))
+                : resolveFiscalYear(tenantId, companyId, null);
+
+        LocalDate fyStartDate = (fiscalYear != null && fiscalYear.getStartDateAd() != null)
+                ? fiscalYear.getStartDateAd()
+                : LocalDate.of(LocalDate.now(NEPAL_ZONE).getYear(), 7, 16);
+        LocalDate fyEndDate = (fiscalYear != null && fiscalYear.getEndDateAd() != null)
+                ? fiscalYear.getEndDateAd()
+                : LocalDate.of(LocalDate.now(NEPAL_ZONE).getYear() + 1, 7, 15);
+
+        Company company = companyRepository != null
+                ? companyRepository.findByTenantIdAndId(tenantId, companyId).orElse(null)
+                : null;
+
+        List<FixedAsset> allAssets = assetRepository.findByTenantIdAndCompanyId(tenantId, companyId);
+        if (effectiveBranch != null) {
+            allAssets = allAssets.stream()
+                    .filter(a -> a.getBranchId() == null || effectiveBranch.equals(a.getBranchId()))
+                    .toList();
+        }
+
+        List<Annex5PoolRowResponse> poolRows = new ArrayList<>();
+        BigDecimal totalOpening = BigDecimal.ZERO;
+        BigDecimal totalGross = BigDecimal.ZERO;
+        BigDecimal totalAbsorbed = BigDecimal.ZERO;
+        BigDecimal totalUnabsorbed = BigDecimal.ZERO;
+        BigDecimal totalDisposals = BigDecimal.ZERO;
+        BigDecimal totalBase = BigDecimal.ZERO;
+        BigDecimal totalDep = BigDecimal.ZERO;
+        BigDecimal totalClosing = BigDecimal.ZERO;
+
+        for (DepreciationPool pool : DepreciationPool.values()) {
+            List<FixedAsset> poolAssets = allAssets.stream()
+                    .filter(a -> a.getDepreciationPool() == pool)
+                    .toList();
+
+            BigDecimal openingWdv = BigDecimal.ZERO;
+            BigDecimal addFull = BigDecimal.ZERO;
+            BigDecimal addTwoThirds = BigDecimal.ZERO;
+            BigDecimal addOneThird = BigDecimal.ZERO;
+            BigDecimal disposals = BigDecimal.ZERO;
+
+            for (FixedAsset asset : poolAssets) {
+                LocalDate effectiveDate = asset.getInUseDate() != null ? asset.getInUseDate() : asset.getPurchaseDate();
+                boolean isAddition = effectiveDate != null
+                        && !effectiveDate.isBefore(fyStartDate)
+                        && !effectiveDate.isAfter(fyEndDate);
+
+                if (!isAddition) {
+                    openingWdv = openingWdv.add(asset.getOpeningWdv() != null ? asset.getOpeningWdv() : BigDecimal.ZERO);
+                } else {
+                    BigDecimal cost = asset.getOriginalCost() != null ? asset.getOriginalCost() : BigDecimal.ZERO;
+                    int bsMonth = NepaliDateConverter.fromAd(effectiveDate).month();
+                    if (bsMonth >= 4 && bsMonth <= 9) {
+                        addFull = addFull.add(cost);
+                    } else if (bsMonth >= 10 && bsMonth <= 12) {
+                        addTwoThirds = addTwoThirds.add(cost);
+                    } else {
+                        addOneThird = addOneThird.add(cost);
+                    }
+                }
+
+                if (asset.getStatus() == FixedAssetStatus.DISPOSED && asset.getDisposalDate() != null
+                        && !asset.getDisposalDate().isBefore(fyStartDate)
+                        && !asset.getDisposalDate().isAfter(fyEndDate)) {
+                    disposals = disposals.add(asset.getDisposalProceeds() != null
+                            ? asset.getDisposalProceeds() : BigDecimal.ZERO);
+                }
+            }
+
+            BigDecimal grossAdditions = addFull.add(addTwoThirds).add(addOneThird);
+            BigDecimal absorbedTwoThirds = addTwoThirds.multiply(BigDecimal.valueOf(2))
+                    .divide(BigDecimal.valueOf(3), 4, RoundingMode.HALF_UP);
+            BigDecimal absorbedOneThird = addOneThird
+                    .divide(BigDecimal.valueOf(3), 4, RoundingMode.HALF_UP);
+            BigDecimal absorbedAdditions = addFull.add(absorbedTwoThirds).add(absorbedOneThird);
+            BigDecimal unabsorbedAdditions = grossAdditions.subtract(absorbedAdditions);
+
+            BigDecimal depreciationBase = openingWdv.add(absorbedAdditions).subtract(disposals);
+            if (depreciationBase.signum() < 0) {
+                depreciationBase = BigDecimal.ZERO;
+            }
+
+            BigDecimal rate = pool.getDefaultRate();
+            BigDecimal eligibleDep = BigDecimal.ZERO;
+            if (pool.isDiminishingBalance()) {
+                eligibleDep = depreciationBase.multiply(rate).setScale(4, RoundingMode.HALF_UP);
+            } else {
+                for (FixedAsset asset : poolAssets) {
+                    if (asset.getStatus() == FixedAssetStatus.ACTIVE
+                            && asset.getUsefulLifeYears() != null && asset.getUsefulLifeYears() > 0) {
+                        eligibleDep = eligibleDep.add(asset.getOriginalCost()
+                                .divide(BigDecimal.valueOf(asset.getUsefulLifeYears()), 4, RoundingMode.HALF_UP));
+                    }
+                }
+                if (eligibleDep.compareTo(depreciationBase) > 0) {
+                    eligibleDep = depreciationBase;
+                }
+            }
+
+            BigDecimal closingWdv = depreciationBase.subtract(eligibleDep).add(unabsorbedAdditions);
+            if (closingWdv.signum() < 0) {
+                closingWdv = BigDecimal.ZERO;
+            }
+
+            Annex5PoolRowResponse row = new Annex5PoolRowResponse(
+                    pool,
+                    pool.getDescription(),
+                    rate.multiply(new BigDecimal("100")).setScale(2, RoundingMode.HALF_UP),
+                    openingWdv.setScale(2, RoundingMode.HALF_UP),
+                    grossAdditions.setScale(2, RoundingMode.HALF_UP),
+                    addFull.setScale(2, RoundingMode.HALF_UP),
+                    addTwoThirds.setScale(2, RoundingMode.HALF_UP),
+                    addOneThird.setScale(2, RoundingMode.HALF_UP),
+                    absorbedAdditions.setScale(2, RoundingMode.HALF_UP),
+                    unabsorbedAdditions.setScale(2, RoundingMode.HALF_UP),
+                    disposals.setScale(2, RoundingMode.HALF_UP),
+                    depreciationBase.setScale(2, RoundingMode.HALF_UP),
+                    eligibleDep.setScale(2, RoundingMode.HALF_UP),
+                    closingWdv.setScale(2, RoundingMode.HALF_UP),
+                    poolAssets.size()
+            );
+            poolRows.add(row);
+
+            totalOpening = totalOpening.add(row.openingWdv());
+            totalGross = totalGross.add(row.additionsGross());
+            totalAbsorbed = totalAbsorbed.add(row.absorbedAdditions());
+            totalUnabsorbed = totalUnabsorbed.add(row.unabsorbedAdditions());
+            totalDisposals = totalDisposals.add(row.disposals());
+            totalBase = totalBase.add(row.depreciationBase());
+            totalDep = totalDep.add(row.eligibleDepreciation());
+            totalClosing = totalClosing.add(row.closingWdv());
+        }
+
+        return new Annex5ScheduleResponse(
+                company != null ? company.getCompanyName() : null,
+                company != null ? company.getPanNumber() : null,
+                fiscalYear != null ? fiscalYear.getId() : fiscalYearId,
+                fiscalYear != null ? fiscalYear.getCode() : null,
+                fyStartDate,
+                fyEndDate,
+                poolRows,
+                totalOpening.setScale(2, RoundingMode.HALF_UP),
+                totalGross.setScale(2, RoundingMode.HALF_UP),
+                totalAbsorbed.setScale(2, RoundingMode.HALF_UP),
+                totalUnabsorbed.setScale(2, RoundingMode.HALF_UP),
+                totalDisposals.setScale(2, RoundingMode.HALF_UP),
+                totalBase.setScale(2, RoundingMode.HALF_UP),
+                totalDep.setScale(2, RoundingMode.HALF_UP),
+                totalClosing.setScale(2, RoundingMode.HALF_UP)
+        );
+    }
+
+    @Override
     public DepreciationRunResponse postDepreciationVoucher(Long tenantId, Long companyId, String fiscalYearCode, Long branchId) {
         Long selectedBranch = BranchReadScope.resolveReadBranchId();
         if (branchId != null) {
@@ -518,217 +689,6 @@ public class FixedAssetServiceImpl implements FixedAssetService {
         run.markReversed(savedReversal.getId(), actor);
         FixedAssetDepreciationRun savedRun = depreciationRunRepository.save(run);
         return toRunItemResponse(savedRun, asset);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Annex5ScheduleResponse calculateAnnex5Schedule(Long tenantId, Long companyId, Long fiscalYearId, Long branchId) {
-        Long effectiveBranch = branchScopeGuard != null
-                ? branchScopeGuard.resolveAuthorizedReadBranch(branchId, true)
-                : (branchId != null ? branchId : BranchReadScope.resolveReadBranchId());
-
-        CompanyFiscalYear fiscalYear = resolveFiscalYearByIdOrActive(tenantId, companyId, fiscalYearId);
-        LocalDate fyStartDate = (fiscalYear != null && fiscalYear.getStartDateAd() != null)
-                ? fiscalYear.getStartDateAd()
-                : LocalDate.of(LocalDate.now(NEPAL_ZONE).getYear(), 7, 16);
-        LocalDate fyEndDate = (fiscalYear != null && fiscalYear.getEndDateAd() != null)
-                ? fiscalYear.getEndDateAd()
-                : LocalDate.of(LocalDate.now(NEPAL_ZONE).getYear() + 1, 7, 15);
-
-        Company company = companyRepository != null
-                ? companyRepository.findByTenantIdAndId(tenantId, companyId).orElse(null)
-                : null;
-        String companyName = company != null ? company.getCompanyName() : null;
-        String companyPan = company != null ? company.getPanNumber() : null;
-
-        List<FixedAsset> allAssets = assetRepository.findByTenantIdAndCompanyId(tenantId, companyId);
-        if (effectiveBranch != null) {
-            allAssets = allAssets.stream()
-                    .filter(a -> a.getBranchId() == null || effectiveBranch.equals(a.getBranchId()))
-                    .toList();
-        }
-        for (FixedAsset asset : allAssets) {
-            if (asset.getBranchId() != null) {
-                if (effectiveBranch != null && !effectiveBranch.equals(asset.getBranchId())) {
-                    throw new UnauthorizedBranchAccessException(
-                            "Fixed asset " + asset.getId() + " does not belong to branch " + effectiveBranch);
-                }
-                if (branchScopeGuard != null) {
-                    branchScopeGuard.assertBranchAccess(tenantId, companyId, asset.getBranchId());
-                }
-            }
-        }
-
-        List<Annex5PoolRowResponse> poolRows = new ArrayList<>();
-        BigDecimal totalOpeningWdv = BigDecimal.ZERO;
-        BigDecimal totalAdditionsGross = BigDecimal.ZERO;
-        BigDecimal totalAbsorbed = BigDecimal.ZERO;
-        BigDecimal totalUnabsorbed = BigDecimal.ZERO;
-        BigDecimal totalDisposals = BigDecimal.ZERO;
-        BigDecimal totalBase = BigDecimal.ZERO;
-        BigDecimal totalEligibleDep = BigDecimal.ZERO;
-        BigDecimal totalClosingWdv = BigDecimal.ZERO;
-
-        for (DepreciationPool pool : DepreciationPool.values()) {
-            List<FixedAsset> poolAssets = allAssets.stream()
-                    .filter(a -> a.getDepreciationPool() == pool)
-                    .toList();
-
-            BigDecimal openingWdv = BigDecimal.ZERO;
-            BigDecimal addFull = BigDecimal.ZERO;
-            BigDecimal addTwoThirds = BigDecimal.ZERO;
-            BigDecimal addOneThird = BigDecimal.ZERO;
-            BigDecimal absorbed = BigDecimal.ZERO;
-            BigDecimal unabsorbed = BigDecimal.ZERO;
-            BigDecimal disposals = BigDecimal.ZERO;
-
-            for (FixedAsset asset : poolAssets) {
-                LocalDate effectiveDate = asset.getInUseDate() != null ? asset.getInUseDate() : asset.getPurchaseDate();
-                boolean isAddition = effectiveDate != null
-                        && !effectiveDate.isBefore(fyStartDate)
-                        && !effectiveDate.isAfter(fyEndDate);
-
-                if (effectiveDate != null && effectiveDate.isAfter(fyEndDate)) {
-                    continue;
-                }
-
-                if (!isAddition) {
-                    boolean disposedBeforeYear = asset.getStatus() == FixedAssetStatus.DISPOSED
-                            && asset.getDisposalDate() != null
-                            && asset.getDisposalDate().isBefore(fyStartDate);
-                    if (!disposedBeforeYear) {
-                        BigDecimal openVal = asset.getOpeningWdv() != null ? asset.getOpeningWdv() : BigDecimal.ZERO;
-                        openingWdv = openingWdv.add(openVal);
-                    }
-                } else {
-                    BigDecimal cost = asset.getOriginalCost() != null ? asset.getOriginalCost() : BigDecimal.ZERO;
-                    int bsMonth = NepaliDateConverter.fromAd(effectiveDate).month();
-                    BigDecimal absorbedPart;
-                    if (bsMonth >= 4 && bsMonth <= 9) {
-                        addFull = addFull.add(cost);
-                        absorbedPart = cost.setScale(4, RoundingMode.HALF_UP);
-                    } else if (bsMonth >= 10 && bsMonth <= 12) {
-                        addTwoThirds = addTwoThirds.add(cost);
-                        absorbedPart = cost.multiply(BigDecimal.valueOf(2))
-                                .divide(BigDecimal.valueOf(3), 4, RoundingMode.HALF_UP);
-                    } else {
-                        addOneThird = addOneThird.add(cost);
-                        absorbedPart = cost.divide(BigDecimal.valueOf(3), 4, RoundingMode.HALF_UP);
-                    }
-                    BigDecimal unabsorbedPart = cost.subtract(absorbedPart);
-                    absorbed = absorbed.add(absorbedPart);
-                    unabsorbed = unabsorbed.add(unabsorbedPart);
-                }
-
-                if (asset.getStatus() == FixedAssetStatus.DISPOSED && asset.getDisposalDate() != null
-                        && !asset.getDisposalDate().isBefore(fyStartDate)
-                        && !asset.getDisposalDate().isAfter(fyEndDate)) {
-                    BigDecimal proceeds = asset.getDisposalProceeds() != null
-                            ? asset.getDisposalProceeds()
-                            : BigDecimal.ZERO;
-                    disposals = disposals.add(proceeds);
-                }
-            }
-
-            BigDecimal additionsGross = addFull.add(addTwoThirds).add(addOneThird);
-            BigDecimal depBase = openingWdv.add(absorbed).subtract(disposals);
-            if (depBase.compareTo(BigDecimal.ZERO) < 0) {
-                depBase = BigDecimal.ZERO;
-            }
-
-            BigDecimal rate = pool.getDefaultRate();
-            BigDecimal eligibleDep = BigDecimal.ZERO;
-            if (pool.isDiminishingBalance()) {
-                eligibleDep = depBase.multiply(rate).setScale(4, RoundingMode.HALF_UP);
-            } else {
-                for (FixedAsset asset : poolAssets) {
-                    if (asset.getStatus() == FixedAssetStatus.ACTIVE
-                            && asset.getUsefulLifeYears() != null
-                            && asset.getUsefulLifeYears() > 0) {
-                        BigDecimal annualDep = asset.getOriginalCost()
-                                .divide(BigDecimal.valueOf(asset.getUsefulLifeYears()), 4, RoundingMode.HALF_UP);
-                        eligibleDep = eligibleDep.add(annualDep);
-                    }
-                }
-                if (eligibleDep.compareTo(depBase) > 0) {
-                    eligibleDep = depBase;
-                }
-            }
-
-            BigDecimal closingWdv = depBase.subtract(eligibleDep).add(unabsorbed);
-            if (closingWdv.compareTo(BigDecimal.ZERO) < 0) {
-                closingWdv = BigDecimal.ZERO;
-            }
-
-            BigDecimal ratePercent = rate.multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowOpen = openingWdv.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowGross = additionsGross.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowFull = addFull.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowTwoThirds = addTwoThirds.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowOneThird = addOneThird.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowAbsorbed = absorbed.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowUnabsorbed = unabsorbed.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowDisposals = disposals.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowBase = depBase.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowEligibleDep = eligibleDep.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal rowClosing = closingWdv.setScale(2, RoundingMode.HALF_UP);
-
-            poolRows.add(new Annex5PoolRowResponse(
-                    pool,
-                    pool.getDescription(),
-                    ratePercent,
-                    rowOpen,
-                    rowGross,
-                    rowFull,
-                    rowTwoThirds,
-                    rowOneThird,
-                    rowAbsorbed,
-                    rowUnabsorbed,
-                    rowDisposals,
-                    rowBase,
-                    rowEligibleDep,
-                    rowClosing,
-                    poolAssets.size()
-            ));
-
-            totalOpeningWdv = totalOpeningWdv.add(rowOpen);
-            totalAdditionsGross = totalAdditionsGross.add(rowGross);
-            totalAbsorbed = totalAbsorbed.add(rowAbsorbed);
-            totalUnabsorbed = totalUnabsorbed.add(rowUnabsorbed);
-            totalDisposals = totalDisposals.add(rowDisposals);
-            totalBase = totalBase.add(rowBase);
-            totalEligibleDep = totalEligibleDep.add(rowEligibleDep);
-            totalClosingWdv = totalClosingWdv.add(rowClosing);
-        }
-
-        return new Annex5ScheduleResponse(
-                companyName,
-                companyPan,
-                fiscalYear != null ? fiscalYear.getId() : fiscalYearId,
-                fiscalYear != null ? fiscalYear.getCode() : null,
-                fyStartDate,
-                fyEndDate,
-                poolRows,
-                totalOpeningWdv,
-                totalAdditionsGross,
-                totalAbsorbed,
-                totalUnabsorbed,
-                totalDisposals,
-                totalBase,
-                totalEligibleDep,
-                totalClosingWdv
-        );
-    }
-
-    private CompanyFiscalYear resolveFiscalYearByIdOrActive(Long tenantId, Long companyId, Long fiscalYearId) {
-        if (fiscalYearRepository == null) {
-            return null;
-        }
-        if (fiscalYearId != null) {
-            return fiscalYearRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, fiscalYearId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Fiscal year not found: " + fiscalYearId));
-        }
-        return resolveFiscalYear(tenantId, companyId, null);
     }
 
     private FixedAsset loadAuthorizedAsset(Long tenantId, Long companyId, Long id) {

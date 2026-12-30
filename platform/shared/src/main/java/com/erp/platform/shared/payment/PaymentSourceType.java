@@ -10,3 +10,4 @@ public enum PaymentSourceType {
     CUSTOMER_RECEIPT,
     ADMIN_SMOKE_TEST
 }
+

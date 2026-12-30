@@ -38,6 +38,36 @@ public record FixedAssetResponse(
         LocalDate disposalDate,
         BigDecimal disposalProceeds
 ) {
+    public FixedAssetResponse(
+            Long id,
+            Long branchId,
+            String assetCode,
+            String name,
+            String description,
+            DepreciationPool pool,
+            String poolDescription,
+            LocalDate purchaseDate,
+            String purchaseDateNp,
+            BigDecimal originalCost,
+            BigDecimal salvageValue,
+            BigDecimal openingWdv,
+            BigDecimal currentWdv,
+            BigDecimal accumulatedDepreciation,
+            BigDecimal depreciationRate,
+            Integer usefulLifeYears,
+            FixedAssetStatus status,
+            LocalDate disposalDate,
+            BigDecimal disposalProceeds
+    ) {
+        this(
+                id, branchId, assetCode, name, description, pool, poolDescription,
+                purchaseDate, purchaseDateNp, null, null, null, null, null, null, null, null,
+                originalCost, salvageValue, openingWdv, currentWdv,
+                accumulatedDepreciation, depreciationRate, usefulLifeYears,
+                status, disposalDate, disposalProceeds
+        );
+    }
+
     public static FixedAssetResponse from(FixedAsset a) {
         return new FixedAssetResponse(
                 a.getId(),
@@ -49,7 +79,7 @@ public record FixedAssetResponse(
                 a.getDepreciationPool() != null ? a.getDepreciationPool().getDescription() : null,
                 a.getPurchaseDate(),
                 a.getPurchaseDateNp(),
-                a.getInUseDate() != null ? a.getInUseDate() : a.getPlacedInServiceDate(),
+                a.getInUseDate(),
                 a.getPurchaseSource(),
                 a.getLinkedPurchaseBillId(),
                 a.getLinkedLoanId(),
@@ -70,3 +100,4 @@ public record FixedAssetResponse(
         );
     }
 }
+

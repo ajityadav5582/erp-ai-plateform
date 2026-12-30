@@ -13,7 +13,6 @@ import com.erp.business.finance.application.loan.dto.LoanResponse;
 import com.erp.business.finance.application.loan.dto.LoanStatementResponse;
 import com.erp.business.finance.application.loan.dto.LoansSummaryReportResponse;
 import com.erp.business.finance.application.loan.dto.RecordLoanPaymentRequest;
-import com.erp.business.finance.application.loan.dto.UpdateLoanRequest;
 import com.erp.business.finance.application.loan.dto.YearEndInterestPreviewResponse;
 import com.erp.business.finance.domain.loan.LoanStatus;
 import com.erp.business.finance.domain.loan.LoanType;
@@ -29,7 +28,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -141,20 +139,6 @@ public class LoanController {
                 context.getTenantId(),
                 context.getCompanyId(),
                 id
-        ));
-    }
-
-    @PutMapping("/{id:\\d+}")
-    public ResponseEntity<LoanResponse> updateLoan(
-            @PathVariable Long id,
-            @Valid @RequestBody UpdateLoanRequest request
-    ) {
-        return ResponseEntity.ok(loanService.updateLoan(
-                context.getTenantId(),
-                context.getCompanyId(),
-                id,
-                request,
-                context.getUserId()
         ));
     }
 

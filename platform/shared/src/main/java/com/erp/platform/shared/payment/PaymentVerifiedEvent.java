@@ -23,3 +23,4 @@ public record PaymentVerifiedEvent(
         Instant verifiedAt
 ) {
 }
+

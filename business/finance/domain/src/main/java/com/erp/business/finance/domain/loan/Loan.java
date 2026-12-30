@@ -284,42 +284,6 @@ public class Loan extends TenantScopedEntity<Long> implements BranchScoped {
         }
     }
 
-    public void updateMetadata(String newLenderName, String newLenderPan, BigDecimal newSanctionedLimit,
-                               String newNotes, String actor) {
-        if (this.status == LoanStatus.CLOSED) {
-            throw new IllegalStateException("Cannot edit closed loan " + this.loanNumber);
-        }
-        if (newLenderName != null) {
-            this.lenderName = newLenderName.trim();
-        }
-        this.lenderPan = (newLenderPan != null && !newLenderPan.isBlank()) ? newLenderPan.trim() : null;
-        if (this.loanType == LoanType.OVERDRAFT) {
-            this.sanctionedLimit = newSanctionedLimit != null ? scaleMoney(newSanctionedLimit) : null;
-        }
-        this.notes = (newNotes != null && !newNotes.isBlank()) ? newNotes.trim() : null;
-        if (actor != null && !actor.isBlank()) {
-            this.setUpdatedBy(actor.trim());
-        }
-    }
-
-    public void updateFinancialTerms(LocalDate newFirstDueDate, Integer newTenureMonths,
-                                     boolean newWithholdTds, BigDecimal newTdsRate, BigDecimal newEmiAmount) {
-        if (this.status == LoanStatus.CLOSED) {
-            throw new IllegalStateException("Cannot edit closed loan " + this.loanNumber);
-        }
-        if (newFirstDueDate != null) {
-            this.firstDueDate = newFirstDueDate;
-        }
-        if (newTenureMonths != null) {
-            this.tenureMonths = newTenureMonths;
-        }
-        this.withholdTdsOnInterest = newWithholdTds;
-        this.tdsRate = newTdsRate != null ? newTdsRate.setScale(2, RoundingMode.HALF_UP) : ZERO_MONEY;
-        if (newEmiAmount != null) {
-            this.emiAmount = scaleMoney(newEmiAmount);
-        }
-    }
-
     public void close() {
         if (scaleMoney(this.outstandingPrincipal).compareTo(ZERO_MONEY) > 0) {
             throw new IllegalStateException(

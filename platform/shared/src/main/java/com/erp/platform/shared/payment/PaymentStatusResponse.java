@@ -21,3 +21,4 @@ public record PaymentStatusResponse(
         Instant expiresAt
 ) {
 }
+

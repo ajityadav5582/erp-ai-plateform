@@ -78,6 +78,67 @@ export interface PaymentIntentResponse {
   expiresAt: string | null;
 }
 
+export interface EnabledPaymentProviderSummary {
+  provider: PaymentProviderType;
+  mode: PaymentMode;
+  qrMode: PaymentQrMode;
+  bankAccountName: string | null;
+  bankAccountNumber: string | null;
+  bankName: string | null;
+  staticQrPayload: string | null;
+  clearingAccountId: number | null;
+}
+
+export interface PaymentStatusResponse {
+  transactionId: number;
+  internalRef: string;
+  providerRef: string | null;
+  provider: PaymentProviderType;
+  sourceType: PaymentSourceType;
+  sourceId: number | null;
+  status: PaymentStatus;
+  amount: number;
+  currency: string;
+  clearingAccountId: number | null;
+  verifiedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface InitiatePaymentPayload {
+  branchId?: number | null;
+  provider: PaymentProviderType;
+  sourceType: PaymentSourceType;
+  sourceId?: number | null;
+  amount: number;
+  currency?: string;
+  idempotencyKey: string;
+  description?: string;
+  returnUrl?: string;
+  failureUrl?: string;
+  customerName?: string;
+  customerPhone?: string;
+}
+
+export interface InitiatePaymentParams {
+  tenantId?: string | number;
+  companyId?: number;
+  payload: InitiatePaymentPayload;
+}
+
+export interface GetPaymentStatusParams {
+  internalRef: string;
+  tenantId?: string | number;
+  companyId?: number;
+}
+
+export interface ConfirmManualPaymentParams {
+  internalRef: string;
+  reference: string;
+  amount?: string;
+  tenantId?: string | number;
+  companyId?: number;
+}
+
 export interface GetPaymentConfigsParams {
   tenantId?: string | number;
   companyId: number;
@@ -147,6 +208,60 @@ export const paymentConfigApi = api.injectEndpoints({
       }),
       invalidatesTags: ["PaymentConfig"],
     }),
+
+    getEnabledProvidersForBranch: build.query<
+      EnabledPaymentProviderSummary[],
+      GetPaymentConfigsParams
+    >({
+      query: ({ tenantId, companyId, branchId }) => ({
+        url: "/integration/payments/enabled",
+        method: "GET",
+        params: {
+          ...(tenantId !== undefined ? { tenantId } : {}),
+          companyId,
+          ...(branchId !== undefined && branchId !== null ? { branchId } : {}),
+        },
+      }),
+      providesTags: ["PaymentConfig"],
+    }),
+
+    initiatePayment: build.mutation<PaymentIntentResponse, InitiatePaymentParams>({
+      query: ({ tenantId, companyId, payload }) => ({
+        url: "/integration/payments/initiate",
+        method: "POST",
+        params: {
+          ...(tenantId !== undefined ? { tenantId } : {}),
+          ...(companyId !== undefined ? { companyId } : {}),
+        },
+        data: payload,
+      }),
+    }),
+
+    getPaymentStatus: build.query<PaymentStatusResponse, GetPaymentStatusParams>({
+      query: ({ internalRef, tenantId, companyId }) => ({
+        url: `/integration/payments/${encodeURIComponent(internalRef)}/status`,
+        method: "GET",
+        params: {
+          ...(tenantId !== undefined ? { tenantId } : {}),
+          ...(companyId !== undefined ? { companyId } : {}),
+        },
+      }),
+    }),
+
+    confirmManualPayment: build.mutation<PaymentStatusResponse, ConfirmManualPaymentParams>({
+      query: ({ internalRef, reference, amount, tenantId, companyId }) => ({
+        url: `/integration/payments/${encodeURIComponent(internalRef)}/confirm-manual`,
+        method: "POST",
+        params: {
+          ...(tenantId !== undefined ? { tenantId } : {}),
+          ...(companyId !== undefined ? { companyId } : {}),
+        },
+        data: {
+          reference,
+          ...(amount !== undefined ? { amount } : {}),
+        },
+      }),
+    }),
   }),
 });
 
@@ -155,4 +270,8 @@ export const {
   useSavePaymentConfigMutation,
   useTestPaymentConfigMutation,
   useRunSmokeTestMutation,
+  useGetEnabledProvidersForBranchQuery,
+  useInitiatePaymentMutation,
+  useLazyGetPaymentStatusQuery,
+  useConfirmManualPaymentMutation,
 } = paymentConfigApi;

@@ -41,6 +41,8 @@ public class IntegrationSecurityConfig {
                         .requestMatchers(antMatcher(HttpMethod.OPTIONS, "/**")).permitAll()
                         .requestMatchers(antMatcher("/actuator/health"), antMatcher("/actuator/health/**"), antMatcher("/actuator/info")).permitAll()
                         .requestMatchers(antMatcher("/swagger-ui/**"), antMatcher("/swagger-ui.html"), antMatcher("/v3/api-docs"), antMatcher("/v3/api-docs/**"), antMatcher("/swagger-resources/**"), antMatcher("/webjars/**")).permitAll()
+                        .requestMatchers(antMatcher("/api/v1/integration/payments/webhooks/**")).permitAll()
+                        .requestMatchers(antMatcher("/api/v1/integration/payments/**")).authenticated()
                         .requestMatchers(antMatcher("/api/v1/integration/**"), antMatcher("/api/v1/ird/**")).authenticated()
                         .anyRequest().authenticated()
                 )
