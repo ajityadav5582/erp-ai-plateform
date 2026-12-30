@@ -59,6 +59,9 @@ class PaymentGatewayAdaptersTest {
         PaymentTransaction tx = new PaymentTransaction();
         tx.setInternalRef("PAY-ESEWA-1");
         tx.setAmount(new BigDecimal("100.00"));
+        tx.setRawRequestSanitized(
+                "{\"returnUrl\":\"https://api-staging.kodbiz.com/api/v1/integration/payments/webhooks/esewa?foo=bar\","
+                        + "\"failureUrl\":\"https://api-staging.kodbiz.com/api/v1/integration/payments/webhooks/esewa/failed?status=FAILED\"}");
 
         EsewaPaymentAdapter adapter = new EsewaPaymentAdapter(restClient, cryptoAdapter);
         PaymentProviderStrategy.ProviderCallResult init = adapter.initiate(cfg, tx);
@@ -73,8 +76,12 @@ class PaymentGatewayAdaptersTest {
         assertThat(init.formFields()).containsEntry("product_code", "EPAYTEST");
         assertThat(init.formFields()).containsEntry("product_service_charge", "0");
         assertThat(init.formFields()).containsEntry("product_delivery_charge", "0");
-        assertThat(init.formFields()).containsKey("success_url");
-        assertThat(init.formFields()).containsKey("failure_url");
+        assertThat(init.formFields().get("success_url"))
+                .isEqualTo("https://api-staging.kodbiz.com/api/v1/integration/payments/webhooks/esewa")
+                .doesNotContain("?");
+        assertThat(init.formFields().get("failure_url"))
+                .isEqualTo("https://api-staging.kodbiz.com/api/v1/integration/payments/webhooks/esewa/failed")
+                .doesNotContain("?");
         String expectedSig = EsewaSignatureHelper.signPaymentRequest(
                 new BigDecimal("100.00"), "PAY-ESEWA-1", "EPAYTEST", "8gBm/:&EnhH.1/q");
         assertThat(init.formFields()).containsEntry("signature", expectedSig);

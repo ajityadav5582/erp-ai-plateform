@@ -209,4 +209,12 @@ class PaymentWebhookControllerTest {
                 "PAY-POS-1", "ESW-POS", new BigDecimal("500.00"), "NPR", 1021L, verifiedAt));
         verifyNoInteractions(configRepository);
     }
+
+    @Test
+    void esewaFailedCallback_withoutQueryParams_returnsCleanFailedStatus() throws Exception {
+        mockMvc.perform(get("/api/v1/integration/payments/webhooks/esewa/failed"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.provider").value("ESEWA"));
+    }
 }

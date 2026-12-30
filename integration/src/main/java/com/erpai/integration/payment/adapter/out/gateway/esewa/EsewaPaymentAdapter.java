@@ -145,10 +145,19 @@ public class EsewaPaymentAdapter implements PaymentProviderStrategy {
         try {
             JsonNode node = objectMapper.readTree(rawRequestJson).path(fieldName);
             String val = node.isTextual() ? node.asText() : null;
-            return !isBlank(val) ? val.trim() : fallback;
+            if (isBlank(val)) {
+                return fallback;
+            }
+            return stripQueryString(val.trim(), fallback);
         } catch (Exception ignored) {
             return fallback;
         }
+    }
+
+    private static String stripQueryString(String url, String fallback) {
+        int qIdx = url.indexOf('?');
+        String clean = (qIdx >= 0 ? url.substring(0, qIdx) : url).trim();
+        return clean.isEmpty() ? fallback : clean;
     }
 
     @Override

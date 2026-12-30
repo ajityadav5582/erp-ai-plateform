@@ -56,6 +56,46 @@ public class PaymentWebhookController {
         return processWebhook(provider, queryParams, headers, null);
     }
 
+    @PostMapping("/{provider}/failed")
+    public ResponseEntity<Map<String, Object>> handlePostFailedWebhook(
+            @PathVariable("provider") String provider,
+            @RequestParam Map<String, String> queryParams,
+            @RequestHeader Map<String, String> headers,
+            @RequestBody(required = false) String rawBody) {
+        return processFailureWebhook(provider, queryParams, headers, rawBody);
+    }
+
+    @GetMapping("/{provider}/failed")
+    public ResponseEntity<Map<String, Object>> handleGetFailedWebhook(
+            @PathVariable("provider") String provider,
+            @RequestParam Map<String, String> queryParams,
+            @RequestHeader Map<String, String> headers) {
+        return processFailureWebhook(provider, queryParams, headers, null);
+    }
+
+    private ResponseEntity<Map<String, Object>> processFailureWebhook(
+            String rawProvider,
+            Map<String, String> queryParams,
+            Map<String, String> headers,
+            String rawBody) {
+        PaymentProviderType providerType = parseProvider(rawProvider);
+        Map<String, String> params = mergeParams(providerType, queryParams, rawBody);
+        boolean hasRef = params.containsKey("data")
+                || params.containsKey("transaction_uuid")
+                || params.containsKey("pidx")
+                || params.containsKey("purchase_order_id")
+                || params.containsKey("PRN")
+                || params.containsKey("prn");
+        if (hasRef) {
+            return processWebhook(rawProvider, queryParams, headers, rawBody);
+        }
+        return ResponseEntity.ok(Map.of(
+                "status", "FAILED",
+                "provider", providerType.name(),
+                "message", "Payment cancelled or failed at gateway"
+        ));
+    }
+
     private ResponseEntity<Map<String, Object>> processWebhook(
             String rawProvider,
             Map<String, String> queryParams,

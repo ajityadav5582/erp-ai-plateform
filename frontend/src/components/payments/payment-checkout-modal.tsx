@@ -265,7 +265,7 @@ export function PaymentCheckoutModal({
             ...(provider === "ESEWA"
               ? {
                   returnUrl: esewaWebhook,
-                  failureUrl: `${esewaWebhook}?status=FAILED`,
+                  failureUrl: `${esewaWebhook}/failed`,
                 }
               : {}),
           },
