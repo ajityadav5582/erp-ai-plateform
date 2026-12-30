@@ -1,6 +1,8 @@
 package com.erp.business.finance.interfaces.rest.loan;
 
+import com.erp.business.finance.application.loan.LoanExportService;
 import com.erp.business.finance.application.loan.LoanService;
+import com.erp.business.finance.application.loan.dto.BookYearEndInterestRequest;
 import com.erp.business.finance.application.loan.dto.CancelLoanPaymentRequest;
 import com.erp.business.finance.application.loan.dto.ChangeLoanRateRequest;
 import com.erp.business.finance.application.loan.dto.CreateLoanRequest;
@@ -8,14 +10,20 @@ import com.erp.business.finance.application.loan.dto.LoanDetailResponse;
 import com.erp.business.finance.application.loan.dto.LoanListResponse;
 import com.erp.business.finance.application.loan.dto.LoanPaymentResponse;
 import com.erp.business.finance.application.loan.dto.LoanResponse;
+import com.erp.business.finance.application.loan.dto.LoanStatementResponse;
+import com.erp.business.finance.application.loan.dto.LoansSummaryReportResponse;
 import com.erp.business.finance.application.loan.dto.RecordLoanPaymentRequest;
+import com.erp.business.finance.application.loan.dto.YearEndInterestPreviewResponse;
 import com.erp.business.finance.domain.loan.LoanStatus;
 import com.erp.business.finance.domain.loan.LoanType;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.security.annotation.RequiresModule;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,8 +39,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiresModule("FINANCE")
 public class LoanController {
 
+    private static final MediaType XLSX_MEDIA_TYPE = MediaType.parseMediaType(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
     private final LoanService loanService;
     private final BusinessContextAccessor context;
+
+    private LoanExportService exportService;
+
+    @Autowired(required = false)
+    public void setExportService(LoanExportService exportService) {
+        this.exportService = exportService;
+    }
 
     @PostMapping({"", "/"})
     public ResponseEntity<LoanResponse> createLoan(@Valid @RequestBody CreateLoanRequest request) {
@@ -60,7 +78,62 @@ public class LoanController {
         ));
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/year-end-interest")
+    public ResponseEntity<YearEndInterestPreviewResponse> getYearEndInterest(
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(required = false) Long fiscalYearId
+    ) {
+        return ResponseEntity.ok(loanService.getYearEndInterestPreview(
+                context.getTenantId(),
+                context.getCompanyId(),
+                branchId,
+                fiscalYearId
+        ));
+    }
+
+    @PostMapping("/year-end-interest/book")
+    public ResponseEntity<YearEndInterestPreviewResponse> bookYearEndInterest(
+            @RequestParam(required = false) Long branchId,
+            @Valid @RequestBody BookYearEndInterestRequest request
+    ) {
+        return ResponseEntity.ok(loanService.bookYearEndInterest(
+                context.getTenantId(),
+                context.getCompanyId(),
+                branchId,
+                request,
+                context.getUserId()
+        ));
+    }
+
+    @GetMapping("/report")
+    public ResponseEntity<LoansSummaryReportResponse> getLoansReport(
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(required = false) Long fiscalYearId
+    ) {
+        return ResponseEntity.ok(loanService.getLoansSummaryReport(
+                context.getTenantId(),
+                context.getCompanyId(),
+                branchId,
+                fiscalYearId
+        ));
+    }
+
+    @GetMapping("/report/export/excel")
+    public ResponseEntity<byte[]> exportLoansReportExcel(
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(required = false) Long fiscalYearId
+    ) {
+        LoansSummaryReportResponse report = loanService.getLoansSummaryReport(
+                context.getTenantId(), context.getCompanyId(), branchId, fiscalYearId);
+        LoanExportService svc = exportService != null ? exportService : new LoanExportService();
+        byte[] bytes = svc.exportLoansSummaryExcel(report);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=loans-summary-report.xlsx")
+                .contentType(XLSX_MEDIA_TYPE)
+                .body(bytes);
+    }
+
+    @GetMapping("/{id:\\d+}")
     public ResponseEntity<LoanDetailResponse> getLoanDetail(@PathVariable Long id) {
         return ResponseEntity.ok(loanService.getLoanDetail(
                 context.getTenantId(),
@@ -69,7 +142,7 @@ public class LoanController {
         ));
     }
 
-    @PostMapping("/{id}/payments")
+    @PostMapping("/{id:\\d+}/payments")
     public ResponseEntity<LoanPaymentResponse> recordPayment(
             @PathVariable Long id,
             @Valid @RequestBody RecordLoanPaymentRequest request
@@ -83,7 +156,7 @@ public class LoanController {
         ));
     }
 
-    @PostMapping("/{id}/payments/{paymentId}/cancel")
+    @PostMapping("/{id:\\d+}/payments/{paymentId:\\d+}/cancel")
     public ResponseEntity<LoanPaymentResponse> cancelPayment(
             @PathVariable Long id,
             @PathVariable Long paymentId,
@@ -100,7 +173,7 @@ public class LoanController {
         ));
     }
 
-    @PostMapping("/{id}/change-rate")
+    @PostMapping("/{id:\\d+}/change-rate")
     public ResponseEntity<LoanDetailResponse> changeRate(
             @PathVariable Long id,
             @Valid @RequestBody ChangeLoanRateRequest request
@@ -114,7 +187,7 @@ public class LoanController {
         ));
     }
 
-    @PostMapping("/{id}/close")
+    @PostMapping("/{id:\\d+}/close")
     public ResponseEntity<LoanResponse> closeLoan(@PathVariable Long id) {
         return ResponseEntity.ok(loanService.closeLoan(
                 context.getTenantId(),
@@ -122,6 +195,35 @@ public class LoanController {
                 id,
                 context.getUserId()
         ));
+    }
+
+    @GetMapping("/{id:\\d+}/statement")
+    public ResponseEntity<LoanStatementResponse> getLoanStatement(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long fiscalYearId
+    ) {
+        return ResponseEntity.ok(loanService.getLoanStatement(
+                context.getTenantId(),
+                context.getCompanyId(),
+                id,
+                fiscalYearId
+        ));
+    }
+
+    @GetMapping("/{id:\\d+}/statement/export/excel")
+    public ResponseEntity<byte[]> exportLoanStatementExcel(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long fiscalYearId
+    ) {
+        LoanStatementResponse statement = loanService.getLoanStatement(
+                context.getTenantId(), context.getCompanyId(), id, fiscalYearId);
+        LoanExportService svc = exportService != null ? exportService : new LoanExportService();
+        byte[] bytes = svc.exportLoanStatementExcel(statement);
+        String filename = "loan-statement-" + statement.loanNumber().toLowerCase() + ".xlsx";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
+                .contentType(XLSX_MEDIA_TYPE)
+                .body(bytes);
     }
 }
 
