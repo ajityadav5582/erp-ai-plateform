@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
@@ -129,7 +130,7 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
                 tx.setSourceType(request.sourceType() != null ? request.sourceType() : PaymentSourceType.POS_ORDER);
                 tx.setSourceId(request.sourceId());
                 tx.setInternalRef(generateInternalRef());
-                tx.setAmount(request.amount());
+                tx.setAmount(request.amount().setScale(2, RoundingMode.HALF_UP));
                 tx.setCurrency(request.resolvedCurrency());
                 tx.setStatus(PaymentStatus.INITIATED);
                 tx.setRawRequestSanitized(buildSanitizedRequestJson(request));

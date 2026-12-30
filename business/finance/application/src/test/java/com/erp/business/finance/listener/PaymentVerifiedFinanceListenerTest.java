@@ -58,10 +58,16 @@ class PaymentVerifiedFinanceListenerTest {
     }
 
     @Test
-    void ignoresAdminSmokeTest_andPostsBalancedVoucherForSalesInvoice() {
+    void ignoresAdminSmokeTestAndPosOrders_andPostsBalancedVoucherForSalesInvoice() {
         listener.onPaymentVerified(new PaymentVerifiedEvent(
                 1L, 1L, 10L, null, PaymentProviderType.ESEWA, PaymentSourceType.ADMIN_SMOKE_TEST, 9L,
                 "PAY-SMOKE", "REF-1", new BigDecimal("10.00"), "NPR", 1021L, Instant.now()));
+        listener.onPaymentVerified(new PaymentVerifiedEvent(
+                3L, 1L, 10L, 5L, PaymentProviderType.FONEPAY, PaymentSourceType.POS_ORDER, 77L,
+                "PAY-POS-1", "FP-1", new BigDecimal("1118.70"), "NPR", 1021L, Instant.now()));
+        listener.onPaymentVerified(new PaymentVerifiedEvent(
+                4L, 1L, 10L, 5L, PaymentProviderType.KHALTI, PaymentSourceType.RESTAURANT_TABLE, 12L,
+                "PAY-TBL-1", "KHL-1", new BigDecimal("500.00"), "NPR", 1021L, Instant.now()));
 
         verifyNoInteractions(voucherRepository, configRepository);
 

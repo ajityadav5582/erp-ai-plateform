@@ -29,8 +29,10 @@ import java.util.List;
 
 /**
  * Posts balanced GL settlement entries for verified digital/bank payments
- * ({@code POS_ORDER}, {@code RESTAURANT_TABLE}, {@code SALES_INVOICE}, {@code CUSTOMER_RECEIPT}).
- * {@code ADMIN_SMOKE_TEST} events are explicitly ignored so smoke tests never touch the GL.
+ * ({@code SALES_INVOICE}, {@code CUSTOMER_RECEIPT}).
+ * <p>{@code ADMIN_SMOKE_TEST} events never touch the GL, and {@code POS_ORDER} /
+ * {@code RESTAURANT_TABLE} events are skipped because POS checkout owns the full receipt
+ * voucher via {@code PosSaleCompletedEvent} in {@link FinanceEventListener}.
  */
 @Component
 @Slf4j
@@ -58,6 +60,15 @@ public class PaymentVerifiedFinanceListener {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onPaymentVerified(PaymentVerifiedEvent event) {
         if (event == null || event.sourceType() == PaymentSourceType.ADMIN_SMOKE_TEST) {
+            return;
+        }
+        // POS checkout posts its own full JournalVoucher (debiting QR/Bank/Split clearing account
+        // and crediting Sales/VAT) via PosSaleCompletedEvent -> FinanceEventListener.onPosSaleCompleted.
+        // Posting here as well would double-debit the clearing account and leave AR credited.
+        if (event.sourceType() == PaymentSourceType.POS_ORDER
+                || event.sourceType() == PaymentSourceType.RESTAURANT_TABLE) {
+            log.debug("Skipping gateway GL settlement for {} ({}): POS checkout owns the JournalVoucher",
+                    event.internalRef(), event.sourceType());
             return;
         }
         if (event.amount() == null || event.amount().signum() <= 0) {
@@ -152,12 +163,6 @@ public class PaymentVerifiedFinanceListener {
     }
 
     private static Account resolveCreditAccount(PaymentVerifiedEvent event, CompanyFinanceConfig config) {
-        if (event.sourceType() == PaymentSourceType.POS_ORDER
-                || event.sourceType() == PaymentSourceType.RESTAURANT_TABLE) {
-            return config.getDefaultReceivableAccount() != null
-                    ? config.getDefaultReceivableAccount()
-                    : config.getDefaultSalesAccount();
-        }
         return config.getDefaultReceivableAccount() != null
                 ? config.getDefaultReceivableAccount()
                 : config.getDefaultCustomerAdvanceAccount();

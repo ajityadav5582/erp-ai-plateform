@@ -102,6 +102,12 @@ import {
   type PosSession,
 } from "@/services/pos-session.service";
 import { SessionCloseModal } from "@/components/pos/session-close-modal";
+import { PaymentCheckoutModal } from "@/components/payments/payment-checkout-modal";
+import {
+  useGetEnabledProvidersForBranchQuery,
+  type PaymentProviderType,
+  type PaymentStatus,
+} from "@/services/payment-config.service";
 import { useGetPosRegistersQuery } from "@/services/pos-register.service";
 import {
   useCheckoutMutation,
@@ -654,6 +660,7 @@ export default function RestaurantPosTerminalPage() {
     const reg = registersData?.content.find((r) => r.id === session?.registerId);
     return session?.branchId ?? reg?.branchId ?? branchStateId ?? null;
   }, [registersData, session, branchStateId]);
+
   const [openPosSession, { isLoading: isOpeningSession }] = useOpenPosSessionMutation();
   const [closePosSession, { isLoading: isClosingExistingSession }] = useClosePosSessionMutation();
 
@@ -813,6 +820,15 @@ export default function RestaurantPosTerminalPage() {
   }, [availablePaymentMethods, selectedPaymentMethod]);
   const [amountTenderedInput, setAmountTenderedInput] = React.useState<string>("");
   const [settlementRef, setSettlementRef] = React.useState<string>("");
+  const [isGatewayModalOpen, setIsGatewayModalOpen] = React.useState(false);
+  const [verifiedGatewayPayment, setVerifiedGatewayPayment] = React.useState<{
+    status: PaymentStatus;
+    provider: PaymentProviderType;
+    internalRef: string;
+    providerRef: string | null;
+    amount: number;
+  } | null>(null);
+  const lastGatewayRefString = React.useRef<string | null>(null);
   const [roomNumber, setRoomNumber] = React.useState<string>("");
   const [guestName, setGuestName] = React.useState<string>("");
   const [splitCash, setSplitCash] = React.useState<string>("");
@@ -1498,6 +1514,44 @@ export default function RestaurantPosTerminalPage() {
   const cashRoundingDifference =
     Math.round((finalPayableTotal - unroundedPayableTotal) * 100) / 100;
 
+  const {
+    data: enabledGatewayProviders = [],
+    isFetching: loadingGatewayProviders,
+  } = useGetEnabledProvidersForBranchQuery(
+    {
+      companyId: selectedCompany?.id ?? 0,
+      branchId: activeBranchId ?? undefined,
+    },
+    {
+      skip:
+        !isPaymentOpen ||
+        !selectedCompany?.id ||
+        selectedPaymentMethod !== "DIGITAL_WALLET",
+    },
+  );
+  const hasEnabledGatewayProviders = enabledGatewayProviders.length > 0;
+  const hasDynamicGatewayProviders = enabledGatewayProviders.some(
+    (p) =>
+      (p.provider === "FONEPAY" || p.provider === "ESEWA" || p.provider === "KHALTI") &&
+      p.qrMode !== "STATIC_QR",
+  );
+  const isDigitalAmountPositive = unroundedPayableTotal > 0;
+  const isDigitalSettlementBlocked =
+    selectedPaymentMethod === "DIGITAL_WALLET" &&
+    (loadingGatewayProviders ||
+      !isDigitalAmountPositive ||
+      (hasDynamicGatewayProviders && verifiedGatewayPayment?.status !== "CONFIRMED"));
+
+  React.useEffect(() => {
+    setVerifiedGatewayPayment(null);
+    setIsGatewayModalOpen(false);
+    if (lastGatewayRefString.current) {
+      setSettlementRef((prev) => (prev === lastGatewayRefString.current ? "" : prev));
+      lastGatewayRefString.current = null;
+    }
+    setIdempotencyKey(crypto.randomUUID());
+  }, [isPaymentOpen, selectedPaymentMethod, unroundedPayableTotal]);
+
   // Tender & change calculations
   const tenderedVal = Number(amountTenderedInput);
   const hasTendered = amountTenderedInput.trim() !== "" && !isNaN(tenderedVal);
@@ -2019,11 +2073,26 @@ export default function RestaurantPosTerminalPage() {
     setSettlementCustomerId("walk-in");
     setCustomerPan("");
     setIdempotencyKey(crypto.randomUUID());
+    setIsGatewayModalOpen(false);
+    setVerifiedGatewayPayment(null);
     setIsPaymentOpen(true);
   };
 
-  const handleExecuteCheckout = async () => {
+  const handleExecuteCheckout = async (overridePaymentReference?: string) => {
     if (checkingOut) return;
+    const explicitRef =
+      typeof overridePaymentReference === "string"
+        ? overridePaymentReference.trim()
+        : "";
+    if (
+      selectedPaymentMethod === "DIGITAL_WALLET" &&
+      hasDynamicGatewayProviders &&
+      verifiedGatewayPayment?.status !== "CONFIRMED" &&
+      !explicitRef
+    ) {
+      toast.error("Complete the dynamic gateway payment confirmation before settling this bill.");
+      return;
+    }
     if (!session) {
       toast.error("No open POS session. Please open a session first.");
       return;
@@ -2088,8 +2157,13 @@ export default function RestaurantPosTerminalPage() {
         })),
         paymentMethod: selectedPaymentMethod,
         amountTendered:
-          selectedPaymentMethod === "CASH" && hasTendered ? tenderedVal : finalPayableTotal,
+          selectedPaymentMethod === "CASH" && hasTendered
+            ? tenderedVal
+            : selectedPaymentMethod === "DIGITAL_WALLET"
+              ? unroundedPayableTotal
+              : finalPayableTotal,
         paymentReference:
+          explicitRef ||
           settlementRef.trim() ||
           (selectedPaymentMethod === "ROOM_CHARGE"
             ? `Room ${roomNumber.trim()}${guestName.trim() ? ` (${guestName.trim()})` : ""}`
@@ -4556,26 +4630,98 @@ export default function RestaurantPosTerminalPage() {
 
             {/* Digital Wallet / QR Mode */}
             {selectedPaymentMethod === "DIGITAL_WALLET" && (
-              <div className="space-y-2 rounded-lg border border-slate-750 bg-slate-800/60 p-3 text-xs">
-                <div className="rounded-md border border-slate-700 bg-slate-900 p-3 text-center">
-                  <p className="font-semibold text-emerald-400">Fonepay / Dynamic QR Ready</p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    Scan to Pay Exactly{" "}
-                    <span className="font-bold text-white tabular-nums">Rs. {finalPayableTotal.toFixed(2)}</span>
+              <div className="space-y-3 rounded-lg border border-slate-750 bg-slate-800/60 p-3 text-xs">
+                <div className="rounded-md border border-slate-700 bg-slate-900 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-200">
+                      Centralized Digital / QR Checkout
+                    </span>
+                    <span className="font-mono font-bold text-emerald-400 tabular-nums">
+                      Rs. {unroundedPayableTotal.toFixed(2)}
+                    </span>
+                  </div>
+
+                  {loadingGatewayProviders ? (
+                    <div className="flex items-center gap-2 text-[11px] text-slate-400 py-1">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Checking enabled gateways for this branch…
+                    </div>
+                  ) : verifiedGatewayPayment ? (
+                    <div className="rounded border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-emerald-300 space-y-1">
+                      <div className="font-semibold">
+                        Paid ✓ ({verifiedGatewayPayment.provider})
+                      </div>
+                      <div className="font-mono text-[11px] text-emerald-200/90">
+                        Ref: {verifiedGatewayPayment.internalRef}
+                        {verifiedGatewayPayment.providerRef
+                          ? ` · Txn: ${verifiedGatewayPayment.providerRef}`
+                          : ""}
+                      </div>
+                    </div>
+                  ) : !isDigitalAmountPositive ? (
+                    <div className="rounded border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+                      Payable amount must be greater than Rs. 0.00 to launch a gateway payment.
+                    </div>
+                  ) : hasEnabledGatewayProviders ? (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {enabledGatewayProviders.map((gp) => (
+                          <Badge
+                            key={gp.provider}
+                            variant="outline"
+                            className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-[10px]"
+                          >
+                            {gp.provider}
+                            {gp.qrMode === "STATIC_QR"
+                              ? " · Static QR"
+                              : gp.qrMode === "DYNAMIC_API"
+                                ? " · Dynamic QR"
+                                : ""}
+                          </Badge>
+                        ))}
+                      </div>
+                      <Button
+                        type="button"
+                        onClick={() => setIsGatewayModalOpen(true)}
+                        className="w-full bg-emerald-600 font-semibold text-white hover:bg-emerald-700"
+                      >
+                        <Wallet className="mr-2 h-4 w-4" />
+                        {hasDynamicGatewayProviders
+                          ? `Launch Dynamic QR / Gateway (Rs. ${unroundedPayableTotal.toFixed(2)})`
+                          : `Open Gateway / Manual QR Confirmation (Rs. ${unroundedPayableTotal.toFixed(2)})`}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="rounded border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] text-amber-200 space-y-1">
+                      <p className="font-semibold">
+                        No payment gateway configured for this branch
+                      </p>
+                      <p className="text-amber-200/80">
+                        Configure eSewa, Khalti, Fonepay QR, or Bank Transfer under Company Settings → Payment Gateways, or record a manual Trace ID / Reference below.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {!verifiedGatewayPayment && !hasDynamicGatewayProviders && (
+                  <div className="min-w-0 space-y-1">
+                    <Label htmlFor="qr-ref" className="text-xs text-slate-300">
+                      Manual Trace ID / Reference Confirmation (Static QR / Bank Transfer)
+                    </Label>
+                    <Input
+                      id="qr-ref"
+                      value={settlementRef}
+                      onChange={(e) => setSettlementRef(e.target.value)}
+                      placeholder="e.g. Fonepay Txn / Trace #12948"
+                      className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 text-xs text-slate-100"
+                    />
+                  </div>
+                )}
+                {!verifiedGatewayPayment && hasDynamicGatewayProviders && (
+                  <p className="text-[11px] text-slate-400">
+                    Settle &amp; Print Tax Invoice unlocks automatically once gateway confirmation completes.
                   </p>
-                </div>
-                <div className="min-w-0 space-y-1">
-                  <Label htmlFor="qr-ref" className="text-xs text-slate-300">
-                    Payment Reference / Trace ID (Optional)
-                  </Label>
-                  <Input
-                    id="qr-ref"
-                    value={settlementRef}
-                    onChange={(e) => setSettlementRef(e.target.value)}
-                    placeholder="e.g. Fonepay Txn / Trace #12948"
-                    className="h-9 w-full min-w-0 border-slate-700 bg-slate-900 text-xs text-slate-100"
-                  />
-                </div>
+                )}
               </div>
             )}
 
@@ -4731,11 +4877,12 @@ export default function RestaurantPosTerminalPage() {
                 disabled={
                   checkingOut ||
                   isCashShort ||
+                  isDigitalSettlementBlocked ||
                   (selectedPaymentMethod === "ROOM_CHARGE" && !roomNumber.trim()) ||
                   (requiresRegisteredCustomer && !hasRegisteredCustomer) ||
                   (selectedPaymentMethod === "SPLIT" && (splitTenderExceedsTotal || splitTenderNegative))
                 }
-                onClick={handleExecuteCheckout}
+                onClick={() => void handleExecuteCheckout()}
                 className="w-full sm:w-auto bg-emerald-600 font-semibold text-white hover:bg-emerald-700"
               >
                 {checkingOut
@@ -4750,6 +4897,40 @@ export default function RestaurantPosTerminalPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PaymentCheckoutModal
+        open={isGatewayModalOpen}
+        onOpenChange={setIsGatewayModalOpen}
+        companyId={selectedCompany?.id ?? 0}
+        branchId={activeBranchId}
+        amount={unroundedPayableTotal}
+        sourceType="POS_ORDER"
+        sourceId={selectedTable ? selectedTable.id : null}
+        description={
+          selectedTable
+            ? `Table ${selectedTable.tableNumber} Restaurant POS Bill`
+            : "Restaurant POS Bill"
+        }
+        onConfirmed={({ status, provider, internalRef, providerRef }) => {
+          if (status !== "CONFIRMED") {
+            return;
+          }
+          const refLabel = providerRef
+            ? `${provider}:${internalRef} (${providerRef})`
+            : `${provider}:${internalRef}`;
+          lastGatewayRefString.current = refLabel;
+          setVerifiedGatewayPayment({
+            status,
+            provider,
+            internalRef,
+            providerRef,
+            amount: unroundedPayableTotal,
+          });
+          setSettlementRef(refLabel);
+          setIsGatewayModalOpen(false);
+          void handleExecuteCheckout(refLabel);
+        }}
+      />
 
       {/* Customer 80mm Printable Tax Invoice Receipt Dialog */}
       {(() => {

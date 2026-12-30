@@ -52,6 +52,7 @@ export interface PaymentCheckoutModalProps {
   sourceId?: number | null;
   description?: string;
   onConfirmed: (result: {
+    status: PaymentStatus;
     provider: PaymentProviderType;
     internalRef: string;
     providerRef: string | null;
@@ -112,6 +113,15 @@ export function PaymentCheckoutModal({
   const notifiedRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
+    setIntent(null);
+    setLiveStatus(null);
+    setSecondsLeft(300);
+    setManualRef("");
+    setErrorText(null);
+    notifiedRef.current = null;
+  }, [amount, companyId, branchId]);
+
+  React.useEffect(() => {
     if (!open) {
       setSelectedProvider(null);
       setIntent(null);
@@ -134,7 +144,10 @@ export function PaymentCheckoutModal({
 
   const startInitiation = React.useCallback(
     async (provider: PaymentProviderType) => {
-      if (!companyId || amount <= 0) return;
+      if (!companyId || amount <= 0) {
+        setErrorText("Payable amount must be greater than NPR 0.00 to initiate gateway payment.");
+        return;
+      }
       setErrorText(null);
       setLiveStatus(null);
       notifiedRef.current = null;
@@ -215,6 +228,7 @@ export function PaymentCheckoutModal({
           notifiedRef.current = res.internalRef;
           toast.success("Payment confirmed!");
           onConfirmed({
+            status: res.status,
             provider: res.provider,
             internalRef: res.internalRef,
             providerRef: res.providerRef,
@@ -271,6 +285,7 @@ export function PaymentCheckoutModal({
         notifiedRef.current = confirmed.internalRef;
         toast.success("Payment confirmed!");
         onConfirmed({
+          status: confirmed.status,
           provider: confirmed.provider,
           internalRef: confirmed.internalRef,
           providerRef: confirmed.providerRef,
@@ -297,6 +312,7 @@ export function PaymentCheckoutModal({
           notifiedRef.current = res.internalRef;
           toast.success("Payment confirmed!");
           onConfirmed({
+            status: res.status,
             provider: res.provider,
             internalRef: res.internalRef,
             providerRef: res.providerRef,
@@ -338,14 +354,24 @@ export function PaymentCheckoutModal({
           <div className="flex items-center justify-center py-8">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
+        ) : amount <= 0 ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 space-y-1">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="h-4 w-4" />
+              Payable Amount Must Exceed Zero
+            </div>
+            <p className="text-xs">
+              Digital gateway payments require a payable amount greater than NPR 0.00.
+            </p>
+          </div>
         ) : enabledProviders.length === 0 ? (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 space-y-1">
             <div className="flex items-center gap-2 font-semibold">
               <AlertTriangle className="h-4 w-4" />
-              No Payment Gateways Enabled
+              No payment gateway configured for this branch
             </div>
             <p className="text-xs">
-              Configure and enable eSewa, Khalti, Fonepay QR, or Bank Transfer under Company Settings → Payment Gateways.
+              Configure and enable eSewa, Khalti, Fonepay QR, or Bank Transfer under Company Settings → Payment Gateways, or record a manual Trace ID / Reference.
             </p>
           </div>
         ) : (
