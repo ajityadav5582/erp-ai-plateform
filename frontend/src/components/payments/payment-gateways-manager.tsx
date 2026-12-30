@@ -9,6 +9,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  FlaskConical,
   Landmark,
   Loader2,
   Play,
@@ -153,6 +154,7 @@ export function PaymentGatewaysManager({
   const [bankAccountName, setBankAccountName] = useState("");
   const [bankAccountNumber, setBankAccountNumber] = useState("");
   const [enabled, setEnabled] = useState(false);
+  const [sandboxDefaultsApplied, setSandboxDefaultsApplied] = useState(false);
   const [smokeResult, setSmokeResult] = useState<PaymentIntentResponse | null>(null);
 
   const { data: branchesPage } = useGetBranchesQuery(
@@ -220,6 +222,7 @@ export function PaymentGatewaysManager({
     setBankAccountName(existing?.bankAccountName ?? "");
     setBankAccountNumber(existing?.bankAccountNumber ?? "");
     setEnabled(existing?.enabled ?? false);
+    setSandboxDefaultsApplied(false);
     setSmokeResult(null);
   };
 
@@ -236,11 +239,80 @@ export function PaymentGatewaysManager({
     populateFormFromConfig(activeProvider, nextBranchId);
   };
 
+  const isLiveMode = mode === "LIVE";
+
+  const clearSandboxPresetValues = () => {
+    let cleared = sandboxDefaultsApplied;
+    if (merchantCode.trim().toUpperCase() === "EPAYTEST") {
+      setMerchantCode("");
+      cleared = true;
+    }
+    if (secretKey === "8gBm/:&EnhH.1/q") {
+      setSecretKey("");
+      cleared = true;
+    }
+    if (bankName.includes("(Test)")) {
+      setBankName("");
+      cleared = true;
+    }
+    if (bankAccountName.includes("(Test)")) {
+      setBankAccountName("");
+      cleared = true;
+    }
+    if (bankAccountNumber === "0001010100001 (Test)") {
+      setBankAccountNumber("");
+      cleared = true;
+    }
+    if (sandboxDefaultsApplied && activeProvider === "FONEPAY") {
+      setMerchantCode("");
+      setTerminalId("");
+      setApiUsername("");
+      setSecretKey("");
+    }
+    setSandboxDefaultsApplied(false);
+    return cleared;
+  };
+
   const handleModeSwitch = (checkedLive: boolean) => {
     const nextMode: PaymentMode = checkedLive ? "LIVE" : "SANDBOX";
     setMode(nextMode);
     if (nextMode === "LIVE") {
       setEnabled(false);
+      if (clearSandboxPresetValues()) {
+        toast.warning(
+          "Cleared sandbox preset values. Enter your live production credentials before saving."
+        );
+      }
+    }
+  };
+
+  const handleFillSandboxDefaults = () => {
+    if (isLiveMode) return;
+    setMode("SANDBOX");
+    setSandboxDefaultsApplied(true);
+
+    if (activeProvider === "ESEWA") {
+      setQrMode("DYNAMIC_API");
+      setMerchantCode("EPAYTEST");
+      setSecretKey("8gBm/:&EnhH.1/q");
+      toast.success(
+        "Populated official eSewa sandbox defaults (EPAYTEST). Click Save Settings to apply."
+      );
+    } else if (activeProvider === "KHALTI") {
+      setQrMode("DYNAMIC_API");
+      toast.info(
+        "Paste your Khalti Sandbox Secret Key from test-admin.khalti.com (keys are per-merchant)."
+      );
+    } else if (activeProvider === "FONEPAY") {
+      setQrMode("DYNAMIC_API");
+      toast.info(
+        "Switched Fonepay QR to Dynamic QR (API). Enter your Fonepay sandbox Merchant ID, API Username, and Secret Key."
+      );
+    } else if (activeProvider === "BANK_TRANSFER") {
+      setBankName("Nabil Bank Ltd. (Test)");
+      setBankAccountName(`${companyName} (Test)`);
+      setBankAccountNumber("0001010100001 (Test)");
+      toast.success("Populated harmless Bank Transfer (Test) defaults. Click Save Settings to apply.");
     }
   };
 
@@ -264,6 +336,17 @@ export function PaymentGatewaysManager({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!companyId) return;
+    if (
+      isLiveMode &&
+      (merchantCode.trim().toUpperCase() === "EPAYTEST" ||
+        secretKey === "8gBm/:&EnhH.1/q" ||
+        bankName.includes("(Test)") ||
+        bankAccountName.includes("(Test)") ||
+        bankAccountNumber.includes("(Test)"))
+    ) {
+      toast.error("Cannot save sandbox/test preset values while Live Production Mode is ON.");
+      return;
+    }
 
     try {
       await savePaymentConfig({
@@ -497,13 +580,31 @@ export function PaymentGatewaysManager({
               <div className="space-y-0.5">
                 <Label>Live Production Mode</Label>
                 <p className="text-xs text-muted-foreground">
-                  {mode === "LIVE"
+                  {isLiveMode
                     ? "Live gateway endpoints active (checkout toggle resets OFF on switch)."
                     : "Sandbox mode active for safe integration testing."}
                 </p>
               </div>
-              <Switch checked={mode === "LIVE"} onCheckedChange={handleModeSwitch} />
+              <Switch checked={isLiveMode} onCheckedChange={handleModeSwitch} />
             </div>
+
+            {!isLiveMode && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed bg-muted/30 px-3.5 py-2.5">
+                <div className="text-xs text-muted-foreground">
+                  Need quick sandbox values for testing?
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isLiveMode}
+                  onClick={handleFillSandboxDefaults}
+                >
+                  <FlaskConical className="mr-1.5 h-3.5 w-3.5" />
+                  Fill Sandbox Defaults
+                </Button>
+              </div>
+            )}
 
             {activeProvider === "ESEWA" && (
               <>
@@ -529,15 +630,31 @@ export function PaymentGatewaysManager({
             )}
 
             {activeProvider === "KHALTI" && (
-              <SecretKeyField
-                id="khalti-secret"
-                value={secretKey}
-                onChange={setSecretKey}
-                show={showSecret}
-                onToggleShow={() => setShowSecret((v) => !v)}
-                hasSecretKey={activeConfig?.hasSecretKey ?? false}
-                masked={activeConfig?.secretKeyMasked ?? null}
-              />
+              <div className="space-y-2">
+                <SecretKeyField
+                  id="khalti-secret"
+                  value={secretKey}
+                  onChange={setSecretKey}
+                  show={showSecret}
+                  onToggleShow={() => setShowSecret((v) => !v)}
+                  hasSecretKey={activeConfig?.hasSecretKey ?? false}
+                  masked={activeConfig?.secretKeyMasked ?? null}
+                />
+                {!isLiveMode && (
+                  <p className="text-xs text-muted-foreground">
+                    Khalti sandbox keys are per-account. Paste your Sandbox Secret Key from{" "}
+                    <a
+                      href="https://test-admin.khalti.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium underline underline-offset-2 hover:text-foreground"
+                    >
+                      test-admin.khalti.com
+                    </a>
+                    .
+                  </p>
+                )}
+              </div>
             )}
 
             {activeProvider === "FONEPAY" && (
@@ -557,6 +674,12 @@ export function PaymentGatewaysManager({
 
                 {qrMode === "DYNAMIC_API" ? (
                   <>
+                    {!isLiveMode && (
+                      <p className="text-xs text-muted-foreground">
+                        Dynamic QR (API) ready for Fonepay sandbox values — enter your sandbox
+                        Merchant ID, optional Terminal ID, API Username, and Secret Key.
+                      </p>
+                    )}
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label htmlFor="fonepay-merchant">Merchant ID *</Label>
