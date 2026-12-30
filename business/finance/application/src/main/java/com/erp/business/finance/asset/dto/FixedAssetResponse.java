@@ -1,5 +1,7 @@
 package com.erp.business.finance.asset.dto;
 
+import com.erp.business.finance.domain.AssetPurchaseSource;
+import com.erp.business.finance.domain.BookDepreciationMethod;
 import com.erp.business.finance.domain.DepreciationPool;
 import com.erp.business.finance.domain.FixedAsset;
 import com.erp.business.finance.domain.FixedAssetStatus;
@@ -17,6 +19,14 @@ public record FixedAssetResponse(
         String poolDescription,
         LocalDate purchaseDate,
         String purchaseDateNp,
+        LocalDate inUseDate,
+        AssetPurchaseSource purchaseSource,
+        Long linkedPurchaseBillId,
+        Long linkedLoanId,
+        BookDepreciationMethod bookDepreciationMethod,
+        BigDecimal bookDepreciationRate,
+        Long assetAccountId,
+        Long accumulatedDepAccountId,
         BigDecimal originalCost,
         BigDecimal salvageValue,
         BigDecimal openingWdv,
@@ -39,6 +49,14 @@ public record FixedAssetResponse(
                 a.getDepreciationPool() != null ? a.getDepreciationPool().getDescription() : null,
                 a.getPurchaseDate(),
                 a.getPurchaseDateNp(),
+                a.getInUseDate() != null ? a.getInUseDate() : a.getPlacedInServiceDate(),
+                a.getPurchaseSource(),
+                a.getLinkedPurchaseBillId(),
+                a.getLinkedLoanId(),
+                a.getBookDepreciationMethod(),
+                a.getBookDepreciationRate(),
+                a.getAssetAccountId(),
+                a.getAccumulatedDepAccountId(),
                 a.getOriginalCost(),
                 a.getSalvageValue(),
                 a.getOpeningWdv(),
@@ -52,4 +70,3 @@ public record FixedAssetResponse(
         );
     }
 }
-

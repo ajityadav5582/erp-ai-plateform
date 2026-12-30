@@ -38,5 +38,7 @@ public interface FixedAssetRepository extends JpaRepository<FixedAsset, Long> {
             Long tenantId, Long companyId, DepreciationPool pool, FixedAssetStatus status);
     boolean existsByTenantIdAndCompanyIdAndAssetCode(Long tenantId, Long companyId, String assetCode);
     long countByTenantIdAndCompanyIdAndStatus(Long tenantId, Long companyId, FixedAssetStatus status);
+    boolean existsByTenantIdAndCompanyIdAndLinkedPurchaseBillIdAndStatus(
+            Long tenantId, Long companyId, Long linkedPurchaseBillId, FixedAssetStatus status);
 }
 

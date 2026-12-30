@@ -122,6 +122,7 @@ export const api = createApi({
     "FinancialReports",
     "FinanceConfig",
     "Loan",
+    "FixedAsset",
     "Inventory",
     "Category",
     "Brand",

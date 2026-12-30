@@ -120,6 +120,36 @@ public class FixedAsset extends TenantScopedEntity<Long> implements BranchScoped
     @Column(name = "disposal_notes", columnDefinition = "TEXT")
     private String disposalNotes;
 
+    @NotNull
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "purchase_source", nullable = false, length = 32)
+    private AssetPurchaseSource purchaseSource = AssetPurchaseSource.OPENING_BALANCE;
+
+    @Column(name = "linked_purchase_bill_id")
+    private Long linkedPurchaseBillId;
+
+    @Column(name = "linked_loan_id")
+    private Long linkedLoanId;
+
+    @NotNull
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "book_depreciation_method", nullable = false, length = 16)
+    private BookDepreciationMethod bookDepreciationMethod = BookDepreciationMethod.WDV;
+
+    @Column(name = "book_depreciation_rate", precision = 5, scale = 2)
+    private BigDecimal bookDepreciationRate;
+
+    @Column(name = "in_use_date")
+    private LocalDate inUseDate;
+
+    @Column(name = "asset_account_id")
+    private Long assetAccountId;
+
+    @Column(name = "accumulated_dep_account_id")
+    private Long accumulatedDepAccountId;
+
     public static FixedAsset create(
             Long tenantId,
             Long companyId,
@@ -133,7 +163,52 @@ public class FixedAsset extends TenantScopedEntity<Long> implements BranchScoped
             BigDecimal salvageValue,
             Integer usefulLifeYears
     ) {
+        return create(
+                tenantId,
+                companyId,
+                branchId,
+                assetCode,
+                name,
+                description,
+                pool,
+                purchaseDate,
+                purchaseDate,
+                originalCost,
+                salvageValue,
+                usefulLifeYears,
+                AssetPurchaseSource.OPENING_BALANCE,
+                null,
+                null,
+                BookDepreciationMethod.WDV,
+                null,
+                null,
+                null
+        );
+    }
+
+    public static FixedAsset create(
+            Long tenantId,
+            Long companyId,
+            Long branchId,
+            String assetCode,
+            String name,
+            String description,
+            DepreciationPool pool,
+            LocalDate purchaseDate,
+            LocalDate inUseDate,
+            BigDecimal originalCost,
+            BigDecimal salvageValue,
+            Integer usefulLifeYears,
+            AssetPurchaseSource purchaseSource,
+            Long linkedPurchaseBillId,
+            Long linkedLoanId,
+            BookDepreciationMethod bookDepreciationMethod,
+            BigDecimal bookDepreciationRate,
+            Long assetAccountId,
+            Long accumulatedDepAccountId
+    ) {
         LocalDate date = purchaseDate != null ? purchaseDate : LocalDate.now();
+        LocalDate effectiveInUse = inUseDate != null ? inUseDate : date;
         String npDate = NepaliDateConverter.format(date);
         BigDecimal cost = originalCost != null ? originalCost : BigDecimal.ZERO;
         BigDecimal salvage = salvageValue != null ? salvageValue : BigDecimal.ZERO;
@@ -142,6 +217,9 @@ public class FixedAsset extends TenantScopedEntity<Long> implements BranchScoped
         if (pool == DepreciationPool.BLOCK_E && usefulLifeYears != null && usefulLifeYears > 0) {
             rate = BigDecimal.ONE.divide(BigDecimal.valueOf(usefulLifeYears), 4, java.math.RoundingMode.HALF_UP);
         }
+        BigDecimal resolvedBookRate = bookDepreciationRate != null
+                ? bookDepreciationRate.setScale(2, java.math.RoundingMode.HALF_UP)
+                : rate.multiply(BigDecimal.valueOf(100)).setScale(2, java.math.RoundingMode.HALF_UP);
 
         FixedAsset asset = FixedAsset.builder()
                 .branchId(branchId)
@@ -151,8 +229,9 @@ public class FixedAsset extends TenantScopedEntity<Long> implements BranchScoped
                 .depreciationPool(pool)
                 .purchaseDate(date)
                 .purchaseDateNp(npDate)
-                .placedInServiceDate(date)
-                .placedInServiceDateNp(npDate)
+                .placedInServiceDate(effectiveInUse)
+                .placedInServiceDateNp(NepaliDateConverter.format(effectiveInUse))
+                .inUseDate(effectiveInUse)
                 .originalCost(cost)
                 .salvageValue(salvage)
                 .openingWdv(cost)
@@ -160,6 +239,13 @@ public class FixedAsset extends TenantScopedEntity<Long> implements BranchScoped
                 .accumulatedDepreciation(BigDecimal.ZERO)
                 .depreciationRate(rate)
                 .usefulLifeYears(usefulLifeYears)
+                .purchaseSource(purchaseSource != null ? purchaseSource : AssetPurchaseSource.OPENING_BALANCE)
+                .linkedPurchaseBillId(linkedPurchaseBillId)
+                .linkedLoanId(linkedLoanId)
+                .bookDepreciationMethod(bookDepreciationMethod != null ? bookDepreciationMethod : BookDepreciationMethod.WDV)
+                .bookDepreciationRate(resolvedBookRate)
+                .assetAccountId(assetAccountId)
+                .accumulatedDepAccountId(accumulatedDepAccountId)
                 .status(FixedAssetStatus.ACTIVE)
                 .build();
         asset.assignScope(tenantId, companyId);
@@ -172,6 +258,44 @@ public class FixedAsset extends TenantScopedEntity<Long> implements BranchScoped
         this.currentWdv = this.currentWdv.subtract(amount);
         if (this.currentWdv.compareTo(BigDecimal.ZERO) < 0) {
             this.currentWdv = BigDecimal.ZERO;
+        }
+    }
+
+    public void reverseDepreciation(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) return;
+        this.accumulatedDepreciation = this.accumulatedDepreciation.subtract(amount).max(BigDecimal.ZERO);
+        this.currentWdv = this.currentWdv.add(amount);
+        if (this.originalCost != null && this.currentWdv.compareTo(this.originalCost) > 0) {
+            this.currentWdv = this.originalCost;
+        }
+    }
+
+    public void updateMetadata(String name, String description, LocalDate inUseDate,
+                               BookDepreciationMethod method, BigDecimal bookRate,
+                               BigDecimal salvageValue, Integer usefulLifeYears) {
+        if (this.status != FixedAssetStatus.ACTIVE) {
+            throw new IllegalStateException("Cannot edit non-active fixed asset " + this.assetCode);
+        }
+        if (name != null && !name.isBlank()) {
+            this.name = name.trim();
+        }
+        this.description = description != null && !description.isBlank() ? description.trim() : null;
+        if (inUseDate != null) {
+            this.inUseDate = inUseDate;
+            this.placedInServiceDate = inUseDate;
+            this.placedInServiceDateNp = NepaliDateConverter.format(inUseDate);
+        }
+        if (method != null) {
+            this.bookDepreciationMethod = method;
+        }
+        if (bookRate != null) {
+            this.bookDepreciationRate = bookRate.setScale(2, java.math.RoundingMode.HALF_UP);
+        }
+        if (salvageValue != null) {
+            this.salvageValue = salvageValue;
+        }
+        if (usefulLifeYears != null) {
+            this.usefulLifeYears = usefulLifeYears;
         }
     }
 
