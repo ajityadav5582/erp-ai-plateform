@@ -28,7 +28,18 @@ public interface PaymentProviderStrategy {
             String redirectUrl,
             Instant expiresAt,
             String sanitizedRequest,
-            String sanitizedResponse
+            String sanitizedResponse,
+            Map<String, String> formFields
     ) {
+        public ProviderCallResult(
+                PaymentStatus status,
+                String providerRef,
+                String qrPayload,
+                String redirectUrl,
+                Instant expiresAt,
+                String sanitizedRequest,
+                String sanitizedResponse) {
+            this(status, providerRef, qrPayload, redirectUrl, expiresAt, sanitizedRequest, sanitizedResponse, null);
+        }
     }
 }

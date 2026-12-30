@@ -7,6 +7,7 @@ import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.shared.payment.*;
 import com.erpai.integration.ird.config.IntegrationAccessGuard;
+import com.erpai.integration.payment.adapter.out.gateway.esewa.EsewaPaymentAdapter;
 import com.erpai.integration.payment.adapter.out.persistence.PaymentTransactionRepository;
 import com.erpai.integration.payment.adapter.out.persistence.TenantPaymentConfigRepository;
 import com.erpai.integration.payment.domain.PaymentTransaction;
@@ -164,7 +165,7 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
             return saved;
         });
 
-        return toIntentResponse(updated, config);
+        return toIntentResponse(updated, config, callResult != null ? callResult.formFields() : null);
     }
 
     /**
@@ -585,7 +586,22 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
         }
     }
 
-    private static PaymentIntentResponse toIntentResponse(PaymentTransaction tx, TenantPaymentConfig cfg) {
+    private PaymentIntentResponse toIntentResponse(PaymentTransaction tx, TenantPaymentConfig cfg) {
+        return toIntentResponse(tx, cfg, null);
+    }
+
+    private PaymentIntentResponse toIntentResponse(
+            PaymentTransaction tx,
+            TenantPaymentConfig cfg,
+            Map<String, String> explicitFormFields) {
+        Map<String, String> resolvedFormFields = explicitFormFields;
+        if (resolvedFormFields == null
+                && tx.getProvider() == PaymentProviderType.ESEWA
+                && cfg != null
+                && cfg.getQrMode() != PaymentQrMode.STATIC_QR
+                && strategies.get(PaymentProviderType.ESEWA) instanceof EsewaPaymentAdapter esewa) {
+            resolvedFormFields = esewa.buildFormFields(cfg, tx);
+        }
         return new PaymentIntentResponse(
                 tx.getId(),
                 tx.getInternalRef(),
@@ -602,7 +618,8 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
                 cfg != null ? cfg.getBankAccountNumber() : null,
                 cfg != null ? cfg.getBankName() : null,
                 cfg != null ? cfg.getClearingAccountId() : null,
-                tx.getExpiresAt()
+                tx.getExpiresAt(),
+                resolvedFormFields
         );
     }
 
@@ -628,12 +645,21 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
     }
 
     private static String buildSanitizedRequestJson(PaymentIntentRequest request) {
-        return String.format(
-                "{\"provider\":\"%s\",\"sourceType\":\"%s\",\"amount\":\"%s\",\"currency\":\"%s\"}",
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(
+                "{\"provider\":\"%s\",\"sourceType\":\"%s\",\"amount\":\"%s\",\"currency\":\"%s\"",
                 request.provider().name(),
                 request.sourceType() != null ? request.sourceType().name() : "POS_ORDER",
                 request.amount().toPlainString(),
-                request.resolvedCurrency());
+                request.resolvedCurrency()));
+        if (request.returnUrl() != null && !request.returnUrl().isBlank()) {
+            sb.append(",\"returnUrl\":\"").append(escapeJson(request.returnUrl().trim())).append('"');
+        }
+        if (request.failureUrl() != null && !request.failureUrl().isBlank()) {
+            sb.append(",\"failureUrl\":\"").append(escapeJson(request.failureUrl().trim())).append('"');
+        }
+        sb.append('}');
+        return sb.toString();
     }
 
     private static String resolveActor(String actor) {

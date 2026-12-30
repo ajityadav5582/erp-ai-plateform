@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { getEnv } from "@/config/env";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
   type EnabledPaymentProviderSummary,
@@ -76,6 +77,101 @@ function makeIdempotencyKey(sourceType: PaymentSourceType, sourceId?: number | n
       ? crypto.randomUUID().slice(0, 12)
       : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   return `${sourceType}-${sourceId ?? "DRAFT"}-${suffix}`;
+}
+
+const ESEWA_FORM_FIELD_ORDER = [
+  "amount",
+  "tax_amount",
+  "total_amount",
+  "transaction_uuid",
+  "product_code",
+  "product_service_charge",
+  "product_delivery_charge",
+  "success_url",
+  "failure_url",
+  "signed_field_names",
+  "signature",
+] as const;
+
+function parseRawQueryParamsPreservingPlus(query: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  if (!query) return fields;
+  for (const part of query.split("&")) {
+    if (!part) continue;
+    const eqIdx = part.indexOf("=");
+    const rawKey = eqIdx >= 0 ? part.slice(0, eqIdx) : part;
+    const rawVal = eqIdx >= 0 ? part.slice(eqIdx + 1) : "";
+    const key = decodeURIComponent(rawKey);
+    const val = decodeURIComponent(rawVal.replace(/\+/g, "%2B"));
+    fields[key] = val;
+  }
+  return fields;
+}
+
+function submitEsewaPostForm(
+  redirectUrl: string,
+  formFields?: Record<string, string> | null
+) {
+  if (typeof document === "undefined") return;
+  const qIdx = redirectUrl.indexOf("?");
+  const actionUrl = qIdx >= 0 ? redirectUrl.slice(0, qIdx) : redirectUrl;
+  const fallbackQueryFields =
+    qIdx >= 0 ? parseRawQueryParamsPreservingPlus(redirectUrl.slice(qIdx + 1)) : {};
+
+  const mergedFields: Record<string, string> = {
+    ...fallbackQueryFields,
+    ...(formFields ?? {}),
+  };
+  if (mergedFields.product_service_charge === undefined) {
+    mergedFields.product_service_charge = "0";
+  }
+  if (mergedFields.product_delivery_charge === undefined) {
+    mergedFields.product_delivery_charge = "0";
+  }
+
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = actionUrl;
+  form.target = "_blank";
+  form.style.display = "none";
+
+  const appended = new Set<string>();
+  for (const key of ESEWA_FORM_FIELD_ORDER) {
+    if (mergedFields[key] !== undefined) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = key;
+      input.value = mergedFields[key]!;
+      form.appendChild(input);
+      appended.add(key);
+    }
+  }
+  for (const [key, val] of Object.entries(mergedFields)) {
+    if (!appended.has(key) && val !== undefined) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = key;
+      input.value = val;
+      form.appendChild(input);
+    }
+  }
+
+  document.body.appendChild(form);
+  form.submit();
+  document.body.removeChild(form);
+}
+
+function openGatewayCheckout(
+  provider: PaymentProviderType,
+  redirectUrl: string | null | undefined,
+  formFields?: Record<string, string> | null
+) {
+  if (typeof window === "undefined" || !redirectUrl) return;
+  if (provider === "ESEWA" || redirectUrl.includes("/api/epay/main/v2/form")) {
+    submitEsewaPostForm(redirectUrl, formFields);
+    return;
+  }
+  window.open(redirectUrl, "_blank", "noopener,noreferrer");
 }
 
 export function PaymentCheckoutModal({
@@ -153,6 +249,8 @@ export function PaymentCheckoutModal({
       setLiveStatus(null);
       notifiedRef.current = null;
       try {
+        const apiBase = getEnv().API_BASE_URL.replace(/\/+$/, "");
+        const esewaWebhook = `${apiBase}/integration/payments/webhooks/esewa`;
         const res = await initiatePayment({
           companyId,
           payload: {
@@ -164,6 +262,12 @@ export function PaymentCheckoutModal({
             currency: "NPR",
             idempotencyKey: makeIdempotencyKey(sourceType, sourceId),
             description: description || `${sourceType} payment`,
+            ...(provider === "ESEWA"
+              ? {
+                  returnUrl: esewaWebhook,
+                  failureUrl: `${esewaWebhook}?status=FAILED`,
+                }
+              : {}),
           },
         }).unwrap();
         setIntent(res);
@@ -180,10 +284,9 @@ export function PaymentCheckoutModal({
         if (
           (provider === "ESEWA" || provider === "KHALTI") &&
           res.qrMode !== "STATIC_QR" &&
-          res.redirectUrl &&
-          typeof window !== "undefined"
+          res.redirectUrl
         ) {
-          window.open(res.redirectUrl, "_blank", "noopener,noreferrer");
+          openGatewayCheckout(provider, res.redirectUrl, res.formFields);
         }
       } catch (err) {
         const msg = getApiErrorMessage(err, "Failed to initiate payment");
@@ -506,7 +609,11 @@ export function PaymentCheckoutModal({
                           variant="outline"
                           size="sm"
                           onClick={() =>
-                            window.open(intent.redirectUrl!, "_blank", "noopener,noreferrer")
+                            openGatewayCheckout(
+                              selectedProvider,
+                              intent.redirectUrl,
+                              intent.formFields
+                            )
                           }
                         >
                           <ExternalLink className="mr-1.5 h-3.5 w-3.5" />

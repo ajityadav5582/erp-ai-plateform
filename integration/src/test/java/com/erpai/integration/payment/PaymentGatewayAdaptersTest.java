@@ -64,18 +64,27 @@ class PaymentGatewayAdaptersTest {
         PaymentProviderStrategy.ProviderCallResult init = adapter.initiate(cfg, tx);
 
         assertThat(init.status()).isEqualTo(PaymentStatus.PENDING);
-        assertThat(init.redirectUrl()).contains("rc-epay.esewa.com.np/api/epay/main/v2/form");
-        assertThat(init.redirectUrl()).contains("transaction_uuid=PAY-ESEWA-1");
-        assertThat(init.redirectUrl()).contains("product_code=EPAYTEST");
+        assertThat(init.redirectUrl()).isEqualTo("https://rc-epay.esewa.com.np/api/epay/main/v2/form");
+        assertThat(init.formFields()).isNotNull();
+        assertThat(init.formFields()).containsEntry("amount", "100.00");
+        assertThat(init.formFields()).containsEntry("tax_amount", "0");
+        assertThat(init.formFields()).containsEntry("total_amount", "100.00");
+        assertThat(init.formFields()).containsEntry("transaction_uuid", "PAY-ESEWA-1");
+        assertThat(init.formFields()).containsEntry("product_code", "EPAYTEST");
+        assertThat(init.formFields()).containsEntry("product_service_charge", "0");
+        assertThat(init.formFields()).containsEntry("product_delivery_charge", "0");
+        assertThat(init.formFields()).containsKey("success_url");
+        assertThat(init.formFields()).containsKey("failure_url");
         String expectedSig = EsewaSignatureHelper.signPaymentRequest(
                 new BigDecimal("100.00"), "PAY-ESEWA-1", "EPAYTEST", "8gBm/:&EnhH.1/q");
+        assertThat(init.formFields()).containsEntry("signature", expectedSig);
         assertThat(EsewaSignatureHelper.verifySignedFields(
                 Map.of("total_amount", "100.00", "transaction_uuid", "PAY-ESEWA-1", "product_code", "EPAYTEST"),
                 "total_amount,transaction_uuid,product_code",
                 expectedSig,
                 "8gBm/:&EnhH.1/q")).isTrue();
 
-        server.expect(requestTo(containsString("rc-epay.esewa.com.np/api/epay/transaction/status/")))
+        server.expect(requestTo(containsString("https://rc.esewa.com.np/api/epay/transaction/status/")))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("{\"status\":\"COMPLETE\",\"total_amount\":100.0,\"ref_id\":\"ESW-999\"}",
                         MediaType.APPLICATION_JSON));
@@ -85,13 +94,24 @@ class PaymentGatewayAdaptersTest {
         assertThat(verified.providerRef()).isEqualTo("ESW-999");
 
         server.reset();
-        server.expect(requestTo(containsString("rc-epay.esewa.com.np/api/epay/transaction/status/")))
+        server.expect(requestTo(containsString("https://rc.esewa.com.np/api/epay/transaction/status/")))
                 .andRespond(withSuccess("{\"status\":\"COMPLETE\",\"total_amount\":50.0,\"ref_id\":\"ESW-TAMPER\"}",
                         MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> adapter.verify(cfg, tx, Map.of()))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("amount mismatch");
+
+        // Live mode switches both POST form action URL and status check URL to epay.esewa.com.np
+        cfg.setMode(PaymentMode.LIVE);
+        PaymentProviderStrategy.ProviderCallResult liveInit = adapter.initiate(cfg, tx);
+        assertThat(liveInit.redirectUrl()).isEqualTo("https://epay.esewa.com.np/api/epay/main/v2/form");
+        server.reset();
+        server.expect(requestTo(containsString("https://epay.esewa.com.np/api/epay/transaction/status/")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"status\":\"COMPLETE\",\"total_amount\":100.0,\"ref_id\":\"ESW-LIVE-1\"}",
+                        MediaType.APPLICATION_JSON));
+        assertThat(adapter.verify(cfg, tx, Map.of()).providerRef()).isEqualTo("ESW-LIVE-1");
         server.verify();
     }
 

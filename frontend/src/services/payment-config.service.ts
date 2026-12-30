@@ -76,6 +76,7 @@ export interface PaymentIntentResponse {
   bankName: string | null;
   clearingAccountId: number | null;
   expiresAt: string | null;
+  formFields?: Record<string, string> | null;
 }
 
 export interface EnabledPaymentProviderSummary {

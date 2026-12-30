@@ -146,7 +146,7 @@ class PaymentWebhookControllerTest {
                 sig);
         String base64Data = Base64.getEncoder().encodeToString(esewaDataJson.getBytes(StandardCharsets.UTF_8));
 
-        restServer.expect(requestTo(containsString("rc-epay.esewa.com.np/api/epay/transaction/status/")))
+        restServer.expect(requestTo(containsString("https://rc.esewa.com.np/api/epay/transaction/status/")))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("{\"status\":\"COMPLETE\",\"total_amount\":100.0,\"ref_id\":\"ESW-REF-777\"}",
                         MediaType.APPLICATION_JSON));

@@ -20,6 +20,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Component
@@ -27,8 +29,10 @@ public class EsewaPaymentAdapter implements PaymentProviderStrategy {
 
     private static final String SANDBOX_FORM_URL = "https://rc-epay.esewa.com.np/api/epay/main/v2/form";
     private static final String LIVE_FORM_URL = "https://epay.esewa.com.np/api/epay/main/v2/form";
-    private static final String SANDBOX_STATUS_URL = "https://rc-epay.esewa.com.np/api/epay/transaction/status/";
+    private static final String SANDBOX_STATUS_URL = "https://rc.esewa.com.np/api/epay/transaction/status/";
     private static final String LIVE_STATUS_URL = "https://epay.esewa.com.np/api/epay/transaction/status/";
+    private static final String DEFAULT_SUCCESS_URL = "https://erp.local/payments/esewa/success";
+    private static final String DEFAULT_FAILURE_URL = "https://erp.local/payments/esewa/failure";
 
     private final RestClient restClient;
     private final AesGcmCryptoAdapter cryptoAdapter;
@@ -86,23 +90,9 @@ public class EsewaPaymentAdapter implements PaymentProviderStrategy {
             );
         }
 
-        String secretKey = cryptoAdapter.decrypt(config.getEncryptedSecretKey());
-        String formattedAmount = EsewaSignatureHelper.formatAmount(tx.getAmount());
-        String signature = EsewaSignatureHelper.signPaymentRequest(
-                tx.getAmount(), tx.getInternalRef(), config.getMerchantCode(), secretKey);
-
         String baseFormUrl = config.getMode() == PaymentMode.LIVE ? LIVE_FORM_URL : SANDBOX_FORM_URL;
-        String redirectUrl = UriComponentsBuilder.fromUriString(baseFormUrl)
-                .queryParam("amount", formattedAmount)
-                .queryParam("tax_amount", "0")
-                .queryParam("total_amount", formattedAmount)
-                .queryParam("transaction_uuid", tx.getInternalRef())
-                .queryParam("product_code", config.getMerchantCode())
-                .queryParam("signed_field_names", "total_amount,transaction_uuid,product_code")
-                .queryParam("signature", signature)
-                .build()
-                .encode()
-                .toUriString();
+        Map<String, String> formFields = buildFormFields(config, tx);
+        String formattedAmount = formFields.get("total_amount");
 
         String sanitizedReq = String.format(
                 "{\"product_code\":\"%s\",\"transaction_uuid\":\"%s\",\"total_amount\":\"%s\",\"mode\":\"%s\"}",
@@ -113,11 +103,52 @@ public class EsewaPaymentAdapter implements PaymentProviderStrategy {
                 PaymentStatus.PENDING,
                 tx.getInternalRef(),
                 null,
-                redirectUrl,
+                baseFormUrl,
                 expiresAt,
                 sanitizedReq,
-                sanitizedRes
+                sanitizedRes,
+                formFields
         );
+    }
+
+    /**
+     * Builds the ordered eSewa ePay v2 POST form fields preserving raw Base64 signature characters.
+     */
+    public Map<String, String> buildFormFields(TenantPaymentConfig config, PaymentTransaction tx) {
+        String secretKey = cryptoAdapter.decrypt(config.getEncryptedSecretKey());
+        String formattedAmount = EsewaSignatureHelper.formatAmount(tx.getAmount());
+        String signature = EsewaSignatureHelper.signPaymentRequest(
+                tx.getAmount(), tx.getInternalRef(), config.getMerchantCode(), secretKey);
+
+        String successUrl = extractRequestUrl(tx.getRawRequestSanitized(), "returnUrl", DEFAULT_SUCCESS_URL);
+        String failureUrl = extractRequestUrl(tx.getRawRequestSanitized(), "failureUrl", DEFAULT_FAILURE_URL);
+
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("amount", formattedAmount);
+        fields.put("tax_amount", "0");
+        fields.put("total_amount", formattedAmount);
+        fields.put("transaction_uuid", tx.getInternalRef());
+        fields.put("product_code", config.getMerchantCode());
+        fields.put("product_service_charge", "0");
+        fields.put("product_delivery_charge", "0");
+        fields.put("success_url", successUrl);
+        fields.put("failure_url", failureUrl);
+        fields.put("signed_field_names", "total_amount,transaction_uuid,product_code");
+        fields.put("signature", signature);
+        return Collections.unmodifiableMap(fields);
+    }
+
+    private String extractRequestUrl(String rawRequestJson, String fieldName, String fallback) {
+        if (isBlank(rawRequestJson)) {
+            return fallback;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(rawRequestJson).path(fieldName);
+            String val = node.isTextual() ? node.asText() : null;
+            return !isBlank(val) ? val.trim() : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
     }
 
     @Override
