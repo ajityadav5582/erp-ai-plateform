@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import {
   AlertTriangle,
@@ -370,9 +371,17 @@ export function PaymentCheckoutModal({
               <AlertTriangle className="h-4 w-4" />
               No payment gateway configured for this branch
             </div>
-            <p className="text-xs">
-              Configure and enable eSewa, Khalti, Fonepay QR, or Bank Transfer under Company Settings → Payment Gateways, or record a manual Trace ID / Reference.
-            </p>
+              <p className="text-xs">
+                Configure and enable eSewa, Khalti, Fonepay QR, or Bank Transfer under{" "}
+                <Link
+                  href={`/companies/${companyId}/settings?tab=payments`}
+                  onClick={() => onOpenChange(false)}
+                  className="font-medium underline underline-offset-2 hover:text-amber-950"
+                >
+                  Company Settings → Payment Gateways
+                </Link>
+                , or record a manual Trace ID / Reference.
+              </p>
           </div>
         ) : (
           <div className="space-y-4">

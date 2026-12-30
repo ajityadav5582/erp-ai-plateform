@@ -4697,7 +4697,19 @@ export default function RestaurantPosTerminalPage() {
                         No payment gateway configured for this branch
                       </p>
                       <p className="text-amber-200/80">
-                        Configure eSewa, Khalti, Fonepay QR, or Bank Transfer under Company Settings → Payment Gateways, or record a manual Trace ID / Reference below.
+                        Configure eSewa, Khalti, Fonepay QR, or Bank Transfer under{" "}
+                        <Link
+                          href={
+                            selectedCompany?.id
+                              ? `/companies/${selectedCompany.id}/settings?tab=payments`
+                              : "/companies"
+                          }
+                          onClick={() => setIsPaymentOpen(false)}
+                          className="font-medium text-amber-100 underline underline-offset-2 hover:text-white"
+                        >
+                          Company Settings → Payment Gateways
+                        </Link>
+                        , or record a manual Trace ID / Reference below.
                       </p>
                     </div>
                   )}

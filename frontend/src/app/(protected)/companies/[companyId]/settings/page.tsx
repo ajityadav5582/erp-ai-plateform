@@ -70,6 +70,7 @@ import PosRestaurantSettingsTab from "@/components/companies/pos-restaurant-sett
 import { CompanyFiscalYearsPanel } from "@/components/companies/company-fiscal-years-panel";
 import { CompanyBooksDatesFields } from "@/components/companies/company-books-dates-fields";
 import { CompanyStampSignatureSettings } from "@/components/companies/company-stamp-signature-settings";
+import { PaymentGatewaysManager } from "@/components/payments/payment-gateways-manager";
 
 const VALID_SETTINGS_TABS = new Set([
   "profile",
@@ -84,6 +85,7 @@ const VALID_SETTINGS_TABS = new Set([
   "invoice-design",
   "stamp-signature",
   "ird",
+  "payments",
 ]);
 
 const SAVEABLE_FORM_TABS = new Set([
@@ -395,7 +397,10 @@ function CompanySettingsContent() {
 
     groups.push({
       label: "INTEGRATIONS",
-      items: [{ key: "ird", label: "IRD / CBMS Billing", icon: ShieldCheck }],
+      items: [
+        { key: "ird", label: "IRD / CBMS Billing", icon: ShieldCheck },
+        { key: "payments", label: "Payment Gateways", icon: CreditCard },
+      ],
     });
 
     return groups;
@@ -1643,6 +1648,19 @@ function CompanySettingsContent() {
                       </Button>
                     </div>
                   </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Tab: Payment Gateways */}
+            {activeTab === "payments" && (
+              <Card>
+                <CardContent className="p-6">
+                  <PaymentGatewaysManager
+                    companyId={companyId}
+                    companyName={companyName || company?.companyName || "Active Company"}
+                    embedded
+                  />
                 </CardContent>
               </Card>
             )}
