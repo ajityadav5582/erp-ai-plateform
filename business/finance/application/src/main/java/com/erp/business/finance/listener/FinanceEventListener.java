@@ -1,5 +1,6 @@
 package com.erp.business.finance.listener;
 
+import com.erp.business.finance.application.pdc.PdcService;
 import com.erp.business.finance.domain.Account;
 import com.erp.business.finance.domain.AccountClassification;
 import com.erp.business.finance.domain.CompanyFinanceConfig;
@@ -7,6 +8,7 @@ import com.erp.business.finance.domain.JournalVoucher;
 import com.erp.business.finance.domain.JournalVoucherLine;
 import com.erp.business.finance.domain.JournalVoucherType;
 import com.erp.business.finance.domain.SubledgerType;
+import com.erp.business.finance.domain.pdc.PdcSourceType;
 import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.CompanyFinanceConfigRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherRepository;
@@ -23,6 +25,8 @@ import com.erp.platform.shared.event.CustomerAdvanceAppliedEvent;
 import com.erp.platform.shared.event.EmployeeLoanDisbursedEvent;
 import com.erp.platform.shared.event.PayrollApprovedEvent;
 import com.erp.platform.shared.event.PayrollDisbursedEvent;
+import com.erp.platform.shared.event.PdcChequeBouncedEvent;
+import com.erp.platform.shared.event.PdcChequeRecordedEvent;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
 import com.erp.platform.shared.event.PosSaleVoidedEvent;
 import com.erp.platform.shared.event.PosRecipeCogsPostedEvent;
@@ -84,6 +88,13 @@ public class FinanceEventListener {
 
     public void setCompanyRepository(com.erp.platform.identity.infrastructure.persistence.CompanyRepository companyRepository) {
         this.companyRepository = companyRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PdcService pdcService;
+
+    public void setPdcService(PdcService pdcService) {
+        this.pdcService = pdcService;
     }
 
     private boolean isCompanyVatRegistered(Long tenantId, Long companyId) {
@@ -325,6 +336,42 @@ public class FinanceEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPdcChequeRecorded(PdcChequeRecordedEvent event) {
+        try {
+            if (pdcService == null || !isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            validateEventBranch(event);
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.recordDate())) {
+                log.warn("Cannot record PDC {}: Fiscal year is locked", event.chequeNumber());
+                return;
+            }
+            pdcService.recordFromOperationalEvent(event);
+        } catch (Exception ex) {
+            log.error("Failed to register PDC {} in finance ledger", event.chequeNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPdcChequeBounced(PdcChequeBouncedEvent event) {
+        try {
+            if (pdcService == null || !isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            validateEventBranch(event);
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.actionDate())) {
+                log.warn("Cannot bounce PDC {}: Fiscal year is locked", event.sourceNumber());
+                return;
+            }
+            pdcService.bounceFromSourceEvent(event);
+        } catch (Exception ex) {
+            log.error("Failed to process PDC bounce for {} in finance ledger", event.sourceNumber(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onCustomerReceiptPosted(CustomerReceiptPostedEvent event) {
         try {
             if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
@@ -341,6 +388,12 @@ public class FinanceEventListener {
             }
             if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.receiptDate())) {
                 log.warn("Cannot auto-post customer receipt {}: Fiscal year is locked", event.receiptNumber());
+                return;
+            }
+            if (pdcService != null && pdcService.clearFromSourceEventIfPresent(
+                    event.tenantId(), event.companyId(), PdcSourceType.CUSTOMER_RECEIPT,
+                    event.receiptId(), event.receiptDate(), null, event.postedBy())) {
+                log.info("Cleared Customer Receipt PDC {} via PdcService (Dr Bank / Cr PDC Receivable).", event.receiptNumber());
                 return;
             }
 
@@ -512,6 +565,12 @@ public class FinanceEventListener {
             }
             if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.paymentDate())) {
                 log.warn("Cannot auto-post supplier payment {}: Fiscal year is locked", event.paymentNumber());
+                return;
+            }
+            if (pdcService != null && pdcService.clearFromSourceEventIfPresent(
+                    event.tenantId(), event.companyId(), PdcSourceType.SUPPLIER_PAYMENT,
+                    event.paymentId(), event.paymentDate(), event.bankAccountId(), event.postedBy())) {
+                log.info("Cleared Supplier Payment PDC {} via PdcService (Dr PDC Payable / Cr Bank).", event.paymentNumber());
                 return;
             }
 

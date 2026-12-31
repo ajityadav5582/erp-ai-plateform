@@ -27,6 +27,8 @@ import com.erp.platform.identity.domain.exception.UnauthorizedBranchAccessExcept
 import com.erp.platform.shared.event.CustomerReceiptPostedEvent;
 import com.erp.platform.shared.event.CustomerReceiptCancelledEvent;
 import com.erp.platform.shared.event.CustomerAdvanceAppliedEvent;
+import com.erp.platform.shared.event.PdcChequeBouncedEvent;
+import com.erp.platform.shared.event.PdcChequeRecordedEvent;
 import com.erp.business.sales.receipt.domain.PaymentMethod;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -210,7 +212,11 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
 
         markPendingIfNeeded(receipt, request);
         CustomerReceipt saved = receiptRepository.save(receipt);
-        if (!isPendingCheque(request)) publishCustomerReceiptEvent(saved);
+        if (isPendingCheque(request)) {
+            publishCustomerPdcRecordedEvent(saved);
+        } else {
+            publishCustomerReceiptEvent(saved);
+        }
         return receiptMapper.toResponse(saved);
     }
 
@@ -236,7 +242,11 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
 
         markPendingIfNeeded(receipt, request);
         CustomerReceipt saved = receiptRepository.save(receipt);
-        if (!isPendingCheque(request)) publishCustomerReceiptEvent(saved);
+        if (isPendingCheque(request)) {
+            publishCustomerPdcRecordedEvent(saved);
+        } else {
+            publishCustomerReceiptEvent(saved);
+        }
         return receiptMapper.toResponse(saved);
     }
 
@@ -285,7 +295,11 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
 
         markPendingIfNeeded(receipt, request);
         CustomerReceipt saved = receiptRepository.save(receipt);
-        if (!isPendingCheque(request)) publishCustomerReceiptEvent(saved);
+        if (isPendingCheque(request)) {
+            publishCustomerPdcRecordedEvent(saved);
+        } else {
+            publishCustomerReceiptEvent(saved);
+        }
         return receiptMapper.toResponse(saved);
     }
 
@@ -458,7 +472,8 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                 .orElseThrow(() -> new CustomerReceiptNotFoundException("Customer receipt not found with ID: " + receiptId));
         assertReceiptBranchAccess(receipt);
         assertReceiptFiscalYearWritable(receipt);
-        if (receipt.getStatus() != ReceiptStatus.PENDING_CLEARANCE) {
+        if (receipt.getStatus() != ReceiptStatus.PENDING_CLEARANCE
+                && receipt.getStatus() != ReceiptStatus.DEPOSITED) {
             throw new IllegalStateException("Only a pending-clearance cheque can be cleared.");
         }
         receipt.clearCheque(currentUser());
@@ -485,7 +500,15 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
             }
         }
         CustomerReceipt saved = receiptRepository.save(receipt);
-        if (wasPosted && eventPublisher != null) eventPublisher.publishEvent(cancelledEvent(saved, reason));
+        if (wasPosted && eventPublisher != null) {
+            eventPublisher.publishEvent(cancelledEvent(saved, reason));
+        } else if (!wasPosted && eventPublisher != null) {
+            eventPublisher.publishEvent(new PdcChequeBouncedEvent(
+                    saved.getTenantId(), saved.getCompanyId(), saved.getBranchId(), saved.getFiscalYearId(),
+                    "CUSTOMER_RECEIPT", saved.getId(), saved.getReceiptNumber(),
+                    saved.getReceiptDate(), java.math.BigDecimal.ZERO, reason, currentUser()
+            ));
+        }
         return receiptMapper.toResponse(saved);
     }
 
@@ -736,6 +759,32 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                 saved.getReference(), saved.getReceiptDate(),
                 saved.getPostedAt() != null ? saved.getPostedAt() : java.time.Instant.now(),
                 saved.getCreatedBy(), allocDetails
+        ));
+    }
+
+    private void publishCustomerPdcRecordedEvent(CustomerReceipt saved) {
+        if (eventPublisher == null || saved == null) return;
+        eventPublisher.publishEvent(new PdcChequeRecordedEvent(
+                saved.getTenantId(),
+                saved.getCompanyId(),
+                saved.getBranchId(),
+                saved.getFiscalYearId(),
+                "RECEIVED",
+                "CUSTOMER_RECEIPT",
+                saved.getId(),
+                saved.getReceiptNumber(),
+                "CUSTOMER",
+                saved.getCustomerId(),
+                saved.getCustomerName(),
+                saved.getReference() != null && !saved.getReference().isBlank()
+                        ? saved.getReference().trim() : saved.getReceiptNumber(),
+                saved.getChequeDate() != null ? saved.getChequeDate() : saved.getReceiptDate(),
+                null,
+                null,
+                saved.getAmount(),
+                saved.getUnallocatedAmount(),
+                saved.getReceiptDate(),
+                saved.getCreatedBy()
         ));
     }
 }

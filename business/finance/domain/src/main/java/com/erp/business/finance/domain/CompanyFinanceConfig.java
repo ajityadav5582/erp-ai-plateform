@@ -97,6 +97,14 @@ public class CompanyFinanceConfig extends TenantScopedEntity<Long> {
     @JoinColumn(name = "default_card_account_id")
     private Account defaultCardAccount;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "default_pdc_receivable_account_id")
+    private Account defaultPdcReceivableAccount;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "default_pdc_payable_account_id")
+    private Account defaultPdcPayableAccount;
+
     @Builder.Default
     @Column(name = "auto_post_sales_invoices", nullable = false)
     private Boolean autoPostSalesInvoices = true;

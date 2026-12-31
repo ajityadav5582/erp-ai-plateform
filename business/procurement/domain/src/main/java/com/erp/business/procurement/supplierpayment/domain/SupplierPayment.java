@@ -348,15 +348,28 @@ public class SupplierPayment extends TenantScopedEntity<Long> implements BranchS
         this.postedBy = null;
     }
 
+    public void markDeposited() {
+        if (this.status != SupplierPaymentStatus.PENDING_CLEARANCE) {
+            throw new IllegalStateException("Only a pending PDC cheque can be marked as deposited");
+        }
+        this.status = SupplierPaymentStatus.DEPOSITED;
+    }
+
     public void clearCheque(String actor) {
-        if (this.status != SupplierPaymentStatus.PENDING_CLEARANCE) throw new IllegalStateException("Only a pending PDC cheque can be cleared");
+        if (this.status != SupplierPaymentStatus.PENDING_CLEARANCE
+                && this.status != SupplierPaymentStatus.DEPOSITED) {
+            throw new IllegalStateException("Only a pending PDC cheque can be cleared");
+        }
         this.status = SupplierPaymentStatus.POSTED;
         this.postedAt = Instant.now();
         this.postedBy = actor;
     }
 
     public void bounceCheque(String reason) {
-        if (this.status != SupplierPaymentStatus.PENDING_CLEARANCE) throw new IllegalStateException("Only a pending PDC cheque can be bounced");
+        if (this.status != SupplierPaymentStatus.PENDING_CLEARANCE
+                && this.status != SupplierPaymentStatus.DEPOSITED) {
+            throw new IllegalStateException("Only a pending PDC cheque can be bounced");
+        }
         if (reason == null || reason.isBlank()) throw new IllegalArgumentException("A bounce reason is required");
         this.status = SupplierPaymentStatus.BOUNCED;
         this.bounceReason = reason.trim();

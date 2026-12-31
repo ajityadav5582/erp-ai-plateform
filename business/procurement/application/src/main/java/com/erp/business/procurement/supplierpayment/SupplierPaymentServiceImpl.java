@@ -35,6 +35,8 @@ import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.security.annotation.RequiresPermission;
+import com.erp.platform.shared.event.PdcChequeBouncedEvent;
+import com.erp.platform.shared.event.PdcChequeRecordedEvent;
 import com.erp.platform.shared.event.SupplierPaymentPostedEvent;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -197,7 +199,11 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         payment.assignScope(tenantId, companyId);
         if (request.paymentMethod() == com.erp.business.procurement.supplierpayment.domain.PaymentMethod.PDC_CHEQUE) payment.markPendingClearance(request.chequeDate());
         SupplierPayment saved = paymentRepository.saveAndFlush(payment);
-        if (saved.getStatus() == SupplierPaymentStatus.POSTED) publishSupplierPaymentEvent(saved);
+        if (saved.getStatus() == SupplierPaymentStatus.POSTED) {
+            publishSupplierPaymentEvent(saved);
+        } else if (saved.getStatus() == SupplierPaymentStatus.PENDING_CLEARANCE) {
+            publishSupplierPdcRecordedEvent(saved);
+        }
         return toResponse(saved);
     }
 
@@ -246,7 +252,11 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
 
         invoiceRepository.saveAndFlush(invoice);
         SupplierPayment saved = paymentRepository.saveAndFlush(payment);
-        if (saved.getStatus() == SupplierPaymentStatus.POSTED) publishSupplierPaymentEvent(saved);
+        if (saved.getStatus() == SupplierPaymentStatus.POSTED) {
+            publishSupplierPaymentEvent(saved);
+        } else if (saved.getStatus() == SupplierPaymentStatus.PENDING_CLEARANCE) {
+            publishSupplierPdcRecordedEvent(saved);
+        }
         return toResponse(saved);
     }
 
@@ -386,7 +396,11 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         // Save all updated invoices and the payment
         invoiceRepository.saveAllAndFlush(lockedInvoices);
         SupplierPayment saved = paymentRepository.saveAndFlush(payment);
-        if (saved.getStatus() == SupplierPaymentStatus.POSTED) publishSupplierPaymentEvent(saved);
+        if (saved.getStatus() == SupplierPaymentStatus.POSTED) {
+            publishSupplierPaymentEvent(saved);
+        } else if (saved.getStatus() == SupplierPaymentStatus.PENDING_CLEARANCE) {
+            publishSupplierPdcRecordedEvent(saved);
+        }
         return toResponse(saved);
     }
 
@@ -454,7 +468,15 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         }
         try { payment.bounceCheque(reason); }
         catch (IllegalStateException | IllegalArgumentException ex) { throw new ValidationException(ex.getMessage()); }
-        return toResponse(paymentRepository.saveAndFlush(payment));
+        SupplierPayment saved = paymentRepository.saveAndFlush(payment);
+        if (events != null) {
+            events.publishEvent(new PdcChequeBouncedEvent(
+                    saved.getTenantId(), saved.getCompanyId(), saved.getBranchId(), saved.getFiscalYearId(),
+                    "SUPPLIER_PAYMENT", saved.getId(), saved.getPaymentNumber(),
+                    saved.getPaymentDate(), BigDecimal.ZERO, reason, saved.getCreatedBy()
+            ));
+        }
+        return toResponse(saved);
     }
 
     @Override
@@ -1001,6 +1023,36 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
             ));
         } catch (Exception ex) {
             log.error("Failed to publish SupplierPaymentPostedEvent for payment: {}", saved.getPaymentNumber(), ex);
+        }
+    }
+
+    private void publishSupplierPdcRecordedEvent(SupplierPayment saved) {
+        if (events == null || saved == null) return;
+        try {
+            events.publishEvent(new PdcChequeRecordedEvent(
+                    saved.getTenantId(),
+                    saved.getCompanyId(),
+                    saved.getBranchId(),
+                    saved.getFiscalYearId(),
+                    "ISSUED",
+                    "SUPPLIER_PAYMENT",
+                    saved.getId(),
+                    saved.getPaymentNumber(),
+                    "SUPPLIER",
+                    saved.getSupplierId(),
+                    saved.getSupplierName(),
+                    saved.getReferenceNo() != null && !saved.getReferenceNo().isBlank()
+                            ? saved.getReferenceNo().trim() : saved.getPaymentNumber(),
+                    saved.getChequeDate() != null ? saved.getChequeDate() : saved.getPaymentDate(),
+                    null,
+                    saved.getPaidFrom(),
+                    saved.getAmount(),
+                    BigDecimal.ZERO,
+                    saved.getPaymentDate(),
+                    saved.getCreatedBy()
+            ));
+        } catch (Exception ex) {
+            log.error("Failed to publish PdcChequeRecordedEvent for payment: {}", saved.getPaymentNumber(), ex);
         }
     }
 

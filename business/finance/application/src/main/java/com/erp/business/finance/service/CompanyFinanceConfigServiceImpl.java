@@ -60,6 +60,8 @@ public class CompanyFinanceConfigServiceImpl implements CompanyFinanceConfigServ
         Account qrAccount = loadAccount(tenantId, companyId, request.defaultQrAccountId());
         Account cardAccount = loadAccount(tenantId, companyId, request.defaultCardAccountId());
         Account customerAdvance = loadAccount(tenantId, companyId, request.defaultCustomerAdvanceAccountId());
+        Account pdcReceivable = loadAccount(tenantId, companyId, request.defaultPdcReceivableAccountId());
+        Account pdcPayable = loadAccount(tenantId, companyId, request.defaultPdcPayableAccountId());
 
         // Validate account root types for proper double-entry accounting
         validateAccountType(cash, AccountRootType.ASSET, "Cash Account (नगद खाता)");
@@ -76,6 +78,8 @@ public class CompanyFinanceConfigServiceImpl implements CompanyFinanceConfigServ
         validateAccountType(qrAccount, AccountRootType.ASSET, "QR / Fonepay Clearing Account (क्युआर हिसाब)");
         validateAccountType(cardAccount, AccountRootType.ASSET, "Card Clearing Account (कार्ड हिसाब)");
         validateAccountType(customerAdvance, AccountRootType.LIABILITY, "Customer Advance Account");
+        validateAccountType(pdcReceivable, AccountRootType.ASSET, "PDC Receivable Account");
+        validateAccountType(pdcPayable, AccountRootType.LIABILITY, "PDC Payable Account");
 
         if (cash != null && !Boolean.TRUE.equals(cash.getIsBankOrCash())) {
             throw new ValidationException(String.format("Default Cash Account '%s' (%s) must be marked as Bank/Cash (नगद/बैंक खाता चिन्हित हुनुपर्छ)", cash.getName(), cash.getCode()));
@@ -92,6 +96,8 @@ public class CompanyFinanceConfigServiceImpl implements CompanyFinanceConfigServ
 
         config.updateAccounts(cash, bank, ar, ap, sales, cogs, inventory, vatOutput, vatInput, retainedEarnings, tdsPayable, qrAccount, cardAccount);
         if (customerAdvance != null) config.setDefaultCustomerAdvanceAccount(customerAdvance);
+        if (pdcReceivable != null) config.setDefaultPdcReceivableAccount(pdcReceivable);
+        if (pdcPayable != null) config.setDefaultPdcPayableAccount(pdcPayable);
 
         if (request.autoPostSalesInvoices() != null) config.setAutoPostSalesInvoices(request.autoPostSalesInvoices());
         if (request.autoPostCustomerReceipts() != null) config.setAutoPostCustomerReceipts(request.autoPostCustomerReceipts());
@@ -163,6 +169,10 @@ public class CompanyFinanceConfigServiceImpl implements CompanyFinanceConfigServ
                 c.getDefaultCardAccount() != null ? c.getDefaultCardAccount().getName() : null,
                 c.getDefaultCustomerAdvanceAccount() != null ? c.getDefaultCustomerAdvanceAccount().getId() : null,
                 c.getDefaultCustomerAdvanceAccount() != null ? c.getDefaultCustomerAdvanceAccount().getName() : null,
+                c.getDefaultPdcReceivableAccount() != null ? c.getDefaultPdcReceivableAccount().getId() : null,
+                c.getDefaultPdcReceivableAccount() != null ? c.getDefaultPdcReceivableAccount().getName() : null,
+                c.getDefaultPdcPayableAccount() != null ? c.getDefaultPdcPayableAccount().getId() : null,
+                c.getDefaultPdcPayableAccount() != null ? c.getDefaultPdcPayableAccount().getName() : null,
                 c.getAutoPostSalesInvoices(),
                 c.getAutoPostCustomerReceipts(),
                 c.getAutoPostSupplierPayments(),

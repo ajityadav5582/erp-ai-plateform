@@ -126,6 +126,10 @@ public class JournalVoucherLine extends TenantScopedEntity<Long> {
         this.reconciledAt = null;
     }
 
+    public void assignBankReference(String bankReference) {
+        this.bankReference = bankReference != null && !bankReference.isBlank() ? bankReference.trim() : null;
+    }
+
     public static JournalVoucherLine ofDebit(int lineNumber, Account account, BigDecimal amount,
                                              SubledgerType subledgerType, Long subledgerId,
                                              String subledgerName, String narration, String referenceNo) {

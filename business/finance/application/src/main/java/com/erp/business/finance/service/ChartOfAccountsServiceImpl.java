@@ -316,9 +316,11 @@ public class ChartOfAccountsServiceImpl implements ChartOfAccountsService {
         Account qrClearing = accountRepository.save(Account.create(tenantId, companyId, currentAssets, "1021", "Fonepay QR / Digital Wallet Clearing", "डिजिटल वालेट / क्युआर हिसाब", AccountClassification.DIGITAL_WALLET, true, true, "NPR", true));
         Account cardClearing = accountRepository.save(Account.create(tenantId, companyId, currentAssets, "1022", "Card Clearing / POS Terminal Settlement", "कार्ड भुक्तानी हिसाब", AccountClassification.CARD_CLEARING, true, true, "NPR", true));
         Account debtors = accountRepository.save(Account.create(tenantId, companyId, currentAssets, "1030", "Accounts Receivable (Debtors)", "उधारो असुली", AccountClassification.ACCOUNTS_RECEIVABLE, false, true, "NPR", true));
+        Account pdcReceivable = accountRepository.save(Account.create(tenantId, companyId, currentAssets, "1025", "Cheques in Hand / PDC Receivable", "पछिको मितिको चेक (प्राप्त)", AccountClassification.OTHER_CURRENT_ASSET, false, true, "NPR", true));
         Account inventoryInTransit = accountRepository.save(Account.create(tenantId, companyId, currentAssets, "1045", "Inventory in Transit", "मार्गस्थ मौज्दात", AccountClassification.INVENTORY, false, false, "NPR", true));
 
         Account creditors = accountRepository.save(Account.create(tenantId, companyId, currentLiabilities, "2010", "Accounts Payable (Creditors)", "तिर्नुपर्ने हिसाब", AccountClassification.ACCOUNTS_PAYABLE, false, true, "NPR", true));
+        Account pdcPayable = accountRepository.save(Account.create(tenantId, companyId, currentLiabilities, "2015", "PDC Payable / Post-Dated Cheques Issued", "पछिको मितिको चेक (भुक्तानी)", AccountClassification.OTHER_CURRENT_LIABILITY, false, true, "NPR", true));
         Account customerAdvance = accountRepository.save(Account.create(tenantId, companyId, currentLiabilities, "2020", "Customer Advance Deposits", "अग्रिम ग्राहक भुक्तानी", AccountClassification.CUSTOMER_ADVANCE, false, true, "NPR", true));
 
         // Mandatory e-TDS for both PAN and VAT entities under Nepal Income Tax Act 2058
@@ -372,6 +374,8 @@ public class ChartOfAccountsServiceImpl implements ChartOfAccountsService {
                 .orElseGet(() -> CompanyFinanceConfig.createDefault(tenantId, companyId));
 
         config.updateAccounts(cash, bank, debtors, creditors, sales, cogsAccount, inventory, vatOutput, vatInput, retainedEarnings, tdsPayable, qrClearing, cardClearing);
+        config.setDefaultPdcReceivableAccount(pdcReceivable);
+        config.setDefaultPdcPayableAccount(pdcPayable);
         configRepository.save(config);
 
         log.info("Successfully initialized Nepal {} Chart of Accounts and Finance Config for company {}", resolvedType, companyId);

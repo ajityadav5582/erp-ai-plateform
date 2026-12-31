@@ -274,8 +274,15 @@ public class CustomerReceipt extends TenantScopedEntity<Long> implements BranchS
         this.postedBy = null;
     }
 
-    public void clearCheque(String actor) {
+    public void markDeposited() {
         if (status != ReceiptStatus.PENDING_CLEARANCE) {
+            throw new IllegalStateException("Only a pending cheque can be marked as deposited");
+        }
+        this.status = ReceiptStatus.DEPOSITED;
+    }
+
+    public void clearCheque(String actor) {
+        if (status != ReceiptStatus.PENDING_CLEARANCE && status != ReceiptStatus.DEPOSITED) {
             throw new IllegalStateException("Only a pending cheque can be cleared");
         }
         this.status = ReceiptStatus.POSTED;
@@ -284,7 +291,9 @@ public class CustomerReceipt extends TenantScopedEntity<Long> implements BranchS
     }
 
     public void bounceCheque(String reason) {
-        if (status != ReceiptStatus.PENDING_CLEARANCE && status != ReceiptStatus.POSTED) {
+        if (status != ReceiptStatus.PENDING_CLEARANCE
+                && status != ReceiptStatus.DEPOSITED
+                && status != ReceiptStatus.POSTED) {
             throw new IllegalStateException("Only a pending or posted cheque can be bounced");
         }
         if (reason == null || reason.isBlank()) {
@@ -296,7 +305,9 @@ public class CustomerReceipt extends TenantScopedEntity<Long> implements BranchS
 
     /** Reverses a posted receipt. A reason is required. */
     public void cancel(String actor, String reason) {
-        if (status != ReceiptStatus.POSTED && status != ReceiptStatus.PENDING_CLEARANCE) {
+        if (status != ReceiptStatus.POSTED
+                && status != ReceiptStatus.PENDING_CLEARANCE
+                && status != ReceiptStatus.DEPOSITED) {
             throw new IllegalStateException("Only a posted or pending-clearance receipt can be cancelled");
         }
         if (reason == null || reason.isBlank()) {
