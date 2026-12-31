@@ -443,9 +443,14 @@ public class PayrollRunService {
         }
 
         boolean allItemsPaid = (alreadyPaidCount + paidItemIds.size()) == items.size();
-        String batchRef = (request != null && request.paymentReference() != null && !request.paymentReference().isBlank())
-                ? request.paymentReference().trim()
-                : run.runNumber() + (allItemsPaid && alreadyPaidCount == 0 ? "" : "-BATCH-" + (alreadyPaidCount + paidItemIds.size()));
+        String batchRef;
+        if (request != null && request.paymentReference() != null && !request.paymentReference().isBlank()) {
+            String rawRef = request.paymentReference().trim();
+            batchRef = rawRef.startsWith(run.runNumber()) ? rawRef : run.runNumber() + "-" + rawRef;
+        } else {
+            batchRef = run.runNumber()
+                    + (allItemsPaid && alreadyPaidCount == 0 ? "" : "-BATCH-" + (alreadyPaidCount + paidItemIds.size()));
+        }
         String disbJvRef = "PAYROLL-DISB-" + batchRef;
         String paymentMethod = (request != null && request.paymentMethod() != null && !request.paymentMethod().isBlank())
                 ? request.paymentMethod().trim().toUpperCase()

@@ -94,7 +94,7 @@ public class DataInitializer implements MasterDataSeeder {
 
     @Override
     public String stepVersion() {
-        return "3";
+        return "4";
     }
 
     @Override
@@ -359,6 +359,18 @@ public class DataInitializer implements MasterDataSeeder {
                 new PermissionSeed("FINANCE", "CANCEL"),
                 new PermissionSeed("FINANCE", "REPORT"),
                 new PermissionSeed("HR", "VIEW"),
+                new PermissionSeed("HR", "UPDATE"),
+                new PermissionSeed("EMPLOYEE", "VIEW"),
+                new PermissionSeed("EMPLOYEE", "CREATE"),
+                new PermissionSeed("EMPLOYEE", "UPDATE"),
+                new PermissionSeed("ATTENDANCE", "VIEW"),
+                new PermissionSeed("ATTENDANCE", "UPDATE"),
+                new PermissionSeed("LEAVE_REQUEST", "VIEW"),
+                new PermissionSeed("LEAVE_REQUEST", "APPROVE"),
+                new PermissionSeed("PAYROLL", "VIEW"),
+                new PermissionSeed("PAYROLL", "CREATE"),
+                new PermissionSeed("PAYROLL", "APPROVE"),
+                new PermissionSeed("PAYROLL", "DISBURSE"),
                 new PermissionSeed("MANUFACTURING", "VIEW"),
                 new PermissionSeed("REPORTING", "VIEW"),
                 new PermissionSeed("REPORT", "VIEW")

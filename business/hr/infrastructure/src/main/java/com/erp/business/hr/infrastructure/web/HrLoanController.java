@@ -39,9 +39,9 @@ public class HrLoanController {
     @GetMapping
     @RequiresPermission(PAYROLL_VIEW)
     public ResponseEntity<List<PayrollLoanDto>> listLoans(
-            @RequestParam(required = false) Long branchId,
-            @RequestParam(required = false) Long employeeId,
-            @RequestParam(required = false) PayrollLoanStatus status
+            @RequestParam(name = "branchId", required = false) Long branchId,
+            @RequestParam(name = "employeeId", required = false) Long employeeId,
+            @RequestParam(name = "status", required = false) PayrollLoanStatus status
     ) {
         return ResponseEntity.ok(loanService.listLoans(branchId, employeeId, status));
     }
@@ -54,14 +54,14 @@ public class HrLoanController {
 
     @PostMapping("/{id:\\d+}/approve")
     @RequiresPermission(PAYROLL_APPROVE)
-    public ResponseEntity<PayrollLoanDto> approveLoan(@PathVariable Long id) {
+    public ResponseEntity<PayrollLoanDto> approveLoan(@PathVariable("id") Long id) {
         return ResponseEntity.ok(loanService.approveLoan(id));
     }
 
     @PostMapping("/{id:\\d+}/disburse")
     @RequiresPermission(PAYROLL_DISBURSE)
     public ResponseEntity<PayrollLoanDto> disburseLoan(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @Valid @RequestBody DisburseLoanRequest request
     ) {
         return ResponseEntity.ok(loanService.disburseLoan(id, request));
@@ -70,8 +70,8 @@ public class HrLoanController {
     @PostMapping("/{id:\\d+}/installments/{installmentId:\\d+}/skip")
     @RequiresPermission(PAYROLL_APPROVE)
     public ResponseEntity<PayrollLoanDto> skipInstallment(
-            @PathVariable Long id,
-            @PathVariable Long installmentId,
+            @PathVariable("id") Long id,
+            @PathVariable("installmentId") Long installmentId,
             @Valid @RequestBody SkipInstallmentRequest request
     ) {
         return ResponseEntity.ok(loanService.skipInstallment(id, installmentId, request.reason()));

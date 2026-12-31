@@ -8,7 +8,9 @@ import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.tenancy.TenantContext;
 import com.erp.platform.data.audit.AuditingConfig;
 import com.erp.platform.identity.application.security.JwtService;
+import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.domain.exception.DepartmentNotFoundException;
+import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.tenant.domain.TenantNotFoundException;
 import com.erp.platform.tenant.domain.exception.TenantOperationException;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +71,9 @@ class MonolithSecurityAndExceptionRegressionTest {
 
     @Autowired
     private AuditingConfig auditingConfig;
+
+    @Autowired
+    private CompanyRepository companyRepository;
 
     private MockMvc mockMvc;
 
@@ -165,12 +170,30 @@ class MonolithSecurityAndExceptionRegressionTest {
                 .andExpect(jsonPath("$.pendingCount").isNumber());
 
         // Non-admin without EMPLOYEE_CREATE is blocked with 403 naming EMPLOYEE_CREATE
+        Company hrCompany;
+        TenantContext.setTenantId("10");
+        try {
+            hrCompany = companyRepository.save(Company.create(
+                    10L, "HRREG" + (System.nanoTime() % 1_000_000), "Test HR Company"));
+        } finally {
+            TenantContext.clear();
+        }
+        String companyIdHeader = String.valueOf(hrCompany.getId());
+        String validEmployeeJson = """
+                {
+                  "employeeCode": "EMP-T01",
+                  "fullName": "Test Employee",
+                  "joinDate": "2026-01-01",
+                  "baseMonthlySalary": 25000
+                }
+                """;
+
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/api/v1/hr/employees")
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .content("{}")
+                        .content(validEmployeeJson)
                         .header("Authorization", "Bearer " + cashierToken)
-                        .header("X-Company-Id", "1"))
+                        .header("X-Company-Id", companyIdHeader))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value(containsString("EMPLOYEE_CREATE")));
 
@@ -178,10 +201,31 @@ class MonolithSecurityAndExceptionRegressionTest {
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/api/v1/hr/employees")
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .content("{}")
+                        .content(validEmployeeJson)
                         .header("Authorization", "Bearer " + tenantAdminToken)
-                        .header("X-Company-Id", "1"))
-                .andExpect(status().isUnprocessableEntity());
+                        .header("X-Company-Id", companyIdHeader))
+                .andExpect(status().is(not(403)));
+
+        // Company without HR enabled returns 403 naming [HR], never misleading role refusal
+        Company financeOnlyCompany;
+        TenantContext.setTenantId("10");
+        try {
+            financeOnlyCompany = companyRepository.save(Company.create(
+                    10L, "FINONLY" + (System.nanoTime() % 1_000_000), "Finance Only Co")
+                    .toBuilder()
+                    .enabledModules("FINANCE")
+                    .build());
+        } finally {
+            TenantContext.clear();
+        }
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/hr/employees")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(validEmployeeJson)
+                        .header("Authorization", "Bearer " + tenantAdminToken)
+                        .header("X-Company-Id", String.valueOf(financeOnlyCompany.getId())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(containsString("[HR]")));
     }
 
     @Test

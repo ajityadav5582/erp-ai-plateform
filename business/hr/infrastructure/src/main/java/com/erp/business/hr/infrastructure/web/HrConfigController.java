@@ -40,7 +40,7 @@ public class HrConfigController {
 
     @GetMapping("/config")
     @RequiresPermission(HR_VIEW)
-    public ResponseEntity<PayrollConfigDto> getConfig(@RequestParam(required = false) Long branchId) {
+    public ResponseEntity<PayrollConfigDto> getConfig(@RequestParam(name = "branchId", required = false) Long branchId) {
         return ResponseEntity.ok(configService.getConfig(branchId));
     }
 
@@ -65,7 +65,7 @@ public class HrConfigController {
     @PutMapping("/components/{id:\\d+}")
     @RequiresPermission(HR_CONFIG_UPDATE)
     public ResponseEntity<PayrollComponentDto> updateComponent(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @Valid @RequestBody SavePayrollComponentRequest request
     ) {
         return ResponseEntity.ok(configService.updateComponent(id, request));
@@ -86,7 +86,7 @@ public class HrConfigController {
     @PutMapping("/structures/{id:\\d+}")
     @RequiresPermission(HR_CONFIG_UPDATE)
     public ResponseEntity<SalaryStructureDto> updateStructure(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @Valid @RequestBody SaveSalaryStructureRequest request
     ) {
         return ResponseEntity.ok(configService.updateStructure(id, request));
@@ -95,8 +95,8 @@ public class HrConfigController {
     @GetMapping("/tax-slabs")
     @RequiresPermission(HR_VIEW)
     public ResponseEntity<List<PayrollTaxSlabDto>> listTaxSlabs(
-            @RequestParam(required = false) String fiscalYearLabel,
-            @RequestParam(required = false) String maritalStatus
+            @RequestParam(name = "fiscalYearLabel", required = false) String fiscalYearLabel,
+            @RequestParam(name = "maritalStatus", required = false) String maritalStatus
     ) {
         return ResponseEntity.ok(configService.listTaxSlabs(fiscalYearLabel, maritalStatus));
     }

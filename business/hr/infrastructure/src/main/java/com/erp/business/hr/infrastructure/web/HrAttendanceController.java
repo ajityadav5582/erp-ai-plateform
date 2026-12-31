@@ -39,9 +39,9 @@ public class HrAttendanceController {
     @GetMapping
     @RequiresPermission(ATTENDANCE_VIEW)
     public ResponseEntity<List<AttendanceSummaryDto>> listSummaries(
-            @RequestParam int bsYear,
-            @RequestParam int bsMonth,
-            @RequestParam(required = false) Long branchId
+            @RequestParam(name = "bsYear") int bsYear,
+            @RequestParam(name = "bsMonth") int bsMonth,
+            @RequestParam(name = "branchId", required = false) Long branchId
     ) {
         return ResponseEntity.ok(attendanceService.listSummaries(bsYear, bsMonth, branchId));
     }
@@ -57,9 +57,9 @@ public class HrAttendanceController {
     @PostMapping(value = "/import-csv", consumes = {MediaType.TEXT_PLAIN_VALUE, MediaType.APPLICATION_OCTET_STREAM_VALUE})
     @RequiresPermission(ATTENDANCE_UPDATE)
     public ResponseEntity<AttendanceCsvImportResponse> importCsvBody(
-            @RequestParam int bsYear,
-            @RequestParam int bsMonth,
-            @RequestParam(required = false) Long branchId,
+            @RequestParam(name = "bsYear") int bsYear,
+            @RequestParam(name = "bsMonth") int bsMonth,
+            @RequestParam(name = "branchId", required = false) Long branchId,
             @RequestBody String csvContent
     ) {
         return ResponseEntity.ok(attendanceService.importCsv(bsYear, bsMonth, branchId, csvContent));
@@ -68,9 +68,9 @@ public class HrAttendanceController {
     @PostMapping(value = "/import-csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequiresPermission(ATTENDANCE_UPDATE)
     public ResponseEntity<AttendanceCsvImportResponse> importCsvFile(
-            @RequestParam int bsYear,
-            @RequestParam int bsMonth,
-            @RequestParam(required = false) Long branchId,
+            @RequestParam(name = "bsYear") int bsYear,
+            @RequestParam(name = "bsMonth") int bsMonth,
+            @RequestParam(name = "branchId", required = false) Long branchId,
             @RequestParam("file") MultipartFile file
     ) {
         try {

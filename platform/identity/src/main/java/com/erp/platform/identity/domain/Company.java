@@ -155,7 +155,7 @@ public class Company extends OptimisticLock<Long> {
 
     @Column(name = "enabled_modules", nullable = false)
     @Builder.Default
-    private String enabledModules = "FINANCE,SALES,PROCUREMENT,POS,INVENTORY,REPORTS";
+    private String enabledModules = "FINANCE,SALES,PROCUREMENT,POS,INVENTORY,REPORTS,HR";
 
     // ==================== Domain Methods ====================
 
@@ -176,7 +176,7 @@ public class Company extends OptimisticLock<Long> {
      */
     public java.util.List<String> getEnabledModulesList() {
         if (this.enabledModules == null || this.enabledModules.isBlank()) {
-            return java.util.List.of("FINANCE", "SALES", "PROCUREMENT", "POS", "INVENTORY");
+            return java.util.List.of("FINANCE", "SALES", "PROCUREMENT", "POS", "INVENTORY", "REPORTS", "HR");
         }
         return java.util.Arrays.stream(this.enabledModules.split(","))
                 .map(String::trim)

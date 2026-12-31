@@ -41,10 +41,10 @@ public class HrPayrollRunController {
     @GetMapping
     @RequiresPermission(PAYROLL_VIEW)
     public ResponseEntity<List<PayrollRunDto>> listRuns(
-            @RequestParam(required = false) Long branchId,
-            @RequestParam(required = false) Integer bsYear,
-            @RequestParam(required = false) Integer bsMonth,
-            @RequestParam(required = false) PayrollRunStatus status
+            @RequestParam(name = "branchId", required = false) Long branchId,
+            @RequestParam(name = "bsYear", required = false) Integer bsYear,
+            @RequestParam(name = "bsMonth", required = false) Integer bsMonth,
+            @RequestParam(name = "status", required = false) PayrollRunStatus status
     ) {
         return ResponseEntity.ok(runService.listRuns(branchId, bsYear, bsMonth, status));
     }
@@ -57,14 +57,14 @@ public class HrPayrollRunController {
 
     @GetMapping("/{id:\\d+}")
     @RequiresPermission(PAYROLL_VIEW)
-    public ResponseEntity<PayrollRunDto> getRun(@PathVariable Long id) {
+    public ResponseEntity<PayrollRunDto> getRun(@PathVariable("id") Long id) {
         return ResponseEntity.ok(runService.getRun(id));
     }
 
     @PostMapping("/{id:\\d+}/calculate")
     @RequiresPermission(PAYROLL_CREATE)
     public ResponseEntity<PayrollRunDto> calculateRun(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @RequestBody(required = false) CalculatePayrollRunRequest request
     ) {
         String fiscalYearLabel = request != null ? request.fiscalYearLabel() : null;
@@ -74,7 +74,7 @@ public class HrPayrollRunController {
     @PostMapping("/{id:\\d+}/approve")
     @RequiresPermission(PAYROLL_APPROVE)
     public ResponseEntity<PayrollRunDto> approveRun(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @RequestBody(required = false) ApprovePayrollRunRequest request
     ) {
         return ResponseEntity.ok(runService.approveRun(id, request));
@@ -83,7 +83,7 @@ public class HrPayrollRunController {
     @PostMapping("/{id:\\d+}/disburse")
     @RequiresPermission(PAYROLL_DISBURSE)
     public ResponseEntity<PayrollRunDto> disburseRun(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @RequestBody(required = false) DisbursePayrollRunRequest request
     ) {
         return ResponseEntity.ok(runService.disburseRun(id, request));
@@ -91,7 +91,7 @@ public class HrPayrollRunController {
 
     @GetMapping("/{id:\\d+}/items")
     @RequiresPermission(PAYROLL_VIEW)
-    public ResponseEntity<List<PayrollRunItemDto>> getRunItems(@PathVariable Long id) {
+    public ResponseEntity<List<PayrollRunItemDto>> getRunItems(@PathVariable("id") Long id) {
         return ResponseEntity.ok(runService.getRunItems(id));
     }
 }

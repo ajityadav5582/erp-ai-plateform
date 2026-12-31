@@ -72,6 +72,7 @@ public class SecurityExceptionHandler {
 
     private static final String PERMISSION_PREFIX = "Missing required permission(s): ";
     private static final String ROLE_PREFIX = "Missing required role(s): ";
+    private static final String MODULE_PREFIX = "Module subscription error: ";
 
     /**
      * The caller is authenticated but holds neither the permission nor the role the
@@ -137,6 +138,12 @@ public class SecurityExceptionHandler {
             return "Your account does not hold the role "
                     + quoted(message.substring(ROLE_PREFIX.length()))
                     + " required for this action. Ask an administrator to assign it to you.";
+        }
+        if (message.startsWith(MODULE_PREFIX)) {
+            String detail = message.substring(MODULE_PREFIX.length()).strip();
+            return detail.isEmpty()
+                    ? "The active company is not subscribed to the required module."
+                    : detail;
         }
         return genericRefusal();
     }

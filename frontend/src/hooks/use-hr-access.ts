@@ -7,9 +7,12 @@ export function useHrAccess() {
   const roles = useAppSelector((state) => state.auth.user?.roles ?? []);
 
   return useMemo(() => {
-    const isAdmin = roles.some((role) => ADMIN_ROLES.has(role));
-    const isHrManager = roles.includes("HR_MANAGER");
-    const isHrOfficer = roles.includes("HR_OFFICER");
+    const normalizedRoles = roles.map((role) =>
+      role.replace(/^ROLE_/, "").toUpperCase()
+    );
+    const isAdmin = normalizedRoles.some((role) => ADMIN_ROLES.has(role));
+    const isHrManager = normalizedRoles.includes("HR_MANAGER");
+    const isHrOfficer = normalizedRoles.includes("HR_OFFICER");
 
     const canViewHr =
       isAdmin ||
@@ -22,6 +25,7 @@ export function useHrAccess() {
       isHrManager ||
       checkPermissionMatch(permissions, "HR_UPDATE") ||
       checkPermissionMatch(permissions, "EMPLOYEE_CREATE") ||
+      checkPermissionMatch(permissions, "EMPLOYEE_UPDATE") ||
       checkPermissionMatch(permissions, "PAYROLL_CREATE");
 
     const canManageAttendance =

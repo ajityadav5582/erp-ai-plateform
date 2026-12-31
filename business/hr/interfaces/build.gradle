@@ -41,7 +41,7 @@ dependencies {
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.compilerArgs << "-Xlint:-processing"
+    options.compilerArgs << "-Xlint:-processing" << "-parameters"
 }
 
 tasks.withType(Test).configureEach {

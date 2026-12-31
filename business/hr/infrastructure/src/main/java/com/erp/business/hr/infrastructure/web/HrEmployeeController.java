@@ -40,10 +40,10 @@ public class HrEmployeeController {
     @GetMapping
     @RequiresPermission(EMPLOYEE_VIEW)
     public ResponseEntity<List<EmployeeDto>> listEmployees(
-            @RequestParam(required = false) Long branchId,
-            @RequestParam(required = false) String department,
-            @RequestParam(required = false) EmployeeStatus status,
-            @RequestParam(required = false) String search
+            @RequestParam(name = "branchId", required = false) Long branchId,
+            @RequestParam(name = "department", required = false) String department,
+            @RequestParam(name = "status", required = false) EmployeeStatus status,
+            @RequestParam(name = "search", required = false) String search
     ) {
         return ResponseEntity.ok(employeeService.listEmployees(branchId, department, status, search));
     }
@@ -56,14 +56,14 @@ public class HrEmployeeController {
 
     @GetMapping("/{id:\\d+}")
     @RequiresPermission(EMPLOYEE_VIEW)
-    public ResponseEntity<EmployeeDto> getEmployee(@PathVariable Long id) {
+    public ResponseEntity<EmployeeDto> getEmployee(@PathVariable("id") Long id) {
         return ResponseEntity.ok(employeeService.getEmployee(id));
     }
 
     @PutMapping("/{id:\\d+}")
     @RequiresPermission(EMPLOYEE_UPDATE)
     public ResponseEntity<EmployeeDto> updateEmployee(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @Valid @RequestBody UpdateEmployeeRequest request
     ) {
         return ResponseEntity.ok(employeeService.updateEmployee(id, request));
@@ -72,7 +72,7 @@ public class HrEmployeeController {
     @PatchMapping("/{id:\\d+}/status")
     @RequiresPermission(EMPLOYEE_UPDATE)
     public ResponseEntity<EmployeeDto> updateStatus(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @Valid @RequestBody UpdateEmployeeStatusRequest request
     ) {
         return ResponseEntity.ok(employeeService.updateStatus(id, request));

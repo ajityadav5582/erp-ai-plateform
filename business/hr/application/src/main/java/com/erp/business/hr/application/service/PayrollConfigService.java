@@ -44,7 +44,14 @@ public class PayrollConfigService {
     public PayrollConfigDto getConfig(Long requestedBranchId) {
         Long tenantId = context.getTenantId();
         Long companyId = context.getCompanyId();
-        Long effectiveBranchId = branchScopeGuard.resolveAuthorizedReadBranch(requestedBranchId, true);
+        if (requestedBranchId != null) {
+            branchScopeGuard.assertBranchAccess(tenantId, companyId, requestedBranchId);
+            return resolveEffectiveConfig(tenantId, companyId, requestedBranchId);
+        }
+        if (branchScopeGuard.hasAllBranchAccess()) {
+            return resolveEffectiveConfig(tenantId, companyId, null);
+        }
+        Long effectiveBranchId = branchScopeGuard.resolveAuthorizedReadBranch(null, true);
         return resolveEffectiveConfig(tenantId, companyId, effectiveBranchId);
     }
 
