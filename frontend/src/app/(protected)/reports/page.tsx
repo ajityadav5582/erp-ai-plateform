@@ -121,6 +121,18 @@ const REPORT_DIRECTORY: ReportCardItem[] = [
     badgeVariant: "default",
     format: "Screen & CSV Export",
   },
+  {
+    id: "ird-audit-pack",
+    title: "IRD Audit Pack (One Lakh, Annex 13, Confirmation)",
+    subtitleNp: "रु १ लाख माथि पक्ष, अनुसूची-१३ र मौज्दात प्रमाणीकरण",
+    description: "Annual IRD compliance pack: parties above NPR 1,00,000, Annexure 13 summary with PAN merging, and A4 PDF Balance Confirmation letters.",
+    category: "tax",
+    href: "/reports/tax/ird-audit",
+    icon: FileText,
+    badge: "IRD Audit",
+    badgeVariant: "default",
+    format: "Excel, CSV & PDF Letters",
+  },
 
   // --- Sales & Revenue Operations ---
   {

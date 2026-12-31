@@ -827,6 +827,19 @@ const navigation: NavItem[] = [
         ),
       },
       {
+        title: "IRD Audit Pack (रु १ लाख / अनुसूची-१३)",
+        href: "/reports/tax/ird-audit",
+        icon: ({ className }) => (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 3v18" />
+            <path d="m4 7 8-3 8 3" />
+            <path d="m2 14 2-7 2 7a2 2 0 0 1-4 0Z" />
+            <path d="m18 14 2-7 2 7a2 2 0 0 1-4 0Z" />
+            <path d="M6 21h12" />
+          </svg>
+        ),
+      },
+      {
         title: "Aged Receivables (उधारो असुली)",
         href: "/reports/aging/receivables",
         icon: ({ className }) => (
