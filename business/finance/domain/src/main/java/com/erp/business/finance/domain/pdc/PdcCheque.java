@@ -139,6 +139,20 @@ public class PdcCheque extends TenantScopedEntity<Long> implements BranchScoped 
     @Column(name = "bounce_voucher_id")
     private Long bounceVoucherId;
 
+    @Column(name = "cheque_printed_at")
+    private Instant chequePrintedAt;
+
+    @Builder.Default
+    @Column(name = "cheque_printed_count", nullable = false)
+    private Integer chequePrintedCount = 0;
+
+    @Column(name = "payee_name", length = 200)
+    private String payeeName;
+
+    @Builder.Default
+    @Column(name = "ac_payee_only", nullable = false)
+    private Boolean acPayeeOnly = true;
+
     public static PdcCheque create(
             Long tenantId,
             Long companyId,
@@ -252,6 +266,20 @@ public class PdcCheque extends TenantScopedEntity<Long> implements BranchScoped 
             this.bounceReason = reason.trim();
         }
         this.setUpdatedBy(actor);
+    }
+
+    public void recordChequePrinted(String payeeOverride, Boolean acPayeeOnly, String actor) {
+        this.chequePrintedAt = Instant.now();
+        this.chequePrintedCount = (this.chequePrintedCount != null ? this.chequePrintedCount : 0) + 1;
+        if (payeeOverride != null && !payeeOverride.isBlank()) {
+            this.payeeName = payeeOverride.trim();
+        }
+        if (acPayeeOnly != null) {
+            this.acPayeeOnly = acPayeeOnly;
+        }
+        if (actor != null && !actor.isBlank()) {
+            this.setUpdatedBy(actor);
+        }
     }
 
     private static String trimToNull(String value) {

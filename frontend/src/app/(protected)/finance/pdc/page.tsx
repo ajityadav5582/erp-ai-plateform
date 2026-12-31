@@ -12,6 +12,7 @@ import {
   Clock,
   Landmark,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   Wallet,
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 import { useGetAccountsQuery } from "@/services/finance.service";
 import { useGetCustomersQuery } from "@/services/customer.service";
 import { useGetSuppliersQuery } from "@/services/supplier.service";
+import { openPdcChequePdf, useGetChequeTemplatesQuery } from "@/services/cheque-print.service";
 import { getApiErrorMessage } from "@/services/error-handler";
 import {
   useBouncePdcMutation,
@@ -45,6 +47,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -105,6 +108,11 @@ export default function PdcRegisterPage() {
   const [clearTarget, setClearTarget] = React.useState<PdcCheque | null>(null);
   const [bounceTarget, setBounceTarget] = React.useState<PdcCheque | null>(null);
   const [cancelTarget, setCancelTarget] = React.useState<PdcCheque | null>(null);
+  const [printTarget, setPrintTarget] = React.useState<PdcCheque | null>(null);
+  const [printTemplateId, setPrintTemplateId] = React.useState<string>("");
+  const [printPayee, setPrintPayee] = React.useState<string>("");
+  const [printAcPayee, setPrintAcPayee] = React.useState<boolean>(true);
+  const [isPrintingCheque, setIsPrintingCheque] = React.useState<boolean>(false);
 
   const [createForm, setCreateForm] = React.useState<{
     direction: PdcDirection;
@@ -141,6 +149,7 @@ export default function PdcRegisterPage() {
   const [bounceCharges, setBounceCharges] = React.useState<string>("0");
 
   const { data: accounts = [] } = useGetAccountsQuery({ activeOnly: true });
+  const { data: chequeTemplates = [] } = useGetChequeTemplatesQuery();
   const bankAccounts = React.useMemo(() => {
     const score = (a: (typeof accounts)[number]) => {
       const code = (a.code || "").trim();
@@ -313,6 +322,34 @@ export default function PdcRegisterPage() {
     setActionRemarks("");
     setActionDate("");
     setCancelTarget(row);
+  };
+
+  const openPrintModal = (row: PdcCheque) => {
+    const defTpl = chequeTemplates.find((t) => t.isDefault) ?? chequeTemplates[0];
+    setPrintTemplateId(defTpl ? String(defTpl.id) : "");
+    setPrintPayee(row.payeeName || row.partyName);
+    setPrintAcPayee(row.acPayeeOnly ?? true);
+    setPrintTarget(row);
+  };
+
+  const submitPrintCheque = async () => {
+    if (!printTarget) return;
+    try {
+      setIsPrintingCheque(true);
+      await openPdcChequePdf({
+        pdcId: printTarget.id,
+        templateId: printTemplateId ? Number(printTemplateId) : undefined,
+        acPayee: printAcPayee,
+        payee: printPayee,
+      });
+      toast.success(`Cheque ${printTarget.chequeNumber} PDF generated.`);
+      setPrintTarget(null);
+      refetch();
+    } catch (err) {
+      toast.error("Failed to print cheque", { description: getApiErrorMessage(err) });
+    } finally {
+      setIsPrintingCheque(false);
+    }
   };
 
   const submitDeposit = async () => {
@@ -685,6 +722,12 @@ export default function PdcRegisterPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end flex-wrap gap-1.5">
+                          {row.direction === "ISSUED" && row.status !== "CANCELLED" && (
+                            <Button size="sm" variant="outline" onClick={() => openPrintModal(row)}>
+                              <Printer className="h-3.5 w-3.5 mr-1" />
+                              Print Cheque{row.chequePrintedCount > 0 ? ` (${row.chequePrintedCount})` : ""}
+                            </Button>
+                          )}
                           {row.status === "PENDING" && row.direction === "RECEIVED" && (
                             <Button size="sm" variant="outline" onClick={() => openDepositModal(row)}>
                               <Building2 className="h-3.5 w-3.5 mr-1" />
@@ -1071,6 +1114,58 @@ export default function PdcRegisterPage() {
             <Button variant="outline" onClick={() => setCancelTarget(null)}>Back</Button>
             <Button variant="destructive" onClick={submitCancel} disabled={isCancelling}>
               {isCancelling ? "Cancelling..." : "Cancel PDC"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(printTarget)} onOpenChange={(o) => !o && setPrintTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Printer className="h-4 w-4" /> Print Issued Cheque ({printTarget?.chequeNumber})
+            </DialogTitle>
+            <DialogDescription>
+              Generates an exact-millimeter PDF cheque leaf for NPR {formatMoney(printTarget?.amount ?? 0)}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label className="text-xs">Bank Cheque Template</Label>
+              <Select value={printTemplateId} onValueChange={setPrintTemplateId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select bank template" />
+                </SelectTrigger>
+                <SelectContent>
+                  {chequeTemplates.map((t) => (
+                    <SelectItem key={t.id} value={String(t.id)}>
+                      {t.bankName} — {t.templateName} {t.isDefault ? "(Default)" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Payee Name on Cheque</Label>
+              <Input
+                value={printPayee}
+                onChange={(e) => setPrintPayee(e.target.value)}
+                placeholder="Payee name..."
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+              <Checkbox
+                checked={printAcPayee}
+                onCheckedChange={(v) => setPrintAcPayee(Boolean(v))}
+              />
+              <span>Stamp &ldquo;A/C PAYEE ONLY&rdquo; crossing</span>
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPrintTarget(null)}>Close</Button>
+            <Button onClick={submitPrintCheque} disabled={isPrintingCheque}>
+              <Printer className="h-4 w-4 mr-1.5" />
+              {isPrintingCheque ? "Generating PDF..." : "Open Cheque PDF"}
             </Button>
           </DialogFooter>
         </DialogContent>

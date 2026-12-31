@@ -97,6 +97,10 @@ public final class PdcDtos {
             String clearingVoucherNumber,
             Long bounceVoucherId,
             String bounceVoucherNumber,
+            Instant chequePrintedAt,
+            Integer chequePrintedCount,
+            String payeeName,
+            Boolean acPayeeOnly,
             Instant createdAt,
             String createdBy,
             Long version

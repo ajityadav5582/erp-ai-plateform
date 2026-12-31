@@ -1122,6 +1122,10 @@ public class PdcServiceImpl implements PdcService {
                 p.getClearingVoucherId() != null ? voucherNumbers.get(p.getClearingVoucherId()) : null,
                 p.getBounceVoucherId(),
                 p.getBounceVoucherId() != null ? voucherNumbers.get(p.getBounceVoucherId()) : null,
+                p.getChequePrintedAt(),
+                p.getChequePrintedCount(),
+                p.getPayeeName(),
+                p.getAcPayeeOnly(),
                 p.getCreatedAt(),
                 p.getCreatedBy(),
                 p.getVersion() != null ? p.getVersion().longValue() : null

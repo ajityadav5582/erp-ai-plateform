@@ -39,6 +39,10 @@ export interface PdcCheque {
   clearingVoucherNumber: string | null;
   bounceVoucherId: number | null;
   bounceVoucherNumber: string | null;
+  chequePrintedAt: string | null;
+  chequePrintedCount: number;
+  payeeName: string | null;
+  acPayeeOnly: boolean;
   createdAt: string;
   createdBy: string | null;
   version: number;
