@@ -163,6 +163,25 @@ class MonolithSecurityAndExceptionRegressionTest {
                         .header("X-Company-Id", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pendingCount").isNumber());
+
+        // Non-admin without EMPLOYEE_CREATE is blocked with 403 naming EMPLOYEE_CREATE
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/hr/employees")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .header("Authorization", "Bearer " + cashierToken)
+                        .header("X-Company-Id", "1"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(containsString("EMPLOYEE_CREATE")));
+
+        // TENANT_ADMIN passes @RequiresPermission("EMPLOYEE_CREATE") & @RequiresModule("HR") cleanly
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/hr/employees")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .header("Authorization", "Bearer " + tenantAdminToken)
+                        .header("X-Company-Id", "1"))
+                .andExpect(status().isUnprocessableEntity());
     }
 
     @Test
