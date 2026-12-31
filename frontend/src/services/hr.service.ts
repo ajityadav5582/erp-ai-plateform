@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { downloadBackendExport } from "@/lib/export-utils";
 
 export type PayCycle = "MONTHLY" | "WEEKLY" | "BIWEEKLY" | "DAILY_WAGE";
 export type AttendanceMode = "MANUAL_SUMMARY" | "DAILY_LOG" | "BIOMETRIC_IMPORT";
@@ -757,3 +758,59 @@ export const {
   useDisbursePayrollRunMutation,
   useGetPayrollRunItemsQuery,
 } = hrApi;
+
+function slugRunNumber(runNumber?: string, runId?: number): string {
+  return (runNumber || `payroll-${runId ?? "run"}`).replace(/[^A-Za-z0-9._-]+/g, "-");
+}
+
+export async function downloadSinglePayslipPdf(
+  runId: number,
+  itemId: number,
+  runNumber?: string
+): Promise<void> {
+  await downloadBackendExport({
+    url: `/hr/payroll-runs/${runId}/payslips/${itemId}/pdf`,
+    fallbackFilename: `${slugRunNumber(runNumber, runId)}-payslip-${itemId}.pdf`,
+  });
+}
+
+export async function downloadAllPayslipsPdf(runId: number, runNumber?: string): Promise<void> {
+  await downloadBackendExport({
+    url: `/hr/payroll-runs/${runId}/payslips/pdf`,
+    fallbackFilename: `${slugRunNumber(runNumber, runId)}-payslips.pdf`,
+  });
+}
+
+export async function downloadPayrollSalarySheetExcel(
+  runId: number,
+  runNumber?: string
+): Promise<void> {
+  await downloadBackendExport({
+    url: `/hr/payroll-runs/${runId}/exports/salary-sheet.xlsx`,
+    fallbackFilename: `${slugRunNumber(runNumber, runId)}-salary-sheet.xlsx`,
+  });
+}
+
+export async function downloadPayrollEtdsCsv(runId: number, runNumber?: string): Promise<void> {
+  await downloadBackendExport({
+    url: `/hr/payroll-runs/${runId}/exports/etds.csv`,
+    fallbackFilename: `${slugRunNumber(runNumber, runId)}-etds.csv`,
+  });
+}
+
+export async function downloadPayrollSsfExcel(runId: number, runNumber?: string): Promise<void> {
+  await downloadBackendExport({
+    url: `/hr/payroll-runs/${runId}/exports/ssf.xlsx`,
+    fallbackFilename: `${slugRunNumber(runNumber, runId)}-ssf-upload.xlsx`,
+  });
+}
+
+export async function downloadPayrollBankTransferExcel(
+  runId: number,
+  runNumber?: string
+): Promise<void> {
+  await downloadBackendExport({
+    url: `/hr/payroll-runs/${runId}/exports/bank-transfer.xlsx`,
+    fallbackFilename: `${slugRunNumber(runNumber, runId)}-bank-transfer.xlsx`,
+  });
+}

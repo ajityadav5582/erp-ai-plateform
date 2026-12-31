@@ -5,13 +5,17 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
+  Building2,
   Calculator,
   CheckCircle2,
+  FileDown,
+  Landmark,
   Send,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ListPageHeader } from "@/components/common/list-page-header";
 import { TableEmptyRow, TableSkeletonRows } from "@/components/common/table-state";
+import { ReportExportDropdown } from "@/components/reports/report-export-dropdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,6 +58,12 @@ import { BS_MONTH_NAMES_EN, todayISO } from "@/lib/nepali-date";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useGetAccountsQuery } from "@/services/finance.service";
 import {
+  downloadAllPayslipsPdf,
+  downloadPayrollBankTransferExcel,
+  downloadPayrollEtdsCsv,
+  downloadPayrollSalarySheetExcel,
+  downloadPayrollSsfExcel,
+  downloadSinglePayslipPdf,
   useApprovePayrollRunMutation,
   useCalculatePayrollRunMutation,
   useDisbursePayrollRunMutation,
@@ -91,6 +101,7 @@ export default function HrPayrollRunDetailPage() {
   const [disburseRun, { isLoading: disbursing }] = useDisbursePayrollRunMutation();
 
   const [heldEmployeeIds, setHeldEmployeeIds] = React.useState<Set<number>>(new Set());
+  const [exportingType, setExportingType] = React.useState<string | null>(null);
   const [disburseOpen, setDisburseOpen] = React.useState(false);
   const [disburseForm, setDisburseForm] = React.useState({
     paymentAccountId: DEFAULT_ACCT,
@@ -166,6 +177,17 @@ export default function HrPayrollRunDetailPage() {
     ? STEPS.findIndex((s) => s.key === run.status)
     : 0;
   const hasUnreleasedItems = items.some((i) => i.paymentStatus !== "PAID");
+  const exportsDisabled =
+    !run || run.status === "DRAFT" || run.status === "CANCELLED" || items.length === 0 || exportingType !== null;
+
+  const runExport = async (key: string, fn: () => Promise<void>) => {
+    setExportingType(key);
+    try {
+      await fn();
+    } finally {
+      setExportingType(null);
+    }
+  };
 
   return (
     <div className="space-y-6 p-4 sm:p-6 lg:p-8">
@@ -188,6 +210,43 @@ export default function HrPayrollRunDetailPage() {
         actions={
           run ? (
             <div className="flex flex-wrap gap-2">
+              <ReportExportDropdown
+                label="Exports"
+                disabled={exportsDisabled}
+                isExportingPdf={exportingType === "payslips-pdf"}
+                isExportingExcel={exportingType !== null && exportingType !== "payslips-pdf"}
+                onExportPdf={() =>
+                  runExport("payslips-pdf", () => downloadAllPayslipsPdf(run.id, run.runNumber))
+                }
+                onExportExcel={() =>
+                  runExport("salary-sheet", () =>
+                    downloadPayrollSalarySheetExcel(run.id, run.runNumber)
+                  )
+                }
+                onExportCsv={() =>
+                  runExport("etds", () => downloadPayrollEtdsCsv(run.id, run.runNumber))
+                }
+                extraItems={[
+                  {
+                    key: "ssf",
+                    label: "SSF Upload Sheet (.xlsx)",
+                    description: "31% SSF contribution table",
+                    icon: <Building2 className="size-4 text-indigo-600 dark:text-indigo-400" />,
+                    onClick: () =>
+                      runExport("ssf", () => downloadPayrollSsfExcel(run.id, run.runNumber)),
+                  },
+                  {
+                    key: "bank-transfer",
+                    label: "Bank Bulk Transfer (.xlsx)",
+                    description: "Excludes ON_HOLD employees",
+                    icon: <Landmark className="size-4 text-amber-600 dark:text-amber-400" />,
+                    onClick: () =>
+                      runExport("bank", () =>
+                        downloadPayrollBankTransferExcel(run.id, run.runNumber)
+                      ),
+                  },
+                ]}
+              />
               {canManageHr && (run.status === "DRAFT" || run.status === "CALCULATED") && (
                 <Button variant="outline" onClick={handleCalculate} disabled={calculating}>
                   <Calculator className="mr-2 h-4 w-4" />
@@ -298,14 +357,15 @@ export default function HrPayrollRunDetailPage() {
                 <TableHead className="text-right">Net Pay</TableHead>
                 <TableHead>Payment Status</TableHead>
                 <TableHead className="text-right">Hold Release</TableHead>
+                <TableHead className="text-right">Payslip</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loadingRun || loadingItems ? (
-                <TableSkeletonRows columns={10} rows={5} />
+                <TableSkeletonRows columns={11} rows={5} />
               ) : items.length === 0 ? (
                 <TableEmptyRow
-                  columns={10}
+                  columns={11}
                   title="No calculated items yet. Click 'Calculate Payroll' to generate employee breakdowns."
                 />
               ) : (
@@ -366,6 +426,21 @@ export default function HrPayrollRunDetailPage() {
                             {isPaid ? "Released" : "—"}
                           </span>
                         )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={exportsDisabled}
+                          onClick={() =>
+                            runExport(`payslip-${item.id}`, () =>
+                              downloadSinglePayslipPdf(run!.id, item.id, run?.runNumber)
+                            )
+                          }
+                        >
+                          <FileDown className="mr-1 h-3.5 w-3.5" />
+                          Payslip
+                        </Button>
                       </TableCell>
                     </TableRow>
                   );

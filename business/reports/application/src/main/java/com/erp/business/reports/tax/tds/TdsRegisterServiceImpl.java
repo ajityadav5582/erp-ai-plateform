@@ -1,5 +1,6 @@
 package com.erp.business.reports.tax.tds;
 
+import com.erp.platform.common.nepali.date.BsCalendarData;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import lombok.RequiredArgsConstructor;
@@ -285,6 +286,124 @@ public class TdsRegisterServiceImpl implements TdsRegisterService {
                     ));
                 }
             }
+
+            // Include Salary TDS / 1% SST withholdings from payroll_run_items (Income Tax Act §87)
+            StringBuilder payrollSql = new StringBuilder("""
+                SELECT pri.id, pr.run_number, pr.bs_year, pr.bs_month,
+                       pri.paid_at, pr.disbursed_at, pr.approved_at, pr.status AS run_status,
+                       e.employee_code, e.full_name, e.pan_no,
+                       pri.gross_pay, pri.monthly_sst, pri.monthly_tds, pri.net_pay
+                FROM payroll_run_items pri
+                JOIN payroll_runs pr ON pr.id = pri.payroll_run_id
+                JOIN hr_employees e ON e.id = pri.employee_id
+                WHERE pri.tenant_id = ? AND pri.company_id = ?
+                  AND pr.status IN ('APPROVED', 'DISBURSED')
+                  AND (pri.monthly_tds + pri.monthly_sst) > 0
+            """);
+            List<Object> payrollParams = new ArrayList<>();
+            payrollParams.add(tenantId);
+            payrollParams.add(companyId);
+            if (fiscalYearId != null) {
+                payrollSql.append(" AND pr.fiscal_year_id = ?");
+                payrollParams.add(fiscalYearId);
+            }
+            if (nepaliMonth != null && nepaliMonth >= 1 && nepaliMonth <= 12) {
+                payrollSql.append(" AND pr.bs_month = ?");
+                payrollParams.add(nepaliMonth);
+            }
+            if (branchId != null) {
+                payrollSql.append(" AND COALESCE(pri.branch_id, pr.branch_id) = ?");
+                payrollParams.add(branchId);
+            }
+            payrollSql.append(" ORDER BY pr.bs_year ASC, pr.bs_month ASC, pri.id ASC");
+
+            List<Map<String, Object>> payrollRows = jdbc.queryForList(payrollSql.toString(), payrollParams.toArray());
+            if (payrollRows != null) {
+                for (Map<String, Object> pr : payrollRows) {
+                    LocalDate payDate = resolvePayrollPaymentDate(pr);
+                    if (payDate == null) {
+                        continue;
+                    }
+                    if (fromDate != null && payDate.isBefore(fromDate)) {
+                        continue;
+                    }
+                    if (toDate != null && payDate.isAfter(toDate)) {
+                        continue;
+                    }
+
+                    Long itemId = toLong(pr.get("id"));
+                    String runNum = str(pr.get("run_number"));
+                    String payDateNp = NepaliDateConverter.isConvertible(payDate)
+                            ? NepaliDateConverter.format(payDate)
+                            : payDate.toString();
+                    String empCode = str(pr.get("employee_code"));
+                    String empName = str(pr.get("full_name"));
+                    String rawPan = str(pr.get("pan_no"));
+                    String empPan = rawPan.isEmpty() ? "—" : rawPan;
+                    String runStatus = str(pr.get("run_status"));
+
+                    BigDecimal grossPay = dec(pr.get("gross_pay"));
+                    BigDecimal sstAmt = dec(pr.get("monthly_sst"));
+                    BigDecimal tdsAmt = dec(pr.get("monthly_tds"));
+                    BigDecimal netPay = dec(pr.get("net_pay"));
+
+                    if (sstAmt.signum() > 0) {
+                        BigDecimal sstBase = tdsAmt.signum() > 0 ? ZERO : grossPay;
+                        BigDecimal sstRowNet = tdsAmt.signum() > 0 ? ZERO : netPay;
+                        String sectionCode = "SEC_87_SST";
+                        String sectionName = "Sec 87 - Social Security Tax 1% (सामाजिक सुरक्षा कर १%)";
+                        BigDecimal sstRate = new BigDecimal("1.00");
+
+                        totalTaxableBase = totalTaxableBase.add(sstBase);
+                        totalGross = totalGross.add(sstBase);
+                        totalTds = totalTds.add(sstAmt);
+                        totalNetPayable = totalNetPayable.add(sstRowNet);
+
+                        SectionSummaryAccumulator acc = summaryMap.computeIfAbsent(
+                                sectionCode + "_1",
+                                k -> new SectionSummaryAccumulator(sectionCode, sectionName, sstRate)
+                        );
+                        acc.totalTaxableBase = acc.totalTaxableBase.add(sstBase);
+                        acc.totalTdsAmount = acc.totalTdsAmount.add(sstAmt);
+                        acc.count++;
+
+                        entries.add(new TdsRegisterResponse.TdsRegisterRow(
+                                itemId, runNum, payDate, payDateNp,
+                                null, empCode, empName, empPan,
+                                sectionName, sstRate,
+                                sstBase, ZERO, sstBase, sstAmt, sstRowNet, runStatus
+                        ));
+                    }
+
+                    if (tdsAmt.signum() > 0) {
+                        String sectionCode = "SEC_87_SALARY";
+                        String sectionName = "Sec 87 - Salary & Remuneration TDS (पारिश्रमिक आयकर कट्टी)";
+                        BigDecimal effRate = grossPay.signum() > 0
+                                ? tdsAmt.multiply(new BigDecimal("100")).divide(grossPay, MONEY_SCALE, RoundingMode.HALF_UP)
+                                : ZERO;
+
+                        totalTaxableBase = totalTaxableBase.add(grossPay);
+                        totalGross = totalGross.add(grossPay);
+                        totalTds = totalTds.add(tdsAmt);
+                        totalNetPayable = totalNetPayable.add(netPay);
+
+                        SectionSummaryAccumulator acc = summaryMap.computeIfAbsent(
+                                sectionCode,
+                                k -> new SectionSummaryAccumulator(sectionCode, sectionName, effRate)
+                        );
+                        acc.totalTaxableBase = acc.totalTaxableBase.add(grossPay);
+                        acc.totalTdsAmount = acc.totalTdsAmount.add(tdsAmt);
+                        acc.count++;
+
+                        entries.add(new TdsRegisterResponse.TdsRegisterRow(
+                                itemId, runNum, payDate, payDateNp,
+                                null, empCode, empName, empPan,
+                                sectionName, effRate,
+                                grossPay, ZERO, grossPay, tdsAmt, netPay, runStatus
+                        ));
+                    }
+                }
+            }
         }
 
         List<TdsRegisterResponse.TdsSectionSummary> sectionSummaries = new ArrayList<>();
@@ -359,6 +478,29 @@ public class TdsRegisterServiceImpl implements TdsRegisterService {
             this.sectionName = sectionName;
             this.rate = rate;
         }
+    }
+
+    private LocalDate resolvePayrollPaymentDate(Map<String, Object> row) {
+        LocalDate d = toLocalDate(row.get("paid_at"));
+        if (d != null) return d;
+        d = toLocalDate(row.get("disbursed_at"));
+        if (d != null) return d;
+        d = toLocalDate(row.get("approved_at"));
+        if (d != null) return d;
+
+        Object yObj = row.get("bs_year");
+        Object mObj = row.get("bs_month");
+        if (yObj instanceof Number yNum && mObj instanceof Number mNum) {
+            int y = yNum.intValue();
+            int m = mNum.intValue();
+            try {
+                int lastDay = BsCalendarData.daysInMonth(y, m);
+                return NepaliDateConverter.toAd(y, m, lastDay);
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private Long toLong(Object val) {

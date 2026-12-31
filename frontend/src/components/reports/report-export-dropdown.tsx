@@ -19,12 +19,23 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
+export interface ReportExportDropdownItem {
+  key: string;
+  label: string;
+  description?: string;
+  icon?: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}
+
 export interface ReportExportDropdownProps {
   onExportExcel?: () => void;
   onExportCsv?: () => void;
   onExportPdf?: () => void;
   onPrint?: () => void;
   onCopyData?: () => void;
+  extraItems?: ReportExportDropdownItem[];
+  label?: string;
   isExportingExcel?: boolean;
   isExportingPdf?: boolean;
   disabled?: boolean;
@@ -36,6 +47,8 @@ export function ReportExportDropdown({
   onExportPdf,
   onPrint,
   onCopyData,
+  extraItems,
+  label = "Export",
   isExportingExcel = false,
   isExportingPdf = false,
   disabled = false,
@@ -56,11 +69,11 @@ export function ReportExportDropdown({
           ) : (
             <FileDown className="size-4 text-primary" />
           )}
-          <span>Export</span>
+          <span>{label}</span>
           <ChevronDown className="size-3.5 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52 text-xs sm:text-sm">
+      <DropdownMenuContent align="end" className="w-56 text-xs sm:text-sm">
         {onExportExcel && (
           <DropdownMenuItem
             onClick={onExportExcel}
@@ -102,7 +115,29 @@ export function ReportExportDropdown({
           </DropdownMenuItem>
         )}
 
-        {(onExportExcel || onExportCsv || onExportPdf) && (onPrint || onCopyData) && (
+        {extraItems && extraItems.length > 0 && (
+          <>
+            {(onExportExcel || onExportCsv || onExportPdf) && <DropdownMenuSeparator />}
+            {extraItems.map((item) => (
+              <DropdownMenuItem
+                key={item.key}
+                onClick={item.onClick}
+                disabled={item.disabled}
+                className="flex items-center gap-2 py-2 cursor-pointer"
+              >
+                {item.icon ?? <FileDown className="size-4 text-primary" />}
+                <div className="flex flex-col">
+                  <span className="font-medium">{item.label}</span>
+                  {item.description && (
+                    <span className="text-[10px] text-muted-foreground">{item.description}</span>
+                  )}
+                </div>
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
+
+        {(onExportExcel || onExportCsv || onExportPdf || (extraItems && extraItems.length > 0)) && (onPrint || onCopyData) && (
           <DropdownMenuSeparator />
         )}
 

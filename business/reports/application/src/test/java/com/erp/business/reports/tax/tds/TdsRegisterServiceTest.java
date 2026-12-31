@@ -257,5 +257,51 @@ class TdsRegisterServiceTest {
             assertThat(sql).doesNotContain("invoice_date >=").doesNotContain("invoice_date <=");
         }
     }
+
+    @Test
+    @DisplayName("Includes APPROVED/DISBURSED payroll withholdings under SEC_87_SST and SEC_87_SALARY without double-counting gross")
+    void generateReport_includesPayrollSalaryTdsAndSst() {
+        Map<String, Object> payrollRow = new HashMap<>();
+        payrollRow.put("id", 901L);
+        payrollRow.put("run_number", "PR-B5-2083-09-001");
+        payrollRow.put("bs_year", 2083);
+        payrollRow.put("bs_month", 9);
+        payrollRow.put("paid_at", null);
+        payrollRow.put("disbursed_at", null);
+        payrollRow.put("approved_at", Date.valueOf(LocalDate.of(2026, 12, 30)));
+        payrollRow.put("run_status", "APPROVED");
+        payrollRow.put("employee_code", "EMP-001");
+        payrollRow.put("full_name", "Sita Rai");
+        payrollRow.put("pan_no", "600111222");
+        payrollRow.put("gross_pay", new BigDecimal("80000.0000"));
+        payrollRow.put("monthly_sst", new BigDecimal("700.0000"));
+        payrollRow.put("monthly_tds", new BigDecimal("2200.0000"));
+        payrollRow.put("net_pay", new BigDecimal("68300.0000"));
+
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            if (sql.contains("FROM companies")) {
+                Map<String, Object> c = new HashMap<>();
+                c.put("company_name", "Kodbiz Pvt Ltd");
+                c.put("pan_number", "609998887");
+                return List.of(c);
+            }
+            if (sql.contains("FROM payroll_run_items pri")) {
+                assertThat(sql).contains("pr.status IN ('APPROVED', 'DISBURSED')");
+                assertThat(sql).contains("(pri.monthly_tds + pri.monthly_sst) > 0");
+                return List.of(payrollRow);
+            }
+            return List.of();
+        });
+
+        TdsRegisterResponse res = service.generateReport(1L, 3L, 3L, 9, null, null, null, 5L);
+
+        assertThat(res.totalRecords()).isEqualTo(2);
+        assertThat(res.totalTaxableBaseAmount()).isEqualByComparingTo("80000.00");
+        assertThat(res.totalTdsWithheld()).isEqualByComparingTo("2900.00");
+        assertThat(res.sectionSummaries())
+                .extracting(TdsRegisterResponse.TdsSectionSummary::section)
+                .containsExactlyInAnyOrder("SEC_87_SST", "SEC_87_SALARY");
+    }
 }
 

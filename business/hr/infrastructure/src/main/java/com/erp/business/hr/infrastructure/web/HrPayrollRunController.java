@@ -7,12 +7,15 @@ import com.erp.business.hr.application.model.PayrollRunModels.CreatePayrollRunRe
 import com.erp.business.hr.application.model.PayrollRunModels.DisbursePayrollRunRequest;
 import com.erp.business.hr.application.model.PayrollRunModels.PayrollRunDto;
 import com.erp.business.hr.application.model.PayrollRunModels.PayrollRunItemDto;
+import com.erp.business.hr.application.service.PayrollExportService;
 import com.erp.business.hr.application.service.PayrollRunService;
 import com.erp.platform.security.annotation.RequiresModule;
 import com.erp.platform.security.annotation.RequiresPermission;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,7 +39,12 @@ import static com.erp.business.hr.interfaces.security.HrPermissions.PAYROLL_VIEW
 @RequiresModule(MODULE_HR)
 public class HrPayrollRunController {
 
+    private static final MediaType XLSX_MEDIA_TYPE = MediaType.parseMediaType(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    private static final MediaType CSV_MEDIA_TYPE = MediaType.parseMediaType("text/csv;charset=UTF-8");
+
     private final PayrollRunService runService;
+    private final PayrollExportService exportService;
 
     @GetMapping
     @RequiresPermission(PAYROLL_VIEW)
@@ -93,5 +101,74 @@ public class HrPayrollRunController {
     @RequiresPermission(PAYROLL_VIEW)
     public ResponseEntity<List<PayrollRunItemDto>> getRunItems(@PathVariable("id") Long id) {
         return ResponseEntity.ok(runService.getRunItems(id));
+    }
+
+    @GetMapping("/{id:\\d+}/payslips/{itemId:\\d+}/pdf")
+    @RequiresPermission(PAYROLL_VIEW)
+    public ResponseEntity<byte[]> downloadSinglePayslipPdf(
+            @PathVariable("id") Long id,
+            @PathVariable("itemId") Long itemId
+    ) {
+        String prefix = exportService.resolveRunFilePrefix(id);
+        byte[] bytes = exportService.exportSinglePayslipPdf(id, itemId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + prefix + "-payslip-" + itemId + ".pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(bytes);
+    }
+
+    @GetMapping("/{id:\\d+}/payslips/pdf")
+    @RequiresPermission(PAYROLL_VIEW)
+    public ResponseEntity<byte[]> downloadAllPayslipsPdf(@PathVariable("id") Long id) {
+        String prefix = exportService.resolveRunFilePrefix(id);
+        byte[] bytes = exportService.exportAllPayslipsPdf(id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + prefix + "-payslips.pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(bytes);
+    }
+
+    @GetMapping("/{id:\\d+}/exports/salary-sheet.xlsx")
+    @RequiresPermission(PAYROLL_VIEW)
+    public ResponseEntity<byte[]> exportSalarySheetExcel(@PathVariable("id") Long id) {
+        String prefix = exportService.resolveRunFilePrefix(id);
+        byte[] bytes = exportService.exportSalarySheetExcel(id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + prefix + "-salary-sheet.xlsx\"")
+                .contentType(XLSX_MEDIA_TYPE)
+                .body(bytes);
+    }
+
+    @GetMapping("/{id:\\d+}/exports/etds.csv")
+    @RequiresPermission(PAYROLL_VIEW)
+    public ResponseEntity<byte[]> exportEtdsCsv(@PathVariable("id") Long id) {
+        String prefix = exportService.resolveRunFilePrefix(id);
+        byte[] bytes = exportService.exportEtdsCsv(id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + prefix + "-etds.csv\"")
+                .contentType(CSV_MEDIA_TYPE)
+                .body(bytes);
+    }
+
+    @GetMapping("/{id:\\d+}/exports/ssf.xlsx")
+    @RequiresPermission(PAYROLL_VIEW)
+    public ResponseEntity<byte[]> exportSsfExcel(@PathVariable("id") Long id) {
+        String prefix = exportService.resolveRunFilePrefix(id);
+        byte[] bytes = exportService.exportSsfExcel(id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + prefix + "-ssf-upload.xlsx\"")
+                .contentType(XLSX_MEDIA_TYPE)
+                .body(bytes);
+    }
+
+    @GetMapping("/{id:\\d+}/exports/bank-transfer.xlsx")
+    @RequiresPermission(PAYROLL_VIEW)
+    public ResponseEntity<byte[]> exportBankTransferExcel(@PathVariable("id") Long id) {
+        String prefix = exportService.resolveRunFilePrefix(id);
+        byte[] bytes = exportService.exportBankTransferExcel(id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + prefix + "-bank-transfer.xlsx\"")
+                .contentType(XLSX_MEDIA_TYPE)
+                .body(bytes);
     }
 }
