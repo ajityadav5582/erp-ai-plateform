@@ -273,6 +273,26 @@ export function PaymentGatewaysManager({
     return cleared;
   };
 
+  const websiteOrigin = useMemo(() => {
+    if (typeof window !== "undefined" && window.location?.origin) {
+      return window.location.origin;
+    }
+    return getEnv().NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+  }, []);
+
+  const handleKhaltiModeChange = (nextMode: PaymentMode) => {
+    if (nextMode === mode) return;
+    setMode(nextMode);
+    if (nextMode === "LIVE") {
+      setEnabled(false);
+      setSecretKey("");
+      setShowSecret(false);
+      toast.warning(
+        "Switched Khalti to Live Production. Sandbox values cleared and checkout reset OFF — paste your live_secret_key from admin.khalti.com."
+      );
+    }
+  };
+
   const handleModeSwitch = (checkedLive: boolean) => {
     const nextMode: PaymentMode = checkedLive ? "LIVE" : "SANDBOX";
     setMode(nextMode);
@@ -336,6 +356,17 @@ export function PaymentGatewaysManager({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!companyId) return;
+    if (
+      activeProvider === "KHALTI" &&
+      isLiveMode &&
+      !secretKey.trim() &&
+      (!activeConfig || activeConfig.mode !== "LIVE" || !activeConfig.hasSecretKey)
+    ) {
+      toast.error(
+        "Paste your production live_secret_key from admin.khalti.com before saving Live Production mode."
+      );
+      return;
+    }
     if (
       isLiveMode &&
       (merchantCode.trim().toUpperCase() === "EPAYTEST" ||
@@ -576,34 +607,38 @@ export function PaymentGatewaysManager({
               </Select>
             </div>
 
-            <div className="flex items-center justify-between rounded-lg border p-3.5">
-              <div className="space-y-0.5">
-                <Label>Live Production Mode</Label>
-                <p className="text-xs text-muted-foreground">
-                  {isLiveMode
-                    ? "Live gateway endpoints active (checkout toggle resets OFF on switch)."
-                    : "Sandbox mode active for safe integration testing."}
-                </p>
-              </div>
-              <Switch checked={isLiveMode} onCheckedChange={handleModeSwitch} />
-            </div>
-
-            {!isLiveMode && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed bg-muted/30 px-3.5 py-2.5">
-                <div className="text-xs text-muted-foreground">
-                  Need quick sandbox values for testing?
+            {activeProvider !== "KHALTI" && (
+              <>
+                <div className="flex items-center justify-between rounded-lg border p-3.5">
+                  <div className="space-y-0.5">
+                    <Label>Live Production Mode</Label>
+                    <p className="text-xs text-muted-foreground">
+                      {isLiveMode
+                        ? "Live gateway endpoints active (checkout toggle resets OFF on switch)."
+                        : "Sandbox mode active for safe integration testing."}
+                    </p>
+                  </div>
+                  <Switch checked={isLiveMode} onCheckedChange={handleModeSwitch} />
                 </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={isLiveMode}
-                  onClick={handleFillSandboxDefaults}
-                >
-                  <FlaskConical className="mr-1.5 h-3.5 w-3.5" />
-                  Fill Sandbox Defaults
-                </Button>
-              </div>
+
+                {!isLiveMode && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed bg-muted/30 px-3.5 py-2.5">
+                    <div className="text-xs text-muted-foreground">
+                      Need quick sandbox values for testing?
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={isLiveMode}
+                      onClick={handleFillSandboxDefaults}
+                    >
+                      <FlaskConical className="mr-1.5 h-3.5 w-3.5" />
+                      Fill Sandbox Defaults
+                    </Button>
+                  </div>
+                )}
+              </>
             )}
 
             {activeProvider === "ESEWA" && (
@@ -630,30 +665,160 @@ export function PaymentGatewaysManager({
             )}
 
             {activeProvider === "KHALTI" && (
-              <div className="space-y-2">
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label>Khalti Environment Mode (Mutually Exclusive)</Label>
+                  <Tabs
+                    value={mode}
+                    onValueChange={(v) => handleKhaltiModeChange(v as PaymentMode)}
+                  >
+                    <TabsList className="grid w-full grid-cols-2">
+                      <TabsTrigger value="SANDBOX">Sandbox (Testing)</TabsTrigger>
+                      <TabsTrigger value="LIVE">Live Production</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
+
+                {/* Sandbox Section — disabled/greyed out when Live Production is selected */}
+                <div
+                  aria-disabled={isLiveMode}
+                  className={`rounded-lg border p-3.5 space-y-2.5 transition-opacity ${
+                    isLiveMode
+                      ? "opacity-50 pointer-events-none select-none bg-muted/20"
+                      : "border-amber-300 bg-amber-50/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">Sandbox (Testing)</span>
+                    <Badge variant={isLiveMode ? "secondary" : "outline"}>
+                      {isLiveMode ? "Disabled" : "Active"}
+                    </Badge>
+                  </div>
+                  {!isLiveMode && (
+                    <>
+                      <div className="grid grid-cols-1 gap-1.5 text-[11px] font-mono bg-background/80 rounded border p-2.5">
+                        <div>
+                          <span className="text-muted-foreground">API Base URL: </span>
+                          https://dev.khalti.com/api/v2/
+                        </div>
+                        <div className="truncate">
+                          <span className="text-muted-foreground">Initiate: </span>
+                          https://dev.khalti.com/api/v2/epayment/initiate/
+                        </div>
+                        <div className="truncate">
+                          <span className="text-muted-foreground">Lookup: </span>
+                          https://dev.khalti.com/api/v2/epayment/lookup/
+                        </div>
+                        <div className="truncate">
+                          <span className="text-muted-foreground">return_url: </span>
+                          {webhookUrl}
+                        </div>
+                        <div className="truncate">
+                          <span className="text-muted-foreground">website_url: </span>
+                          {websiteOrigin}
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">Clearing Account: </span>
+                          1021 — Fonepay QR / Digital Wallet Clearing
+                        </div>
+                      </div>
+                      <div className="rounded border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 space-y-1">
+                        <div className="font-semibold">Official Khalti Sandbox Credentials</div>
+                        <div>
+                          Merchant Dashboard:{" "}
+                          <a
+                            href="https://develop-admin.khalti.com"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-medium underline underline-offset-2"
+                          >
+                            https://develop-admin.khalti.com
+                          </a>{" "}
+                          (Login OTP: <span className="font-mono font-semibold">987654</span>)
+                        </div>
+                        <div>
+                          Test Khalti IDs: <span className="font-mono">9800000000</span>–
+                          <span className="font-mono">9800000005</span>
+                        </div>
+                        <div>
+                          Test MPIN: <span className="font-mono font-semibold">1111</span> | Test
+                          OTP: <span className="font-mono font-semibold">987654</span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Live Production Section — disabled/greyed out when Sandbox is selected */}
+                <div
+                  aria-disabled={!isLiveMode}
+                  className={`rounded-lg border p-3.5 space-y-2.5 transition-opacity ${
+                    !isLiveMode
+                      ? "opacity-50 pointer-events-none select-none bg-muted/20"
+                      : "border-blue-300 bg-blue-50/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">Live Production</span>
+                    <Badge variant={!isLiveMode ? "secondary" : "outline"}>
+                      {!isLiveMode ? "Disabled" : "Active"}
+                    </Badge>
+                  </div>
+                  {isLiveMode && (
+                    <>
+                      <div className="grid grid-cols-1 gap-1.5 text-[11px] font-mono bg-background/80 rounded border p-2.5">
+                        <div>
+                          <span className="text-muted-foreground">API Base URL: </span>
+                          https://khalti.com/api/v2/
+                        </div>
+                        <div className="truncate">
+                          <span className="text-muted-foreground">Initiate: </span>
+                          https://khalti.com/api/v2/epayment/initiate/
+                        </div>
+                        <div className="truncate">
+                          <span className="text-muted-foreground">Lookup: </span>
+                          https://khalti.com/api/v2/epayment/lookup/
+                        </div>
+                        <div className="truncate">
+                          <span className="text-muted-foreground">return_url: </span>
+                          {webhookUrl}
+                        </div>
+                        <div className="truncate">
+                          <span className="text-muted-foreground">website_url: </span>
+                          {websiteOrigin}
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">Clearing Account: </span>
+                          1021 — Fonepay QR / Digital Wallet Clearing
+                        </div>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Paste your production <code className="font-mono">live_secret_key</code> from{" "}
+                        <a
+                          href="https://admin.khalti.com"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium underline underline-offset-2 hover:text-foreground"
+                        >
+                          admin.khalti.com
+                        </a>
+                        .
+                      </p>
+                    </>
+                  )}
+                </div>
+
                 <SecretKeyField
                   id="khalti-secret"
                   value={secretKey}
                   onChange={setSecretKey}
                   show={showSecret}
                   onToggleShow={() => setShowSecret((v) => !v)}
-                  hasSecretKey={activeConfig?.hasSecretKey ?? false}
-                  masked={activeConfig?.secretKeyMasked ?? null}
+                  hasSecretKey={
+                    activeConfig?.mode === mode && (activeConfig?.hasSecretKey ?? false)
+                  }
+                  masked={activeConfig?.mode === mode ? (activeConfig?.secretKeyMasked ?? null) : null}
                 />
-                {!isLiveMode && (
-                  <p className="text-xs text-muted-foreground">
-                    Khalti sandbox keys are per-account. Paste your Sandbox Secret Key from{" "}
-                    <a
-                      href="https://test-admin.khalti.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-medium underline underline-offset-2 hover:text-foreground"
-                    >
-                      test-admin.khalti.com
-                    </a>
-                    .
-                  </p>
-                )}
               </div>
             )}
 

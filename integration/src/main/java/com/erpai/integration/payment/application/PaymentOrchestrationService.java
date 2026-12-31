@@ -658,6 +658,9 @@ public class PaymentOrchestrationService implements PaymentGatewayPort {
         if (request.failureUrl() != null && !request.failureUrl().isBlank()) {
             sb.append(",\"failureUrl\":\"").append(escapeJson(request.failureUrl().trim())).append('"');
         }
+        if (request.description() != null && !request.description().isBlank()) {
+            sb.append(",\"description\":\"").append(escapeJson(request.description().trim())).append('"');
+        }
         sb.append('}');
         return sb.toString();
     }

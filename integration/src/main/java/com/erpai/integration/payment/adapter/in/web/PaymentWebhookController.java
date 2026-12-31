@@ -177,6 +177,7 @@ public class PaymentWebhookController {
                 params.get("refId"),
                 params.get("traceId"),
                 params.get("transaction_id"),
+                params.get("tidx"),
                 params.get("providerRef"));
         if (providerRef != null) {
             Optional<PaymentTransaction> byProvider =

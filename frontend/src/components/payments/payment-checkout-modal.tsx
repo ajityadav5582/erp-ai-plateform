@@ -267,7 +267,11 @@ export function PaymentCheckoutModal({
                   returnUrl: esewaWebhook,
                   failureUrl: `${esewaWebhook}/failed`,
                 }
-              : {}),
+              : provider === "KHALTI"
+                ? {
+                    returnUrl: `${apiBase}/integration/payments/webhooks/khalti`,
+                  }
+                : {}),
           },
         }).unwrap();
         setIntent(res);

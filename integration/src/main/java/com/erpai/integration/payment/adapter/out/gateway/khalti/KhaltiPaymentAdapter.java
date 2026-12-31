@@ -20,6 +20,7 @@ import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,10 +28,13 @@ import java.util.Map;
 @Component
 public class KhaltiPaymentAdapter implements PaymentProviderStrategy {
 
-    private static final String SANDBOX_INITIATE_URL = "https://a.khalti.com/api/v2/epayment/initiate/";
+    private static final String SANDBOX_INITIATE_URL = "https://dev.khalti.com/api/v2/epayment/initiate/";
     private static final String LIVE_INITIATE_URL = "https://khalti.com/api/v2/epayment/initiate/";
-    private static final String SANDBOX_LOOKUP_URL = "https://a.khalti.com/api/v2/epayment/lookup/";
+    private static final String SANDBOX_LOOKUP_URL = "https://dev.khalti.com/api/v2/epayment/lookup/";
     private static final String LIVE_LOOKUP_URL = "https://khalti.com/api/v2/epayment/lookup/";
+    private static final long MIN_AMOUNT_PAISA = 1000L;
+    private static final String DEFAULT_RETURN_URL = "https://erp.local/payments/khalti/callback";
+    private static final String DEFAULT_WEBSITE_URL = "https://erp.local";
 
     private final RestClient restClient;
     private final AesGcmCryptoAdapter cryptoAdapter;
@@ -87,14 +91,22 @@ public class KhaltiPaymentAdapter implements PaymentProviderStrategy {
 
         String secretKey = cryptoAdapter.decrypt(config.getEncryptedSecretKey());
         long amountPaisa = toPaisa(tx.getAmount());
+        if (amountPaisa < MIN_AMOUNT_PAISA) {
+            throw new ValidationException("Khalti requires a minimum amount of NPR 10.00 (1000 paisa)");
+        }
         String initiateUrl = config.getMode() == PaymentMode.LIVE ? LIVE_INITIATE_URL : SANDBOX_INITIATE_URL;
 
+        String returnUrl = extractJsonField(tx.getRawRequestSanitized(), "returnUrl", DEFAULT_RETURN_URL);
+        String websiteUrl = extractJsonField(tx.getRawRequestSanitized(), "websiteUrl", deriveWebsiteOrigin(returnUrl));
+        String orderName = extractJsonField(
+                tx.getRawRequestSanitized(), "description", "ERP Payment " + tx.getInternalRef());
+
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("return_url", "https://erp.local/payments/khalti/callback");
-        body.put("website_url", "https://erp.local");
+        body.put("return_url", returnUrl);
+        body.put("website_url", websiteUrl);
         body.put("amount", amountPaisa);
         body.put("purchase_order_id", tx.getInternalRef());
-        body.put("purchase_order_name", "ERP Payment " + tx.getInternalRef());
+        body.put("purchase_order_name", orderName);
 
         String rawResponse = restClient.post()
                 .uri(initiateUrl)
@@ -170,6 +182,7 @@ public class KhaltiPaymentAdapter implements PaymentProviderStrategy {
         try {
             JsonNode json = objectMapper.readTree(rawResponse);
             String remoteStatus = json.path("status").asText("");
+            boolean refunded = json.path("refunded").asBoolean(false);
             long expectedPaisa = toPaisa(tx.getAmount());
             long verifiedPaisa = json.path("total_amount").asLong(-1L);
 
@@ -180,10 +193,10 @@ public class KhaltiPaymentAdapter implements PaymentProviderStrategy {
             }
 
             String txnId = json.path("transaction_id").asText(pidx);
-            PaymentStatus mapped = mapKhaltiStatus(remoteStatus);
+            PaymentStatus mapped = mapKhaltiStatus(remoteStatus, refunded);
             String sanitizedRes = String.format(
-                    "{\"pidx\":\"%s\",\"status\":\"%s\",\"total_amount\":%d,\"transaction_id\":\"%s\"}",
-                    pidx, remoteStatus, verifiedPaisa, txnId);
+                    "{\"pidx\":\"%s\",\"status\":\"%s\",\"refunded\":%s,\"total_amount\":%d,\"transaction_id\":\"%s\"}",
+                    pidx, remoteStatus, refunded, verifiedPaisa, txnId);
 
             return new ProviderCallResult(mapped, txnId, null, null, null, null, sanitizedRes);
         } catch (ConflictException ex) {
@@ -199,17 +212,45 @@ public class KhaltiPaymentAdapter implements PaymentProviderStrategy {
                 .longValueExact();
     }
 
-    private static PaymentStatus mapKhaltiStatus(String status) {
+    private static PaymentStatus mapKhaltiStatus(String status, boolean refunded) {
+        if (refunded) {
+            return PaymentStatus.FAILED;
+        }
         if ("Completed".equalsIgnoreCase(status)) {
             return PaymentStatus.CONFIRMED;
         }
         if ("Pending".equalsIgnoreCase(status) || "Initiated".equalsIgnoreCase(status)) {
             return PaymentStatus.PENDING;
         }
-        if ("Expired".equalsIgnoreCase(status)) {
-            return PaymentStatus.EXPIRED;
-        }
+        // Expired, User canceled, Refunded, Partially Refunded, or any unknown state are not paid.
         return PaymentStatus.FAILED;
+    }
+
+    private String extractJsonField(String rawJson, String fieldName, String fallback) {
+        if (isBlank(rawJson)) {
+            return fallback;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(rawJson).path(fieldName);
+            String val = node.isTextual() ? node.asText() : null;
+            return !isBlank(val) ? val.trim() : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private static String deriveWebsiteOrigin(String url) {
+        if (isBlank(url)) {
+            return DEFAULT_WEBSITE_URL;
+        }
+        try {
+            URI uri = URI.create(url.trim());
+            if (uri.getScheme() != null && uri.getAuthority() != null) {
+                return uri.getScheme() + "://" + uri.getAuthority();
+            }
+        } catch (Exception ignored) {
+        }
+        return DEFAULT_WEBSITE_URL;
     }
 
     private static boolean isBlank(String v) {

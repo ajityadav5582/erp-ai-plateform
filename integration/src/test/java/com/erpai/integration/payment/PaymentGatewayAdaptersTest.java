@@ -133,14 +133,20 @@ class PaymentGatewayAdaptersTest {
         PaymentTransaction tx = new PaymentTransaction();
         tx.setInternalRef("PAY-KHALTI-1");
         tx.setAmount(new BigDecimal("250.50"));
+        tx.setRawRequestSanitized(
+                "{\"returnUrl\":\"https://api-staging.kodbiz.com/api/v1/integration/payments/webhooks/khalti\","
+                        + "\"description\":\"POS Table 4 Bill\"}");
 
         KhaltiPaymentAdapter adapter = new KhaltiPaymentAdapter(restClient, cryptoAdapter);
 
-        server.expect(requestTo("https://a.khalti.com/api/v2/epayment/initiate/"))
+        server.expect(requestTo("https://dev.khalti.com/api/v2/epayment/initiate/"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Key test_secret_key_abc"))
                 .andExpect(jsonPath("$.amount").value(25050))
                 .andExpect(jsonPath("$.purchase_order_id").value("PAY-KHALTI-1"))
+                .andExpect(jsonPath("$.return_url").value("https://api-staging.kodbiz.com/api/v1/integration/payments/webhooks/khalti"))
+                .andExpect(jsonPath("$.website_url").value("https://api-staging.kodbiz.com"))
+                .andExpect(jsonPath("$.purchase_order_name").value("POS Table 4 Bill"))
                 .andRespond(withSuccess("{\"pidx\":\"PIDX-123\",\"payment_url\":\"https://test-pay.khalti.com/?pidx=PIDX-123\"}",
                         MediaType.APPLICATION_JSON));
 
@@ -148,25 +154,62 @@ class PaymentGatewayAdaptersTest {
         assertThat(init.providerRef()).isEqualTo("PIDX-123");
         assertThat(init.redirectUrl()).isEqualTo("https://test-pay.khalti.com/?pidx=PIDX-123");
 
+        // Enforce 1000 paisa (NPR 10) minimum
+        PaymentTransaction tinyTx = new PaymentTransaction();
+        tinyTx.setInternalRef("PAY-KHALTI-TINY");
+        tinyTx.setAmount(new BigDecimal("5.00"));
+        assertThatThrownBy(() -> adapter.initiate(cfg, tinyTx))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("1000 paisa");
+
         server.reset();
-        server.expect(requestTo("https://a.khalti.com/api/v2/epayment/lookup/"))
+        server.expect(requestTo("https://dev.khalti.com/api/v2/epayment/lookup/"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Key test_secret_key_abc"))
-                .andRespond(withSuccess("{\"pidx\":\"PIDX-123\",\"total_amount\":25050,\"status\":\"Completed\",\"transaction_id\":\"KHL-888\"}",
+                .andRespond(withSuccess("{\"pidx\":\"PIDX-123\",\"total_amount\":25050,\"status\":\"Completed\",\"refunded\":false,\"transaction_id\":\"KHL-888\"}",
                         MediaType.APPLICATION_JSON));
 
         PaymentProviderStrategy.ProviderCallResult ok = adapter.verify(cfg, tx, Map.of("pidx", "PIDX-123"));
         assertThat(ok.status()).isEqualTo(PaymentStatus.CONFIRMED);
         assertThat(ok.providerRef()).isEqualTo("KHL-888");
 
+        // Refunded=true, Expired, User canceled, Refunded -> FAILED (not paid)
         server.reset();
-        server.expect(requestTo("https://a.khalti.com/api/v2/epayment/lookup/"))
-                .andRespond(withSuccess("{\"pidx\":\"PIDX-123\",\"total_amount\":1000,\"status\":\"Completed\"}",
+        server.expect(requestTo("https://dev.khalti.com/api/v2/epayment/lookup/"))
+                .andRespond(withSuccess("{\"pidx\":\"PIDX-123\",\"total_amount\":25050,\"status\":\"Completed\",\"refunded\":true,\"transaction_id\":\"KHL-888\"}",
+                        MediaType.APPLICATION_JSON));
+        assertThat(adapter.verify(cfg, tx, Map.of("pidx", "PIDX-123")).status()).isEqualTo(PaymentStatus.FAILED);
+
+        server.reset();
+        server.expect(requestTo("https://dev.khalti.com/api/v2/epayment/lookup/"))
+                .andRespond(withSuccess("{\"pidx\":\"PIDX-123\",\"total_amount\":25050,\"status\":\"User canceled\",\"refunded\":false}",
+                        MediaType.APPLICATION_JSON));
+        assertThat(adapter.verify(cfg, tx, Map.of("pidx", "PIDX-123")).status()).isEqualTo(PaymentStatus.FAILED);
+
+        server.reset();
+        server.expect(requestTo("https://dev.khalti.com/api/v2/epayment/lookup/"))
+                .andRespond(withSuccess("{\"pidx\":\"PIDX-123\",\"total_amount\":1000,\"status\":\"Completed\",\"refunded\":false}",
                         MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> adapter.verify(cfg, tx, Map.of("pidx", "PIDX-123")))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("amount mismatch");
+
+        // Live mode switches to khalti.com/api/v2/
+        cfg.setMode(PaymentMode.LIVE);
+        server.reset();
+        server.expect(requestTo("https://khalti.com/api/v2/epayment/initiate/"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"pidx\":\"PIDX-LIVE-1\",\"payment_url\":\"https://pay.khalti.com/?pidx=PIDX-LIVE-1\"}",
+                        MediaType.APPLICATION_JSON));
+        assertThat(adapter.initiate(cfg, tx).providerRef()).isEqualTo("PIDX-LIVE-1");
+
+        server.reset();
+        server.expect(requestTo("https://khalti.com/api/v2/epayment/lookup/"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"pidx\":\"PIDX-LIVE-1\",\"total_amount\":25050,\"status\":\"Completed\",\"refunded\":false,\"transaction_id\":\"KHL-LIVE\"}",
+                        MediaType.APPLICATION_JSON));
+        assertThat(adapter.verify(cfg, tx, Map.of("pidx", "PIDX-LIVE-1")).status()).isEqualTo(PaymentStatus.CONFIRMED);
     }
 
     @Test

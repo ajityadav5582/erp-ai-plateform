@@ -5,6 +5,7 @@ import com.erpai.integration.ird.adapter.out.crypto.AesGcmCryptoAdapter;
 import com.erpai.integration.payment.adapter.in.web.PaymentWebhookController;
 import com.erpai.integration.payment.adapter.out.gateway.esewa.EsewaPaymentAdapter;
 import com.erpai.integration.payment.adapter.out.gateway.esewa.EsewaSignatureHelper;
+import com.erpai.integration.payment.adapter.out.gateway.khalti.KhaltiPaymentAdapter;
 import com.erpai.integration.payment.adapter.out.persistence.PaymentTransactionRepository;
 import com.erpai.integration.payment.adapter.out.persistence.PaymentWebhookEventRepository;
 import com.erpai.integration.payment.adapter.out.persistence.TenantPaymentConfigRepository;
@@ -74,11 +75,12 @@ class PaymentWebhookControllerTest {
         RestClient.Builder builder = RestClient.builder();
         restServer = MockRestServiceServer.bindTo(builder).build();
         EsewaPaymentAdapter esewaAdapter = new EsewaPaymentAdapter(builder.build(), cryptoAdapter);
+        KhaltiPaymentAdapter khaltiAdapter = new KhaltiPaymentAdapter(builder.build(), cryptoAdapter);
 
         orchestrationService = new PaymentOrchestrationService(
                 transactionRepository,
                 configRepository,
-                List.of(esewaAdapter),
+                List.of(esewaAdapter, khaltiAdapter),
                 eventPublisher
         );
 
@@ -216,5 +218,59 @@ class PaymentWebhookControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FAILED"))
                 .andExpect(jsonPath("$.provider").value("ESEWA"));
+    }
+
+    @Test
+    void khaltiGetCallback_alwaysVerifiesViaServerLookupAndDoesNotTrustQueryStatus() throws Exception {
+        TenantPaymentConfig cfg = new TenantPaymentConfig();
+        cfg.setId(11L);
+        cfg.setTenantId(1L);
+        cfg.setCompanyId(10L);
+        cfg.setBranchId(5L);
+        cfg.setProvider(PaymentProviderType.KHALTI);
+        cfg.setMode(PaymentMode.SANDBOX);
+        cfg.setQrMode(PaymentQrMode.DYNAMIC_API);
+        cfg.setEncryptedSecretKey(cryptoAdapter.encrypt("live_secret_key_test"));
+        cfg.setClearingAccountId(1021L);
+        cfg.setEnabled(true);
+
+        PaymentTransaction tx = new PaymentTransaction();
+        tx.setId(402L);
+        tx.setTenantId(1L);
+        tx.setCompanyId(10L);
+        tx.setBranchId(5L);
+        tx.setProvider(PaymentProviderType.KHALTI);
+        tx.setSourceType(PaymentSourceType.POS_ORDER);
+        tx.setSourceId(89L);
+        tx.setInternalRef("PAY-KHL-CB-1");
+        tx.setProviderRef("PIDX-CB-1");
+        tx.setAmount(new BigDecimal("1118.70"));
+        tx.setCurrency("NPR");
+        tx.setStatus(PaymentStatus.PENDING);
+
+        when(transactionRepository.findByInternalRef("PAY-KHL-CB-1")).thenReturn(Optional.of(tx));
+        when(transactionRepository.findByTenantIdAndCompanyIdAndInternalRef(1L, 10L, "PAY-KHL-CB-1"))
+                .thenReturn(Optional.of(tx));
+        when(transactionRepository.save(any(PaymentTransaction.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(configRepository.resolveEffectiveConfig(1L, 10L, 5L, PaymentProviderType.KHALTI))
+                .thenReturn(Optional.of(cfg));
+
+        // Caller spoofs status=Completed in GET query params, but server lookup returns User canceled
+        restServer.expect(requestTo("https://dev.khalti.com/api/v2/epayment/lookup/"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(
+                        "{\"pidx\":\"PIDX-CB-1\",\"total_amount\":111870,\"status\":\"User canceled\",\"refunded\":false}",
+                        MediaType.APPLICATION_JSON));
+
+        mockMvc.perform(get("/api/v1/integration/payments/webhooks/khalti")
+                        .param("pidx", "PIDX-CB-1")
+                        .param("status", "Completed")
+                        .param("tidx", "TXN-SPOOF")
+                        .param("purchase_order_id", "PAY-KHL-CB-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("FAILED"));
+
+        restServer.verify();
+        verify(eventPublisher, never()).publishEvent(any());
     }
 }
