@@ -657,9 +657,7 @@ const navigation: NavItem[] = [
     ],
   },
   {
-    title: "HR",
-    href: "/hr",
-    prefetch: false,
+    title: "HR & Payroll",
     requiredPermission: "HR_VIEW",
     icon: ({ className }) => (
       <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -669,6 +667,38 @@ const navigation: NavItem[] = [
         <path d="M16 3.13a4 4 0 0 1 0 7.75" />
       </svg>
     ),
+    children: [
+      {
+        title: "Overview",
+        href: "/hr",
+        requiredPermission: "HR_VIEW",
+      },
+      {
+        title: "Employees",
+        href: "/hr/employees",
+        requiredPermission: "HR_VIEW",
+      },
+      {
+        title: "Attendance & Leave",
+        href: "/hr/attendance",
+        requiredPermission: "HR_VIEW",
+      },
+      {
+        title: "Advances & Loans",
+        href: "/hr/loans",
+        requiredPermission: "HR_VIEW",
+      },
+      {
+        title: "Payroll Runs",
+        href: "/hr/payroll-runs",
+        requiredPermission: "HR_VIEW",
+      },
+      {
+        title: "Settings",
+        href: "/hr/settings",
+        requiredPermission: "HR_VIEW",
+      },
+    ],
   },
   {
     title: "Reports",
@@ -1010,7 +1040,7 @@ const CollapsibleNavItem = React.memo(function CollapsibleNavItem({
           {item.children.map((child) => {
             const childPath = child.href.split("?")[0];
             const isSubActive =
-              childPath === "/pos" || childPath === "/reports" || childPath === "/companies"
+              childPath === "/pos" || childPath === "/reports" || childPath === "/companies" || childPath === "/hr"
                 ? pathname === childPath
                 : pathname === childPath || pathname.startsWith(childPath + "/");
             return (
