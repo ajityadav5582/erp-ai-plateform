@@ -44,15 +44,19 @@ import {
   useCreatePayrollRunMutation,
   useGetPayrollRunsQuery,
 } from "@/services/hr.service";
+import { useAppSelector } from "@/store/hooks";
 
 const COMPANY_WIDE = "__COMPANY_WIDE__";
 
 export default function HrPayrollRunsPage() {
   const router = useRouter();
   const { canViewHr, canManageHr } = useHrAccess();
+  const { activeBranchId, loaded: branchLoaded } = useAppSelector((state) => state.branch);
   const currentBs = React.useMemo(() => adToBs(todayISO()), []);
 
-  const { data: runs = [], isLoading } = useGetPayrollRunsQuery(undefined, { skip: !canViewHr });
+  const { data: runs = [], isLoading, isError, error: runsError } = useGetPayrollRunsQuery(undefined, {
+    skip: !canViewHr || !branchLoaded,
+  });
   const { data: branchesPage } = useGetBranchesQuery({ size: 100 });
   const branches = branchesPage?.content ?? [];
 
@@ -63,6 +67,13 @@ export default function HrPayrollRunsPage() {
     bsMonth: currentBs.month,
     branchId: COMPANY_WIDE,
   });
+
+  React.useEffect(() => {
+    setForm((f) => ({
+      ...f,
+      branchId: activeBranchId ? String(activeBranchId) : COMPANY_WIDE,
+    }));
+  }, [activeBranchId]);
 
   const handleCreate = async () => {
     try {
@@ -113,8 +124,13 @@ export default function HrPayrollRunsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading ? (
+              {!branchLoaded || isLoading ? (
                 <TableSkeletonRows columns={9} rows={4} />
+              ) : isError ? (
+                <TableEmptyRow
+                  columns={9}
+                  title={`Error: ${getApiErrorMessage(runsError, "Failed to load payroll runs.")}`}
+                />
               ) : runs.length === 0 ? (
                 <TableEmptyRow columns={9} title="No payroll runs created yet." />
               ) : (
