@@ -20,6 +20,9 @@ import com.erp.platform.shared.event.CompanyCreatedEvent;
 import com.erp.platform.shared.event.CustomerReceiptPostedEvent;
 import com.erp.platform.shared.event.CustomerReceiptCancelledEvent;
 import com.erp.platform.shared.event.CustomerAdvanceAppliedEvent;
+import com.erp.platform.shared.event.EmployeeLoanDisbursedEvent;
+import com.erp.platform.shared.event.PayrollApprovedEvent;
+import com.erp.platform.shared.event.PayrollDisbursedEvent;
 import com.erp.platform.shared.event.PosSaleCompletedEvent;
 import com.erp.platform.shared.event.PosSaleVoidedEvent;
 import com.erp.platform.shared.event.PosRecipeCogsPostedEvent;
@@ -1877,5 +1880,269 @@ public class FinanceEventListener {
                     return configRepository.findByTenantIdAndCompanyId(tenantId, companyId)
                             .orElseGet(() -> configRepository.save(CompanyFinanceConfig.createDefault(tenantId, companyId)));
                 });
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onEmployeeLoanDisbursed(EmployeeLoanDisbursedEvent event) {
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            validateEventBranch(event);
+            String sourceRef = event.sourceReference();
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "HR", sourceRef)) {
+                log.info("Journal voucher already exists for HR loan disbursement {}. Skipping duplicate.", sourceRef);
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.disbursementDate())) {
+                log.warn("Cannot auto-post HR loan {}: Fiscal year is locked", sourceRef);
+                return;
+            }
+
+            Account advanceReceivable = resolveAccountById(event.tenantId(), event.companyId(), event.advanceReceivableAccountId());
+            Account paymentAccount = resolveAccountById(event.tenantId(), event.companyId(), event.paymentAccountId());
+            if (advanceReceivable == null || paymentAccount == null) {
+                log.warn("Cannot auto-post HR loan {}: advance receivable or payment account missing", sourceRef);
+                return;
+            }
+
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.disbursementDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.disbursementDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "HR-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.PAYMENT, event.disbursementDate(),
+                    fiscalYearId, event.branchId(),
+                    "Employee loan/advance disbursed (" + sourceRef + ")",
+                    "HR", sourceRef
+            );
+
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    1, advanceReceivable, event.principalAmount(),
+                    SubledgerType.NONE, null, null,
+                    "Staff loan/advance receivable for " + sourceRef, sourceRef));
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    2, paymentAccount, event.principalAmount(),
+                    SubledgerType.NONE, null, null,
+                    "Payment for staff loan/advance " + sourceRef, sourceRef));
+
+            voucher.post(event.disbursedBy() != null ? event.disbursedBy() : "hr-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted HR loan voucher {} for {}", voucherNumber, sourceRef);
+        } catch (Exception ex) {
+            log.error("Failed to auto-post HR employee loan {} to finance ledger", event.sourceReference(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPayrollApproved(PayrollApprovedEvent event) {
+        String sourceRef = "PAYROLL-ACCRUAL-" + event.runNumber();
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            validateEventBranch(event);
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "HR", sourceRef)) {
+                log.info("Journal voucher already exists for payroll accrual {}. Skipping duplicate.", sourceRef);
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.postingDate())) {
+                log.warn("Cannot auto-post payroll accrual {}: Fiscal year is locked", sourceRef);
+                return;
+            }
+
+            Account salaryExpense = resolveAccountById(event.tenantId(), event.companyId(), event.salaryExpenseAccountId());
+            Account salaryPayable = resolveAccountById(event.tenantId(), event.companyId(), event.salaryPayableAccountId());
+            if (salaryExpense == null || salaryPayable == null) {
+                log.warn("Cannot auto-post payroll accrual {}: salary expense or salary payable account missing", sourceRef);
+                return;
+            }
+
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.postingDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.postingDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "HR-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.JOURNAL, event.postingDate(),
+                    fiscalYearId, event.branchId(),
+                    "Payroll accrual for " + event.runNumber() + " (BS " + event.bsYear() + "-" + String.format("%02d", event.bsMonth()) + ")",
+                    "HR", sourceRef
+            );
+
+            int lineNo = 1;
+            if (isPositive(event.totalGross())) {
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, salaryExpense, event.totalGross(),
+                        SubledgerType.NONE, null, null,
+                        "Gross salary expense for " + event.runNumber(), sourceRef));
+            }
+            Account employerSsfExpense = resolveAccountById(event.tenantId(), event.companyId(), event.employerSsfExpenseAccountId());
+            if (isPositive(event.totalEmployerSsf())) {
+                Account expAccount = employerSsfExpense != null ? employerSsfExpense : salaryExpense;
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, expAccount, event.totalEmployerSsf(),
+                        SubledgerType.NONE, null, null,
+                        "Employer SSF contribution for " + event.runNumber(), sourceRef));
+            }
+            if (isPositive(event.totalEmployerEpf())) {
+                Account expAccount = employerSsfExpense != null ? employerSsfExpense : salaryExpense;
+                voucher.addLine(JournalVoucherLine.ofDebit(
+                        lineNo++, expAccount, event.totalEmployerEpf(),
+                        SubledgerType.NONE, null, null,
+                        "Employer EPF contribution for " + event.runNumber(), sourceRef));
+            }
+
+            if (isPositive(event.totalNetPay())) {
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, salaryPayable, event.totalNetPay(),
+                        SubledgerType.NONE, null, null,
+                        "Net salary payable for " + event.runNumber(), sourceRef));
+            }
+            BigDecimal totalSsf = safeAdd(event.totalEmployerSsf(), event.totalEmployeeSsf());
+            if (isPositive(totalSsf)) {
+                Account ssfPayable = resolveAccountById(event.tenantId(), event.companyId(), event.ssfPayableAccountId());
+                if (ssfPayable == null) {
+                    log.warn("Missing SSF payable account for payroll accrual {}", sourceRef);
+                    return;
+                }
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, ssfPayable, totalSsf,
+                        SubledgerType.NONE, null, null,
+                        "SSF payable (Employer + Employee) for " + event.runNumber(), sourceRef));
+            }
+            BigDecimal totalEpf = safeAdd(event.totalEmployerEpf(), event.totalEmployeeEpf());
+            if (isPositive(totalEpf)) {
+                Account epfPayable = resolveAccountById(event.tenantId(), event.companyId(), event.epfPayableAccountId());
+                if (epfPayable == null) {
+                    log.warn("Missing EPF payable account for payroll accrual {}", sourceRef);
+                    return;
+                }
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, epfPayable, totalEpf,
+                        SubledgerType.NONE, null, null,
+                        "EPF payable (Employer + Employee) for " + event.runNumber(), sourceRef));
+            }
+            if (isPositive(event.totalCit())) {
+                Account citPayable = resolveAccountById(event.tenantId(), event.companyId(), event.citPayableAccountId());
+                if (citPayable == null) {
+                    log.warn("Missing CIT payable account for payroll accrual {}", sourceRef);
+                    return;
+                }
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, citPayable, event.totalCit(),
+                        SubledgerType.NONE, null, null,
+                        "CIT deduction payable for " + event.runNumber(), sourceRef));
+            }
+            if (isPositive(event.totalTds())) {
+                Account tdsPayable = resolveAccountById(event.tenantId(), event.companyId(), event.tdsPayableAccountId());
+                if (tdsPayable == null) {
+                    log.warn("Missing TDS payable account for payroll accrual {}", sourceRef);
+                    return;
+                }
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, tdsPayable, event.totalTds(),
+                        SubledgerType.NONE, null, null,
+                        "Payroll TDS/SST withholding for " + event.runNumber(), sourceRef));
+            }
+            if (isPositive(event.totalLoanDeduction())) {
+                Account advanceReceivable = resolveAccountById(event.tenantId(), event.companyId(), event.advanceReceivableAccountId());
+                if (advanceReceivable == null) {
+                    log.warn("Missing advance receivable account for payroll accrual {}", sourceRef);
+                    return;
+                }
+                voucher.addLine(JournalVoucherLine.ofCredit(
+                        lineNo++, advanceReceivable, event.totalLoanDeduction(),
+                        SubledgerType.NONE, null, null,
+                        "Staff loan/advance recovery for " + event.runNumber(), sourceRef));
+            }
+
+            voucher.post(event.approvedBy() != null ? event.approvedBy() : "hr-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted payroll accrual voucher {} for {}", voucherNumber, sourceRef);
+        } catch (Exception ex) {
+            log.error("Failed to auto-post payroll accrual {} to finance ledger", sourceRef, ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPayrollDisbursed(PayrollDisbursedEvent event) {
+        String batchSuffix = (event.paymentReference() != null && !event.paymentReference().isBlank())
+                ? event.paymentReference().trim()
+                : event.runNumber();
+        String sourceRef = batchSuffix.startsWith("PAYROLL-DISB-") ? batchSuffix : "PAYROLL-DISB-" + batchSuffix;
+        try {
+            if (!isFinanceEnabled(event.tenantId(), event.companyId())) {
+                return;
+            }
+            validateEventBranch(event);
+            if (!isPositive(event.totalNetPaid())) {
+                return;
+            }
+            if (isAlreadyProcessed(event.tenantId(), event.companyId(), "HR", sourceRef)) {
+                log.info("Journal voucher already exists for payroll disbursement {}. Skipping duplicate.", sourceRef);
+                return;
+            }
+            if (isFiscalYearLocked(event.tenantId(), event.companyId(), event.fiscalYearId(), event.disbursementDate())) {
+                log.warn("Cannot auto-post payroll disbursement {}: Fiscal year is locked", sourceRef);
+                return;
+            }
+
+            Account salaryPayable = resolveAccountById(event.tenantId(), event.companyId(), event.salaryPayableAccountId());
+            Account paymentAccount = resolveAccountById(event.tenantId(), event.companyId(), event.paymentAccountId());
+            if (salaryPayable == null || paymentAccount == null) {
+                log.warn("Cannot auto-post payroll disbursement {}: salary payable or payment account missing", sourceRef);
+                return;
+            }
+
+            Long fiscalYearId = resolveFiscalYearId(event.tenantId(), event.companyId(), event.fiscalYearId(), event.disbursementDate());
+            String periodKey = resolveFiscalPeriodKey(event.tenantId(), event.companyId(), fiscalYearId, event.disbursementDate());
+            String voucherNumber = documentNumberService.nextNumber(
+                    event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "HR-" + periodKey + "-");
+
+            JournalVoucher voucher = JournalVoucher.createDraft(
+                    event.tenantId(), event.companyId(), voucherNumber,
+                    JournalVoucherType.PAYMENT, event.disbursementDate(),
+                    fiscalYearId, event.branchId(),
+                    "Payroll disbursement for " + event.runNumber() + " (" + batchSuffix + ")",
+                    "HR", sourceRef
+            );
+
+            voucher.addLine(JournalVoucherLine.ofDebit(
+                    1, salaryPayable, event.totalNetPaid(),
+                    SubledgerType.NONE, null, null,
+                    "Settlement of net salary payable for " + event.runNumber(), sourceRef));
+            voucher.addLine(JournalVoucherLine.ofCredit(
+                    2, paymentAccount, event.totalNetPaid(),
+                    SubledgerType.NONE, null, null,
+                    "Salary payment disbursement for " + event.runNumber(), sourceRef));
+
+            voucher.post(event.disbursedBy() != null ? event.disbursedBy() : "hr-integration");
+            voucherRepository.save(voucher);
+            log.info("Auto-posted payroll disbursement voucher {} for {}", voucherNumber, sourceRef);
+        } catch (Exception ex) {
+            log.error("Failed to auto-post payroll disbursement {} to finance ledger", sourceRef, ex);
+        }
+    }
+
+    private Account resolveAccountById(Long tenantId, Long companyId, Long accountId) {
+        if (accountId == null) {
+            return null;
+        }
+        return accountRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, accountId).orElse(null);
+    }
+
+    private boolean isPositive(BigDecimal value) {
+        return value != null && value.signum() > 0;
+    }
+
+    private BigDecimal safeAdd(BigDecimal a, BigDecimal b) {
+        return (a != null ? a : BigDecimal.ZERO).add(b != null ? b : BigDecimal.ZERO);
     }
 }

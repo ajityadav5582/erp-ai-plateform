@@ -66,6 +66,11 @@ dependencies {
     implementation project(':business:fuel:domain')
     implementation project(':business:fuel:application')
 
+    implementation project(':business:hr:interfaces')
+    implementation project(':business:hr:domain')
+    implementation project(':business:hr:application')
+    implementation project(':business:hr:infrastructure')
+
     // Integration
     implementation project(':integration')
 

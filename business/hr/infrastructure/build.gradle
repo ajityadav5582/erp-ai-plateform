@@ -34,6 +34,7 @@ dependencies {
     api project(':libraries:common-core')
     api project(':libraries:common-data')
     implementation project(':libraries:common-security')
+    implementation project(':libraries:common-nepali-date')
 
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-security'
