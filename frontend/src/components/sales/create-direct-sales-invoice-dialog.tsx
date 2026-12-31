@@ -56,6 +56,7 @@ interface DirectInvoiceLine {
   item: ItemListResponse | null;
   uomCode: string;
   quantity: number | "";
+  freeQty: number | "";
   unitPrice: number | "";
   discountPercentage: number | "";
   vatType: VatType;
@@ -71,6 +72,7 @@ const createEmptyLine = (isVatRegistered = true): DirectInvoiceLine => ({
   item: null,
   uomCode: "PCS",
   quantity: 1,
+  freeQty: "",
   unitPrice: "",
   discountPercentage: 0,
   vatType: isVatRegistered ? "TAXABLE" : "EXEMPT",
@@ -288,6 +290,7 @@ export function CreateDirectSalesInvoiceDialog({
           itemId: l.itemId!,
           uomCode: l.uomCode,
           quantity: Number(l.quantity),
+          ...(typeof l.freeQty === "number" && l.freeQty > 0 ? { freeQty: l.freeQty } : {}),
           unitPrice: Number(l.unitPrice) || 0,
           discountPercentage: Number(l.discountPercentage) || 0,
           vatType: !isCompanyVatRegistered ? "EXEMPT" : l.vatType,
@@ -525,6 +528,7 @@ export function CreateDirectSalesInvoiceDialog({
                     <th className="p-2 text-left w-64">Product / Item</th>
                     <th className="p-2 text-left w-20">UOM</th>
                     <th className="p-2 text-right w-24">Qty</th>
+                    <th className="p-2 text-right w-20">Free</th>
                     <th className="p-2 text-right w-28">Rate (NPR)</th>
                     <th className="p-2 text-right w-20">Disc %</th>
                     <th className="p-2 text-left w-28">VAT</th>
@@ -606,6 +610,21 @@ export function CreateDirectSalesInvoiceDialog({
                             onChange={(e) =>
                               handleUpdateLine(line.id, {
                                 quantity: e.target.value === "" ? "" : Number(e.target.value),
+                              })
+                            }
+                          />
+                        </td>
+                        <td className="p-2">
+                          <Input
+                            type="number"
+                            min={0}
+                            step="any"
+                            placeholder="0"
+                            className="h-8 text-xs text-right font-mono"
+                            value={line.freeQty}
+                            onChange={(e) =>
+                              handleUpdateLine(line.id, {
+                                freeQty: e.target.value === "" ? "" : Number(e.target.value),
                               })
                             }
                           />

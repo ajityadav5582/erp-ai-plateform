@@ -33,4 +33,10 @@ public interface StockLedgerProjection {
     String getWarehouseName();
 
     String getUnitCode();
+
+    String getBatchNumber();
+
+    java.time.LocalDate getExpiryDate();
+
+    BigDecimal getFreeQty();
 }

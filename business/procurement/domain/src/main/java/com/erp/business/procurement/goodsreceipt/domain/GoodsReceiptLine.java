@@ -114,6 +114,10 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
     @Column(name = "received_quantity", nullable = false, precision = 19, scale = 6)
     private BigDecimal receivedQuantity;
 
+    @Builder.Default
+    @Column(name = "free_qty", nullable = false, precision = 19, scale = 6)
+    private BigDecimal freeQty = BigDecimal.ZERO.setScale(QUANTITY_SCALE, RoundingMode.HALF_UP);
+
     @NotNull(message = "Unit price is required")
     @Column(name = "unit_price", nullable = false, precision = 19, scale = 4)
     private BigDecimal unitPrice;
@@ -216,13 +220,29 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
         recomputeEffectiveUnitCost();
     }
 
+    public BigDecimal totalPhysicalQuantity() {
+        BigDecimal billed = this.receivedQuantity != null ? this.receivedQuantity : BigDecimal.ZERO;
+        BigDecimal free = this.freeQty;
+        return (free == null || free.signum() == 0) ? billed : billed.add(free);
+    }
+
     private void recomputeEffectiveUnitCost() {
         BigDecimal base = this.unitPrice != null ? this.unitPrice : BigDecimal.ZERO;
+        BigDecimal free = this.freeQty != null ? this.freeQty : BigDecimal.ZERO;
         if (this.receivedQuantity != null && this.receivedQuantity.signum() > 0) {
             BigDecimal duty = this.customsDuty != null ? this.customsDuty : BigDecimal.ZERO;
             BigDecimal landed = this.landedCostAllocated != null ? this.landedCostAllocated : BigDecimal.ZERO;
-            BigDecimal perUnitExtra = landed.add(duty).divide(this.receivedQuantity, 4, RoundingMode.HALF_UP);
-            this.effectiveUnitCost = base.add(perUnitExtra).setScale(4, RoundingMode.HALF_UP);
+            if (free.signum() > 0) {
+                BigDecimal totalPhysical = this.receivedQuantity.add(free);
+                BigDecimal baseTotal = this.lineAmount != null
+                        ? this.lineAmount
+                        : this.receivedQuantity.multiply(base);
+                this.effectiveUnitCost = baseTotal.add(landed).add(duty)
+                        .divide(totalPhysical, 4, RoundingMode.HALF_UP);
+            } else {
+                BigDecimal perUnitExtra = landed.add(duty).divide(this.receivedQuantity, 4, RoundingMode.HALF_UP);
+                this.effectiveUnitCost = base.add(perUnitExtra).setScale(4, RoundingMode.HALF_UP);
+            }
         } else {
             this.effectiveUnitCost = base.setScale(4, RoundingMode.HALF_UP);
         }
@@ -329,6 +349,15 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                                                   BigDecimal receivedQuantity, Long warehouseId,
                                                   String remarks, String batchNumber,
                                                   LocalDate manufacturedDate, LocalDate expiryDate) {
+        return fromOrderLine(lineNumber, orderLine, receivedQuantity, warehouseId, remarks,
+                batchNumber, manufacturedDate, expiryDate, BigDecimal.ZERO);
+    }
+
+    public static GoodsReceiptLine fromOrderLine(int lineNumber, PurchaseOrderLine orderLine,
+                                                  BigDecimal receivedQuantity, Long warehouseId,
+                                                  String remarks, String batchNumber,
+                                                  LocalDate manufacturedDate, LocalDate expiryDate,
+                                                  BigDecimal freeQty) {
 
         BigDecimal outstanding = orderLine.outstandingQuantity();
         if (outstanding.signum() <= 0) {
@@ -351,6 +380,13 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                             + outstanding.toPlainString() + " still outstanding");
         }
 
+        BigDecimal normalizedFree = (freeQty != null ? freeQty : BigDecimal.ZERO)
+                .setScale(QUANTITY_SCALE, RoundingMode.HALF_UP);
+        if (normalizedFree.signum() < 0) {
+            throw new IllegalArgumentException(
+                    "Free quantity on line " + orderLine.getLineNumber() + " cannot be negative");
+        }
+
         // Prorated on the ordered quantity rather than the unit price, so the
         // discount and tax already baked into the net line amount are carried
         // across proportionally instead of being re-priced.
@@ -365,7 +401,7 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                     : com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE;
         }
 
-        return GoodsReceiptLine.builder()
+        GoodsReceiptLine line = GoodsReceiptLine.builder()
                 .lineNumber(lineNumber)
                 .purchaseOrderLineId(orderLine.getId())
                 .itemId(orderLine.getItemId())
@@ -374,6 +410,7 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                 .uomCode(orderLine.getUomCode())
                 .unitId(orderLine.getUnitId())
                 .receivedQuantity(quantity)
+                .freeQty(normalizedFree)
                 .unitPrice(orderLine.getUnitPrice())
                 .lineAmount(netAmount.setScale(MONEY_SCALE, RoundingMode.HALF_UP))
                 .taxCategory(resolvedTaxCategory)
@@ -385,5 +422,7 @@ public class GoodsReceiptLine extends TenantScopedEntity<Long> {
                 .expiryDate(expiryDate)
                 .remarks(remarks)
                 .build();
+        line.recomputeEffectiveUnitCost();
+        return line;
     }
 }

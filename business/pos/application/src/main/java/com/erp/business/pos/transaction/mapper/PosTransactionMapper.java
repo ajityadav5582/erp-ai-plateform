@@ -111,7 +111,10 @@ public class PosTransactionMapper {
                 line.getVatType(),
                 line.getVatRate(),
                 line.vatAmount(),
-                line.getDescription()
+                line.getDescription(),
+                line.getFreeQty() != null ? line.getFreeQty() : java.math.BigDecimal.ZERO,
+                line.getBatchNumber(),
+                line.getExpiryDate()
         );
     }
 

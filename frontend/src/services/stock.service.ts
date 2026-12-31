@@ -35,6 +35,7 @@ export interface StockCardRow {
   referenceType: string | null;
   referenceNumber: string | null;
   quantity: number;
+  freeQty?: number;
   onHandDelta: number;
   runningBalance: number;
   postedBy: string | null;
@@ -42,6 +43,8 @@ export interface StockCardRow {
   warehouseCode: string;
   warehouseName: string;
   unitCode: string;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
 }
 
 export interface StockCard {

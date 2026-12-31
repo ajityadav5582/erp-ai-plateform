@@ -198,6 +198,7 @@ public class StockMovementServiceImpl implements StockMovementService {
             Long unitId = resolveUnitId(tenantId, companyId, line.uomCode());
             posted.add(post(tenantId, companyId, type,
                     line.warehouseId(), line.itemId(), unitId, line.quantity(),
+                    line.effectiveFreeQty(),
                     line.unitCost(), line.batchNumber(), line.expiryDate(),
                     request.referenceType(), request.referenceId(), request.referenceNumber(),
                     when, request.postedBy(), request.notes(),
@@ -364,6 +365,20 @@ public class StockMovementServiceImpl implements StockMovementService {
                                String referenceType, Long referenceId, String referenceNumber,
                                Instant movementDate, String postedBy, String notes,
                                Long sourceBranchId, Long fiscalYearId) {
+        return post(tenantId, companyId, type, warehouseId, itemId, unitId, quantity,
+                BigDecimal.ZERO, unitCost, batchNumber, expiryDate,
+                referenceType, referenceId, referenceNumber, movementDate, postedBy, notes,
+                sourceBranchId, fiscalYearId);
+    }
+
+    private StockMovement post(Long tenantId, Long companyId, StockMovementType type,
+                               Long warehouseId, Long itemId, Long unitId,
+                               BigDecimal quantity,
+                               BigDecimal freeQty,
+                               BigDecimal unitCost, String batchNumber, java.time.LocalDate expiryDate,
+                               String referenceType, Long referenceId, String referenceNumber,
+                               Instant movementDate, String postedBy, String notes,
+                               Long sourceBranchId, Long fiscalYearId) {
 
         if (quantity == null || quantity.signum() == 0) {
             throw new IllegalArgumentException("Movement quantity must be non-zero");
@@ -422,7 +437,7 @@ public class StockMovementServiceImpl implements StockMovementService {
 
         StockMovement movement = StockMovement.create(
                 tenantId, companyId, type, warehouseId, itemId, unitId, quantity,
-                effectiveCost, batchNumber, expiryDate,
+                freeQty, effectiveCost, batchNumber, expiryDate,
                 referenceType, referenceId, referenceNumber,
                 movementDate != null ? movementDate : Instant.now(),
                 postedBy, notes, effectiveBranchId, effectiveFiscalYearId);

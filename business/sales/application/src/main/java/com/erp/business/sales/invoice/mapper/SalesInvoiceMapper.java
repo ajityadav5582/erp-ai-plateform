@@ -114,7 +114,8 @@ public class SalesInvoiceMapper {
                 line.getBatchNumber(),
                 line.getExpiryDate(),
                 line.getSerialNumber(),
-                line.getWarrantyUntil()
+                line.getWarrantyUntil(),
+                line.getFreeQty() != null ? line.getFreeQty() : java.math.BigDecimal.ZERO
         );
     }
 }

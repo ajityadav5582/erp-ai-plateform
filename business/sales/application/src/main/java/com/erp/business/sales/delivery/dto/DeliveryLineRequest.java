@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /**
  * One line of a create-delivery request: a quantity shipped against a sales-order
@@ -32,6 +33,24 @@ public record DeliveryLineRequest(
         BigDecimal quantity,
 
         @Size(max = 500, message = "Description must not exceed 500 characters")
-        String description
+        String description,
+
+        @DecimalMin(value = "0", message = "Free quantity cannot be negative")
+        @Digits(integer = 13, fraction = 6, message = "Free quantity has too many digits")
+        BigDecimal freeQty,
+
+        @Size(max = 100, message = "Batch number must not exceed 100 characters")
+        String batchNumber,
+
+        LocalDate expiryDate
 ) {
+    public DeliveryLineRequest(
+            Integer salesOrderLineNumber,
+            Long itemId,
+            String uomCode,
+            BigDecimal quantity,
+            String description
+    ) {
+        this(salesOrderLineNumber, itemId, uomCode, quantity, description, BigDecimal.ZERO, null, null);
+    }
 }

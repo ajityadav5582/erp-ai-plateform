@@ -98,6 +98,19 @@ public class PurchaseInvoiceLine extends TenantScopedEntity<Long> {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 6)
     private BigDecimal quantity;
 
+    @Builder.Default
+    @Column(name = "free_qty", nullable = false, precision = 19, scale = 6)
+    private BigDecimal freeQty = BigDecimal.ZERO.setScale(QUANTITY_SCALE, RoundingMode.HALF_UP);
+
+    @Column(name = "batch_number", length = 100)
+    private String batchNumber;
+
+    @Column(name = "manufactured_date")
+    private java.time.LocalDate manufacturedDate;
+
+    @Column(name = "expiry_date")
+    private java.time.LocalDate expiryDate;
+
     /** The price the supplier billed, which may differ from the ordered price. */
     @NotNull(message = "Unit price is required")
     @Column(name = "unit_price", nullable = false, precision = 19, scale = 4)
@@ -268,6 +281,18 @@ public class PurchaseInvoiceLine extends TenantScopedEntity<Long> {
         this.exciseAmount = (exciseAmount != null ? exciseAmount : BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
         this.exciseClaimBack = Boolean.TRUE.equals(exciseClaimBack);
+    }
+
+    public void configureFreeAndBatch(BigDecimal freeQty, String batchNumber,
+                                      java.time.LocalDate manufacturedDate, java.time.LocalDate expiryDate) {
+        if (freeQty != null && freeQty.signum() < 0) {
+            throw new IllegalArgumentException("Free quantity cannot be negative");
+        }
+        this.freeQty = (freeQty != null ? freeQty : BigDecimal.ZERO)
+                .setScale(QUANTITY_SCALE, RoundingMode.HALF_UP);
+        this.batchNumber = (batchNumber != null && !batchNumber.isBlank()) ? batchNumber.trim() : null;
+        this.manufacturedDate = manufacturedDate;
+        this.expiryDate = expiryDate;
     }
 
     public void configureImport(BigDecimal customsValue, BigDecimal customsDuty,

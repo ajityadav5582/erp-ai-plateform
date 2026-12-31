@@ -406,8 +406,9 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                         && !Boolean.FALSE.equals(item.getIsPurchasable())
                         && !"FINISHED_GOODS".equalsIgnoreCase(item.getItemType())) {
                     stockLines.add(new StockMovementLineRequest(
-                            request.warehouseId(), line.getItemId(), line.getUomCode(), line.getQuantity(),
-                            null, line.getBatchNumber(), line.getExpiryDate()
+                            request.warehouseId(), line.getItemId(), line.getUomCode(), line.totalPhysicalQuantity(),
+                            null, line.getBatchNumber(), line.getExpiryDate(),
+                            line.getFreeQty() != null ? line.getFreeQty() : BigDecimal.ZERO, null
                     ));
                 }
             }
@@ -1154,6 +1155,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 request.uomCode(), request.quantity(), unitPrice,
                 request.discountPercentage(), vatType, vatRate, request.description(), item.getHsCode(),
                 exciseAmount);
+        line.assignFreeQty(request.freeQty());
         if (request.batchNumber() != null && !request.batchNumber().isBlank()) {
             line.assignTrackingMetadata(request.batchNumber(), null, null, null);
         }
@@ -1169,7 +1171,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 batchSerialTrackingService.allocateOutbound(
                         new com.erp.business.inventory.interfaces.batch.OutboundLotRequest(
                                 tenantId, companyId, branchId, line.getItemId(),
-                                line.getQuantity(), requestedBatchNumber, requestedSerialNumbers,
+                                line.totalPhysicalQuantity(), requestedBatchNumber, requestedSerialNumbers,
                                 docDate, salesInvoiceId));
         if (allocation != null) {
             line.assignTrackingMetadata(

@@ -94,8 +94,40 @@ public record PurchaseInvoiceResponse(
             BigDecimal customsValue,
             BigDecimal customsDuty,
             BigDecimal volumeCbm,
-            BigDecimal weightKg
+            BigDecimal weightKg,
+            BigDecimal freeQty,
+            String batchNumber,
+            LocalDate manufacturedDate,
+            LocalDate expiryDate
     ) {
+        public Line(
+                Long id,
+                Integer lineNumber,
+                Long goodsReceiptLineId,
+                Long itemId,
+                String itemCode,
+                String itemName,
+                String uomCode,
+                BigDecimal quantity,
+                BigDecimal unitPrice,
+                BigDecimal discountPercentage,
+                BigDecimal taxRate,
+                BigDecimal lineAmount,
+                BigDecimal lineTaxAmount,
+                BigDecimal exciseAmount,
+                Boolean exciseClaimBack,
+                String description,
+                BigDecimal customsValue,
+                BigDecimal customsDuty,
+                BigDecimal volumeCbm,
+                BigDecimal weightKg
+        ) {
+            this(id, lineNumber, goodsReceiptLineId, itemId, itemCode, itemName, uomCode,
+                    quantity, unitPrice, discountPercentage, taxRate, lineAmount, lineTaxAmount,
+                    exciseAmount, exciseClaimBack, description, customsValue, customsDuty, volumeCbm, weightKg,
+                    BigDecimal.ZERO, null, null, null);
+        }
+
         public Line(
                 Long id,
                 Integer lineNumber,
@@ -116,7 +148,8 @@ public record PurchaseInvoiceResponse(
         ) {
             this(id, lineNumber, goodsReceiptLineId, itemId, itemCode, itemName, uomCode,
                     quantity, unitPrice, discountPercentage, taxRate, lineAmount, lineTaxAmount,
-                    exciseAmount, exciseClaimBack, description, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                    exciseAmount, exciseClaimBack, description, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    BigDecimal.ZERO, null, null, null);
         }
 
         public Line(
@@ -137,7 +170,8 @@ public record PurchaseInvoiceResponse(
         ) {
             this(id, lineNumber, goodsReceiptLineId, itemId, itemCode, itemName, uomCode,
                     quantity, unitPrice, discountPercentage, taxRate, lineAmount, lineTaxAmount,
-                    BigDecimal.ZERO, false, description, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                    BigDecimal.ZERO, false, description, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    BigDecimal.ZERO, null, null, null);
         }
     }
 }

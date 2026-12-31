@@ -114,8 +114,9 @@ public class StockReportServiceImpl implements StockReportService {
             running = running.add(delta);
             rows.add(new StockCardRow(
                     m.getMovementDate(), m.getMovementType(), m.getReferenceType(), m.getReferenceNumber(),
-                    m.getQuantity(), delta, running,
-                    m.getPostedBy(), m.getNotes(), m.getWarehouseCode(), m.getWarehouseName(), m.getUnitCode()));
+                    m.getQuantity(), m.getFreeQty() != null ? m.getFreeQty() : BigDecimal.ZERO, delta, running,
+                    m.getPostedBy(), m.getNotes(), m.getWarehouseCode(), m.getWarehouseName(), m.getUnitCode(),
+                    m.getBatchNumber(), m.getExpiryDate()));
         }
 
         if (sku == null && itemId != null) {

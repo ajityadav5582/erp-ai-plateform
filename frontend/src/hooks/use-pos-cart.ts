@@ -10,6 +10,8 @@ export interface CartLine {
   itemName: string;
   uomCode: string;
   quantity: number;
+  freeQty?: number;
+  batchNumber?: string;
   discountPercentage: number;
   /** Snapshot of the price at add time; the authoritative figure is the preview. */
   unitPrice: number;
@@ -108,6 +110,19 @@ export function usePosCart(companyId?: number | null) {
     );
   }, []);
 
+  const setFreeQty = React.useCallback((itemId: number, freeQty: number) => {
+    const normalized = Number.isFinite(freeQty) && freeQty > 0 ? Math.floor(freeQty * 1000) / 1000 : 0;
+    setLines((current) =>
+      current.map((l) => (l.itemId === itemId ? { ...l, freeQty: normalized } : l))
+    );
+  }, []);
+
+  const setBatchNumber = React.useCallback((itemId: number, batchNumber: string) => {
+    setLines((current) =>
+      current.map((l) => (l.itemId === itemId ? { ...l, batchNumber } : l))
+    );
+  }, []);
+
   const removeLine = React.useCallback((itemId: number) => {
     setLines((current) => current.filter((l) => l.itemId !== itemId));
   }, []);
@@ -134,6 +149,8 @@ export function usePosCart(companyId?: number | null) {
     addLine,
     setQuantity,
     setDiscount,
+    setFreeQty,
+    setBatchNumber,
     removeLine,
     clear,
     loadLines,

@@ -21,6 +21,7 @@ import com.erp.business.procurement.shared.security.ProcurementPermissions;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ConflictException;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.shared.finance.ActiveFixedAssetPurchaseBillCheckPort;
 import com.erp.platform.shared.finance.ActiveLoanPurchaseBillCheckPort;
 import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
@@ -79,6 +80,7 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     private BranchScopeGuard branchScopeGuard;
     private CompanyRepository companyRepository;
     private ActiveLoanPurchaseBillCheckPort activeLoanPurchaseBillCheckPort;
+    private ActiveFixedAssetPurchaseBillCheckPort activeFixedAssetPurchaseBillCheckPort;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setCompanyRepository(CompanyRepository companyRepository) { this.companyRepository = companyRepository; }
@@ -86,6 +88,11 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setActiveLoanPurchaseBillCheckPort(ActiveLoanPurchaseBillCheckPort activeLoanPurchaseBillCheckPort) {
         this.activeLoanPurchaseBillCheckPort = activeLoanPurchaseBillCheckPort;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setActiveFixedAssetPurchaseBillCheckPort(ActiveFixedAssetPurchaseBillCheckPort activeFixedAssetPurchaseBillCheckPort) {
+        this.activeFixedAssetPurchaseBillCheckPort = activeFixedAssetPurchaseBillCheckPort;
     }
 
     private boolean isVatRegistered(Long tenantId, Long companyId) {
@@ -155,11 +162,34 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             throw new ValidationException("A tenant and company scope are required");
         }
 
-        // 1. Record Goods Receipt against the PO (receives all outstanding lines in full by default)
+        // 1. Record Goods Receipt against the PO (receives all outstanding lines by default, or specific lines with batch/freeQty)
+        List<CreateGoodsReceiptRequest.LineRequest> grnLines = (request.lines() != null && !request.lines().isEmpty())
+                ? request.lines().stream()
+                        .map(l -> new CreateGoodsReceiptRequest.LineRequest(
+                                l.lineNumber(),
+                                l.receivedQuantity(),
+                                null,
+                                null,
+                                l.batchNumber(),
+                                l.manufacturedDate(),
+                                l.expiryDate(),
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                l.freeQty()))
+                        .toList()
+                : null;
+
         CreateGoodsReceiptRequest grnRequest = new CreateGoodsReceiptRequest(
                 request.purchaseOrderId(),
                 request.invoiceDate() != null ? request.invoiceDate() : java.time.LocalDate.now(),
                 request.warehouseId(),
+                null,
+                null,
+                grnLines,
+                null,
                 request.deliveryChallanNo(),
                 request.notes()
         );
@@ -171,6 +201,10 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
         List<CreateInvoiceRequest.Line> invoiceLines = grn.lines().stream()
                 .map(l -> new CreateInvoiceRequest.Line(
                         l.id(),
+                        null,
+                        null,
+                        null,
+                        null,
                         l.receivedQuantity(),
                         l.unitPrice(),
                         BigDecimal.ZERO,
@@ -180,7 +214,17 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                                 ? com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.NON_TAXABLE
                                 : Boolean.TRUE.equals(applyVat)
                                         ? com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory.TAXABLE
-                                        : null
+                                        : null,
+                        BigDecimal.ZERO,
+                        false,
+                        null,
+                        null,
+                        null,
+                        null,
+                        l.freeQty(),
+                        l.batchNumber(),
+                        l.manufacturedDate(),
+                        l.expiryDate()
                 ))
                 .toList();
 
@@ -442,6 +486,11 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                     lineNumber, item.getId(), itemCode, itemName, uomCode,
                     quantity, unitPrice, requested.discountPercentage(), taxRate, requested.description());
             line.configureExcise(requested.exciseAmount(), requested.exciseClaimBack());
+            line.configureFreeAndBatch(
+                    requested.freeQty(),
+                    requested.batchNumber(),
+                    requested.manufacturedDate(),
+                    requested.expiryDate());
             line.configureImport(
                     requested.customsValue(),
                     requested.customsDuty(),
@@ -558,6 +607,11 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                     lineNumber, receiptLine, quantity, unitPrice,
                     requested.discountPercentage(), BigDecimal.ZERO, requested.description());
             line.configureExcise(requested.exciseAmount(), requested.exciseClaimBack());
+            line.configureFreeAndBatch(
+                    requested.freeQty() != null ? requested.freeQty() : receiptLine.getFreeQty(),
+                    requested.batchNumber() != null ? requested.batchNumber() : receiptLine.getBatchNumber(),
+                    requested.manufacturedDate() != null ? requested.manufacturedDate() : receiptLine.getManufacturedDate(),
+                    requested.expiryDate() != null ? requested.expiryDate() : receiptLine.getExpiryDate());
             line.configureImport(
                     requested.customsValue() != null ? requested.customsValue() : receiptLine.getCustomsValue(),
                     requested.customsDuty() != null ? requested.customsDuty() : receiptLine.getCustomsDuty(),
@@ -681,7 +735,11 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
                     line.getCustomsValue(),
                     line.getCustomsDuty() != null ? line.getCustomsDuty() : BigDecimal.ZERO,
                     line.getVolumeCbm() != null ? line.getVolumeCbm() : BigDecimal.ZERO,
-                    line.getWeightKg() != null ? line.getWeightKg() : BigDecimal.ZERO));
+                    line.getWeightKg() != null ? line.getWeightKg() : BigDecimal.ZERO,
+                    line.getFreeQty() != null ? line.getFreeQty() : BigDecimal.ZERO,
+                    line.getBatchNumber(),
+                    line.getManufacturedDate(),
+                    line.getExpiryDate()));
         }
 
         return new PurchaseInvoiceResponse(
@@ -812,6 +870,13 @@ public class PurchaseInvoiceServiceImpl implements PurchaseInvoiceService {
             throw new ConflictException(
                     "Cannot cancel purchase bill " + invoice.getInvoiceNumber()
                             + " while an ACTIVE loan references it");
+        }
+
+        if (activeFixedAssetPurchaseBillCheckPort != null
+                && activeFixedAssetPurchaseBillCheckPort.hasActiveAssetForPurchaseBill(tenantId, companyId, id)) {
+            throw new ConflictException(
+                    "Cannot cancel purchase bill " + invoice.getInvoiceNumber()
+                            + " while an ACTIVE fixed asset references it");
         }
 
         try {

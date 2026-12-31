@@ -61,6 +61,9 @@ export interface PosTransactionLine {
   vatRate: number;
   vatAmount: number;
   description: string | null;
+  freeQty?: number;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
 }
 
 /** Mirrors the backend `PosTransactionResponse` record. */
@@ -138,6 +141,8 @@ export interface CheckoutLineRequest {
   itemId: number;
   quantity: number;
   discountPercentage?: number;
+  freeQty?: number;
+  batchNumber?: string;
 }
 
 export interface CheckoutRequest {

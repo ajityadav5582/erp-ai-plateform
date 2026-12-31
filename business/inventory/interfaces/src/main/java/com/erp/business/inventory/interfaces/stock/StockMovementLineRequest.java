@@ -17,9 +17,20 @@ public record StockMovementLineRequest(
         @NotNull(message = "Quantity is required") BigDecimal quantity,
         BigDecimal unitCost,
         String batchNumber,
-        LocalDate expiryDate
+        LocalDate expiryDate,
+        BigDecimal freeQty,
+        LocalDate manufacturedDate
 ) {
     public StockMovementLineRequest(Long warehouseId, Long itemId, String uomCode, BigDecimal quantity) {
-        this(warehouseId, itemId, uomCode, quantity, null, null, null);
+        this(warehouseId, itemId, uomCode, quantity, null, null, null, BigDecimal.ZERO, null);
+    }
+
+    public StockMovementLineRequest(Long warehouseId, Long itemId, String uomCode, BigDecimal quantity,
+                                    BigDecimal unitCost, String batchNumber, LocalDate expiryDate) {
+        this(warehouseId, itemId, uomCode, quantity, unitCost, batchNumber, expiryDate, BigDecimal.ZERO, null);
+    }
+
+    public BigDecimal effectiveFreeQty() {
+        return freeQty != null ? freeQty : BigDecimal.ZERO;
     }
 }

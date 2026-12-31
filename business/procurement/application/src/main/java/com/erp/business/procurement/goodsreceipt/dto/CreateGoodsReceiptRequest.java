@@ -173,18 +173,33 @@ public record CreateGoodsReceiptRequest(
             BigDecimal volumeCbm,
 
             @DecimalMin(value = "0", message = "Weight (kg) cannot be negative")
-            BigDecimal weightKg
+            BigDecimal weightKg,
+
+            @DecimalMin(value = "0", message = "Free quantity cannot be negative")
+            BigDecimal freeQty
     ) {
+        public LineRequest(Integer lineNumber, BigDecimal receivedQuantity, Long warehouseId, String remarks,
+                           String batchNumber, LocalDate manufacturedDate, LocalDate expiryDate,
+                           List<String> serialNumbers, BigDecimal customsValue, BigDecimal customsDuty,
+                           BigDecimal volumeCbm, BigDecimal weightKg) {
+            this(lineNumber, receivedQuantity, warehouseId, remarks, batchNumber, manufacturedDate,
+                    expiryDate, serialNumbers, customsValue, customsDuty, volumeCbm, weightKg, BigDecimal.ZERO);
+        }
+
         public LineRequest(Integer lineNumber, BigDecimal receivedQuantity, Long warehouseId, String remarks,
                            String batchNumber, LocalDate manufacturedDate, LocalDate expiryDate,
                            List<String> serialNumbers) {
             this(lineNumber, receivedQuantity, warehouseId, remarks, batchNumber, manufacturedDate,
-                    expiryDate, serialNumbers, null, null, null, null);
+                    expiryDate, serialNumbers, null, null, null, null, BigDecimal.ZERO);
         }
 
         public LineRequest(Integer lineNumber, BigDecimal receivedQuantity, Long warehouseId, String remarks) {
             this(lineNumber, receivedQuantity, warehouseId, remarks, null, null, null, null,
-                    null, null, null, null);
+                    null, null, null, null, BigDecimal.ZERO);
+        }
+
+        public BigDecimal effectiveFreeQty() {
+            return freeQty != null ? freeQty : BigDecimal.ZERO;
         }
     }
 }

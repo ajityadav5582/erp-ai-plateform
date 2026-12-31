@@ -76,6 +76,17 @@ export function FastMatchPoDialog({
   const [notes, setNotes] = useState("");
   const [applyVat, setApplyVat] = useState(true);
   const [vatTouched, setVatTouched] = useState(false);
+  const [lineOverrides, setLineOverrides] = useState<
+    Record<
+      number,
+      {
+        freeQty: string;
+        batchNumber: string;
+        manufacturedDate: string;
+        expiryDate: string;
+      }
+    >
+  >({});
 
   const selectedPo = useMemo(
     () => outstandingPos.find((po) => String(po.id) === selectedPoId),
@@ -85,6 +96,7 @@ export function FastMatchPoDialog({
   const handleSelectPo = (idStr: string) => {
     setSelectedPoId(idStr);
     setVatTouched(false);
+    setLineOverrides({});
     const po = outstandingPos.find((p) => String(p.id) === idStr);
     if (po?.warehouseId) {
       setWarehouseId(String(po.warehouseId));
@@ -116,6 +128,25 @@ export function FastMatchPoDialog({
         ? undefined
         : false;
 
+      const poLinesPayload = selectedPo?.lines
+        .map((l) => {
+          const ov = lineOverrides[l.lineNumber];
+          const freeQty = ov?.freeQty ? Number(ov.freeQty) : 0;
+          const batchNumber = ov?.batchNumber?.trim() || undefined;
+          const manufacturedDate = ov?.manufacturedDate || undefined;
+          const expiryDate = ov?.expiryDate || undefined;
+          const hasCustom = freeQty > 0 || batchNumber || manufacturedDate || expiryDate;
+          if (!hasCustom) return null;
+          return {
+            lineNumber: l.lineNumber,
+            ...(freeQty > 0 ? { freeQty } : {}),
+            ...(batchNumber ? { batchNumber } : {}),
+            ...(manufacturedDate ? { manufacturedDate } : {}),
+            ...(expiryDate ? { expiryDate } : {}),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
       const invoice = await fastMatchPo({
         purchaseOrderId: Number(selectedPoId),
         invoiceNumber: invoiceNumber.trim(),
@@ -125,6 +156,7 @@ export function FastMatchPoDialog({
         deliveryChallanNo: deliveryChallanNo.trim() || undefined,
         notes: notes.trim() || undefined,
         applyVat: resolvedApplyVat,
+        ...(poLinesPayload && poLinesPayload.length > 0 ? { lines: poLinesPayload } : {}),
       }).unwrap();
 
       toast.success(`PO Fast-Match Complete: Invoice ${invoice.invoiceNumber} recorded`, {
@@ -143,6 +175,7 @@ export function FastMatchPoDialog({
       setNotes("");
       setApplyVat(true);
       setVatTouched(false);
+      setLineOverrides({});
     } catch (err) {
       toast.error(getApiErrorMessage(err) || "Failed to fast-match purchase order");
     }
@@ -224,16 +257,62 @@ export function FastMatchPoDialog({
                     Lines to be received & billed:
                   </span>
                   <ul className="mt-1 divide-y divide-border/40 text-xs">
-                    {selectedPo.lines.map((l) => (
-                      <li key={l.id} className="flex items-center justify-between py-1">
-                        <span>
-                          {l.itemName} <span className="text-muted-foreground font-mono text-[11px]">({l.itemCode})</span>
-                        </span>
-                        <span className="font-mono text-muted-foreground">
-                          {l.quantity} {l.uomCode} @ {formatMoney(l.unitPrice, selectedPo.currency)}
-                        </span>
-                      </li>
-                    ))}
+                    {selectedPo.lines.map((l) => {
+                      const ov = lineOverrides[l.lineNumber] ?? {
+                        freeQty: "",
+                        batchNumber: "",
+                        manufacturedDate: "",
+                        expiryDate: "",
+                      };
+                      const updateOv = (patch: Partial<typeof ov>) =>
+                        setLineOverrides((prev) => ({
+                          ...prev,
+                          [l.lineNumber]: { ...ov, ...patch },
+                        }));
+                      return (
+                        <li key={l.id} className="space-y-1.5 py-2">
+                          <div className="flex items-center justify-between">
+                            <span>
+                              {l.itemName} <span className="text-muted-foreground font-mono text-[11px]">({l.itemCode})</span>
+                            </span>
+                            <span className="font-mono text-muted-foreground">
+                              {l.quantity} {l.uomCode} @ {formatMoney(l.unitPrice, selectedPo.currency)}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            <Input
+                              type="number"
+                              min={0}
+                              step="any"
+                              placeholder="Free Qty"
+                              className="h-7 text-[11px] font-mono"
+                              value={ov.freeQty}
+                              onChange={(e) => updateOv({ freeQty: e.target.value })}
+                            />
+                            <Input
+                              placeholder="Batch # (opt)"
+                              className="h-7 text-[11px] font-mono"
+                              value={ov.batchNumber}
+                              onChange={(e) => updateOv({ batchNumber: e.target.value })}
+                            />
+                            <Input
+                              type="date"
+                              title="Mfg Date (optional)"
+                              className="h-7 text-[11px]"
+                              value={ov.manufacturedDate}
+                              onChange={(e) => updateOv({ manufacturedDate: e.target.value })}
+                            />
+                            <Input
+                              type="date"
+                              title="Expiry Date (optional)"
+                              className="h-7 text-[11px]"
+                              value={ov.expiryDate}
+                              onChange={(e) => updateOv({ expiryDate: e.target.value })}
+                            />
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               </div>

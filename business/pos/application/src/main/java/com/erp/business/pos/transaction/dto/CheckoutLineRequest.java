@@ -3,6 +3,7 @@ package com.erp.business.pos.transaction.dto;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
@@ -27,6 +28,19 @@ public record CheckoutLineRequest(
 
         @DecimalMin(value = "0.00", message = "Discount percentage must not be negative")
         @DecimalMax(value = "100.00", message = "Discount percentage cannot exceed 100")
-        BigDecimal discountPercentage
+        BigDecimal discountPercentage,
+
+        @DecimalMin(value = "0", message = "Free quantity cannot be negative")
+        BigDecimal freeQty,
+
+        @Size(max = 100, message = "Batch number must not exceed 100 characters")
+        String batchNumber
 ) {
+    public CheckoutLineRequest(
+            Long itemId,
+            BigDecimal quantity,
+            BigDecimal discountPercentage
+    ) {
+        this(itemId, quantity, discountPercentage, BigDecimal.ZERO, null);
+    }
 }

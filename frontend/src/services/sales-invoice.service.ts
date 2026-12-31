@@ -53,6 +53,7 @@ export interface SalesInvoiceLine {
   expiryDate?: string | null;
   serialNumber?: string | null;
   warrantyUntil?: string | null;
+  freeQty?: number;
 }
 
 export interface SalesInvoice {
@@ -123,6 +124,7 @@ export interface TaxInvoiceLineView {
   expiryDate?: string | null;
   serialNumber?: string | null;
   warrantyUntil?: string | null;
+  freeQty?: number;
 }
 
 export interface TaxInvoiceView {
@@ -190,6 +192,7 @@ export interface InvoiceLineRequest {
   exciseAmount?: number;
   batchNumber?: string;
   serialNumbers?: string[];
+  freeQty?: number;
 }
 
 export interface CreateInvoiceRequest {

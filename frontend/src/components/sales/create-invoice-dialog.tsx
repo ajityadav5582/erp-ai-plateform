@@ -49,6 +49,7 @@ interface SelectedInvoiceLine {
   orderedQuantity: number;
   deliveredQuantity: number;
   quantity: string;
+  freeQty: string;
   unitPrice: number;
   discountPercentage: number;
   vatType: VatType;
@@ -126,6 +127,7 @@ export function CreateInvoiceDialog({
       orderedQuantity: l.quantity,
       deliveredQuantity: l.deliveredQuantity,
       quantity: String(l.quantity),
+      freeQty: "",
       unitPrice: l.unitPrice,
       discountPercentage: l.discountPercentage ?? 0,
       vatType: (!isCompanyVatRegistered ? "EXEMPT" : (l.taxRate > 0 ? "TAXABLE" : "EXEMPT")) as VatType,
@@ -226,6 +228,7 @@ export function CreateInvoiceDialog({
       itemId: l.itemId,
       uomCode: l.uomCode,
       quantity: Number(l.quantity),
+      ...(Number(l.freeQty) > 0 ? { freeQty: Number(l.freeQty) } : {}),
       unitPrice: l.unitPrice,
       discountPercentage: l.discountPercentage,
       vatType: !isCompanyVatRegistered ? "EXEMPT" : l.vatType,
@@ -400,7 +403,7 @@ export function CreateInvoiceDialog({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pl-7 pt-1 text-xs">
+                      <div className="grid grid-cols-2 md:grid-cols-5 gap-2 pl-7 pt-1 text-xs">
                         <div className="text-muted-foreground">
                           <span className="block">Ordered: {l.orderedQuantity}</span>
                           <span className="block">Delivered: {l.deliveredQuantity}</span>
@@ -416,6 +419,20 @@ export function CreateInvoiceDialog({
                             inputMode="decimal"
                             value={l.quantity}
                             onChange={(e) => handleUpdateLine(l.salesOrderLineNumber, { quantity: e.target.value })}
+                            className="h-8 text-right"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs text-muted-foreground">Free Qty:</Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="0"
+                            disabled={!l.checked}
+                            inputMode="decimal"
+                            value={l.freeQty}
+                            onChange={(e) => handleUpdateLine(l.salesOrderLineNumber, { freeQty: e.target.value })}
                             className="h-8 text-right"
                           />
                         </div>

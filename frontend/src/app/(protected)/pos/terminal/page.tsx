@@ -169,6 +169,8 @@ export default function PosTerminalPage() {
           itemId: line.itemId,
           quantity: line.quantity,
           discountPercentage: line.discountPercentage,
+          ...(line.freeQty && line.freeQty > 0 ? { freeQty: line.freeQty } : {}),
+          ...(line.batchNumber?.trim() ? { batchNumber: line.batchNumber.trim() } : {}),
         })),
         ...payment,
         notes: orderNotes.trim() || undefined,
@@ -278,6 +280,8 @@ export default function PosTerminalPage() {
           itemId: line.itemId,
           quantity: line.quantity,
           discountPercentage: line.discountPercentage,
+          ...(line.freeQty && line.freeQty > 0 ? { freeQty: line.freeQty } : {}),
+          ...(line.batchNumber?.trim() ? { batchNumber: line.batchNumber.trim() } : {}),
         })),
       }).unwrap();
       cart.clear();
@@ -492,6 +496,8 @@ export default function PosTerminalPage() {
             isPreviewing={cart.isPreviewing}
             onQuantityChange={cart.setQuantity}
             onDiscountChange={cart.setDiscount}
+            onFreeQtyChange={cart.setFreeQty}
+            onBatchNumberChange={cart.setBatchNumber}
             onRemove={cart.removeLine}
             onClear={cart.clear}
             actions={cartActions}
@@ -525,6 +531,8 @@ export default function PosTerminalPage() {
                   isPreviewing={cart.isPreviewing}
                   onQuantityChange={cart.setQuantity}
                   onDiscountChange={cart.setDiscount}
+                  onFreeQtyChange={cart.setFreeQty}
+                  onBatchNumberChange={cart.setBatchNumber}
                   onRemove={cart.removeLine}
                   onClear={cart.clear}
                   actions={cartActions}

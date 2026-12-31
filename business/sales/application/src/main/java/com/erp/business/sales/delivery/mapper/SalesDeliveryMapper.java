@@ -52,7 +52,10 @@ public class SalesDeliveryMapper {
                 line.getItemName(),
                 line.getUomCode(),
                 line.getQuantity(),
-                line.getDescription()
+                line.getDescription(),
+                line.getFreeQty() != null ? line.getFreeQty() : java.math.BigDecimal.ZERO,
+                line.getBatchNumber(),
+                line.getExpiryDate()
         );
     }
 }

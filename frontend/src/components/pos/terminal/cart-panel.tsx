@@ -17,6 +17,8 @@ interface CartPanelProps {
   isPreviewing: boolean;
   onQuantityChange: (itemId: number, quantity: number) => void;
   onDiscountChange: (itemId: number, discountPercentage: number) => void;
+  onFreeQtyChange?: (itemId: number, freeQty: number) => void;
+  onBatchNumberChange?: (itemId: number, batchNumber: string) => void;
   onRemove: (itemId: number) => void;
   onClear: () => void;
   /** Rendered under the totals — the checkout / park actions. */
@@ -38,6 +40,8 @@ export function CartPanel({
   isPreviewing,
   onQuantityChange,
   onDiscountChange,
+  onFreeQtyChange,
+  onBatchNumberChange,
   onRemove,
   onClear,
   actions,
@@ -169,6 +173,47 @@ export function CartPanel({
                   />
                 </div>
               </div>
+
+              {(onFreeQtyChange || onBatchNumberChange) && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {onFreeQtyChange && (
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Label
+                        htmlFor={`free-${line.itemId}`}
+                        className="text-[11px] text-muted-foreground"
+                      >
+                        Free
+                      </Label>
+                      <Input
+                        id={`free-${line.itemId}`}
+                        type="number"
+                        min={0}
+                        step="any"
+                        placeholder="0"
+                        value={line.freeQty ?? ""}
+                        onChange={(event) => {
+                          const next = event.target.value === "" ? 0 : Number(event.target.value);
+                          if (Number.isFinite(next) && next >= 0) {
+                            onFreeQtyChange(line.itemId, next);
+                          }
+                        }}
+                        className="h-7 w-16 text-center text-xs"
+                        aria-label={`${line.itemName} free quantity`}
+                      />
+                    </div>
+                  )}
+                  {onBatchNumberChange && (
+                    <Input
+                      id={`batch-${line.itemId}`}
+                      placeholder="Batch (auto FEFO)"
+                      value={line.batchNumber ?? ""}
+                      onChange={(event) => onBatchNumberChange(line.itemId, event.target.value)}
+                      className="h-7 text-[11px] font-mono"
+                      aria-label={`${line.itemName} batch number`}
+                    />
+                  )}
+                </div>
+              )}
             </li>
           );
         })}

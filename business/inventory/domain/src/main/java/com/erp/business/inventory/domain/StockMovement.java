@@ -86,6 +86,10 @@ public class StockMovement extends TenantScopedEntity<Long> implements BranchSco
     @Column(name = "quantity", nullable = false, precision = 19, scale = 6)
     private BigDecimal quantity;
 
+    @Builder.Default
+    @Column(name = "free_qty", nullable = false, precision = 19, scale = 6)
+    private BigDecimal freeQty = BigDecimal.ZERO;
+
     @Column(name = "unit_cost", precision = 19, scale = 4)
     private BigDecimal unitCost;
 
@@ -156,15 +160,33 @@ public class StockMovement extends TenantScopedEntity<Long> implements BranchSco
                                        String referenceType, Long referenceId, String referenceNumber,
                                        Instant movementDate, String postedBy, String notes,
                                        Long branchId, Long fiscalYearId) {
+        return create(tenantId, companyId, movementType, warehouseId, itemId, unitId,
+                quantity, BigDecimal.ZERO, unitCost, batchNumber, expiryDate,
+                referenceType, referenceId, referenceNumber, movementDate, postedBy, notes,
+                branchId, fiscalYearId);
+    }
+
+    public static StockMovement create(Long tenantId, Long companyId,
+                                       StockMovementType movementType,
+                                       Long warehouseId, Long itemId, Long unitId,
+                                       BigDecimal quantity,
+                                       BigDecimal freeQty,
+                                       BigDecimal unitCost,
+                                       String batchNumber, java.time.LocalDate expiryDate,
+                                       String referenceType, Long referenceId, String referenceNumber,
+                                       Instant movementDate, String postedBy, String notes,
+                                       Long branchId, Long fiscalYearId) {
         BigDecimal total = (unitCost != null && quantity != null)
                 ? unitCost.multiply(quantity.abs()).setScale(4, RoundingMode.HALF_UP)
                 : null;
+        BigDecimal normalizedFreeQty = (freeQty != null ? freeQty : BigDecimal.ZERO).setScale(6, RoundingMode.HALF_UP);
         StockMovement movement = StockMovement.builder()
                 .movementType(movementType)
                 .warehouseId(warehouseId)
                 .itemId(itemId)
                 .unitId(unitId)
                 .quantity(quantity.setScale(6, RoundingMode.HALF_UP))
+                .freeQty(normalizedFreeQty)
                 .unitCost(unitCost != null ? unitCost.setScale(4, RoundingMode.HALF_UP) : null)
                 .totalCost(total)
                 .batchNumber(batchNumber)

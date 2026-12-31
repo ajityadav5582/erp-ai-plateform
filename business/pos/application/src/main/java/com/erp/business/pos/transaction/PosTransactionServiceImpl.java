@@ -993,10 +993,12 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         }
 
         PricedLine priced = pricingService.priceLine(item, request.quantity(), request.discountPercentage(), vatApplicable);
-        return PosTransactionLine.of(
+        PosTransactionLine line = PosTransactionLine.of(
                 lineNumber, priced.itemId(), priced.itemCode(), priced.itemName(), item.getBarcode(),
                 priced.uomCode(), priced.quantity(), priced.unitPrice(), priced.discountPercentage(),
                 priced.vatType(), priced.vatRate(), null);
+        line.assignFreeAndBatch(request.freeQty(), request.batchNumber(), null);
+        return line;
     }
 
     private boolean hasExciseItems(java.util.Collection<ItemService.ItemResponse> items) {
@@ -1200,7 +1202,9 @@ public class PosTransactionServiceImpl implements PosTransactionService {
                     return isInventoryIssueRequired(item);
                 })
                 .map(line -> new StockMovementLineRequest(
-                        transaction.getWarehouseId(), line.getItemId(), line.getUomCode(), line.getQuantity()))
+                        transaction.getWarehouseId(), line.getItemId(), line.getUomCode(),
+                        line.totalPhysicalQuantity(), null, line.getBatchNumber(), line.getExpiryDate(),
+                        line.getFreeQty() != null ? line.getFreeQty() : BigDecimal.ZERO, null))
                 .toList();
         // The number is allocated before stock is posted, so use the freshly
         // allocated value rather than transaction.getTransactionNumber(), which is

@@ -51,6 +51,9 @@ interface SelectedDeliveryLine {
   uomCode: string;
   outstandingQuantity: number;
   quantity: string;
+  freeQty: string;
+  batchNumber: string;
+  expiryDate: string;
   description: string;
 }
 
@@ -124,6 +127,9 @@ export function CreateDeliveryDialog({
         uomCode: l.uomCode,
         outstandingQuantity: l.outstandingQuantity,
         quantity: String(l.outstandingQuantity),
+        freeQty: "",
+        batchNumber: "",
+        expiryDate: "",
         description: l.description ?? "",
       }));
     setLines(linesToDeliver);
@@ -164,6 +170,9 @@ export function CreateDeliveryDialog({
       itemId: l.itemId,
       uomCode: l.uomCode,
       quantity: Number(l.quantity),
+      ...(Number(l.freeQty) > 0 ? { freeQty: Number(l.freeQty) } : {}),
+      ...(l.batchNumber.trim() ? { batchNumber: l.batchNumber.trim() } : {}),
+      ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
       description: l.description || undefined,
     }));
 
@@ -321,19 +330,79 @@ export function CreateDeliveryDialog({
                       </div>
                     </div>
 
-                    <div className="grid gap-1.5 min-w-0">
-                      <Label className="text-xs text-muted-foreground">Qty to Deliver ({l.uomCode})</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        max={l.outstandingQuantity}
-                        step="any"
-                        disabled={!l.checked}
-                        inputMode="decimal"
-                        value={l.quantity}
-                        onChange={(e) => handleQuantityChange(l.salesOrderLineNumber, e.target.value)}
-                        className="h-9 w-full min-w-0 text-right"
-                      />
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 min-w-0">
+                      <div className="grid gap-1 min-w-0">
+                        <Label className="text-xs text-muted-foreground">Qty to Deliver ({l.uomCode})</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max={l.outstandingQuantity}
+                          step="any"
+                          disabled={!l.checked}
+                          inputMode="decimal"
+                          value={l.quantity}
+                          onChange={(e) => handleQuantityChange(l.salesOrderLineNumber, e.target.value)}
+                          className="h-9 w-full min-w-0 text-right"
+                        />
+                      </div>
+                      <div className="grid gap-1 min-w-0">
+                        <Label className="text-xs text-muted-foreground">Free Qty</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="0"
+                          disabled={!l.checked}
+                          inputMode="decimal"
+                          value={l.freeQty}
+                          onChange={(e) =>
+                            setLines((prev) =>
+                              prev.map((row) =>
+                                row.salesOrderLineNumber === l.salesOrderLineNumber
+                                  ? { ...row, freeQty: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="h-9 w-full min-w-0 text-right"
+                        />
+                      </div>
+                      <div className="grid gap-1 min-w-0">
+                        <Label className="text-xs text-muted-foreground">Batch # (opt)</Label>
+                        <Input
+                          placeholder="Auto FEFO"
+                          disabled={!l.checked}
+                          value={l.batchNumber}
+                          onChange={(e) =>
+                            setLines((prev) =>
+                              prev.map((row) =>
+                                row.salesOrderLineNumber === l.salesOrderLineNumber
+                                  ? { ...row, batchNumber: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="h-9 w-full min-w-0 font-mono text-xs"
+                        />
+                      </div>
+                      <div className="grid gap-1 min-w-0">
+                        <Label className="text-xs text-muted-foreground">Expiry (opt)</Label>
+                        <Input
+                          type="date"
+                          disabled={!l.checked}
+                          value={l.expiryDate}
+                          onChange={(e) =>
+                            setLines((prev) =>
+                              prev.map((row) =>
+                                row.salesOrderLineNumber === l.salesOrderLineNumber
+                                  ? { ...row, expiryDate: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="h-9 w-full min-w-0 text-xs"
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}

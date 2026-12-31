@@ -64,6 +64,7 @@ interface InvoiceLineState {
   item: ItemListResponse | null;
   description: string;
   quantity: number | "";
+  freeQty: number | "";
   unitPrice: number | "";
   discountPercentage: number | "";
   taxCategory: TaxCategory;
@@ -72,6 +73,9 @@ interface InvoiceLineState {
   exciseClaimBack: boolean;
   customsValue: number | "";
   customsDuty: number | "";
+  batchNumber: string;
+  manufacturedDate: string;
+  expiryDate: string;
 }
 
 const createInitialLine = (isVatRegistered = true): InvoiceLineState => ({
@@ -80,6 +84,7 @@ const createInitialLine = (isVatRegistered = true): InvoiceLineState => ({
   item: null,
   description: "",
   quantity: 1,
+  freeQty: "",
   unitPrice: "",
   discountPercentage: 0,
   taxCategory: isVatRegistered ? "TAXABLE" : "NON_TAXABLE",
@@ -88,6 +93,9 @@ const createInitialLine = (isVatRegistered = true): InvoiceLineState => ({
   exciseClaimBack: false,
   customsValue: "",
   customsDuty: "",
+  batchNumber: "",
+  manufacturedDate: "",
+  expiryDate: "",
 });
 
 interface CreateDirectPurchaseInvoiceDialogProps {
@@ -373,6 +381,10 @@ export function CreateDirectPurchaseInvoiceDialog({
           itemName: l.item?.nameEn,
           uomCode: l.item?.uomCode || "UNIT",
           quantity: Number(l.quantity),
+          ...(typeof l.freeQty === "number" && l.freeQty > 0 ? { freeQty: l.freeQty } : {}),
+          ...(l.batchNumber.trim() ? { batchNumber: l.batchNumber.trim() } : {}),
+          ...(l.manufacturedDate ? { manufacturedDate: l.manufacturedDate } : {}),
+          ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
           unitPrice: Number(l.unitPrice),
           discountPercentage: Number(l.discountPercentage) || 0,
           taxRate: numericTaxRate,
@@ -689,6 +701,7 @@ export function CreateDirectPurchaseInvoiceDialog({
                     <th className="py-2.5 px-2 min-w-[240px]">Service / Expense Item</th>
                     <th className="py-2.5 px-2 min-w-[180px]">Line Description</th>
                     <th className="py-2.5 px-2 w-24">Qty</th>
+                    <th className="py-2.5 px-2 w-20">Free</th>
                     <th className="py-2.5 px-2 w-20">UOM</th>
                     <th className="py-2.5 px-2 w-32">Unit Price</th>
                     <th className="py-2.5 px-2 w-20">Disc %</th>
@@ -726,6 +739,31 @@ export function CreateDirectPurchaseInvoiceDialog({
                             onSelect={(item) => handleSelectItem(line.id, item)}
                             placeholder="Select service/item…"
                           />
+                          <div className="mt-1 grid grid-cols-3 gap-1">
+                            <Input
+                              placeholder="Batch #"
+                              value={line.batchNumber}
+                              onChange={(e) => handleUpdateLine(line.id, "batchNumber", e.target.value)}
+                              disabled={isSubmitting}
+                              className="h-6 text-[10px] font-mono px-1.5"
+                            />
+                            <Input
+                              type="date"
+                              title="Mfg Date"
+                              value={line.manufacturedDate}
+                              onChange={(e) => handleUpdateLine(line.id, "manufacturedDate", e.target.value)}
+                              disabled={isSubmitting}
+                              className="h-6 text-[10px] px-1"
+                            />
+                            <Input
+                              type="date"
+                              title="Expiry Date"
+                              value={line.expiryDate}
+                              onChange={(e) => handleUpdateLine(line.id, "expiryDate", e.target.value)}
+                              disabled={isSubmitting}
+                              className="h-6 text-[10px] px-1"
+                            />
+                          </div>
                         </td>
                         <td className="py-2.5 px-2">
                           <Input
@@ -746,6 +784,24 @@ export function CreateDirectPurchaseInvoiceDialog({
                               handleUpdateLine(
                                 line.id,
                                 "quantity",
+                                e.target.value === "" ? "" : Number(e.target.value)
+                              )
+                            }
+                            disabled={isSubmitting}
+                            className="h-8 text-xs font-mono"
+                          />
+                        </td>
+                        <td className="py-2.5 px-2">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="0"
+                            value={line.freeQty}
+                            onChange={(e) =>
+                              handleUpdateLine(
+                                line.id,
+                                "freeQty",
                                 e.target.value === "" ? "" : Number(e.target.value)
                               )
                             }

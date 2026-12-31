@@ -111,6 +111,17 @@ public class PosTransactionLine extends TenantScopedEntity<Long> {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 6)
     private BigDecimal quantity;
 
+    @Builder.Default
+    @Column(name = "free_qty", nullable = false, precision = 19, scale = 6)
+    private BigDecimal freeQty = BigDecimal.ZERO.setScale(QTY_SCALE, RoundingMode.HALF_UP);
+
+    @Size(max = 100)
+    @Column(name = "batch_number", length = 100)
+    private String batchNumber;
+
+    @Column(name = "expiry_date")
+    private java.time.LocalDate expiryDate;
+
     @NotNull(message = "Unit price is required")
     @DecimalMin(value = "0.0000", message = "Unit price must not be negative")
     @Digits(integer = 15, fraction = 4, message = "Unit price has too many digits")
@@ -205,6 +216,26 @@ public class PosTransactionLine extends TenantScopedEntity<Long> {
                 .build();
         line.recalculateAmount();
         return line;
+    }
+
+    public void assignFreeAndBatch(BigDecimal freeQty, String batchNumber, java.time.LocalDate expiryDate) {
+        if (freeQty != null && freeQty.signum() < 0) {
+            throw new IllegalArgumentException("Free quantity cannot be negative");
+        }
+        this.freeQty = (freeQty != null ? freeQty : BigDecimal.ZERO)
+                .setScale(QTY_SCALE, RoundingMode.HALF_UP);
+        if (batchNumber != null && !batchNumber.isBlank()) {
+            this.batchNumber = batchNumber.trim();
+        }
+        if (expiryDate != null) {
+            this.expiryDate = expiryDate;
+        }
+    }
+
+    public BigDecimal totalPhysicalQuantity() {
+        BigDecimal billed = this.quantity != null ? this.quantity : BigDecimal.ZERO;
+        BigDecimal free = this.freeQty;
+        return (free == null || free.signum() == 0) ? billed : billed.add(free);
     }
 
     // -----------------------------------------------------------------------

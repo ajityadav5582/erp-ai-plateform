@@ -58,6 +58,10 @@ export interface PurchaseInvoiceLine {
   exciseClaimBack?: boolean;
   taxableAmount: number | null;
   description: string | null;
+  freeQty?: number;
+  batchNumber?: string | null;
+  manufacturedDate?: string | null;
+  expiryDate?: string | null;
 }
 
 /** Mirrors the backend `PurchaseInvoiceResponse` record. */
@@ -127,6 +131,10 @@ export interface CreateInvoiceLineRequest {
   customsDuty?: number;
   volumeCbm?: number;
   weightKg?: number;
+  freeQty?: number;
+  batchNumber?: string;
+  manufacturedDate?: string;
+  expiryDate?: string;
 }
 
 /**
@@ -161,6 +169,15 @@ export interface GetPurchaseInvoicesParams {
   supplierId?: number;
 }
 
+export interface FastMatchPoLineRequest {
+  lineNumber: number;
+  receivedQuantity?: number;
+  freeQty?: number;
+  batchNumber?: string;
+  manufacturedDate?: string;
+  expiryDate?: string;
+}
+
 export interface FastMatchPoRequest {
   purchaseOrderId: number;
   invoiceNumber: string;
@@ -170,6 +187,7 @@ export interface FastMatchPoRequest {
   deliveryChallanNo?: string;
   notes?: string;
   applyVat?: boolean;
+  lines?: FastMatchPoLineRequest[];
 }
 
 const BASE_URL = "/procurement/purchase-invoices";

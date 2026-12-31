@@ -87,6 +87,10 @@ public class SalesDeliveryLine extends TenantScopedEntity<Long> {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 6)
     private BigDecimal quantity;
 
+    @Builder.Default
+    @Column(name = "free_qty", nullable = false, precision = 19, scale = 6)
+    private BigDecimal freeQty = BigDecimal.ZERO.setScale(QUANTITY_SCALE, RoundingMode.HALF_UP);
+
     @Column(name = "batch_number", length = 100)
     private String batchNumber;
 
@@ -112,6 +116,16 @@ public class SalesDeliveryLine extends TenantScopedEntity<Long> {
                                            String itemCode, String itemName, String uomCode,
                                            BigDecimal quantity, String description,
                                            String batchNumber, java.time.LocalDate expiryDate) {
+        return create(lineNumber, salesOrderLineNumber, itemId, itemCode, itemName, uomCode,
+                quantity, BigDecimal.ZERO, description, batchNumber, expiryDate);
+    }
+
+    public static SalesDeliveryLine create(int lineNumber, int salesOrderLineNumber, Long itemId,
+                                           String itemCode, String itemName, String uomCode,
+                                           BigDecimal quantity, BigDecimal freeQty, String description,
+                                           String batchNumber, java.time.LocalDate expiryDate) {
+        BigDecimal normalizedFree = (freeQty != null ? freeQty : BigDecimal.ZERO)
+                .setScale(QUANTITY_SCALE, RoundingMode.HALF_UP);
         return SalesDeliveryLine.builder()
                 .lineNumber(lineNumber)
                 .salesOrderLineNumber(salesOrderLineNumber)
@@ -120,10 +134,17 @@ public class SalesDeliveryLine extends TenantScopedEntity<Long> {
                 .itemName(itemName)
                 .uomCode(uomCode)
                 .quantity(quantity.setScale(QUANTITY_SCALE, RoundingMode.HALF_UP))
+                .freeQty(normalizedFree)
                 .description(description)
                 .batchNumber(batchNumber)
                 .expiryDate(expiryDate)
                 .build();
+    }
+
+    public BigDecimal totalPhysicalQuantity() {
+        BigDecimal billed = this.quantity != null ? this.quantity : BigDecimal.ZERO;
+        BigDecimal free = this.freeQty;
+        return (free == null || free.signum() == 0) ? billed : billed.add(free);
     }
 
     public void assignBatch(String batchNumber, java.time.LocalDate expiryDate) {

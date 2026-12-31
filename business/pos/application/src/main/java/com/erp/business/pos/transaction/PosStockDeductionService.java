@@ -49,6 +49,13 @@ public class PosStockDeductionService {
     private final PosRecipeConsumptionRepository consumptionRepository;
     private final UnitService unitService;
     private final BusinessContextAccessor context;
+    private com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchSerialTrackingService;
+
+    @Autowired(required = false)
+    public void setBatchSerialTrackingService(
+            com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchSerialTrackingService) {
+        this.batchSerialTrackingService = batchSerialTrackingService;
+    }
 
     @Autowired
     public PosStockDeductionService(
@@ -173,8 +180,24 @@ public class PosStockDeductionService {
                     });
                 }
             } else if (isStandardIssueRequired(item)) {
+                BigDecimal freeQty = line.getFreeQty() != null ? line.getFreeQty() : BigDecimal.ZERO;
+                BigDecimal physicalQty = line.totalPhysicalQuantity();
+                boolean batchOrExpiryTracked = Boolean.TRUE.equals(item.getIsBatchTracked())
+                        || Boolean.TRUE.equals(item.getIsExpiryTracked());
+                if (batchSerialTrackingService != null && batchOrExpiryTracked) {
+                    com.erp.business.inventory.interfaces.batch.OutboundLotAllocation alloc =
+                            batchSerialTrackingService.allocateOutbound(
+                                    new com.erp.business.inventory.interfaces.batch.OutboundLotRequest(
+                                            tenantId, companyId, branchId, line.getItemId(),
+                                            physicalQty, line.getBatchNumber(), null,
+                                            tx.getTransactionDate(), null));
+                    if (alloc != null && (alloc.batchNumber() != null || alloc.expiryDate() != null)) {
+                        line.assignFreeAndBatch(freeQty, alloc.batchNumber(), alloc.expiryDate());
+                    }
+                }
                 standardLines.add(new StockMovementLineRequest(
-                        warehouseId, line.getItemId(), line.getUomCode(), line.getQuantity()));
+                        warehouseId, line.getItemId(), line.getUomCode(), physicalQty,
+                        null, line.getBatchNumber(), line.getExpiryDate(), freeQty, null));
             }
         }
 
@@ -361,11 +384,17 @@ public class PosStockDeductionService {
                     modifiedConsumptions.add(c);
                 }
             } else if (item == null || isStandardIssueRequired(item)) {
+                BigDecimal freeQty = retLine.getFreeQty() != null ? retLine.getFreeQty() : BigDecimal.ZERO;
                 standardReturnLines.add(new StockMovementLineRequest(
                         originalTx.getWarehouseId(),
                         retLine.getItemId(),
                         retLine.getUomCode(),
-                        retLine.getQuantity().abs()));
+                        retLine.totalPhysicalQuantity().abs(),
+                        null,
+                        retLine.getBatchNumber(),
+                        retLine.getExpiryDate(),
+                        freeQty,
+                        null));
             }
         }
 
@@ -442,8 +471,10 @@ public class PosStockDeductionService {
             }
             ItemService.ItemResponse item = itemService.findById(line.getItemId()).orElse(null);
             if (isStandardIssueRequired(item) && !Boolean.TRUE.equals(item.getIsManufactured())) {
+                BigDecimal freeQty = line.getFreeQty() != null ? line.getFreeQty() : BigDecimal.ZERO;
                 stockLines.add(new StockMovementLineRequest(
-                        warehouseId, line.getItemId(), line.getUomCode(), line.getQuantity()));
+                        warehouseId, line.getItemId(), line.getUomCode(), line.totalPhysicalQuantity(),
+                        null, line.getBatchNumber(), line.getExpiryDate(), freeQty, null));
             }
         }
         return stockLines;

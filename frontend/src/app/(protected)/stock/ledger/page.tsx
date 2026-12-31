@@ -402,6 +402,7 @@ function StockLedgerContent() {
                   <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider">Type</TableHead>
                   <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider">Reference / Order #</TableHead>
                   <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider">Warehouse</TableHead>
+                  <TableHead className="font-semibold text-foreground text-xs uppercase tracking-wider">Batch / Expiry</TableHead>
                   <TableHead className="text-right font-semibold text-foreground text-xs uppercase tracking-wider">Quantity</TableHead>
                   <TableHead className="text-right font-semibold text-foreground text-xs uppercase tracking-wider">On-Hand Δ</TableHead>
                   <TableHead className="text-right font-semibold text-primary text-xs uppercase tracking-wider">Running Balance</TableHead>
@@ -410,17 +411,17 @@ function StockLedgerContent() {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableSkeletonRows columns={8} />
+                  <TableSkeletonRows columns={9} />
                 ) : isError ? (
                   <TableErrorRow
-                    columns={8}
+                    columns={9}
                     title="Could not load stock card ledger"
                     description="The stock card inquiry did not complete. Check your connection and try again."
                     onRetry={refetch}
                   />
                 ) : !itemId ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="h-60 text-center">
+                    <TableCell colSpan={9} className="h-60 text-center">
                       <div className="flex flex-col items-center justify-center gap-2 max-w-sm mx-auto p-4">
                         <div className="flex size-12 items-center justify-center rounded-full bg-muted">
                           <FileText className="size-6 text-muted-foreground" />
@@ -434,7 +435,7 @@ function StockLedgerContent() {
                   </TableRow>
                 ) : rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="h-60 text-center">
+                    <TableCell colSpan={9} className="h-60 text-center">
                       <div className="flex flex-col items-center justify-center gap-2 max-w-sm mx-auto p-4">
                         <div className="flex size-12 items-center justify-center rounded-full bg-muted">
                           <Layers className="size-6 text-muted-foreground" />
@@ -488,8 +489,23 @@ function StockLedgerContent() {
                             ({r.warehouseCode})
                           </span>
                         </TableCell>
+                        <TableCell className="py-3.5 px-4 text-xs font-mono text-muted-foreground whitespace-nowrap">
+                          {r.batchNumber || r.expiryDate ? (
+                            <div className="space-y-0.5">
+                              {r.batchNumber && <div className="text-foreground">{r.batchNumber}</div>}
+                              {r.expiryDate && <div>Exp: {r.expiryDate}</div>}
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </TableCell>
                         <TableCell className="text-right font-mono font-semibold text-foreground py-3.5 px-4 text-sm">
                           {fmt(r.quantity)}
+                          {Number(r.freeQty ?? 0) > 0 && (
+                            <span className="block text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                              (incl. {fmt(r.freeQty)} free)
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell
                           className={`text-right font-mono font-semibold py-3.5 px-4 text-sm ${
@@ -564,9 +580,18 @@ function StockLedgerContent() {
                           Ref: {r.referenceNumber ?? r.referenceType ?? "—"}
                         </span>
                         <span className="font-mono font-semibold text-foreground">
-                          Qty: {fmt(r.quantity)} ({r.onHandDelta > 0 ? `+${fmt(r.onHandDelta)}` : fmt(r.onHandDelta)})
+                          Qty: {fmt(r.quantity)}
+                          {Number(r.freeQty ?? 0) > 0 ? ` (${fmt(r.freeQty)} free)` : ""}{" "}
+                          ({r.onHandDelta > 0 ? `+${fmt(r.onHandDelta)}` : fmt(r.onHandDelta)})
                         </span>
                       </div>
+                      {(r.batchNumber || r.expiryDate) && (
+                        <div className="text-[11px] font-mono text-muted-foreground">
+                          {r.batchNumber ? `Batch: ${r.batchNumber}` : ""}
+                          {r.batchNumber && r.expiryDate ? " · " : ""}
+                          {r.expiryDate ? `Exp: ${r.expiryDate}` : ""}
+                        </div>
+                      )}
 
                       <div className="text-[11px] text-muted-foreground flex justify-between">
                         <span>{r.warehouseName}</span>

@@ -278,10 +278,19 @@ export function GoodsReceiptDetailsSheet({
                         </div>
                         <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                           <span>
-                            Qty: {formatQuantity(line.receivedQuantity)} {line.uomCode}
+                            Qty: {formatQuantity(line.receivedQuantity)}
+                            {Number(line.freeQty ?? 0) > 0 && ` (+${formatQuantity(line.freeQty!)} free)`}{" "}
+                            {line.uomCode}
                           </span>
                           <span>@ {formatAmount(line.unitPrice)}</span>
                         </div>
+                        {(line.batchNumber || line.expiryDate) && (
+                          <p className="text-[11px] font-mono text-muted-foreground">
+                            {line.batchNumber ? `Batch: ${line.batchNumber}` : ""}
+                            {line.batchNumber && line.expiryDate ? " · " : ""}
+                            {line.expiryDate ? `Exp: ${line.expiryDate}` : ""}
+                          </p>
+                        )}
                         {line.warehouseId !== receipt.warehouseId && (
                           <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
                             Split delivery — received elsewhere
@@ -321,9 +330,21 @@ export function GoodsReceiptDetailsSheet({
                                   Split delivery — received elsewhere
                                 </span>
                               )}
+                              {(line.batchNumber || line.expiryDate) && (
+                                <span className="block text-[11px] font-mono text-muted-foreground">
+                                  {line.batchNumber ? `Batch: ${line.batchNumber}` : ""}
+                                  {line.batchNumber && line.expiryDate ? " · " : ""}
+                                  {line.expiryDate ? `Exp: ${line.expiryDate}` : ""}
+                                </span>
+                              )}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
                               {formatQuantity(line.receivedQuantity)}
+                              {Number(line.freeQty ?? 0) > 0 && (
+                                <span className="block text-[11px] text-emerald-600 dark:text-emerald-400">
+                                  +{formatQuantity(line.freeQty!)} free
+                                </span>
+                              )}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
                               {formatAmount(line.unitPrice)}

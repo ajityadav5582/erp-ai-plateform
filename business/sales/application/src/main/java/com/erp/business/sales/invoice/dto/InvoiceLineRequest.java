@@ -59,8 +59,30 @@ public record InvoiceLineRequest(
         @Size(max = 100, message = "Batch number must not exceed 100 characters")
         String batchNumber,
 
-        List<String> serialNumbers
+        List<String> serialNumbers,
+
+        @DecimalMin(value = "0", message = "Free quantity cannot be negative")
+        @Digits(integer = 13, fraction = 6, message = "Free quantity has too many digits")
+        BigDecimal freeQty
 ) {
+    public InvoiceLineRequest(
+            Long itemId,
+            String uomCode,
+            BigDecimal quantity,
+            BigDecimal unitPrice,
+            BigDecimal discountPercentage,
+            VatType vatType,
+            BigDecimal vatRate,
+            String description,
+            Boolean priceIncludesVat,
+            BigDecimal exciseAmount,
+            String batchNumber,
+            List<String> serialNumbers
+    ) {
+        this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate,
+                description, priceIncludesVat, exciseAmount, batchNumber, serialNumbers, BigDecimal.ZERO);
+    }
+
     public InvoiceLineRequest(
             Long itemId,
             String uomCode,
@@ -74,7 +96,7 @@ public record InvoiceLineRequest(
             BigDecimal exciseAmount
     ) {
         this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate,
-                description, priceIncludesVat, exciseAmount, null, null);
+                description, priceIncludesVat, exciseAmount, null, null, BigDecimal.ZERO);
     }
 
     public InvoiceLineRequest(
@@ -89,7 +111,7 @@ public record InvoiceLineRequest(
             Boolean priceIncludesVat
     ) {
         this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate,
-                description, priceIncludesVat, null, null, null);
+                description, priceIncludesVat, null, null, null, BigDecimal.ZERO);
     }
 
     public InvoiceLineRequest(
@@ -103,6 +125,6 @@ public record InvoiceLineRequest(
             String description
     ) {
         this(itemId, uomCode, quantity, unitPrice, discountPercentage, vatType, vatRate,
-                description, null, null, null, null);
+                description, null, null, null, null, BigDecimal.ZERO);
     }
 }

@@ -94,6 +94,10 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 6)
     private BigDecimal quantity;
 
+    @Builder.Default
+    @Column(name = "free_qty", nullable = false, precision = 19, scale = 6)
+    private BigDecimal freeQty = BigDecimal.ZERO.setScale(QUANTITY_SCALE, RoundingMode.HALF_UP);
+
     @NotNull(message = "Unit price is required")
     @Column(name = "unit_price", nullable = false, precision = 19, scale = 4)
     private BigDecimal unitPrice;
@@ -221,6 +225,20 @@ public class SalesInvoiceLine extends TenantScopedEntity<Long> {
         }
         BigDecimal excise = exciseAmount != null ? exciseAmount : BigDecimal.ZERO;
         return lineAmount.add(excise).multiply(vatRate).divide(ONE_HUNDRED, MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    public void assignFreeQty(BigDecimal freeQty) {
+        if (freeQty != null && freeQty.signum() < 0) {
+            throw new IllegalArgumentException("Free quantity cannot be negative");
+        }
+        this.freeQty = (freeQty != null ? freeQty : BigDecimal.ZERO)
+                .setScale(QUANTITY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal totalPhysicalQuantity() {
+        BigDecimal billed = this.quantity != null ? this.quantity : BigDecimal.ZERO;
+        BigDecimal free = this.freeQty;
+        return (free == null || free.signum() == 0) ? billed : billed.add(free);
     }
 
     public void assignTrackingMetadata(String batchNumber,

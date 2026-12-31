@@ -10,12 +10,32 @@ public record StockCardRow(
         String referenceType,
         String referenceNumber,
         BigDecimal quantity,
+        BigDecimal freeQty,
         BigDecimal onHandDelta,
         BigDecimal runningBalance,
         String postedBy,
         String notes,
         String warehouseCode,
         String warehouseName,
-        String unitCode
+        String unitCode,
+        String batchNumber,
+        java.time.LocalDate expiryDate
 ) {
+    public StockCardRow(
+            Instant movementDate,
+            String movementType,
+            String referenceType,
+            String referenceNumber,
+            BigDecimal quantity,
+            BigDecimal onHandDelta,
+            BigDecimal runningBalance,
+            String postedBy,
+            String notes,
+            String warehouseCode,
+            String warehouseName,
+            String unitCode
+    ) {
+        this(movementDate, movementType, referenceType, referenceNumber, quantity, BigDecimal.ZERO,
+                onHandDelta, runningBalance, postedBy, notes, warehouseCode, warehouseName, unitCode, null, null);
+    }
 }

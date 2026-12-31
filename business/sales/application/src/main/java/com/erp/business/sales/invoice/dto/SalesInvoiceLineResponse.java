@@ -27,8 +27,35 @@ public record SalesInvoiceLineResponse(
         String batchNumber,
         LocalDate expiryDate,
         String serialNumber,
-        LocalDate warrantyUntil
+        LocalDate warrantyUntil,
+        BigDecimal freeQty
 ) {
+    public SalesInvoiceLineResponse(
+            Long id,
+            Integer lineNumber,
+            Long itemId,
+            String itemCode,
+            String itemName,
+            String uomCode,
+            BigDecimal quantity,
+            BigDecimal unitPrice,
+            BigDecimal discountPercentage,
+            VatType vatType,
+            BigDecimal vatRate,
+            BigDecimal lineAmount,
+            BigDecimal vatAmount,
+            BigDecimal exciseAmount,
+            String description,
+            String batchNumber,
+            LocalDate expiryDate,
+            String serialNumber,
+            LocalDate warrantyUntil
+    ) {
+        this(id, lineNumber, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
+                discountPercentage, vatType, vatRate, lineAmount, vatAmount, exciseAmount, description,
+                batchNumber, expiryDate, serialNumber, warrantyUntil, BigDecimal.ZERO);
+    }
+
     public SalesInvoiceLineResponse(
             Long id,
             Integer lineNumber,
@@ -48,7 +75,7 @@ public record SalesInvoiceLineResponse(
     ) {
         this(id, lineNumber, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
                 discountPercentage, vatType, vatRate, lineAmount, vatAmount, exciseAmount, description,
-                null, null, null, null);
+                null, null, null, null, BigDecimal.ZERO);
     }
 
     public SalesInvoiceLineResponse(
@@ -69,6 +96,6 @@ public record SalesInvoiceLineResponse(
     ) {
         this(id, lineNumber, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
                 discountPercentage, vatType, vatRate, lineAmount, vatAmount, BigDecimal.ZERO, description,
-                null, null, null, null);
+                null, null, null, null, BigDecimal.ZERO);
     }
 }

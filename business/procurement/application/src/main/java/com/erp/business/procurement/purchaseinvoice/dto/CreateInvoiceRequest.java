@@ -160,8 +160,28 @@ public record CreateInvoiceRequest(
             BigDecimal volumeCbm,
 
             @DecimalMin(value = "0", message = "Weight (kg) cannot be negative")
-            BigDecimal weightKg
+            BigDecimal weightKg,
+
+            @DecimalMin(value = "0", message = "Free quantity cannot be negative")
+            BigDecimal freeQty,
+
+            @Size(max = 100)
+            String batchNumber,
+
+            LocalDate manufacturedDate,
+
+            LocalDate expiryDate
      ) {
+
+        public Line(Long goodsReceiptLineId, Long itemId, String itemCode, String itemName, String uomCode,
+                    BigDecimal quantity, BigDecimal unitPrice, BigDecimal discountPercentage, BigDecimal taxRate,
+                    String description, PurchaseTaxCategory taxCategory, BigDecimal exciseAmount,
+                    Boolean exciseClaimBack, BigDecimal customsValue, BigDecimal customsDuty,
+                    BigDecimal volumeCbm, BigDecimal weightKg) {
+            this(goodsReceiptLineId, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
+                    discountPercentage, taxRate, description, taxCategory, exciseAmount, exciseClaimBack,
+                    customsValue, customsDuty, volumeCbm, weightKg, BigDecimal.ZERO, null, null, null);
+        }
 
         public Line(Long goodsReceiptLineId, Long itemId, String itemCode, String itemName, String uomCode,
                     BigDecimal quantity, BigDecimal unitPrice, BigDecimal discountPercentage, BigDecimal taxRate,
@@ -169,7 +189,7 @@ public record CreateInvoiceRequest(
                     Boolean exciseClaimBack) {
             this(goodsReceiptLineId, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
                     discountPercentage, taxRate, description, taxCategory, exciseAmount, exciseClaimBack,
-                    null, null, null, null);
+                    null, null, null, null, BigDecimal.ZERO, null, null, null);
         }
 
         public Line(Long goodsReceiptLineId, Long itemId, String itemCode, String itemName, String uomCode,
@@ -177,7 +197,7 @@ public record CreateInvoiceRequest(
                     String description, PurchaseTaxCategory taxCategory) {
             this(goodsReceiptLineId, itemId, itemCode, itemName, uomCode, quantity, unitPrice,
                     discountPercentage, taxRate, description, taxCategory, BigDecimal.ZERO, false,
-                    null, null, null, null);
+                    null, null, null, null, BigDecimal.ZERO, null, null, null);
         }
 
         /**
@@ -188,7 +208,7 @@ public record CreateInvoiceRequest(
                     PurchaseTaxCategory taxCategory) {
             this(goodsReceiptLineId, null, null, null, null, quantity, unitPrice,
                  discountPercentage, taxRate, description, taxCategory, BigDecimal.ZERO, false,
-                 null, null, null, null);
+                 null, null, null, null, BigDecimal.ZERO, null, null, null);
         }
     }
 }

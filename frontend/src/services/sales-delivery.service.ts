@@ -21,6 +21,9 @@ export interface SalesDeliveryLine {
   uomCode: string;
   quantity: number;
   description: string | null;
+  freeQty?: number;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
 }
 
 export interface SalesDelivery {
@@ -51,6 +54,9 @@ export interface DeliveryLineRequest {
   uomCode: string;
   quantity: number;
   description?: string;
+  freeQty?: number;
+  batchNumber?: string;
+  expiryDate?: string;
 }
 
 export interface CreateDeliveryRequest {

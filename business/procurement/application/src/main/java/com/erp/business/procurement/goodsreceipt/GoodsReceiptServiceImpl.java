@@ -189,7 +189,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
             PurchaseOrderLine orderLine = arrival.orderLine();
             GoodsReceiptLine receiptLine = GoodsReceiptLine.fromOrderLine(
                     lineNumber, orderLine, arrival.quantity(), arrival.warehouseId(), arrival.remarks(),
-                    arrival.batchNumber(), arrival.manufacturedDate(), arrival.expiryDate());
+                    arrival.batchNumber(), arrival.manufacturedDate(), arrival.expiryDate(), arrival.freeQty());
             receiptLine.configureImportAndDimensions(
                     arrival.customsValue(), arrival.customsDuty(), arrival.volumeCbm(), arrival.weightKg());
             receipt.addLine(receiptLine);
@@ -214,7 +214,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                                 companyId,
                                 saved.getBranchId(),
                                 savedLine.getItemId(),
-                                savedLine.getReceivedQuantity(),
+                                savedLine.totalPhysicalQuantity(),
                                 unitCostToRecord,
                                 savedLine.getBatchNumber(),
                                 savedLine.getManufacturedDate(),
@@ -371,7 +371,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                 if (line.getBatchNumber() != null && !line.getBatchNumber().isBlank()) {
                     batchSerialTrackingService.reverseInbound(
                             tenantId, companyId, cancelled.getBranchId(),
-                            line.getItemId(), line.getReceivedQuantity(), line.getBatchNumber(), null);
+                            line.getItemId(), line.totalPhysicalQuantity(), line.getBatchNumber(), null);
                 }
             }
         }
@@ -545,7 +545,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     entry.customsValue(),
                     entry.customsDuty(),
                     entry.volumeCbm(),
-                    entry.weightKg()));
+                    entry.weightKg(),
+                    entry.effectiveFreeQty()));
         }
         return arrivals;
     }
@@ -679,10 +680,11 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                            String batchNumber, LocalDate manufacturedDate,
                            LocalDate expiryDate, List<String> serialNumbers,
                            BigDecimal customsValue, BigDecimal customsDuty,
-                           BigDecimal volumeCbm, BigDecimal weightKg) {
+                           BigDecimal volumeCbm, BigDecimal weightKg,
+                           BigDecimal freeQty) {
         private Arrival(PurchaseOrderLine orderLine, BigDecimal quantity, Long warehouseId, String remarks) {
             this(orderLine, quantity, warehouseId, remarks, null, null, null, null,
-                    null, null, null, null);
+                    null, null, null, null, BigDecimal.ZERO);
         }
     }
 
@@ -719,7 +721,11 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     line.getVolumeCbm() != null ? line.getVolumeCbm() : BigDecimal.ZERO,
                     line.getWeightKg() != null ? line.getWeightKg() : BigDecimal.ZERO,
                     line.getLandedCostAllocated() != null ? line.getLandedCostAllocated() : BigDecimal.ZERO,
-                    line.getEffectiveUnitCost() != null ? line.getEffectiveUnitCost() : line.getUnitPrice()));
+                    line.getEffectiveUnitCost() != null ? line.getEffectiveUnitCost() : line.getUnitPrice(),
+                    line.getFreeQty() != null ? line.getFreeQty() : BigDecimal.ZERO,
+                    line.getBatchNumber(),
+                    line.getManufacturedDate(),
+                    line.getExpiryDate()));
         }
 
         String invoiceNumber = invoiceRepository
@@ -800,10 +806,12 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     line.getWarehouseId(),
                     line.getItemId(),
                     uomCode,
-                    line.getReceivedQuantity(),
+                    line.totalPhysicalQuantity(),
                     unitCostToSend,
                     line.getBatchNumber(),
-                    line.getExpiryDate()));
+                    line.getExpiryDate(),
+                    line.getFreeQty() != null ? line.getFreeQty() : BigDecimal.ZERO,
+                    line.getManufacturedDate()));
         }
         return new StockReceiptRequest(
                 "GOODS_RECEIPT",
@@ -1000,12 +1008,12 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
         } else {
             // BY_QUANTITY
             BigDecimal totalQuantity = lines.stream()
-                    .map(GoodsReceiptLine::getReceivedQuantity)
+                    .map(GoodsReceiptLine::totalPhysicalQuantity)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
             if (totalQuantity.signum() > 0) {
                 for (GoodsReceiptLine line : lines) {
-                    BigDecimal lineRatio = line.getReceivedQuantity().divide(totalQuantity, 6, java.math.RoundingMode.HALF_UP);
+                    BigDecimal lineRatio = line.totalPhysicalQuantity().divide(totalQuantity, 6, java.math.RoundingMode.HALF_UP);
                     BigDecimal allocatedAmount = totalExtraCost.multiply(lineRatio).setScale(4, java.math.RoundingMode.HALF_UP);
                     line.allocateLandedCost(allocatedAmount);
                 }
@@ -1025,7 +1033,7 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                     stockMovementService.allocateLandedCostToBalance(
                             tenantId, companyId,
                             lineWarehouseId, line.getItemId(), line.getUomCode(),
-                            line.getReceivedQuantity(), deltaExtra);
+                            line.totalPhysicalQuantity(), deltaExtra);
                 }
             }
         }

@@ -34,6 +34,7 @@ export interface GoodsReceiptLine {
   itemName: string;
   uomCode: string;
   receivedQuantity: number;
+  freeQty?: number;
   unitPrice: number;
   lineAmount: number;
   /**
@@ -50,6 +51,9 @@ export interface GoodsReceiptLine {
   weightKg?: number;
   landedCostAllocated?: number;
   effectiveUnitCost?: number;
+  batchNumber?: string | null;
+  manufacturedDate?: string | null;
+  expiryDate?: string | null;
 }
 
 /** Mirrors the backend `GoodsReceiptResponse` record. */
@@ -120,6 +124,7 @@ export interface GoodsReceiptLineRequest {
   customsDuty?: number;
   volumeCbm?: number;
   weightKg?: number;
+  freeQty?: number;
 }
 
 /**

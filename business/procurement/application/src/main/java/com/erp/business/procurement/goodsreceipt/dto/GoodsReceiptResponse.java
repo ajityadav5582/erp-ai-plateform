@@ -106,8 +106,25 @@ public record GoodsReceiptResponse(
             BigDecimal volumeCbm,
             BigDecimal weightKg,
             BigDecimal landedCostAllocated,
-            BigDecimal effectiveUnitCost
+            BigDecimal effectiveUnitCost,
+            BigDecimal freeQty,
+            String batchNumber,
+            LocalDate manufacturedDate,
+            LocalDate expiryDate
     ) {
+        public Line(
+                Long id, Integer lineNumber, Long purchaseOrderLineId, Long itemId, String itemCode,
+                String itemName, String uomCode, Long unitId, BigDecimal receivedQuantity,
+                BigDecimal unitPrice, BigDecimal lineAmount, Long warehouseId, String remarks,
+                BigDecimal customsValue, BigDecimal customsDuty, BigDecimal volumeCbm,
+                BigDecimal weightKg, BigDecimal landedCostAllocated, BigDecimal effectiveUnitCost
+        ) {
+            this(id, lineNumber, purchaseOrderLineId, itemId, itemCode, itemName, uomCode, unitId,
+                    receivedQuantity, unitPrice, lineAmount, warehouseId, remarks,
+                    customsValue, customsDuty, volumeCbm, weightKg, landedCostAllocated, effectiveUnitCost,
+                    BigDecimal.ZERO, null, null, null);
+        }
+
         public Line(
                 Long id, Integer lineNumber, Long purchaseOrderLineId, Long itemId, String itemCode,
                 String itemName, String uomCode, Long unitId, BigDecimal receivedQuantity,
@@ -115,7 +132,8 @@ public record GoodsReceiptResponse(
         ) {
             this(id, lineNumber, purchaseOrderLineId, itemId, itemCode, itemName, uomCode, unitId,
                     receivedQuantity, unitPrice, lineAmount, warehouseId, remarks,
-                    null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, unitPrice);
+                    null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, unitPrice,
+                    BigDecimal.ZERO, null, null, null);
         }
     }
 }

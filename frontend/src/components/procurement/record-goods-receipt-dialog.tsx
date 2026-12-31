@@ -74,6 +74,7 @@ export function RecordGoodsReceiptDialog({
 }: RecordGoodsReceiptDialogProps) {
   const [selectedLines, setSelectedLines] = useState<number[]>([]);
   const [quantities, setQuantities] = useState<Record<number, string>>({});
+  const [freeQtys, setFreeQtys] = useState<Record<number, string>>({});
   const [receiptDate, setReceiptDate] = useState("");
   const [deliveryChallanNo, setDeliveryChallanNo] = useState("");
   const [notes, setNotes] = useState("");
@@ -180,6 +181,7 @@ export function RecordGoodsReceiptDialog({
         ])
       )
     );
+    setFreeQtys({});
     setReceiptDate(new Date().toISOString().slice(0, 10));
     setDeliveryChallanNo("");
     setNotes("");
@@ -385,10 +387,17 @@ export function RecordGoodsReceiptDialog({
       const parsedCustomsDuty = lot?.customsDuty ? Number(lot.customsDuty) : undefined;
       const parsedVol = lot?.volumeCbm ? Number(lot.volumeCbm) : undefined;
       const parsedWeight = lot?.weightKg ? Number(lot.weightKg) : undefined;
+      const rawFree = freeQtys[line.lineNumber];
+      const parsedFree = rawFree ? Number(rawFree) : 0;
+      if (rawFree && (!Number.isFinite(parsedFree) || parsedFree < 0)) {
+        toast.error(`Invalid free quantity on line ${line.lineNumber} (${line.itemName}).`);
+        return;
+      }
 
       arriving.push({
         lineNumber: line.lineNumber,
         receivedQuantity: quantity,
+        ...(parsedFree > 0 ? { freeQty: parsedFree } : {}),
         ...(lineWarehouseId ? { warehouseId: Number(lineWarehouseId) } : {}),
         ...(isBatchTracked
           ? {
@@ -945,6 +954,33 @@ export function RecordGoodsReceiptDialog({
                             <p className="font-medium text-foreground tabular-nums">
                               {formatMoney(computedAmount, order?.currency)}
                             </p>
+                          </div>
+
+                          <div className="flex flex-col items-end gap-0.5">
+                            <Label
+                              htmlFor={`grn-free-${line.lineNumber}`}
+                              className="text-[10px] text-muted-foreground"
+                            >
+                              Free Qty
+                            </Label>
+                            <Input
+                              id={`grn-free-${line.lineNumber}`}
+                              type="number"
+                              min={0}
+                              step="any"
+                              inputMode="decimal"
+                              placeholder="0"
+                              disabled={!checked}
+                              value={freeQtys[line.lineNumber] ?? ""}
+                              onChange={(e) =>
+                                setFreeQtys((prev) => ({
+                                  ...prev,
+                                  [line.lineNumber]: e.target.value,
+                                }))
+                              }
+                              className="h-8 w-16 text-right tabular-nums text-xs"
+                              aria-label={`Free quantity on line ${line.lineNumber}, ${line.itemName}`}
+                            />
                           </div>
                         </div>
                       </li>

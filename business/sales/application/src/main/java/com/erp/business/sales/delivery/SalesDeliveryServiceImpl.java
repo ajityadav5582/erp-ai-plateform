@@ -311,7 +311,7 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                         batchSerialTrackingService.allocateOutbound(
                                 new com.erp.business.inventory.interfaces.batch.OutboundLotRequest(
                                         tenantId, companyId, delivery.getBranchId(), line.getItemId(),
-                                        line.getQuantity(), line.getBatchNumber(), null,
+                                        line.totalPhysicalQuantity(), line.getBatchNumber(), null,
                                         delivery.getDeliveryDate(), null));
                 if (alloc != null && (alloc.batchNumber() != null || alloc.expiryDate() != null)) {
                     line.assignBatch(alloc.batchNumber(), alloc.expiryDate());
@@ -401,7 +401,8 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                         "Item not found with ID: " + request.itemId()));
         return SalesDeliveryLine.create(
                 lineNumber, request.salesOrderLineNumber(), item.getId(), item.getSku(),
-                item.getName(), request.uomCode(), request.quantity(), request.description());
+                item.getName(), request.uomCode(), request.quantity(), request.freeQty(),
+                request.description(), request.batchNumber(), request.expiryDate());
     }
 
     /**
@@ -412,8 +413,9 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
     private StockReceiptRequest buildStockRequest(SalesDelivery delivery) {
         List<StockMovementLineRequest> stockLines = delivery.getLines().stream()
                 .map(line -> new StockMovementLineRequest(
-                        delivery.getWarehouseId(), line.getItemId(), line.getUomCode(), line.getQuantity(),
-                        null, line.getBatchNumber(), line.getExpiryDate()))
+                        delivery.getWarehouseId(), line.getItemId(), line.getUomCode(), line.totalPhysicalQuantity(),
+                        null, line.getBatchNumber(), line.getExpiryDate(),
+                        line.getFreeQty() != null ? line.getFreeQty() : java.math.BigDecimal.ZERO, null))
                 .toList();
         return new StockReceiptRequest(
                 STOCK_REFERENCE_TYPE, delivery.getId(), delivery.getDeliveryNumber(),

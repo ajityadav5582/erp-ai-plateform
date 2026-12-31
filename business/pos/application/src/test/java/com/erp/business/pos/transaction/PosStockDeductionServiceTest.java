@@ -198,6 +198,50 @@ class PosStockDeductionServiceTest {
         assertThat(chickenCons.getRemainingReversibleQty()).isEqualByComparingTo("0.300000");
     }
 
+    @Test
+    @DisplayName("deductForCheckout deducts qty+freeQty and triggers FEFO allocateOutbound only for batch/expiry-tracked items")
+    void deductForCheckout_handlesFreeQtyAndConditionalFefoAllocation() {
+        com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService batchService =
+                mock(com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService.class);
+        service.setBatchSerialTrackingService(batchService);
+
+        ItemService.ItemResponse untracked = item(11L, "GOODS", true, true, false, "PCS");
+        ItemService.ItemResponse tracked = item(12L, "GOODS", true, true, false, "PCS");
+        when(tracked.getIsBatchTracked()).thenReturn(true);
+
+        when(batchService.allocateOutbound(any())).thenReturn(
+                new com.erp.business.inventory.interfaces.batch.OutboundLotAllocation(
+                        "LOT-FEFO-1", LocalDate.of(2027, 5, 1), null, null));
+
+        PosTransactionLine l1 = line(2001L, 1, 11L, "PCS", new BigDecimal("10"));
+        l1.assignFreeAndBatch(new BigDecimal("2"), null, null);
+        PosTransactionLine l2 = line(2002L, 2, 12L, "PCS", new BigDecimal("5"));
+        l2.assignFreeAndBatch(new BigDecimal("1"), null, null);
+
+        PosTransaction tx = completedTx(800L, "POS-000800", List.of(l1, l2));
+        service.deductForCheckout(tx, "POS-000800", tx.getLines(), Map.of(11L, untracked, 12L, tracked));
+
+        ArgumentCaptor<com.erp.business.inventory.interfaces.batch.OutboundLotRequest> lotCaptor =
+                ArgumentCaptor.forClass(com.erp.business.inventory.interfaces.batch.OutboundLotRequest.class);
+        verify(batchService, times(1)).allocateOutbound(lotCaptor.capture());
+        assertThat(lotCaptor.getValue().itemId()).isEqualTo(12L);
+        assertThat(lotCaptor.getValue().quantity()).isEqualByComparingTo("6.000000");
+
+        assertThat(l2.getBatchNumber()).isEqualTo("LOT-FEFO-1");
+        assertThat(l2.getExpiryDate()).isEqualTo(LocalDate.of(2027, 5, 1));
+        assertThat(l1.getBatchNumber()).isNull();
+
+        ArgumentCaptor<StockReceiptRequest> stockCaptor = ArgumentCaptor.forClass(StockReceiptRequest.class);
+        verify(stockMovementService).postIssue(stockCaptor.capture());
+        List<StockMovementLineRequest> lines = stockCaptor.getValue().lines();
+        assertThat(lines).hasSize(2);
+        assertThat(lines.get(0).quantity()).isEqualByComparingTo("12.000000");
+        assertThat(lines.get(0).effectiveFreeQty()).isEqualByComparingTo("2.000000");
+        assertThat(lines.get(1).quantity()).isEqualByComparingTo("6.000000");
+        assertThat(lines.get(1).effectiveFreeQty()).isEqualByComparingTo("1.000000");
+        assertThat(lines.get(1).batchNumber()).isEqualTo("LOT-FEFO-1");
+    }
+
     private PosTransaction completedTx(Long id, String number, List<PosTransactionLine> lines) {
         PosTransaction tx = PosTransaction.builder()
                 .transactionNumber(number)
