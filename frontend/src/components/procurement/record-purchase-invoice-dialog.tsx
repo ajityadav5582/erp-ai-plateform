@@ -42,9 +42,12 @@ interface EditableLine {
   uomCode: string;
   /** The quantity received, shown as the pre-filled default. */
   receivedQuantity: number;
+  /** The bonus/free quantity received on the GRN, pre-filled as default. */
+  receivedFreeQty: number;
   /** The received unit price, shown as the pre-filled default. */
   receivedUnitPrice: number;
   quantity: string;
+  freeQty: string;
   unitPrice: string;
   exciseAmount: string;
   exciseClaimBack: boolean;
@@ -126,8 +129,10 @@ export function RecordPurchaseInvoiceDialog({
           itemCode: line.itemCode,
           uomCode: line.uomCode,
           receivedQuantity: Number(line.receivedQuantity),
+          receivedFreeQty: Number(line.freeQty ?? 0),
           receivedUnitPrice: Number(line.unitPrice),
           quantity: String(line.receivedQuantity),
+          freeQty: String(line.freeQty ?? 0),
           unitPrice: String(line.unitPrice),
           exciseAmount: "0",
           exciseClaimBack: false,
@@ -146,7 +151,7 @@ export function RecordPurchaseInvoiceDialog({
 
   const updateLine = (
     goodsReceiptLineId: number,
-    field: "quantity" | "unitPrice" | "exciseAmount" | "exciseClaimBack",
+    field: "quantity" | "freeQty" | "unitPrice" | "exciseAmount" | "exciseClaimBack",
     value: string | boolean
   ) => {
     setLines((prev) =>
@@ -243,6 +248,10 @@ export function RecordPurchaseInvoiceDialog({
 
       if (Number.isFinite(quantity) && line.quantity.trim() !== "") {
         entry.quantity = quantity;
+      }
+      const freeQty = Number(line.freeQty);
+      if (Number.isFinite(freeQty) && freeQty >= 0 && line.freeQty.trim() !== "") {
+        entry.freeQty = freeQty;
       }
       if (Number.isFinite(unitPrice) && line.unitPrice.trim() !== "") {
         entry.unitPrice = unitPrice;
@@ -359,7 +368,7 @@ export function RecordPurchaseInvoiceDialog({
                   return (
                     <li
                       key={line.goodsReceiptLineId}
-                      className="grid gap-3 px-3 py-3 sm:grid-cols-[1fr_6rem_7rem_6rem_auto] items-end"
+                      className="grid gap-3 px-3 py-3 sm:grid-cols-[1fr_6rem_5.5rem_7rem_6rem_auto] items-end"
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-foreground">
@@ -372,7 +381,9 @@ export function RecordPurchaseInvoiceDialog({
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {line.itemCode} · {line.uomCode} · received{" "}
-                          {line.receivedQuantity} at {line.receivedUnitPrice}
+                          {line.receivedQuantity}
+                          {line.receivedFreeQty > 0 ? ` + ${line.receivedFreeQty} free` : ""} at{" "}
+                          {line.receivedUnitPrice}
                         </p>
                       </div>
                       <div className="space-y-1">
@@ -390,6 +401,24 @@ export function RecordPurchaseInvoiceDialog({
                           value={line.quantity}
                           onChange={(e) =>
                             updateLine(line.goodsReceiptLineId, "quantity", e.target.value)
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label
+                          htmlFor={`free-qty-${line.goodsReceiptLineId}`}
+                          className="text-xs text-muted-foreground"
+                        >
+                          Free Qty
+                        </Label>
+                        <Input
+                          id={`free-qty-${line.goodsReceiptLineId}`}
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={line.freeQty}
+                          onChange={(e) =>
+                            updateLine(line.goodsReceiptLineId, "freeQty", e.target.value)
                           }
                         />
                       </div>
