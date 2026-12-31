@@ -141,9 +141,25 @@ export default function PdcRegisterPage() {
   const [bounceCharges, setBounceCharges] = React.useState<string>("0");
 
   const { data: accounts = [] } = useGetAccountsQuery({ activeOnly: true });
-  const bankAccounts = React.useMemo(
-    () => accounts.filter((a) => Boolean(a.isBankOrCash) && a.isActive),
-    [accounts]
+  const bankAccounts = React.useMemo(() => {
+    const score = (a: (typeof accounts)[number]) => {
+      const code = (a.code || "").trim();
+      const nameLower = (a.name || "").toLowerCase();
+      if (code === "1020") return 0;
+      if (!code.startsWith("101") && !nameLower.includes("cash") && (nameLower.includes("bank") || a.classification === "BANK")) {
+        return 1;
+      }
+      if (!code.startsWith("101") && !nameLower.includes("cash")) return 2;
+      return 3;
+    };
+    return accounts
+      .filter((a) => Boolean(a.isBankOrCash) && a.isActive)
+      .sort((a, b) => score(a) - score(b) || (a.code || "").localeCompare(b.code || ""));
+  }, [accounts]);
+
+  const defaultBankAccountId = React.useMemo(
+    () => (bankAccounts[0]?.id ? String(bankAccounts[0].id) : ""),
+    [bankAccounts]
   );
 
   const { data: customersPage } = useGetCustomersQuery(
@@ -202,7 +218,6 @@ export default function PdcRegisterPage() {
   const [cancelPdc, { isLoading: isCancelling }] = useCancelPdcMutation();
 
   const handleOpenCreate = () => {
-    const defaultBank = bankAccounts[0]?.id ? String(bankAccounts[0].id) : "";
     setCreateForm({
       direction: "RECEIVED",
       chequeNumber: "",
@@ -212,7 +227,7 @@ export default function PdcRegisterPage() {
       partyType: "CUSTOMER",
       partyId: "",
       partyName: "",
-      depositAccountId: defaultBank,
+      depositAccountId: defaultBankAccountId,
       amount: "",
       recordDate: "",
       remarks: "",
@@ -274,18 +289,14 @@ export default function PdcRegisterPage() {
   };
 
   const openDepositModal = (row: PdcCheque) => {
-    setActionBankId(
-      row.depositAccountId ? String(row.depositAccountId) : bankAccounts[0]?.id ? String(bankAccounts[0].id) : ""
-    );
+    setActionBankId(row.depositAccountId ? String(row.depositAccountId) : defaultBankAccountId);
     setActionDate("");
     setActionRemarks("");
     setDepositTarget(row);
   };
 
   const openClearModal = (row: PdcCheque) => {
-    setActionBankId(
-      row.depositAccountId ? String(row.depositAccountId) : bankAccounts[0]?.id ? String(bankAccounts[0].id) : ""
-    );
+    setActionBankId(row.depositAccountId ? String(row.depositAccountId) : defaultBankAccountId);
     setActionDate("");
     setActionRemarks("");
     setClearTarget(row);
