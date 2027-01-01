@@ -10,12 +10,14 @@ import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.domain.VatType;
 import com.erp.business.sales.invoice.dto.CreateDirectSalesInvoiceRequest;
+import com.erp.business.sales.invoice.dto.CreateInvoiceRequest;
 import com.erp.business.sales.invoice.dto.InvoiceLineRequest;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
 import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
 import com.erp.business.sales.invoice.mapper.SalesInvoiceMapper;
 import com.erp.business.sales.invoice.mapper.TaxInvoiceMapper;
 import com.erp.business.sales.salesorder.SalesOrderService;
+import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
 import com.erp.business.sales.shared.numbering.SalesDocumentNumberService;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
@@ -382,6 +384,75 @@ class SalesInvoiceDirectServiceTest {
         assertThat(saved.getPaidAmount()).isEqualByComparingTo("0.00");
         assertThat(saved.getBalanceAmount()).isEqualByComparingTo("2660.30");
         assertThat(saved.getStatus()).isEqualTo(SalesInvoiceStatus.ISSUED);
+    }
+
+    @Test
+    @DisplayName("issueInvoice stamps batch/expiry/free_qty on sales_invoice_lines of the issued invoice")
+    void issueInvoice_updatesLineBatchExpiryAndFreeQty() {
+        var batchService = mock(com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService.class);
+        service.setBatchSerialTrackingService(batchService);
+
+        ItemService.ItemResponse mockItem = mock(ItemService.ItemResponse.class);
+        when(mockItem.getId()).thenReturn(301L);
+        when(mockItem.getSku()).thenReturn("BATCH-ITEM");
+        when(mockItem.getName()).thenReturn("Batch Tracked Soap");
+        when(mockItem.getIsVatInclusive()).thenReturn(false);
+        when(itemService.findById(301L)).thenReturn(Optional.of(mockItem));
+        when(companyRepository.findById(COMPANY_ID)).thenReturn(Optional.empty());
+
+        when(invoiceRepository.save(any(SalesInvoice.class))).thenAnswer(inv -> {
+            SalesInvoice invoice = inv.getArgument(0);
+            if (invoice.getId() == null) ReflectionTestUtils.setField(invoice, "id", 700L);
+            return invoice;
+        });
+
+        SalesInvoiceResponse mockResponse = mock(SalesInvoiceResponse.class);
+        when(invoiceMapper.toResponse(any(SalesInvoice.class))).thenReturn(mockResponse);
+
+        InvoiceLineRequest line = new InvoiceLineRequest(
+                301L, "PCS", new BigDecimal("10"), new BigDecimal("100"),
+                BigDecimal.ZERO, VatType.TAXABLE, new BigDecimal("13"), "Batch Soap", false,
+                BigDecimal.ZERO, null, null, new BigDecimal("2"));
+        var createRequest = new CreateInvoiceRequest(200L, null, LocalDate.now(), null, null, List.of(line));
+
+        SalesOrderResponse order = mock(SalesOrderResponse.class);
+        when(order.id()).thenReturn(200L);
+        when(order.soNumber()).thenReturn("SO-200");
+        when(order.status()).thenReturn(com.erp.business.sales.salesorder.domain.SalesOrderStatus.CONFIRMED);
+        when(order.customerId()).thenReturn(1L);
+        when(order.customerCode()).thenReturn("C-1");
+        when(order.customerName()).thenReturn("Buyer");
+        when(order.customerPanNumber()).thenReturn("601234567");
+        when(order.currency()).thenReturn("NPR");
+        when(order.fiscalYearId()).thenReturn(1L);
+        when(order.branchId()).thenReturn(1L);
+        when(salesOrderService.getOrderById(TENANT_ID, COMPANY_ID, 200L)).thenReturn(order);
+
+        service.createInvoice(TENANT_ID, COMPANY_ID, createRequest);
+
+        ArgumentCaptor<SalesInvoice> draftCaptor = ArgumentCaptor.forClass(SalesInvoice.class);
+        verify(invoiceRepository, atLeastOnce()).save(draftCaptor.capture());
+        SalesInvoice draft = draftCaptor.getValue();
+        ReflectionTestUtils.setField(draft, "id", 700L);
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndIdForUpdate(TENANT_ID, COMPANY_ID, 700L))
+                .thenReturn(Optional.of(draft));
+        when(documentNumberService.nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+                .thenReturn("INV-700");
+        when(batchService.allocateOutbound(any())).thenReturn(
+                new com.erp.business.inventory.interfaces.batch.OutboundLotAllocation(
+                        "BATCH-700", LocalDate.of(2027, 6, 30), null, null));
+
+        service.issueInvoice(TENANT_ID, COMPANY_ID, 700L);
+
+        assertThat(draft.getLines()).hasSize(1);
+        var issuedLine = draft.getLines().get(0);
+        // The issue path updates sales_invoice_lines with the allocated batch/expiry/free_qty.
+        assertThat(issuedLine.getBatchNumber()).isEqualTo("BATCH-700");
+        assertThat(issuedLine.getExpiryDate()).isEqualTo(LocalDate.of(2027, 6, 30));
+        assertThat(issuedLine.getFreeQty()).isEqualByComparingTo("2");
+
+        verify(batchService).allocateOutbound(any());
     }
 
     @Test

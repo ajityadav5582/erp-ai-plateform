@@ -86,6 +86,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -177,6 +178,57 @@ class PostgresFlywayAndWorkflowSmokeTest {
         TenantContext.clear();
         RequestContext.clear();
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("prevent_sales_invoice_mutation trigger allows batch/expiry/free_qty updates on issued invoice lines (V130)")
+    void issuedSalesInvoiceLineTrackingUpdatePassesMutationTrigger() {
+        // V130 fix: the line trigger previously referenced a non-existent vat_amount column,
+        // so issuing a draft invoice (which updates batch_number / expiry_date / free_qty on
+        // sales_invoice_lines) failed with 'record "new" has no field "vat_amount"'.
+        String suffix = String.valueOf((System.nanoTime() + 13) % 1_000_000L);
+
+        Long invoiceId = jdbcTemplate.queryForObject("""
+                INSERT INTO sales_invoices
+                    (tenant_id, company_id, invoice_number, customer_code, customer_name,
+                     invoice_date, invoice_date_np, status, invoice_type,
+                     subtotal_amount, taxable_amount, vat_amount, total_amount, balance_amount)
+                VALUES (?, ?, ?, 'WALK-IN', 'Cash Customer',
+                        CURRENT_DATE, '2082-04-01', 'ISSUED', 'TAX_INVOICE',
+                        1000, 1000, 130, 1130, 1130)
+                RETURNING id
+                """,
+                Long.class, 990001L, 990002L, "SI-V130-" + suffix);
+
+        Long lineId = jdbcTemplate.queryForObject("""
+                INSERT INTO sales_invoice_lines
+                    (tenant_id, company_id, sales_invoice_id, line_number, item_id, item_code, item_name,
+                     uom_code, quantity, unit_price, discount_percentage, vat_type, vat_rate, line_amount,
+                     excise_amount, free_qty)
+                VALUES (?, ?, ?, 1, 1, 'SKU-V130', 'Trigger Probe Item',
+                        'PCS', 10, 100, 0, 'TAXABLE', 13, 1000,
+                        0, 2)
+                RETURNING id
+                """,
+                Long.class, 990001L, 990002L, invoiceId);
+
+        // The issue path stamps batch/expiry/serial metadata on lines of an issued invoice.
+        int updated = jdbcTemplate.update("""
+                UPDATE sales_invoice_lines
+                SET batch_number = ?, expiry_date = DATE '2027-06-30', serial_number = ?, free_qty = 2
+                WHERE id = ?
+                """, "BATCH-V130", "SN-V130", lineId);
+
+        assertThat(updated).isEqualTo(1);
+
+        // Immutability is still enforced: an economically relevant column may not change.
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "UPDATE sales_invoice_lines SET vat_rate = 15 WHERE id = ?", lineId))
+                .hasMessageContaining("Nepal IRD Compliance Violation");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "UPDATE sales_invoice_lines SET free_qty = 3 WHERE id = ?", lineId))
+                .hasMessageContaining("Nepal IRD Compliance Violation");
     }
 
     @Test

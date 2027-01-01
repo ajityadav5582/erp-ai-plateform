@@ -62,6 +62,12 @@ CREATE OR REPLACE FUNCTION prevent_sales_invoice_mutation()
 RETURNS TRIGGER AS $$
 DECLARE
     parent_status text;
+    line_old jsonb;
+    line_new jsonb;
+    old_excise numeric;
+    new_excise numeric;
+    old_free_qty numeric;
+    new_free_qty numeric;
 BEGIN
     IF current_setting('app.allow_test_purge', true) = 'on' THEN
         IF TG_OP = 'DELETE' THEN
@@ -127,10 +133,24 @@ BEGIN
             SELECT i.status INTO parent_status
             FROM sales_invoices i WHERE i.id = NEW.sales_invoice_id;
             IF parent_status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID', 'CANCELLED') THEN
+                -- sales_invoice_lines has no vat_amount column. Its tax/quantity columns
+                -- are vat_rate, vat_type, excise_amount (V106) and free_qty (V129).
+                -- The last two are read via jsonb so the trigger stays valid even if a
+                -- later migration has not been applied yet (missing key -> NULL -> 0).
+                line_old := to_jsonb(OLD);
+                line_new := to_jsonb(NEW);
+                old_excise := COALESCE((line_old ->> 'excise_amount')::numeric, 0);
+                new_excise := COALESCE((line_new ->> 'excise_amount')::numeric, 0);
+                old_free_qty := COALESCE((line_old ->> 'free_qty')::numeric, 0);
+                new_free_qty := COALESCE((line_new ->> 'free_qty')::numeric, 0);
+
                 IF NEW.quantity IS DISTINCT FROM OLD.quantity
                    OR NEW.unit_price IS DISTINCT FROM OLD.unit_price
                    OR NEW.line_amount IS DISTINCT FROM OLD.line_amount
-                   OR NEW.vat_amount IS DISTINCT FROM OLD.vat_amount
+                   OR NEW.vat_rate IS DISTINCT FROM OLD.vat_rate
+                   OR NEW.vat_type IS DISTINCT FROM OLD.vat_type
+                   OR old_excise IS DISTINCT FROM new_excise
+                   OR old_free_qty IS DISTINCT FROM new_free_qty
                    OR NEW.item_code IS DISTINCT FROM OLD.item_code THEN
                     RAISE EXCEPTION 'Nepal IRD Compliance Violation: Committed sales invoice lines are immutable.' USING ERRCODE = 'P0001';
                 END IF;
