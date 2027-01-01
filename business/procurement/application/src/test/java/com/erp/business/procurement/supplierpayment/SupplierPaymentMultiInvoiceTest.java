@@ -142,8 +142,48 @@ class SupplierPaymentMultiInvoiceTest {
         assertEquals(new BigDecimal("0.0000"), first.getUnallocatedAmount());
         assertEquals(new BigDecimal("0.0000"), second.getUnallocatedAmount());
         assertEquals(SupplierPaymentStatus.POSTED, first.getStatus());
+        assertEquals(1, first.getAllocations().size());
+        assertEquals(tenantId, first.getAllocations().get(0).getTenantId());
+        assertEquals(companyId, first.getAllocations().get(0).getCompanyId());
         verify(invoiceRepository).saveAndFlush(invoice);
         BranchContext.clear();
+    }
+
+    @Test
+    void paySingleInvoice_assignsTenantAndCompanyScopeToAllocation() {
+        mockDocumentSequence();
+
+        PurchaseInvoice invoice = createMockInvoice(33L, "INV-SINGLE-01", new BigDecimal("5000.0000"), BigDecimal.ZERO);
+        when(invoiceRepository.findByIdForUpdate(tenantId, companyId, 33L)).thenReturn(Optional.of(invoice));
+        when(paymentRepository.saveAndFlush(any(SupplierPayment.class))).thenAnswer(invocation -> {
+            SupplierPayment p = invocation.getArgument(0);
+            p.setId(888L);
+            return p;
+        });
+
+        CreatePaymentRequest request = new CreatePaymentRequest(
+                33L,
+                supplierId,
+                new BigDecimal("5000.0000"),
+                PaymentMethod.BANK_TRANSFER,
+                LocalDate.now(),
+                "TXN-33",
+                "Nabil Bank",
+                "Single invoice settlement",
+                null
+        );
+
+        SupplierPaymentResponse response = paymentService.pay(tenantId, companyId, request, actor);
+
+        assertNotNull(response);
+        ArgumentCaptor<SupplierPayment> captor = ArgumentCaptor.forClass(SupplierPayment.class);
+        verify(paymentRepository).saveAndFlush(captor.capture());
+        SupplierPayment saved = captor.getValue();
+        assertEquals(tenantId, saved.getTenantId());
+        assertEquals(companyId, saved.getCompanyId());
+        assertEquals(1, saved.getAllocations().size());
+        assertEquals(tenantId, saved.getAllocations().get(0).getTenantId());
+        assertEquals(companyId, saved.getAllocations().get(0).getCompanyId());
     }
 
     @Test
@@ -197,6 +237,10 @@ class SupplierPaymentMultiInvoiceTest {
         verify(paymentRepository).saveAndFlush(captor.capture());
         SupplierPayment saved = captor.getValue();
         assertEquals(2, saved.getAllocations().size());
+        assertEquals(tenantId, saved.getAllocations().get(0).getTenantId());
+        assertEquals(companyId, saved.getAllocations().get(0).getCompanyId());
+        assertEquals(tenantId, saved.getAllocations().get(1).getTenantId());
+        assertEquals(companyId, saved.getAllocations().get(1).getCompanyId());
         assertEquals(new BigDecimal("10000.0000"), saved.getUnallocatedAmount());
     }
 

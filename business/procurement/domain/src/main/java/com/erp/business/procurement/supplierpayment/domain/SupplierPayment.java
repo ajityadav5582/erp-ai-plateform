@@ -177,6 +177,18 @@ public class SupplierPayment extends TenantScopedEntity<Long> implements BranchS
     /**
      * Adds an allocation to this payment.
      */
+    @Override
+    public void assignScope(Long tenantId, Long companyId) {
+        super.assignScope(tenantId, companyId);
+        if (this.allocations != null) {
+            for (SupplierPaymentAllocation allocation : this.allocations) {
+                if (allocation != null) {
+                    allocation.assignScope(tenantId, companyId);
+                }
+            }
+        }
+    }
+
     public void addAllocation(SupplierPaymentAllocation allocation) {
         if (allocation != null) {
             if (this.allocations == null) {

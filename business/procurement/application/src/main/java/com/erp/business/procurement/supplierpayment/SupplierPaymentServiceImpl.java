@@ -246,6 +246,11 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 request.notes(),
                 actor);
         payment.assignScope(tenantId, companyId);
+        if (payment.getAllocations() != null) {
+            for (SupplierPaymentAllocation allocation : payment.getAllocations()) {
+                allocation.assignScope(tenantId, companyId);
+            }
+        }
         Long activeFiscalYearId = BusinessContextAccessor.resolveWritableFiscalYear(context, paymentDate);
         payment.assignFiscalYear(activeFiscalYearId);
         if (request.paymentMethod() == com.erp.business.procurement.supplierpayment.domain.PaymentMethod.PDC_CHEQUE) payment.markPendingClearance(request.chequeDate());
@@ -390,6 +395,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                     allocReq.discountAmount(),
                     allocReq.notes()
             );
+            allocation.assignScope(tenantId, companyId);
             payment.addAllocation(allocation);
         }
 
@@ -584,8 +590,11 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
             if (amount.signum() <= 0) continue;
             invoice.recordPayment(amount);
             advance.deductUnallocated(amount);
-            advance.addAllocation(SupplierPaymentAllocation.of(advance, invoice.getId(), invoice.getInvoiceNumber(), amount,
-                    BigDecimal.ZERO, "FIFO advance credit applied to invoice " + invoice.getInvoiceNumber()));
+            SupplierPaymentAllocation allocation = SupplierPaymentAllocation.of(
+                    advance, invoice.getId(), invoice.getInvoiceNumber(), amount,
+                    BigDecimal.ZERO, "FIFO advance credit applied to invoice " + invoice.getInvoiceNumber());
+            allocation.assignScope(tenantId, companyId);
+            advance.addAllocation(allocation);
             paymentRepository.saveAndFlush(advance);
             appliedLines.add(new com.erp.business.procurement.supplierpayment.dto.SupplierAdvanceApplicationResponse.AppliedAdvance(advance.getPaymentNumber(), amount));
             applied = applied.add(amount);
@@ -680,6 +689,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                         ? request.notes().trim()
                         : "Advance credit applied to invoice " + invoice.getInvoiceNumber()
         );
+        allocation.assignScope(tenantId, companyId);
         payment.addAllocation(allocation);
 
         invoiceRepository.saveAndFlush(invoice);
