@@ -39,6 +39,25 @@ import { ReportMetricCard } from "@/components/reports/report-metric-card";
 import { ReportFilterBar } from "@/components/reports/report-filter-bar";
 import { ReportViewToggle, type ReportViewMode } from "@/components/reports/report-view-toggle";
 import { cn } from "@/lib/utils";
+import { adToBs } from "@/lib/nepali-date";
+
+function formatSalesDateBs(dateBs?: string, dateAd?: string): string {
+  const rawBs = (dateBs ?? "").trim();
+  const rawAd = (dateAd ?? "").trim().slice(0, 10);
+  // Convert AD fallback dates (e.g. 2026-12-28) to BS (2083-09-13) if backend sent AD in dateBs
+  if (rawAd && /^\d{4}-\d{2}-\d{2}$/.test(rawAd)) {
+    const looksLikeAd = !rawBs || rawBs === rawAd || Number(rawBs.slice(0, 4)) < 2050;
+    if (looksLikeAd) {
+      try {
+        const bs = adToBs(rawAd);
+        return `${bs.year}-${String(bs.month).padStart(2, "0")}-${String(bs.day).padStart(2, "0")}`;
+      } catch {
+        // Fallback to rawBs / rawAd
+      }
+    }
+  }
+  return rawBs || rawAd || "—";
+}
 
 type ReportTaxMode = "general" | "vat";
 
@@ -94,12 +113,13 @@ function SalesBookContent() {
   // Filter rows
   const filteredRows = React.useMemo(() => {
     return rows.filter((r) => {
+      const displayBs = formatSalesDateBs(r.dateBs, r.dateAd);
       const matchesSearch =
         !searchTerm.trim() ||
         r.billNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         r.buyerName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         r.buyerPan?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        r.dateBs?.toLowerCase().includes(searchTerm.toLowerCase());
+        displayBs.toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchesStatus =
         statusFilter === "ALL" ||
@@ -150,7 +170,7 @@ function SalesBookContent() {
       ];
 
       const rows = filteredRows.map((r) => [
-        r.dateBs ?? "",
+        formatSalesDateBs(r.dateBs, r.dateAd),
         r.dateAd ?? "",
         r.billNumber ?? "",
         r.buyerName ?? "Walk-in Customer",
@@ -184,7 +204,7 @@ function SalesBookContent() {
       ];
 
       const rows = filteredRows.map((r) => [
-        r.dateBs ?? "",
+        formatSalesDateBs(r.dateBs, r.dateAd),
         r.dateAd ?? "",
         r.billNumber ?? "",
         r.buyerName ?? "Walk-in Customer",
@@ -504,7 +524,7 @@ function SalesBookContent() {
                         {row.billNumber}
                       </span>
                       <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
-                        {row.dateBs}
+                        {formatSalesDateBs(row.dateBs, row.dateAd)}
                       </Badge>
                     </div>
                     <Badge
@@ -640,7 +660,7 @@ function SalesBookContent() {
                 filteredRows.map((row, idx) => (
                   <TableRow key={idx} className="hover:bg-muted/30 transition-colors">
                     <TableCell className="py-3.5 px-4 font-mono text-muted-foreground">
-                      {row.dateBs || "—"}
+                      {formatSalesDateBs(row.dateBs, row.dateAd)}
                     </TableCell>
                     <TableCell className="py-3.5 px-4 font-mono font-semibold text-foreground">
                       {row.billNumber}

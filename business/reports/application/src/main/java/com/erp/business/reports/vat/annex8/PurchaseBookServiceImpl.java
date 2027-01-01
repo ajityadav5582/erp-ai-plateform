@@ -75,16 +75,25 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
         try {
             StringBuilder sql = new StringBuilder("""
                 SELECT pi.id, pi.invoice_number, pi.invoice_date,
-                       pi.supplier_name, pi.supplier_tax_id AS supplier_vat_number,
+                       pi.supplier_name,
+                       COALESCE(NULLIF(BTRIM(pi.supplier_tax_id), ''), NULLIF(BTRIM(pi.supplier_vat_registration_number), ''),
+                                NULLIF(BTRIM(s.tax_id), ''), NULLIF(BTRIM(s.vat_registration_number), '')) AS supplier_vat_number,
+                       COALESCE(NULLIF(BTRIM(pi.supplier_vat_registration_status), ''), NULLIF(BTRIM(s.vat_registration_status), '')) AS supplier_vat_registration_status,
                        pi.subtotal_amount, pi.tax_amount, pi.total_amount,
                        pi.status, pi.branch_id,
                        pi.is_import, pi.customs_declaration_no,
+                       (SELECT COUNT(*) FROM purchase_invoice_lines pil WHERE pil.purchase_invoice_id = pi.id) AS line_count,
+                       (SELECT COALESCE(SUM(pil.taxable_amount), 0) FROM purchase_invoice_lines pil
+                        WHERE pil.purchase_invoice_id = pi.id AND pil.tax_category = 'TAXABLE' AND COALESCE(pil.tax_amount, 0) > 0) AS verified_line_taxable,
+                       (SELECT COALESCE(SUM(pil.tax_amount), 0) FROM purchase_invoice_lines pil
+                        WHERE pil.purchase_invoice_id = pi.id AND pil.tax_category = 'TAXABLE' AND COALESCE(pil.tax_amount, 0) > 0) AS verified_line_tax,
                        (SELECT COALESCE(SUM(COALESCE(pil.customs_value, pil.line_amount)
                                + COALESCE(pil.customs_duty, 0) + COALESCE(pil.excise_amount, 0)), pi.subtotal_amount)
                         FROM purchase_invoice_lines pil
-                        WHERE pil.purchase_invoice_id = pi.id) AS import_taxable_base
+                        WHERE pil.purchase_invoice_id = pi.id AND pil.tax_category = 'TAXABLE' AND COALESCE(pil.tax_amount, 0) > 0) AS import_taxable_base
                 FROM purchase_invoices pi
-                WHERE pi.tenant_id = ? AND pi.company_id = ? AND pi.status != 'CANCELLED'
+                LEFT JOIN suppliers s ON s.id = pi.supplier_id AND s.tenant_id = pi.tenant_id
+                WHERE pi.tenant_id = ? AND pi.company_id = ? AND pi.status NOT IN ('CANCELLED', 'DRAFT')
             """);
 
             List<Object> params = new ArrayList<>();
@@ -122,25 +131,63 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
                 }
 
                 BigDecimal subtotal = bd(r.get("subtotal_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-                BigDecimal vat = bd(r.get("tax_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                BigDecimal headerVat = bd(r.get("tax_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
                 BigDecimal total = bd(r.get("total_amount")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
                 boolean isImport = Boolean.TRUE.equals(r.get("is_import"))
                         || "true".equalsIgnoreCase(String.valueOf(r.get("is_import")));
                 String customsDeclNo = str(r.get("customs_declaration_no"));
-                BigDecimal effectiveSubtotal = isImport && r.get("import_taxable_base") != null
-                        ? bd(r.get("import_taxable_base")).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
-                        : subtotal;
+                String supplierPan = str(r.get("supplier_vat_number"));
+                boolean hasSupplierMeta = r.containsKey("supplier_vat_registration_status");
+                String vatRegStatus = str(r.get("supplier_vat_registration_status"));
+                boolean nonVatDomestic = !isImport && (
+                        "PAN_ONLY".equalsIgnoreCase(vatRegStatus)
+                                || "NON_VAT".equalsIgnoreCase(vatRegStatus)
+                                || "UNREGISTERED".equalsIgnoreCase(vatRegStatus)
+                                || (hasSupplierMeta && supplierPan.isEmpty()
+                                    && !"VAT_REGISTERED".equalsIgnoreCase(vatRegStatus)
+                                    && !"VAT".equalsIgnoreCase(vatRegStatus))
+                );
 
+                int lineCount = r.get("line_count") != null ? ((Number) r.get("line_count")).intValue() : 0;
                 BigDecimal taxable;
-                BigDecimal exempt;
+                BigDecimal vat;
 
+                if (nonVatDomestic) {
+                    taxable = ZERO;
+                    vat = ZERO;
+                } else if (lineCount > 0) {
+                    BigDecimal verifiedVat = bd(r.get("verified_line_tax")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                    if (verifiedVat.signum() > 0) {
+                        vat = verifiedVat;
+                        if (isImport && r.get("import_taxable_base") != null) {
+                            BigDecimal base = bd(r.get("import_taxable_base")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                            taxable = base.signum() > 0
+                                    ? base
+                                    : bd(r.get("verified_line_taxable")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                        } else {
+                            taxable = bd(r.get("verified_line_taxable")).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+                        }
+                    } else {
+                        taxable = ZERO;
+                        vat = ZERO;
+                    }
+                } else if (headerVat.signum() > 0) {
+                    vat = headerVat;
+                    BigDecimal base = isImport && r.get("import_taxable_base") != null
+                            ? bd(r.get("import_taxable_base")).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+                            : subtotal;
+                    taxable = base.signum() > 0 ? base : subtotal;
+                } else {
+                    taxable = ZERO;
+                    vat = ZERO;
+                }
+
+                BigDecimal exempt;
                 if (vat.signum() > 0) {
-                    taxable = effectiveSubtotal;
                     exempt = isImport
                             ? ZERO
                             : total.subtract(taxable.add(vat)).max(BigDecimal.ZERO).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
                 } else {
-                    taxable = ZERO;
                     exempt = total;
                 }
 

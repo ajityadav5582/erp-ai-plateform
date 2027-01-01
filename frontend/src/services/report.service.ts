@@ -121,6 +121,7 @@ export interface VatReturnResponse {
   taxExemptPurchases: number;
   taxableLocalPurchases: number;
   importPurchasesTaxable: number;
+  importPurchasesTotal?: number;
   capitalGoodsPurchases: number;
   totalEligibleInputVat: number;
   lessPurchaseReturnVat: number;

@@ -173,13 +173,14 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
     private PurchaseBookRow map(Object[] r, CategoryTotals ct, boolean hasLineData) {
         // r[0] = invoice id, r[1] = invoice_date, r[2] = invoice_number, r[3] = supplier_name, r[4] = tax_id (PAN)
         // r[5] = total_amount, r[6] = subtotal_amount, r[7] = tax_amount, r[8] = is_import, r[9] = customs_declaration_no
+        // r[10] = supplier_vat_status (optional), r[11] = import_taxable_base (optional)
         LocalDate ad = (r[1] instanceof java.sql.Date) ? ((java.sql.Date) r[1]).toLocalDate()
                 : (r[1] instanceof java.sql.Timestamp ? ((java.sql.Timestamp) r[1]).toLocalDateTime().toLocalDate()
                 : (r[1] instanceof LocalDate ? (LocalDate) r[1] : LocalDate.parse(r[1].toString())));
         String miti = NepaliDateConverter.fromAd(ad).toString().replace("-", ".");
         String invoice = r[2] == null ? "" : r[2].toString();
         String supplier = r[3] == null ? "" : r[3].toString();
-        String pan = r[4] == null ? "" : r[4].toString();
+        String pan = r[4] == null ? "" : r[4].toString().trim();
         BigDecimal total = toBd(r[5]);
         BigDecimal subtotal = toBd(r[6]);
         BigDecimal tax = toBd(r[7]);
@@ -188,15 +189,59 @@ public class PurchaseBookServiceImpl implements PurchaseBookService {
         String customDeclNo = (r.length > 9 && r[9] != null && !r[9].toString().isBlank())
                 ? r[9].toString()
                 : null;
-        BigDecimal exemptAmt = ct.exempt;
-        BigDecimal taxableAmt = ct.taxable;
-        BigDecimal vatAmt = ct.vat;
-        // Fallback only when no aggregation rows exist for this invoice (historical/null data)
-        if (!hasLineData) {
-            taxableAmt = subtotal;
-            vatAmt = tax;
-            exemptAmt = BigDecimal.ZERO;
+        boolean hasVatStatusMeta = r.length > 10;
+        String vatStatus = hasVatStatusMeta && r[10] != null ? r[10].toString().trim() : "";
+        BigDecimal importTaxableBase = (r.length > 11 && r[11] != null) ? toBd(r[11]) : null;
+
+        boolean nonVatDomestic = !isImport && (
+                "PAN_ONLY".equalsIgnoreCase(vatStatus)
+                        || "NON_VAT".equalsIgnoreCase(vatStatus)
+                        || "UNREGISTERED".equalsIgnoreCase(vatStatus)
+                        || (hasVatStatusMeta && pan.isEmpty()
+                            && !"VAT_REGISTERED".equalsIgnoreCase(vatStatus)
+                            && !"VAT".equalsIgnoreCase(vatStatus))
+        );
+
+        BigDecimal exemptAmt;
+        BigDecimal taxableAmt;
+        BigDecimal vatAmt;
+
+        if (nonVatDomestic) {
+            taxableAmt = BigDecimal.ZERO;
+            vatAmt = BigDecimal.ZERO;
+            exemptAmt = total;
+        } else if (hasLineData) {
+            taxableAmt = ct.taxable;
+            vatAmt = ct.vat;
+            if (vatAmt.signum() <= 0) {
+                taxableAmt = BigDecimal.ZERO;
+                vatAmt = BigDecimal.ZERO;
+                exemptAmt = total;
+            } else if (isImport) {
+                if (importTaxableBase != null && importTaxableBase.signum() > 0) {
+                    taxableAmt = importTaxableBase;
+                }
+                exemptAmt = ct.exempt.add(ct.zeroRated).add(ct.nonTaxable);
+            } else {
+                exemptAmt = total.subtract(taxableAmt).subtract(vatAmt).max(BigDecimal.ZERO);
+            }
+        } else {
+            // Fallback only when no aggregation rows exist for this invoice
+            if (tax.signum() > 0) {
+                taxableAmt = isImport && importTaxableBase != null && importTaxableBase.signum() > 0
+                        ? importTaxableBase
+                        : subtotal;
+                vatAmt = tax;
+                exemptAmt = isImport
+                        ? BigDecimal.ZERO
+                        : total.subtract(taxableAmt).subtract(vatAmt).max(BigDecimal.ZERO);
+            } else {
+                taxableAmt = BigDecimal.ZERO;
+                vatAmt = BigDecimal.ZERO;
+                exemptAmt = total;
+            }
         }
+
         if (isImport) {
             return new PurchaseBookRow(miti, ad, invoice, customDeclNo, supplier, pan, total, exemptAmt,
                     BigDecimal.ZERO, BigDecimal.ZERO, taxableAmt, vatAmt, false);

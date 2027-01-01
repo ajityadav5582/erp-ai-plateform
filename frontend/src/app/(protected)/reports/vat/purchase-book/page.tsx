@@ -265,14 +265,14 @@ export default function PurchaseBookPage() {
         />
         <ReportMetricCard
           title="Taxable Purchases"
-          value={formatMoney(totals.taxablePurchaseAmount, "NPR")}
-          subtitle="Local VAT base"
+          value={formatMoney(Number(totals.taxablePurchaseAmount || 0) + Number(totals.importTaxableAmount || 0), "NPR")}
+          subtitle="Local & import VAT base"
           icon={FileSpreadsheet}
           variant="success"
         />
         <ReportMetricCard
           title="Claimable Input VAT"
-          value={formatMoney(totals.inputVatAmount, "NPR")}
+          value={formatMoney(Number(totals.inputVatAmount || 0) + Number(totals.importVatAmount || 0), "NPR")}
           subtitle="Tax credit deductible"
           icon={Percent}
           variant="warning"
@@ -386,13 +386,13 @@ export default function PurchaseBookPage() {
                     <div>
                       <span className="block text-[10px] text-muted-foreground">Taxable</span>
                       <span className="font-semibold text-foreground">
-                        {formatMoney(row.taxablePurchaseAmount)}
+                        {formatMoney(Number(row.taxablePurchaseAmount || 0) + Number(row.importTaxableAmount || 0))}
                       </span>
                     </div>
                     <div>
                       <span className="block text-[10px] text-emerald-600 dark:text-emerald-400">Input VAT</span>
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {formatMoney(row.inputVatAmount)}
+                        {formatMoney(Number(row.inputVatAmount || 0) + Number(row.importVatAmount || 0))}
                       </span>
                     </div>
                     <div>
@@ -484,10 +484,10 @@ export default function PurchaseBookPage() {
                       {Number(row.exemptPurchaseAmount || 0) > 0 ? formatMoney(row.exemptPurchaseAmount) : "—"}
                     </TableCell>
                     <TableCell className="py-3.5 px-4 text-right font-medium text-foreground">
-                      {formatMoney(row.taxablePurchaseAmount)}
+                      {formatMoney(Number(row.taxablePurchaseAmount || 0) + Number(row.importTaxableAmount || 0))}
                     </TableCell>
                     <TableCell className="py-3.5 px-4 text-right font-semibold text-emerald-600 dark:text-emerald-400">
-                      {formatMoney(row.inputVatAmount)}
+                      {formatMoney(Number(row.inputVatAmount || 0) + Number(row.importVatAmount || 0))}
                     </TableCell>
                     <TableCell className="py-3.5 px-4 text-center">
                       {row.capitalAsset ? (
@@ -518,10 +518,10 @@ export default function PurchaseBookPage() {
                     {formatMoney(totals.exemptPurchaseAmount)}
                   </TableCell>
                   <TableCell className="py-3.5 px-4 text-right text-sm font-bold text-foreground">
-                    {formatMoney(totals.taxablePurchaseAmount)}
+                    {formatMoney(Number(totals.taxablePurchaseAmount || 0) + Number(totals.importTaxableAmount || 0))}
                   </TableCell>
                   <TableCell className="py-3.5 px-4 text-right text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                    {formatMoney(totals.inputVatAmount)}
+                    {formatMoney(Number(totals.inputVatAmount || 0) + Number(totals.importVatAmount || 0))}
                   </TableCell>
                   <TableCell className="py-3.5 px-4" />
                 </TableRow>

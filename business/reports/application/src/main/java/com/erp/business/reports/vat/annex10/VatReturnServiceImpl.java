@@ -130,9 +130,18 @@ public class VatReturnServiceImpl implements VatReturnService {
 
         StringBuilder purSql = new StringBuilder(
                 "SELECT pi.total_amount, pi.subtotal_amount, pi.tax_amount, pi.invoice_date, pi.status, pi.is_import, " +
+                        "COALESCE(NULLIF(BTRIM(pi.supplier_vat_registration_status), ''), NULLIF(BTRIM(s.vat_registration_status), '')) AS supplier_vat_registration_status, " +
+                        "COALESCE(NULLIF(BTRIM(pi.supplier_tax_id), ''), NULLIF(BTRIM(pi.supplier_vat_registration_number), ''), NULLIF(BTRIM(s.tax_id), ''), NULLIF(BTRIM(s.vat_registration_number), '')) AS supplier_pan, " +
+                        "(SELECT COUNT(*) FROM purchase_invoice_lines pil WHERE pil.purchase_invoice_id = pi.id) AS line_count, " +
+                        "(SELECT COALESCE(SUM(pil.taxable_amount), 0) FROM purchase_invoice_lines pil " +
+                        " WHERE pil.purchase_invoice_id = pi.id AND pil.tax_category = 'TAXABLE' AND COALESCE(pil.tax_amount, 0) > 0) AS verified_line_taxable, " +
+                        "(SELECT COALESCE(SUM(pil.tax_amount), 0) FROM purchase_invoice_lines pil " +
+                        " WHERE pil.purchase_invoice_id = pi.id AND pil.tax_category = 'TAXABLE' AND COALESCE(pil.tax_amount, 0) > 0) AS verified_line_tax, " +
                         "(SELECT COALESCE(SUM(COALESCE(pil.customs_value, pil.line_amount) + COALESCE(pil.customs_duty, 0) + COALESCE(pil.excise_amount, 0)), pi.subtotal_amount) " +
-                        " FROM purchase_invoice_lines pil WHERE pil.purchase_invoice_id = pi.id) AS import_taxable_base " +
+                        " FROM purchase_invoice_lines pil WHERE pil.purchase_invoice_id = pi.id " +
+                        " AND pil.tax_category = 'TAXABLE' AND COALESCE(pil.tax_amount, 0) > 0) AS import_taxable_base " +
                         "FROM purchase_invoices pi " +
+                        "LEFT JOIN suppliers s ON s.id = pi.supplier_id AND s.tenant_id = pi.tenant_id " +
                         "WHERE pi.tenant_id = ? AND pi.company_id = ? AND pi.fiscal_year_id = ?");
         List<Object> purParams = new ArrayList<>();
         purParams.add(tenantId);
@@ -153,17 +162,73 @@ public class VatReturnServiceImpl implements VatReturnService {
             MonthlyAccumulator acc = accumulators[nd.month()];
             BigDecimal total = bd(r.get("total_amount"));
             BigDecimal subtotal = bd(r.get("subtotal_amount"));
-            BigDecimal tax = bd(r.get("tax_amount"));
+            BigDecimal headerTax = bd(r.get("tax_amount"));
             boolean isImport = Boolean.TRUE.equals(r.get("is_import"))
                     || "true".equalsIgnoreCase(String.valueOf(r.get("is_import")));
-            if (isImport) {
-                BigDecimal customsTaxable = r.get("import_taxable_base") != null
-                        ? bd(r.get("import_taxable_base"))
-                        : subtotal;
-                acc.importPurchasesTaxable = acc.importPurchasesTaxable.add(customsTaxable);
+            boolean hasSupplierMeta = r.containsKey("supplier_vat_registration_status") || r.containsKey("supplier_pan");
+            String vatRegStatus = str(r.get("supplier_vat_registration_status"));
+            String supplierPan = str(r.get("supplier_pan"));
+            boolean nonVatDomestic = !isImport && (
+                    "PAN_ONLY".equalsIgnoreCase(vatRegStatus)
+                            || "NON_VAT".equalsIgnoreCase(vatRegStatus)
+                            || "UNREGISTERED".equalsIgnoreCase(vatRegStatus)
+                            || (hasSupplierMeta && (supplierPan == null || supplierPan.isBlank())
+                                && !"VAT_REGISTERED".equalsIgnoreCase(vatRegStatus)
+                                && !"VAT".equalsIgnoreCase(vatRegStatus))
+            );
+
+            int lineCount = r.get("line_count") != null ? ((Number) r.get("line_count")).intValue() : 0;
+            BigDecimal taxable;
+            BigDecimal tax;
+            if (nonVatDomestic) {
+                taxable = BigDecimal.ZERO;
+                tax = BigDecimal.ZERO;
+            } else if (lineCount > 0) {
+                BigDecimal verifiedLineTax = bd(r.get("verified_line_tax"));
+                if (verifiedLineTax.signum() > 0) {
+                    tax = verifiedLineTax;
+                    if (isImport) {
+                        BigDecimal importBase = r.get("import_taxable_base") != null
+                                ? bd(r.get("import_taxable_base"))
+                                : BigDecimal.ZERO;
+                        taxable = importBase.signum() > 0 ? importBase : bd(r.get("verified_line_taxable"));
+                    } else {
+                        taxable = bd(r.get("verified_line_taxable"));
+                    }
+                } else {
+                    taxable = BigDecimal.ZERO;
+                    tax = BigDecimal.ZERO;
+                }
             } else {
+                if (headerTax.signum() > 0) {
+                    tax = headerTax;
+                    if (isImport) {
+                        BigDecimal importBase = r.get("import_taxable_base") != null
+                                ? bd(r.get("import_taxable_base"))
+                                : subtotal;
+                        taxable = importBase.signum() > 0 ? importBase : subtotal;
+                    } else {
+                        taxable = subtotal;
+                    }
+                } else {
+                    taxable = BigDecimal.ZERO;
+                    tax = BigDecimal.ZERO;
+                }
+            }
+
+            if (isImport) {
+                acc.importPurchasesTotal = acc.importPurchasesTotal.add(total);
+                acc.importPurchasesTaxable = acc.importPurchasesTaxable.add(taxable);
+                if (tax.signum() <= 0) {
+                    acc.taxExemptPurchases = acc.taxExemptPurchases.add(total);
+                }
+            } else {
+                BigDecimal exempt = tax.signum() > 0
+                        ? total.subtract(taxable).subtract(tax).max(BigDecimal.ZERO)
+                        : total;
                 acc.totalLocalPurchases = acc.totalLocalPurchases.add(total);
-                acc.taxableLocalPurchases = acc.taxableLocalPurchases.add(subtotal);
+                acc.taxExemptPurchases = acc.taxExemptPurchases.add(exempt);
+                acc.taxableLocalPurchases = acc.taxableLocalPurchases.add(taxable);
             }
             acc.totalEligibleInputVat = acc.totalEligibleInputVat.add(tax);
         }
@@ -213,6 +278,7 @@ public class VatReturnServiceImpl implements VatReturnService {
         BigDecimal taxExemptPurchases = BigDecimal.ZERO;
         BigDecimal taxableLocalPurchases = BigDecimal.ZERO;
         BigDecimal importPurchasesTaxable = BigDecimal.ZERO;
+        BigDecimal importPurchasesTotal = BigDecimal.ZERO;
         BigDecimal capitalGoodsPurchases = BigDecimal.ZERO;
         BigDecimal totalEligibleInputVat = BigDecimal.ZERO;
         BigDecimal lessPurchaseReturnVat = BigDecimal.ZERO;
@@ -235,7 +301,8 @@ public class VatReturnServiceImpl implements VatReturnService {
                     totalSales, taxExemptSales, zeroRatedExports, taxableSales, outputVat, lessSalesReturnVat, netOutputVat,
                     totalLocalPurchases, taxExemptPurchases, taxableLocalPurchases, importPurchasesTaxable, capitalGoodsPurchases,
                     totalEligibleInputVat, lessPurchaseReturnVat, netEligibleInputVat,
-                    previousCredit, payableToGoN, carriedForward
+                    previousCredit, payableToGoN, carriedForward,
+                    importPurchasesTotal
             );
         }
     }

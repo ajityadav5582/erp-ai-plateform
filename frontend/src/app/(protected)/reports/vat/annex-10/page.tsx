@@ -366,7 +366,7 @@ export default function VatReturnAnnex10Page() {
           />
           <ReportMetricCard
             title="Total Purchases (Row 5)"
-            value={formatMoney(data.totalLocalPurchases, "NPR")}
+            value={formatMoney(Number(data.totalLocalPurchases || 0) + Number(data.importPurchasesTotal ?? data.importPurchasesTaxable ?? 0), "NPR")}
             subtitle="Local & import procurement"
             icon={TrendingDown}
             variant="default"
@@ -546,7 +546,7 @@ export default function VatReturnAnnex10Page() {
                         कुल खरिद तथा पैठारी (Total Purchases & Imports)
                       </TableCell>
                       <TableCell className="py-3 px-4 text-right font-semibold text-foreground">
-                        {formatMoney(data.totalLocalPurchases)}
+                        {formatMoney(Number(data.totalLocalPurchases || 0) + Number(data.importPurchasesTotal ?? data.importPurchasesTaxable ?? 0))}
                       </TableCell>
                       <TableCell className="py-3 px-4 text-right text-muted-foreground">—</TableCell>
                     </TableRow>
@@ -566,7 +566,7 @@ export default function VatReturnAnnex10Page() {
                         कर लाग्ने खरिद (Taxable Purchases)
                       </TableCell>
                       <TableCell className="py-3 px-4 text-right font-semibold text-foreground">
-                        {formatMoney(data.taxableLocalPurchases)}
+                        {formatMoney(Number(data.taxableLocalPurchases || 0) + Number(data.importPurchasesTaxable || 0))}
                       </TableCell>
                       <TableCell className="py-3 px-4 text-right text-muted-foreground">—</TableCell>
                     </TableRow>

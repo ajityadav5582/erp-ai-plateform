@@ -108,12 +108,8 @@ public class VatSummaryReportServiceImpl implements VatSummaryReportService {
             BigDecimal taxableSales = scale(r != null ? r.taxableSales() : null);
             BigDecimal outputVat = scale(r != null ? r.netOutputVatPayable() : null);
 
-            BigDecimal localPurchases = scale(r != null ? r.totalLocalPurchases() : null);
-            BigDecimal importTaxable = scale(r != null ? r.importPurchasesTaxable() : null);
-            BigDecimal totalPurchases = localPurchases.add(importTaxable).setScale(SCALE, RoundingMode.HALF_UP);
-            BigDecimal taxablePurchases = scale(r != null ? r.taxableLocalPurchases() : null)
-                    .add(importTaxable)
-                    .setScale(SCALE, RoundingMode.HALF_UP);
+            BigDecimal totalPurchases = scale(r != null ? r.totalPurchases() : null);
+            BigDecimal taxablePurchases = scale(r != null ? r.totalTaxablePurchases() : null);
             BigDecimal inputVat = scale(r != null ? r.netEligibleInputVat() : null);
             BigDecimal netVatPayable = outputVat.subtract(inputVat).setScale(SCALE, RoundingMode.HALF_UP);
 
