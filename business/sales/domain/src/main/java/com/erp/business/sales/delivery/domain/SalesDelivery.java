@@ -217,6 +217,13 @@ public class SalesDelivery extends TenantScopedEntity<Long> implements BranchSco
         this.postedBy = actor;
     }
 
+    /** Backfills a missing or invalid branch identifier while the delivery is being posted or fixed. */
+    public void assignBranchIfMissing(Long branchId) {
+        if ((this.branchId == null || this.branchId <= 0) && branchId != null && branchId > 0) {
+            this.branchId = branchId;
+        }
+    }
+
     /** Cancels a draft or posted delivery. A reason is required. */
     public void cancel(String actor, String reason) {
         if (status != DeliveryStatus.POSTED && status != DeliveryStatus.DRAFT) {

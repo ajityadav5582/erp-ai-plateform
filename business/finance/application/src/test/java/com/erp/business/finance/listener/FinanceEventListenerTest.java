@@ -11,7 +11,10 @@ import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.CompanyFinanceConfigRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherRepository;
 import com.erp.business.finance.service.ChartOfAccountsService;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.domain.BranchStatus;
 import com.erp.platform.identity.domain.Company;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.shared.event.CompanyCreatedEvent;
@@ -828,6 +831,47 @@ class FinanceEventListenerTest {
         assertEquals("POS-000012-VOID", saved.getSourceReference());
         assertEquals(new BigDecimal("1130.0000"), saved.getTotalDebit());
         assertEquals(new BigDecimal("1130.0000"), saved.getTotalCredit());
+    }
+
+    @Test
+    @DisplayName("onSalesDeliveryCompleted resolves Head Office branch when branchId is missing or zero and preserves explicit branchId")
+    void onSalesDeliveryCompleted_preservesAndResolvesHeadOfficeBranch() {
+        BranchRepository branchRepository = org.mockito.Mockito.mock(BranchRepository.class);
+        listener.setBranchRepository(branchRepository);
+
+        Branch hoBranch = Branch.builder()
+                .branchCode("HO")
+                .branchName("Head Office")
+                .isHeadOffice(true)
+                .status(BranchStatus.ACTIVE)
+                .build();
+        ReflectionTestUtils.setField(hoBranch, "id", 5L);
+
+        when(configRepository.findByTenantIdAndCompanyId(tenantId, companyId))
+                .thenReturn(Optional.of(config));
+        when(branchRepository.findByTenantIdAndCompanyIdAndIsHeadOfficeTrue(tenantId, companyId))
+                .thenReturn(Optional.of(hoBranch));
+        when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
+                .thenReturn("COG-2083-84-000003");
+        when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId))
+                .thenReturn(List.of());
+
+        SalesDeliveryCompletedEvent legacyNullBranchEvent = new SalesDeliveryCompletedEvent(
+                tenantId, companyId, null, 601L, "DEL-000001",
+                LocalDate.of(2027, 1, 1), 101L, "SO-000001",
+                3L, "Sagarmatha Mart Pvt. Ltd.", new BigDecimal("2500.00")
+        );
+
+        listener.onSalesDeliveryCompleted(legacyNullBranchEvent);
+
+        ArgumentCaptor<JournalVoucher> captor = ArgumentCaptor.forClass(JournalVoucher.class);
+        verify(voucherRepository).save(captor.capture());
+
+        JournalVoucher saved = captor.getValue();
+        assertEquals(5L, saved.getBranchId());
+        assertEquals(JournalVoucherStatus.POSTED, saved.getStatus());
+        assertEquals(new BigDecimal("2500.0000"), saved.getTotalDebit());
+        assertEquals(new BigDecimal("2500.0000"), saved.getTotalCredit());
     }
 }
 

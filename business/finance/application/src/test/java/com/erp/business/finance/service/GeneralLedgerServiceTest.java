@@ -11,6 +11,9 @@ import com.erp.business.finance.dto.SubledgerStatementResponse;
 import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherLineRepository;
 import com.erp.platform.common.exception.ValidationException;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.domain.BranchStatus;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +43,8 @@ class GeneralLedgerServiceTest {
     private AccountRepository accountRepository;
     @Mock
     private JournalVoucherLineRepository voucherLineRepository;
+    @Mock
+    private BranchRepository branchRepository;
 
     @InjectMocks
     private GeneralLedgerServiceImpl ledgerService;
@@ -225,6 +230,62 @@ class GeneralLedgerServiceTest {
         assertEquals(new BigDecimal("2500.0000"), response.totalDebit());
         assertEquals(new BigDecimal("7500.0000"), response.closingBalance());
         assertEquals(1, response.entries().size());
+    }
+
+    @Test
+    @DisplayName("getAccountLedger for Head Office includes null-branch SV and COG vouchers alongside HO-scoped POS vouchers")
+    void getAccountLedger_headOfficeIncludesNullBranchVouchers() {
+        Long hoBranchId = 5L;
+        LocalDate fromDate = LocalDate.of(2027, 1, 1);
+        LocalDate toDate = LocalDate.of(2027, 1, 2);
+
+        ledgerService.setBranchRepository(branchRepository);
+        Branch hoBranch = Branch.builder()
+                .branchCode("HO")
+                .branchName("Head Office")
+                .isHeadOffice(true)
+                .status(BranchStatus.ACTIVE)
+                .build();
+        ReflectionTestUtils.setField(hoBranch, "id", hoBranchId);
+
+        AccountGroup liabGroup = AccountGroup.create(tenantId, companyId, "2000", "Liabilities", "दायित्व", AccountRootType.LIABILITY, null, 2);
+        Account vatOutput = Account.create(tenantId, companyId, liabGroup, "2030", "VAT Output 13%", "बिक्री भ्याट", false, false, "NPR", true);
+        ReflectionTestUtils.setField(vatOutput, "id", 2030L);
+
+        when(accountRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 2030L))
+                .thenReturn(Optional.of(vatOutput));
+        when(branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, hoBranchId))
+                .thenReturn(Optional.of(hoBranch));
+        when(voucherLineRepository.sumTotalsBeforeDateForHeadOffice(tenantId, companyId, 2030L, hoBranchId, fromDate))
+                .thenReturn(List.of());
+
+        JournalVoucher sv = JournalVoucher.createDraft(
+                tenantId, companyId, "SV-2083-84-000004", JournalVoucherType.JOURNAL, LocalDate.of(2027, 1, 1),
+                83L, null, "Sales Invoice SL000001-HO-083/84", "SALES", "SL000001-HO-083/84");
+        ReflectionTestUtils.setField(sv, "id", 4L);
+        JournalVoucherLine svVat = JournalVoucherLine.ofCredit(
+                3, vatOutput, new BigDecimal("97.50"), SubledgerType.NONE, null, null,
+                "13% Output VAT", "SL000001-HO-083/84");
+        sv.addLine(svVat);
+
+        JournalVoucher pos = JournalVoucher.createDraft(
+                tenantId, companyId, "POS-2083-84-000005", JournalVoucherType.RECEIPT, LocalDate.of(2027, 1, 2),
+                83L, hoBranchId, "POS Retail Sale POS000001-HO-083/84", "POS", "POS000001-HO-083/84");
+        ReflectionTestUtils.setField(pos, "id", 5L);
+        JournalVoucherLine posVat = JournalVoucherLine.ofCredit(
+                3, vatOutput, new BigDecimal("39.00"), SubledgerType.NONE, null, null,
+                "13% Output VAT", "POS000001-HO-083/84");
+        pos.addLine(posVat);
+
+        when(voucherLineRepository.findLedgerLinesForHeadOffice(tenantId, companyId, 2030L, hoBranchId, fromDate, toDate))
+                .thenReturn(List.of(svVat, posVat));
+
+        var response = ledgerService.getAccountLedger(tenantId, companyId, 2030L, hoBranchId, fromDate, toDate);
+
+        assertNotNull(response);
+        assertEquals(new BigDecimal("136.5000"), response.totalCredit());
+        assertEquals(new BigDecimal("136.5000"), response.closingBalance());
+        assertEquals(2, response.entries().size());
     }
 }
 

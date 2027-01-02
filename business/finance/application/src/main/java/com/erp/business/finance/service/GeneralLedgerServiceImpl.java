@@ -12,6 +12,8 @@ import com.erp.business.finance.infrastructure.persistence.JournalVoucherLineRep
 import com.erp.business.finance.shared.security.FinancePermissions;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.domain.Branch;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
@@ -34,10 +36,30 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
     private final JournalVoucherLineRepository voucherLineRepository;
 
     private BranchScopeGuard branchScopeGuard;
+    private BranchRepository branchRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
         this.branchScopeGuard = branchScopeGuard;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchRepository(BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
+    }
+
+    private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchRepository == null || tenantId == null || companyId == null || branchId == null) {
+            return false;
+        }
+        try {
+            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+                    .map(b -> b.isHeadOffice()
+                            || "HO".equalsIgnoreCase(b.getBranchCode() != null ? b.getBranchCode().trim() : ""))
+                    .orElse(false);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static final int MONEY_SCALE = 4;
@@ -65,6 +87,7 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
                     "Account " + accountId + " does not belong to branch " + branchId);
         }
 
+        boolean includeNullBranchForHo = branchId != null && isHeadOfficeBranch(tenantId, companyId, branchId);
         boolean isDebitNormal = account.getRootType().isDebitNormal();
 
         // 1. Calculate opening balance as of fromDate
@@ -73,7 +96,9 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
             openingBalance = account.getOpeningBalance() != null ? account.getOpeningBalance() : ZERO;
         }
         if (fromDate != null) {
-            List<Object[]> priorTotals = voucherLineRepository.sumTotalsBeforeDate(tenantId, companyId, accountId, branchId, fromDate);
+            List<Object[]> priorTotals = includeNullBranchForHo
+                    ? voucherLineRepository.sumTotalsBeforeDateForHeadOffice(tenantId, companyId, accountId, branchId, fromDate)
+                    : voucherLineRepository.sumTotalsBeforeDate(tenantId, companyId, accountId, branchId, fromDate);
             if (priorTotals != null && !priorTotals.isEmpty() && priorTotals.get(0) != null) {
                 Object[] row = priorTotals.get(0);
                 BigDecimal priorDebit = row[0] instanceof BigDecimal bd ? bd : ZERO;
@@ -89,8 +114,9 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
         openingBalance = openingBalance.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
         // 2. Fetch posted lines between fromDate and toDate
-        List<JournalVoucherLine> lines = voucherLineRepository.findLedgerLines(
-                tenantId, companyId, accountId, branchId, fromDate, toDate);
+        List<JournalVoucherLine> lines = includeNullBranchForHo
+                ? voucherLineRepository.findLedgerLinesForHeadOffice(tenantId, companyId, accountId, branchId, fromDate, toDate)
+                : voucherLineRepository.findLedgerLines(tenantId, companyId, accountId, branchId, fromDate, toDate);
 
         BigDecimal runningBalance = openingBalance;
         BigDecimal totalDebit = ZERO;
@@ -178,11 +204,16 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
             isDebitNormal = account.getRootType().isDebitNormal();
         }
 
+        boolean includeNullBranchForHo = branchId != null && isHeadOfficeBranch(tenantId, companyId, branchId);
+
         // 1. Calculate opening balance as of fromDate
         BigDecimal openingBalance = ZERO;
         if (fromDate != null) {
-            List<Object[]> priorTotals = voucherLineRepository.sumSubledgerTotalsBeforeDate(
-                    tenantId, companyId, subledgerType, subledgerId, accountId, branchId, fromDate);
+            List<Object[]> priorTotals = includeNullBranchForHo
+                    ? voucherLineRepository.sumSubledgerTotalsBeforeDateForHeadOffice(
+                            tenantId, companyId, subledgerType, subledgerId, accountId, branchId, fromDate)
+                    : voucherLineRepository.sumSubledgerTotalsBeforeDate(
+                            tenantId, companyId, subledgerType, subledgerId, accountId, branchId, fromDate);
             if (priorTotals != null && !priorTotals.isEmpty() && priorTotals.get(0) != null) {
                 Object[] row = priorTotals.get(0);
                 BigDecimal priorDebit = row[0] instanceof BigDecimal bd ? bd : ZERO;
@@ -198,8 +229,11 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
         openingBalance = openingBalance.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
         // 2. Fetch posted subledger lines between fromDate and toDate
-        List<JournalVoucherLine> lines = voucherLineRepository.findSubledgerLines(
-                tenantId, companyId, subledgerType, subledgerId, accountId, branchId, fromDate, toDate);
+        List<JournalVoucherLine> lines = includeNullBranchForHo
+                ? voucherLineRepository.findSubledgerLinesForHeadOffice(
+                        tenantId, companyId, subledgerType, subledgerId, accountId, branchId, fromDate, toDate)
+                : voucherLineRepository.findSubledgerLines(
+                        tenantId, companyId, subledgerType, subledgerId, accountId, branchId, fromDate, toDate);
 
         BigDecimal runningBalance = openingBalance;
         BigDecimal totalDebit = ZERO;

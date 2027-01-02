@@ -167,11 +167,28 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
         String deliveryNumber = documentNumberService.nextNumber(
                 tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
+        Long branchId = (order.branchId() != null && order.branchId() > 0) ? order.branchId() : null;
+        if (branchId == null && request.warehouseId() != null && warehouseService != null) {
+            branchId = warehouseService.findById(request.warehouseId())
+                    .map(WarehouseService.WarehouseResponse::getBranchId)
+                    .filter(bId -> bId != null && bId > 0)
+                    .orElse(null);
+        }
+        if (branchScopeGuard != null) {
+            if (branchId != null) {
+                branchScopeGuard.assertBranchAccess(branchId);
+            } else {
+                branchId = branchScopeGuard.resolveWritableBranch(null);
+            }
+        } else if (branchId == null) {
+            branchId = BranchContext.getBranchId();
+        }
+
         SalesDelivery delivery = SalesDelivery.draft(
                 deliveryNumber, order.id(), order.soNumber(),
                 order.customerId(), order.customerCode(), order.customerName(),
                 request.warehouseId(), order.warehouseCode(), order.warehouseName(),
-                request.deliveryDate(), fiscalYearId, order.branchId(), request.notes());
+                request.deliveryDate(), fiscalYearId, branchId, request.notes());
         delivery.assignScope(tenantId, companyId);
 
         int lineNumber = 1;
@@ -295,14 +312,24 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                 throw new IllegalArgumentException("Warehouse not found with ID: " + delivery.getWarehouseId());
             }
             Long deliveryBranch = delivery.getBranchId();
-            if (deliveryBranch != null && warehouse.getBranchId() != null
+            if (deliveryBranch != null && deliveryBranch > 0 && warehouse.getBranchId() != null
                     && !deliveryBranch.equals(warehouse.getBranchId())) {
                 throw new UnauthorizedBranchAccessException(
                         "Warehouse " + delivery.getWarehouseId() + " does not belong to branch " + deliveryBranch);
             }
+            if ((deliveryBranch == null || deliveryBranch <= 0)
+                    && warehouse.getBranchId() != null && warehouse.getBranchId() > 0) {
+                delivery.assignBranchIfMissing(warehouse.getBranchId());
+            }
             if (branchScopeGuard != null && warehouse.getBranchId() != null) {
                 branchScopeGuard.assertBranchAccess(warehouse.getBranchId());
             }
+        }
+        if (delivery.getBranchId() == null || delivery.getBranchId() <= 0) {
+            Long fallbackBranch = branchScopeGuard != null
+                    ? branchScopeGuard.currentBranchOrNull()
+                    : BranchContext.getBranchId();
+            delivery.assignBranchIfMissing(fallbackBranch);
         }
         delivery.post(currentUser());
         if (batchSerialTrackingService != null) {
@@ -339,8 +366,11 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
         }
 
         if (eventPublisher != null && stockResponse != null && stockResponse.totalCost() != null && stockResponse.totalCost().signum() > 0) {
+            Long eventBranchId = (saved.getBranchId() != null && saved.getBranchId() > 0)
+                    ? saved.getBranchId()
+                    : null;
             eventPublisher.publishEvent(new SalesDeliveryCompletedEvent(
-                    tenantId, companyId, saved.getId(), saved.getDeliveryNumber(),
+                    tenantId, companyId, eventBranchId, saved.getId(), saved.getDeliveryNumber(),
                     saved.getDeliveryDate(), saved.getSalesOrderId(), saved.getSoNumber(),
                     saved.getCustomerId(), saved.getCustomerName(), stockResponse.totalCost()
             ));

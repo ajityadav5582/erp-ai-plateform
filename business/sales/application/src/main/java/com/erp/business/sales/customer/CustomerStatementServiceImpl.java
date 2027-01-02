@@ -5,6 +5,8 @@ import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort.PosCh
 import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort.PosUninvoicedCustomerTransactionSnapshot;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.application.BranchService;
+import com.erp.platform.identity.application.dto.BranchResponse;
 import com.erp.business.sales.customer.domain.Customer;
 import com.erp.business.sales.customer.dto.CustomerOverviewResponse;
 import com.erp.business.sales.customer.dto.CustomerStatementLineResponse;
@@ -54,6 +56,7 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
 
     private BranchScopeGuard branchScopeGuard;
     private PosSalesIntegrationPort posSalesIntegrationPort;
+    private BranchService branchService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
@@ -63,6 +66,27 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setPosSalesIntegrationPort(PosSalesIntegrationPort posSalesIntegrationPort) {
         this.posSalesIntegrationPort = posSalesIntegrationPort;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBranchService(BranchService branchService) {
+        this.branchService = branchService;
+    }
+
+    private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchService == null || tenantId == null || companyId == null || branchId == null) {
+            return false;
+        }
+        try {
+            BranchResponse branch = branchService.getBranchById(tenantId, companyId, branchId);
+            if (branch == null) {
+                return false;
+            }
+            return branch.isHeadOffice()
+                    || "HO".equalsIgnoreCase(branch.branchCode() != null ? branch.branchCode().trim() : "");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static final int MONEY_SCALE = 4;
@@ -228,13 +252,20 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
         Customer customer = customerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + customerId));
 
-        List<SalesInvoice> invoices = selectedBranch != null
-                ? invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch)
-                : invoiceRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
-
-        List<CustomerReceipt> receipts = selectedBranch != null
-                ? receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch)
-                : receiptRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+        boolean isHoBranch = selectedBranch != null && isHeadOfficeBranch(tenantId, companyId, selectedBranch);
+        List<SalesInvoice> invoices;
+        List<CustomerReceipt> receipts;
+        if (selectedBranch != null) {
+            invoices = isHoBranch
+                    ? invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch)
+                    : invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
+            receipts = isHoBranch
+                    ? receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch)
+                    : receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
+        } else {
+            invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+            receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
+        }
 
         Map<Long, PosCheckoutTenderSnapshot> posTenders = loadPosCheckoutTenders(tenantId, companyId, invoices);
 
@@ -370,13 +401,20 @@ public class CustomerStatementServiceImpl implements CustomerStatementService {
         Customer customer = customerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + customerId));
 
+        boolean isHoBranch = selectedBranch != null && isHeadOfficeBranch(tenantId, companyId, selectedBranch);
         List<SalesInvoice> invoices;
         List<CustomerReceipt> receipts;
         List<SalesReturn> returns;
         if (selectedBranch != null) {
-            invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
-            receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
-            returns = returnRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
+            invoices = isHoBranch
+                    ? invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch)
+                    : invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
+            receipts = isHoBranch
+                    ? receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch)
+                    : receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
+            returns = isHoBranch
+                    ? returnRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(tenantId, companyId, customerId, selectedBranch)
+                    : returnRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchId(tenantId, companyId, customerId, selectedBranch);
         } else {
             invoices = invoiceRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);
             receipts = receiptRepository.findByTenantIdAndCompanyIdAndCustomerId(tenantId, companyId, customerId);

@@ -37,6 +37,27 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
             @Param("fromDate") LocalDate fromDate,
             @Param("toDate") LocalDate toDate);
 
+    @Query("""
+        SELECT l FROM JournalVoucherLine l
+        JOIN FETCH l.journalVoucher v
+        JOIN FETCH l.account a
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND l.account.id = :accountId
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND v.status = 'POSTED'
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
+        ORDER BY v.voucherDate ASC, v.id ASC, l.lineNumber ASC
+    """)
+    List<JournalVoucherLine> findLedgerLinesForHeadOffice(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("accountId") Long accountId,
+            @Param("branchId") Long branchId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
     default List<JournalVoucherLine> findLedgerLines(
             Long tenantId, Long companyId, Long accountId, LocalDate fromDate, LocalDate toDate) {
         return findLedgerLines(tenantId, companyId, accountId, null, fromDate, toDate);
@@ -54,6 +75,24 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
           AND v.voucherDate < :beforeDate
     """)
     List<Object[]> sumTotalsBeforeDate(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("accountId") Long accountId,
+            @Param("branchId") Long branchId,
+            @Param("beforeDate") LocalDate beforeDate);
+
+    @Query("""
+        SELECT COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0)
+        FROM JournalVoucherLine l
+        JOIN l.journalVoucher v
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND l.account.id = :accountId
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND v.status = 'POSTED'
+          AND v.voucherDate < :beforeDate
+    """)
+    List<Object[]> sumTotalsBeforeDateForHeadOffice(
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
             @Param("accountId") Long accountId,
@@ -95,6 +134,25 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
         JOIN l.journalVoucher v
         WHERE l.tenantId = :tenantId
           AND l.companyId = :companyId
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND v.status = 'POSTED'
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
+        GROUP BY l.account.id
+    """)
+    List<Object[]> sumTotalsByAccountForHeadOffice(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("branchId") Long branchId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
+    @Query("""
+        SELECT l.account.id, COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0)
+        FROM JournalVoucherLine l
+        JOIN l.journalVoucher v
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
           AND v.fiscalYearId = :fiscalYearId
           AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId)
           AND v.status = 'POSTED'
@@ -103,6 +161,27 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
         GROUP BY l.account.id
     """)
     List<Object[]> sumTotalsByAccountForFiscalYear(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("branchId") Long branchId,
+            @Param("fiscalYearId") Long fiscalYearId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
+    @Query("""
+        SELECT l.account.id, COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0)
+        FROM JournalVoucherLine l
+        JOIN l.journalVoucher v
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND v.fiscalYearId = :fiscalYearId
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND v.status = 'POSTED'
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
+        GROUP BY l.account.id
+    """)
+    List<Object[]> sumTotalsByAccountForFiscalYearAndHeadOffice(
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
             @Param("branchId") Long branchId,
@@ -157,6 +236,28 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
             @Param("beforeDate") LocalDate beforeDate);
 
     @Query("""
+        SELECT COALESCE(SUM(l.debitAmount), 0), COALESCE(SUM(l.creditAmount), 0)
+        FROM JournalVoucherLine l
+        JOIN l.journalVoucher v
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND l.subledgerType = :subledgerType
+          AND l.subledgerId = :subledgerId
+          AND (:accountId IS NULL OR l.account.id = :accountId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND v.status = 'POSTED'
+          AND v.voucherDate < :beforeDate
+    """)
+    List<Object[]> sumSubledgerTotalsBeforeDateForHeadOffice(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("subledgerType") SubledgerType subledgerType,
+            @Param("subledgerId") Long subledgerId,
+            @Param("accountId") Long accountId,
+            @Param("branchId") Long branchId,
+            @Param("beforeDate") LocalDate beforeDate);
+
+    @Query("""
         SELECT l FROM JournalVoucherLine l
         JOIN FETCH l.journalVoucher v
         JOIN FETCH l.account a
@@ -172,6 +273,31 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
         ORDER BY v.voucherDate ASC, v.id ASC, l.lineNumber ASC
     """)
     List<JournalVoucherLine> findSubledgerLines(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("subledgerType") SubledgerType subledgerType,
+            @Param("subledgerId") Long subledgerId,
+            @Param("accountId") Long accountId,
+            @Param("branchId") Long branchId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
+    @Query("""
+        SELECT l FROM JournalVoucherLine l
+        JOIN FETCH l.journalVoucher v
+        JOIN FETCH l.account a
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND l.subledgerType = :subledgerType
+          AND l.subledgerId = :subledgerId
+          AND (:accountId IS NULL OR l.account.id = :accountId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND v.status = 'POSTED'
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
+        ORDER BY v.voucherDate ASC, v.id ASC, l.lineNumber ASC
+    """)
+    List<JournalVoucherLine> findSubledgerLinesForHeadOffice(
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
             @Param("subledgerType") SubledgerType subledgerType,

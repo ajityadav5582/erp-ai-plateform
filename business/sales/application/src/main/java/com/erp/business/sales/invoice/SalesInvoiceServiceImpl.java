@@ -250,13 +250,21 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             }
         }
 
-        Long branchId = order.branchId();
+        Long branchId = (order.branchId() != null && order.branchId() > 0) ? order.branchId() : null;
+        if (branchId == null && request.deliveryId() != null && salesDeliveryRepository != null) {
+            branchId = salesDeliveryRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.deliveryId())
+                    .map(SalesDelivery::getBranchId)
+                    .filter(bId -> bId != null && bId > 0)
+                    .orElse(null);
+        }
         if (branchScopeGuard != null) {
             if (branchId != null) {
                 branchScopeGuard.assertBranchAccess(branchId);
             } else {
                 branchId = branchScopeGuard.resolveWritableBranch(null);
             }
+        } else if (branchId == null) {
+            branchId = BranchContext.getBranchId();
         }
         Long activeFiscalYearId = context.findFiscalYearId();
         Long fiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
@@ -689,6 +697,10 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         } else {
             resolvedBranch = branchId != null ? branchId : requireReadBranch();
         }
+        if (resolvedBranch != null && isHeadOfficeBranch(tenantId, companyId, resolvedBranch)) {
+            return invoiceRepository.findByFiltersHeadOffice(tenantId, companyId, customerId, resolvedBranch, pageable)
+                    .map(invoiceMapper::toResponse);
+        }
         return invoiceRepository.findByFiltersStrict(tenantId, companyId, customerId, resolvedBranch, pageable)
                 .map(invoiceMapper::toResponse);
     }
@@ -775,6 +787,26 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                     invoice.getTotalAmount(), "Sales Invoice " + invoice.getInvoiceNumber());
         }
 
+        SalesDelivery postedDelivery = resolvePostedDelivery(tenantId, companyId, invoice);
+        if (invoice.getBranchId() == null || invoice.getBranchId() <= 0) {
+            Long fallbackBranch = null;
+            if (postedDelivery != null && postedDelivery.getBranchId() != null && postedDelivery.getBranchId() > 0) {
+                fallbackBranch = postedDelivery.getBranchId();
+            } else if (invoice.getDeliveryId() != null && salesDeliveryRepository != null) {
+                fallbackBranch = salesDeliveryRepository
+                        .findByTenantIdAndCompanyIdAndId(tenantId, companyId, invoice.getDeliveryId())
+                        .map(SalesDelivery::getBranchId)
+                        .filter(bId -> bId != null && bId > 0)
+                        .orElse(null);
+            }
+            if (fallbackBranch == null) {
+                fallbackBranch = branchScopeGuard != null
+                        ? branchScopeGuard.currentBranchOrNull()
+                        : BranchContext.getBranchId();
+            }
+            invoice.assignBranchIfMissing(fallbackBranch);
+        }
+
         String assignedInvoiceNumber = invoice.isDraftNumber()
                 ? allocateSequentialInvoiceNumber(
                         tenantId, companyId, invoice.getBranchId(),
@@ -790,7 +822,6 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             // Re-running FEFO allocation here would deduct the same batch a second time
             // (double deduction) and drive the batch to 0 while the ledger still shows stock.
             // Only direct/cash invoices with no posted delivery deduct batches on issue.
-            SalesDelivery postedDelivery = resolvePostedDelivery(tenantId, companyId, invoice);
             if (postedDelivery != null) {
                 // Preserve the delivery's batch/expiry on the invoice lines for the tax
                 // invoice display and the audit trail, without touching batch quantities.
@@ -1406,6 +1437,13 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             }
         }
         return new String[]{prefix, String.valueOf(width)};
+    }
+
+    private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchId == null || branchId <= 0) {
+            return false;
+        }
+        return "HO".equals(resolveBranchCode(tenantId, companyId, branchId));
     }
 
     private String resolveBranchCode(Long tenantId, Long companyId, Long branchId) {

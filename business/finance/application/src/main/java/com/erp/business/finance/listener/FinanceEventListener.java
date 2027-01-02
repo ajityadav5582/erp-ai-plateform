@@ -91,6 +91,13 @@ public class FinanceEventListener {
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.erp.platform.identity.infrastructure.persistence.BranchRepository branchRepository;
+
+    public void setBranchRepository(com.erp.platform.identity.infrastructure.persistence.BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PdcService pdcService;
 
     public void setPdcService(PdcService pdcService) {
@@ -149,16 +156,35 @@ public class FinanceEventListener {
             return;
         }
         Long branchId = readLong(event, "branchId");
-        if (branchId != null) {
+        if (branchId != null && branchId > 0) {
             branchScopeGuard.verifyBranchOwnership(tenantId, companyId, branchId);
         }
         Long sourceBranchId = readLong(event, "sourceBranchId");
-        if (sourceBranchId != null) {
+        if (sourceBranchId != null && sourceBranchId > 0) {
             branchScopeGuard.verifyBranchOwnership(tenantId, companyId, sourceBranchId);
         }
         Long destinationBranchId = readLong(event, "destinationBranchId");
-        if (destinationBranchId != null) {
+        if (destinationBranchId != null && destinationBranchId > 0) {
             branchScopeGuard.verifyBranchOwnership(tenantId, companyId, destinationBranchId);
+        }
+    }
+
+    private Long resolveEventBranchId(Long tenantId, Long companyId, Long rawBranchId) {
+        if (rawBranchId != null && rawBranchId > 0) {
+            return rawBranchId;
+        }
+        if (branchRepository == null || tenantId == null || companyId == null) {
+            return null;
+        }
+        try {
+            return branchRepository.findByTenantIdAndCompanyIdAndIsHeadOfficeTrue(tenantId, companyId)
+                    .or(() -> branchRepository.findByTenantIdAndCompanyIdAndBranchCode(tenantId, companyId, "HO"))
+                    .map(com.erp.platform.identity.domain.Branch::getId)
+                    .orElse(null);
+        } catch (Exception ex) {
+            log.debug("Could not resolve Head Office branch for tenant {} company {}: {}",
+                    tenantId, companyId, ex.getMessage());
+            return null;
         }
     }
 
@@ -275,10 +301,11 @@ public class FinanceEventListener {
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "SV-" + periodKey + "-");
 
+            Long effectiveBranchId = resolveEventBranchId(event.tenantId(), event.companyId(), event.branchId());
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.invoiceDate(),
-                    fiscalYearId, event.branchId(),
+                    fiscalYearId, effectiveBranchId,
                     "Auto-posted Tax Invoice: " + event.invoiceNumber() + " (" + event.customerName() + ")",
                     "SALES", event.invoiceNumber()
             );
@@ -667,10 +694,11 @@ public class FinanceEventListener {
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "POS-" + periodKey + "-");
 
+            Long effectiveBranchId = resolveEventBranchId(event.tenantId(), event.companyId(), event.branchId());
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.RECEIPT, txDate,
-                    fiscalYearId, event.branchId(),
+                    fiscalYearId, effectiveBranchId,
                     "POS Retail Sale: " + event.invoiceNumber() + " (" + event.paymentMethod() + ")",
                     "POS", event.invoiceNumber()
             );
@@ -1412,10 +1440,11 @@ public class FinanceEventListener {
             String voucherNumber = documentNumberService.nextNumber(
                     event.tenantId(), event.companyId(), "JOURNAL_VOUCHER", periodKey, "COG-" + periodKey + "-");
 
+            Long effectiveBranchId = resolveEventBranchId(event.tenantId(), event.companyId(), event.branchId());
             JournalVoucher voucher = JournalVoucher.createDraft(
                     event.tenantId(), event.companyId(), voucherNumber,
                     JournalVoucherType.JOURNAL, event.deliveryDate(),
-                    fiscalYearId, event.branchId(),
+                    fiscalYearId, effectiveBranchId,
                     "Cost of Goods Sold (COGS) for Delivery: " + event.deliveryNumber() + " (" + event.customerName() + ")",
                     "SALES_DELIVERY", event.deliveryNumber()
             );

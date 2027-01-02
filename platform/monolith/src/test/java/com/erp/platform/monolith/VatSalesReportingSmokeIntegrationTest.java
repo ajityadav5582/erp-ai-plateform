@@ -1,5 +1,7 @@
 package com.erp.platform.monolith;
 
+import com.erp.business.finance.infrastructure.persistence.AccountRepository;
+import com.erp.business.finance.listener.FinanceEventListener;
 import com.erp.business.pos.domain.PosInvoiceType;
 import com.erp.business.pos.domain.PosPaymentMethod;
 import com.erp.business.pos.domain.PosTransaction;
@@ -10,6 +12,9 @@ import com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoice;
 import com.erp.business.procurement.purchaseinvoice.domain.PurchaseInvoiceLine;
 import com.erp.business.procurement.purchaseinvoice.domain.PurchaseTaxCategory;
 import com.erp.business.procurement.purchaseinvoice.infrastructure.persistence.PurchaseInvoiceRepository;
+import com.erp.business.sales.customer.domain.Customer;
+import com.erp.business.sales.customer.domain.CustomerType;
+import com.erp.business.sales.customer.infrastructure.persistence.CustomerRepository;
 import com.erp.business.sales.invoice.domain.SalesInvoice;
 import com.erp.business.sales.invoice.domain.SalesInvoiceLine;
 import com.erp.business.sales.invoice.domain.VatType;
@@ -52,6 +57,10 @@ import com.erp.platform.identity.infrastructure.persistence.UserRepository;
 import com.erp.platform.identity.infrastructure.persistence.UserRoleRepository;
 import com.erp.platform.identity.interfaces.rest.filter.BranchFilter;
 import com.erp.platform.identity.interfaces.rest.filter.FiscalYearFilter;
+import com.erp.platform.shared.event.PosSaleCompletedEvent;
+import com.erp.platform.shared.event.PurchaseInvoicePostedEvent;
+import com.erp.platform.shared.event.SalesDeliveryCompletedEvent;
+import com.erp.platform.shared.event.SalesInvoiceIssuedEvent;
 import com.erp.platform.tenant.domain.IsolationStrategy;
 import com.erp.platform.tenant.domain.Tenant;
 import com.erp.platform.tenant.infrastructure.persistence.TenantRepository;
@@ -108,8 +117,11 @@ class VatSalesReportingSmokeIntegrationTest {
     @Autowired private ActionRepository actionRepository;
     @Autowired private PermissionRepository permissionRepository;
     @Autowired private SalesInvoiceRepository salesInvoiceRepository;
+    @Autowired private CustomerRepository customerRepository;
     @Autowired private PosTransactionRepository posTransactionRepository;
     @Autowired private PurchaseInvoiceRepository purchaseInvoiceRepository;
+    @Autowired private AccountRepository accountRepository;
+    @Autowired private FinanceEventListener financeEventListener;
 
     @AfterEach
     void clearContexts() {
@@ -212,12 +224,25 @@ class VatSalesReportingSmokeIntegrationTest {
         LocalDate invoiceAd = LocalDate.of(2027, 1, 1); // BS 2083-09-17 (Poush 2083)
         LocalDate posAd = LocalDate.of(2027, 1, 2);     // BS 2083-09-18 (Poush 2083)
 
+        Customer sagarmatha = Customer.builder()
+                .code("CUST-01")
+                .name("Sagarmatha Mart Pvt. Ltd.")
+                .panNumber("600333444")
+                .type(CustomerType.WHOLESALE)
+                .vatRegistered(true)
+                .currency("NPR")
+                .isActive(true)
+                .build();
+        sagarmatha.assignScope(tenantId, companyId);
+        sagarmatha = customerRepository.save(sagarmatha);
+
         // 1. Issued B2B Sales Invoice: SL000001-HO-083/84 (Taxable 750.00 + Exempt 2400.00 + VAT 97.50 = 3247.50)
+        // Stored with branchId = null (matching pre-fix staging rows) to verify Head Office inclusion
         SalesInvoice b2bInvoice = SalesInvoice.draft(
                 "SL000001-HO-083/84", null, null, null, null,
-                1L, "CUST-01", "Sagarmatha Mart Pvt. Ltd.", "600987654",
+                sagarmatha.getId(), sagarmatha.getCode(), sagarmatha.getName(), sagarmatha.getPanNumber(),
                 invoiceAd, invoiceAd.plusDays(15),
-                true, "NPR", fyId, hoBranch.getId(), null);
+                true, "NPR", fyId, null, null);
         b2bInvoice.assignScope(tenantId, companyId);
         b2bInvoice.addLine(SalesInvoiceLine.create(
                 1, 101L, "IT-TAX", "Sunflower Oil", "LTR",
@@ -265,6 +290,33 @@ class VatSalesReportingSmokeIntegrationTest {
         pi.addLine(piExmLine);
         purchaseInvoiceRepository.save(pi);
 
+        // 4. Auto-posted Finance Journal Vouchers (PIV, COG, SV, POS)
+        financeEventListener.onPurchaseInvoicePosted(new PurchaseInvoicePostedEvent(
+                tenantId, companyId, hoBranch.getId(), fyId, pi.getId(), "sup-inv-001",
+                invoiceAd, 21L, "SUP-1", "Agro Supplier", "301000222",
+                new BigDecimal("10000.00"), new BigDecimal("5000.00"), new BigDecimal("5000.00"),
+                new BigDecimal("650.00"), BigDecimal.ZERO, new BigDecimal("10650.00"), new BigDecimal("10650.00"),
+                "STANDARD", Instant.now(), "owner", List.of(), BigDecimal.ZERO, BigDecimal.ZERO));
+        financeEventListener.onSalesDeliveryCompleted(new SalesDeliveryCompletedEvent(
+                tenantId, companyId, hoBranch.getId(), 501L, "DEL-000001",
+                invoiceAd, 101L, "SO-000001",
+                sagarmatha.getId(), sagarmatha.getName(), new BigDecimal("2500.00")));
+        financeEventListener.onSalesInvoiceIssued(new SalesInvoiceIssuedEvent(
+                tenantId, companyId, null, fyId, b2bInvoice.getId(),
+                "SL000001-HO-083/84", sagarmatha.getId(), sagarmatha.getName(), sagarmatha.getPanNumber(),
+                invoiceAd, new BigDecimal("3150.00"), BigDecimal.ZERO,
+                new BigDecimal("750.00"), new BigDecimal("2400.00"),
+                new BigDecimal("97.50"), new BigDecimal("3247.50"),
+                "TAX_INVOICE", Instant.now(), "owner", List.of(), BigDecimal.ZERO));
+        financeEventListener.onPosSaleCompleted(new PosSaleCompletedEvent(
+                tenantId, companyId, hoBranch.getId(), fyId, posTx.getId(),
+                "POS000001-HO-083/84", null, "Walk-in Customer", null, "CASH",
+                new BigDecimal("300.00"), BigDecimal.ZERO,
+                new BigDecimal("300.00"), BigDecimal.ZERO,
+                new BigDecimal("39.00"), new BigDecimal("339.00"),
+                new BigDecimal("339.00"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                posAd, Instant.now(), owner.getId().toString(), List.of(), BigDecimal.ZERO));
+
         clearContexts();
 
         MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
@@ -275,7 +327,7 @@ class VatSalesReportingSmokeIntegrationTest {
                 owner.getId().toString(), tenantId, owner.getUsername(),
                 owner.getEmail(), "Owner Admin",
                 List.of("TENANT_ADMIN"),
-                List.of("REPORT_VIEW", "SALES_INVOICE_VIEW", "POS_TRANSACTION_VIEW"));
+                List.of("REPORT_VIEW", "SALES_INVOICE_VIEW", "POS_TRANSACTION_VIEW", "CUSTOMER_VIEW", "FINANCE_VIEW"));
 
         // A. POS Sales Book (/api/v1/pos/reports/sales-book backing /reports/vat/sales-book?mode=vat)
         MvcResult salesBookRes = mockMvc.perform(get("/api/v1/pos/reports/sales-book")
@@ -370,6 +422,91 @@ class VatSalesReportingSmokeIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.invoiceCount").value(0))
                 .andExpect(jsonPath("$.taxableSales").value(0.0));
+
+        // F. Customer Detail Overview & Statement (/customers/{id}) for Head Office (HO)
+        mockMvc.perform(get("/api/v1/sales/customers/" + sagarmatha.getId() + "/overview")
+                        .param("branchId", hoBranch.getId().toString())
+                        .param("includeAllBranches", "false")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("X-Company-Id", companyId.toString())
+                        .header("X-Fiscal-Year-Id", fyId.toString())
+                        .header("X-Branch-Id", hoBranch.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalInvoiced").value(3247.50))
+                .andExpect(jsonPath("$.openBalance").value(3247.50));
+
+        mockMvc.perform(get("/api/v1/sales/customers/" + sagarmatha.getId() + "/statement")
+                        .param("branchId", hoBranch.getId().toString())
+                        .param("includeAllBranches", "false")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("X-Company-Id", companyId.toString())
+                        .header("X-Fiscal-Year-Id", fyId.toString())
+                        .header("X-Branch-Id", hoBranch.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalInvoiced").value(3247.50))
+                .andExpect(jsonPath("$.closingBalance").value(3247.50))
+                .andExpect(jsonPath("$.lines.length()").value(1))
+                .andExpect(jsonPath("$.lines[0].documentNumber").value("SL000001-HO-083/84"));
+
+        mockMvc.perform(get("/api/v1/sales/invoices")
+                        .param("customerId", sagarmatha.getId().toString())
+                        .param("branchId", hoBranch.getId().toString())
+                        .param("includeAllBranches", "false")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("X-Company-Id", companyId.toString())
+                        .header("X-Fiscal-Year-Id", fyId.toString())
+                        .header("X-Branch-Id", hoBranch.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].invoiceNumber").value("SL000001-HO-083/84"));
+
+        // G. General Ledger (/api/v1/finance/ledger) for Head Office (HO)
+        Long vatOutputAccountId = accountRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, "2030")
+                .orElseThrow().getId();
+        Long salesRevenueAccountId = accountRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, "4010")
+                .orElseThrow().getId();
+        Long inventoryAssetAccountId = accountRepository.findByTenantIdAndCompanyIdAndCode(tenantId, companyId, "1040")
+                .orElseThrow().getId();
+
+        mockMvc.perform(get("/api/v1/finance/ledger")
+                        .param("accountId", vatOutputAccountId.toString())
+                        .param("fromDate", "2027-01-01")
+                        .param("toDate", "2027-01-02")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("X-Company-Id", companyId.toString())
+                        .header("X-Fiscal-Year-Id", fyId.toString())
+                        .header("X-Branch-Id", hoBranch.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCredit").value(136.50))
+                .andExpect(jsonPath("$.closingBalance").value(136.50))
+                .andExpect(jsonPath("$.entries.length()").value(2));
+
+        mockMvc.perform(get("/api/v1/finance/ledger")
+                        .param("accountId", salesRevenueAccountId.toString())
+                        .param("fromDate", "2027-01-01")
+                        .param("toDate", "2027-01-02")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("X-Company-Id", companyId.toString())
+                        .header("X-Fiscal-Year-Id", fyId.toString())
+                        .header("X-Branch-Id", hoBranch.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCredit").value(3450.00))
+                .andExpect(jsonPath("$.closingBalance").value(3450.00))
+                .andExpect(jsonPath("$.entries.length()").value(2));
+
+        mockMvc.perform(get("/api/v1/finance/ledger")
+                        .param("accountId", inventoryAssetAccountId.toString())
+                        .param("fromDate", "2027-01-01")
+                        .param("toDate", "2027-01-02")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("X-Company-Id", companyId.toString())
+                        .header("X-Fiscal-Year-Id", fyId.toString())
+                        .header("X-Branch-Id", hoBranch.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalDebit").value(10000.00))
+                .andExpect(jsonPath("$.totalCredit").value(2500.00))
+                .andExpect(jsonPath("$.closingBalance").value(7500.00))
+                .andExpect(jsonPath("$.entries.length()").value(2));
     }
 
     private Role ensureReportRole(Long tenantId, String roleCode) {
@@ -384,6 +521,12 @@ class VatSalesReportingSmokeIntegrationTest {
         ResourceMaster posRes = resourceMasterRepository.findByResourceCode("POS_TRANSACTION")
                 .orElseGet(() -> resourceMasterRepository.save(ResourceMaster.create(
                         "POS_TRANSACTION", "POS Transaction", "POS", "POS Transactions", ResourceStatus.ACTIVE, true)));
+        ResourceMaster customerRes = resourceMasterRepository.findByResourceCode("CUSTOMER")
+                .orElseGet(() -> resourceMasterRepository.save(ResourceMaster.create(
+                        "CUSTOMER", "Customer", "SALES", "Customers", ResourceStatus.ACTIVE, true)));
+        ResourceMaster financeRes = resourceMasterRepository.findByResourceCode("FINANCE")
+                .orElseGet(() -> resourceMasterRepository.save(ResourceMaster.create(
+                        "FINANCE", "Finance", "FINANCE", "Finance", ResourceStatus.ACTIVE, true)));
 
         Permission reportView = permissionRepository.findByPermissionCode("REPORT_VIEW")
                 .orElseGet(() -> permissionRepository.save(Permission.create(
@@ -394,11 +537,19 @@ class VatSalesReportingSmokeIntegrationTest {
         Permission posView = permissionRepository.findByPermissionCode("POS_TRANSACTION_VIEW")
                 .orElseGet(() -> permissionRepository.save(Permission.create(
                         null, posRes, viewAction, "View POS Transactions", "View POS transactions")));
+        Permission customerView = permissionRepository.findByPermissionCode("CUSTOMER_VIEW")
+                .orElseGet(() -> permissionRepository.save(Permission.create(
+                        null, customerRes, viewAction, "View Customers", "View customers")));
+        Permission financeView = permissionRepository.findByPermissionCode("FINANCE_VIEW")
+                .orElseGet(() -> permissionRepository.save(Permission.create(
+                        null, financeRes, viewAction, "View Finance", "View finance")));
 
         Role role = Role.createCustom(tenantId, roleCode, "VAT Report Viewer", "Report viewer");
         role.assignPermission(reportView, DataScope.ALL, "system");
         role.assignPermission(salesView, DataScope.ALL, "system");
         role.assignPermission(posView, DataScope.ALL, "system");
+        role.assignPermission(customerView, DataScope.ALL, "system");
+        role.assignPermission(financeView, DataScope.ALL, "system");
         return roleRepository.save(role);
     }
 }

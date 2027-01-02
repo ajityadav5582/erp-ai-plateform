@@ -20,6 +20,8 @@ import com.erp.business.sales.salesreturn.domain.SalesReturn;
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.identity.application.BranchScopeGuard;
+import com.erp.platform.identity.application.BranchService;
+import com.erp.platform.identity.application.dto.BranchResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,6 +62,8 @@ class CustomerStatementServiceTest {
     private PosSalesIntegrationPort posSalesIntegrationPort;
     @Mock
     private BranchScopeGuard branchScopeGuard;
+    @Mock
+    private BranchService branchService;
 
     @InjectMocks
     private CustomerStatementServiceImpl statementService;
@@ -447,5 +451,59 @@ class CustomerStatementServiceTest {
                 .containsExactly("INVOICE", "POS_CREDIT", "POS_CREDIT", "POS_PAYMENT");
         assertThat(stmt.lines()).extracting("documentNumber")
                 .containsExactly("SL000001", "POS000003-HO-083/84", "POS000006-HO-083/84", "POS000006-HO-083/84");
+    }
+
+    @Test
+    @DisplayName("Head Office overview and statement include issued B2B invoice even when branchId is null")
+    void getCustomerOverviewAndStatement_headOfficeIncludesNullBranchB2bInvoice() {
+        Long hoBranchId = 10L;
+        statementService.setBranchService(branchService);
+        when(branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(null, false))
+                .thenReturn(hoBranchId);
+        when(branchService.getBranchById(TENANT_ID, COMPANY_ID, hoBranchId))
+                .thenReturn(new BranchResponse(
+                        hoBranchId, TENANT_ID, COMPANY_ID, "HO", "Head Office",
+                        null, null, true, null, null, null, null, null,
+                        null, null, null, null, null));
+        when(customerRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(testCustomer));
+
+        SalesInvoice b2bInv = SalesInvoice.builder()
+                .invoiceNumber("SL000001-HO-083/84")
+                .customerId(CUSTOMER_ID)
+                .customerName("Sagarmatha Mart Pvt. Ltd.")
+                .branchId(null)
+                .invoiceDate(LocalDate.of(2027, 1, 1))
+                .taxableAmount(new BigDecimal("750.00"))
+                .exemptAmount(new BigDecimal("2400.00"))
+                .vatAmount(new BigDecimal("97.50"))
+                .totalAmount(new BigDecimal("3247.50"))
+                .paidAmount(BigDecimal.ZERO)
+                .balanceAmount(new BigDecimal("3247.50"))
+                .status(SalesInvoiceStatus.ISSUED)
+                .build();
+        b2bInv.setId(901L);
+
+        when(invoiceRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, hoBranchId))
+                .thenReturn(List.of(b2bInv));
+        when(receiptRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, hoBranchId))
+                .thenReturn(Collections.emptyList());
+        when(returnRepository.findByTenantIdAndCompanyIdAndCustomerIdAndBranchOrNull(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, hoBranchId))
+                .thenReturn(Collections.emptyList());
+
+        var overview = statementService.getCustomerOverview(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, null, false, null, null);
+        assertThat(overview.totalInvoiced()).isEqualByComparingTo("3247.50");
+        assertThat(overview.openBalance()).isEqualByComparingTo("3247.50");
+
+        CustomerStatementResponse stmt = statementService.getCustomerStatement(
+                TENANT_ID, COMPANY_ID, CUSTOMER_ID, null, null, null, false);
+        assertThat(stmt.totalInvoiced()).isEqualByComparingTo("3247.50");
+        assertThat(stmt.closingBalance()).isEqualByComparingTo("3247.50");
+        assertThat(stmt.lines()).hasSize(1);
+        assertThat(stmt.lines().get(0).documentNumber()).isEqualTo("SL000001-HO-083/84");
     }
 }

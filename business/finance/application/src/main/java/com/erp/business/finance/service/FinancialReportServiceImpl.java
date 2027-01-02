@@ -27,6 +27,7 @@ import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
@@ -86,6 +87,27 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         this.branchScopeGuard = branchScopeGuard;
     }
 
+    @Autowired(required = false)
+    private BranchRepository branchRepository;
+
+    public void setBranchRepository(BranchRepository branchRepository) {
+        this.branchRepository = branchRepository;
+    }
+
+    private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchRepository == null || tenantId == null || companyId == null || branchId == null) {
+            return false;
+        }
+        try {
+            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
+                    .map(b -> b.isHeadOffice()
+                            || "HO".equalsIgnoreCase(b.getBranchCode() != null ? b.getBranchCode().trim() : ""))
+                    .orElse(false);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private Long resolveAuthorizedReportBranch(Long requestedBranchId, boolean consolidated) {
         if (consolidated) {
             if (branchScopeGuard != null && !branchScopeGuard.hasAllBranchAccess()) {
@@ -130,8 +152,14 @@ public class FinancialReportServiceImpl implements FinancialReportService {
 
     private List<Object[]> sumReportTotals(Long tenantId, Long companyId, Long branchId, Long fiscalYearId,
                                            LocalDate fromDate, LocalDate toDate) {
-        return fiscalYearId == null
-                ? voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, fromDate, toDate)
+        boolean includeNullBranchForHo = branchId != null && isHeadOfficeBranch(tenantId, companyId, branchId);
+        if (fiscalYearId == null) {
+            return includeNullBranchForHo
+                    ? voucherLineRepository.sumTotalsByAccountForHeadOffice(tenantId, companyId, branchId, fromDate, toDate)
+                    : voucherLineRepository.sumTotalsByAccount(tenantId, companyId, branchId, fromDate, toDate);
+        }
+        return includeNullBranchForHo
+                ? voucherLineRepository.sumTotalsByAccountForFiscalYearAndHeadOffice(tenantId, companyId, branchId, fiscalYearId, fromDate, toDate)
                 : voucherLineRepository.sumTotalsByAccountForFiscalYear(tenantId, companyId, branchId, fiscalYearId, fromDate, toDate);
     }
 

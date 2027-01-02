@@ -201,6 +201,15 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
                                            @Param("branchId") Long branchId,
                                            Pageable pageable);
 
+    @Query("SELECT i FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND (:customerId IS NULL OR i.customerId = :customerId) "
+            + "AND (:branchId IS NULL OR i.branchId = :branchId OR i.branchId IS NULL OR i.branchId = 0)")
+    Page<SalesInvoice> findByFiltersHeadOffice(@Param("tenantId") Long tenantId,
+                                               @Param("companyId") Long companyId,
+                                               @Param("customerId") Long customerId,
+                                               @Param("branchId") Long branchId,
+                                               Pageable pageable);
+
     @Query("SELECT MAX(i.invoiceDate) FROM SalesInvoice i "
             + "WHERE i.companyId = :companyId "
             + "AND ((:branchId IS NULL AND i.branchId IS NULL) OR i.branchId = :branchId) "

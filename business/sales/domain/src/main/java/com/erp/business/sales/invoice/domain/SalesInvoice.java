@@ -597,6 +597,13 @@ public class SalesInvoice extends TenantScopedEntity<Long> implements BranchScop
         this.status = SalesInvoiceStatus.fromPaidAmount(totalAmount, this.paidAmount);
     }
 
+    /** Backfills a missing or invalid branch identifier before issuing or event publication. */
+    public void assignBranchIfMissing(Long branchId) {
+        if ((this.branchId == null || this.branchId <= 0) && branchId != null && branchId > 0) {
+            this.branchId = branchId;
+        }
+    }
+
     /**
      * Records a credit note (Sales Return) against this invoice, reducing the balance amount.
      */
