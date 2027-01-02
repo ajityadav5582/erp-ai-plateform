@@ -85,8 +85,11 @@ public class ItemSerialNumber extends TenantScopedEntity<Long> {
         if (serialNumber == null || serialNumber.isBlank()) {
             throw new IllegalArgumentException("Serial number is required");
         }
+        if (branchId == null || branchId <= 0) {
+            throw new IllegalArgumentException("Branch id must be a positive number for serial tracking");
+        }
         ItemSerialNumber entity = ItemSerialNumber.builder()
-                .branchId(branchId != null ? branchId : 0L)
+                .branchId(branchId)
                 .itemId(itemId)
                 .serialNumber(serialNumber.trim())
                 .status(ItemSerialStatus.IN_STOCK)

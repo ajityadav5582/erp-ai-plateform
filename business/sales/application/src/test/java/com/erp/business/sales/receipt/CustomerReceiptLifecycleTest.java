@@ -59,7 +59,7 @@ class CustomerReceiptLifecycleTest {
         customer.assignScope(1L, 2L);
         when(context.findFiscalYearId()).thenReturn(null);
         when(context.getUserId()).thenReturn("tester");
-        when(documentNumberService.nextNumber(anyLong(), anyLong(), anyString(), anyString(), anyString()))
+        when(documentNumberService.nextNumber(anyLong(), anyLong(), anyLong(), anyString(), anyString(), anyString()))
                 .thenReturn("RCT-TEST-1");
         lenient().when(customerRepository.findByTenantIdAndCompanyIdAndId(1L, 2L, 42L)).thenReturn(Optional.of(customer));
         when(receiptRepository.save(any(CustomerReceipt.class))).thenAnswer(invocation -> {

@@ -116,9 +116,7 @@ public class SalesOrderServiceImpl implements SalesOrderService {
         }
 
         boolean hasStockable = hasStockableItems(request.lines());
-        Long branchId = branchScopeGuard != null
-                ? branchScopeGuard.resolveWritableBranch(request.branchId())
-                : request.branchId();
+        Long branchId = resolveWritableOrderBranchId(companyId, request.branchId(), request.warehouseId());
 
         Long resolvedWarehouseId = resolveWarehouseId(branchId, request.warehouseId(), hasStockable);
 
@@ -130,7 +128,7 @@ public class SalesOrderServiceImpl implements SalesOrderService {
         String periodKey = (fiscalYearId != null && fiscalYearId > 0)
                 ? "FY" + fiscalYearId : "CY" + request.orderDate().getYear();
         String soNumber = documentNumberService.nextNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
         SalesOrder order = SalesOrder.draft(
                 soNumber, request.orderDate(), customer.getId(), customer.getCode(),
@@ -565,6 +563,48 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     private String resolvePeriodKey(java.time.LocalDate orderDate) {
         Long fiscalYearId = context.findFiscalYearId();
         return fiscalYearId != null ? "FY" + fiscalYearId : "CY" + orderDate.getYear();
+    }
+
+    private Long resolveWritableOrderBranchId(Long companyId, Long requestedBranchId, Long requestedWarehouseId) {
+        Long candidate = positiveOrNull(requestedBranchId);
+        if (candidate == null && requestedWarehouseId != null && warehouseService != null) {
+            candidate = warehouseService.findById(requestedWarehouseId)
+                    .map(WarehouseService.WarehouseResponse::getBranchId)
+                    .map(SalesOrderServiceImpl::positiveOrNull)
+                    .orElse(null);
+        }
+        if (branchScopeGuard != null) {
+            if (BranchContext.getBranchId() != null) {
+                return branchScopeGuard.resolveWritableBranch(candidate);
+            }
+            if (candidate != null) {
+                branchScopeGuard.assertBranchAccess(candidate);
+                return candidate;
+            }
+            if (context != null) {
+                Long resolved = positiveOrNull(context.resolveWritableBranchId(companyId, null));
+                if (resolved != null) {
+                    return resolved;
+                }
+            }
+            return branchScopeGuard.resolveWritableBranch(null);
+        }
+        if (candidate != null) {
+            return candidate;
+        }
+        Long resolved = context != null ? positiveOrNull(context.resolveWritableBranchId(companyId, null)) : null;
+        if (resolved != null) {
+            return resolved;
+        }
+        Long active = positiveOrNull(BranchContext.getBranchId());
+        if (active != null) {
+            return active;
+        }
+        throw new IllegalStateException("Branch context is missing; cannot create sales order without a valid branch");
+    }
+
+    private static Long positiveOrNull(Long value) {
+        return (value != null && value > 0) ? value : null;
     }
 
     private String currentUser() {

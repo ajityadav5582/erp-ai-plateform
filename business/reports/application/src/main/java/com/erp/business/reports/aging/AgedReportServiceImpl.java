@@ -1,8 +1,11 @@
 package com.erp.business.reports.aging;
 
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.common.tenancy.BranchContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +28,13 @@ import java.util.Map;
 public class AgedReportServiceImpl implements AgedReportService {
 
     private final JdbcTemplate jdbc;
+
+    @Autowired(required = false)
+    private BusinessContextAccessor context;
+
+    public void setContext(BusinessContextAccessor context) {
+        this.context = context;
+    }
 
     private static final int MONEY_SCALE = 2;
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
@@ -82,7 +92,10 @@ public class AgedReportServiceImpl implements AgedReportService {
         params.add(companyId);
         params.add(Date.valueOf(effectiveAsOf));
         if (branchId != null) {
-            sql.append(" AND si.branch_id = ?");
+            boolean includeNullBranch = isHeadOfficeBranch(tenantId, companyId, branchId);
+            sql.append(includeNullBranch
+                    ? " AND (si.branch_id = ? OR si.branch_id IS NULL OR si.branch_id = 0)"
+                    : " AND si.branch_id = ?");
             params.add(branchId);
         }
         sql.append(" ORDER BY si.customer_name ASC, si.invoice_date ASC");
@@ -218,7 +231,10 @@ public class AgedReportServiceImpl implements AgedReportService {
         params.add(companyId);
         params.add(Date.valueOf(effectiveAsOf));
         if (branchId != null) {
-            sql.append(" AND pi.branch_id = ?");
+            boolean includeNullBranch = isHeadOfficeBranch(tenantId, companyId, branchId);
+            sql.append(includeNullBranch
+                    ? " AND (pi.branch_id = ? OR pi.branch_id IS NULL OR pi.branch_id = 0)"
+                    : " AND pi.branch_id = ?");
             params.add(branchId);
         }
         sql.append(" ORDER BY pi.supplier_name ASC, pi.invoice_date ASC");
@@ -414,6 +430,23 @@ public class AgedReportServiceImpl implements AgedReportService {
         } catch (Exception e) {
             return ZERO;
         }
+    }
+
+    private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchId == null || branchId <= 0) {
+            return false;
+        }
+        if (context != null) {
+            return context.isHeadOfficeBranch(tenantId, companyId, branchId);
+        }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
+            }
+            return branchId.equals(snapshot.selectedBranchId()) && snapshot.selectedHeadOffice();
+        }
+        return false;
     }
 
     private static String safeBsDate(LocalDate adDate) {

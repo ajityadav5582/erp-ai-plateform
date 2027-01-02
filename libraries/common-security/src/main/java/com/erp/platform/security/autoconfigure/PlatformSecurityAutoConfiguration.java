@@ -94,7 +94,8 @@ public class PlatformSecurityAutoConfiguration {
                 "X-Correlation-Id",
                 "X-Request-Id",
                 "X-Company-Id",
-                "X-Fiscal-Year-Id"
+                "X-Fiscal-Year-Id",
+                "X-Branch-Id"
         ));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);

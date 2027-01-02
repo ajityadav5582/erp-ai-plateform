@@ -1770,12 +1770,11 @@ export function AppLayout({ children, breadcrumbs, className, noShell }: AppLayo
   }, [activeFiscalSelection?.companyId, dispatch]);
 
   // Switching fiscal years must not keep the previous fiscal year's cached
-  // branch-scoped data. Reset in-memory state and cache; branch list is refetched below.
+  // API responses. Branches are company-scoped (not FY-scoped), so keep branch state intact.
   const prevFiscalYearIdRef = React.useRef<number | null>(null);
   React.useEffect(() => {
     const fiscalYearId = activeFiscalSelection?.fiscalYearId ?? null;
     if (fiscalYearId !== null && prevFiscalYearIdRef.current !== null && prevFiscalYearIdRef.current !== fiscalYearId) {
-      dispatch(resetBranchState());
       dispatch(api.util.resetApiState());
     }
     prevFiscalYearIdRef.current = fiscalYearId;

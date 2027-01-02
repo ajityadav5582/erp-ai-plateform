@@ -35,17 +35,29 @@ class FiscalSequenceServiceTest {
     }
 
     @Test
-    @DisplayName("nextNumber scopes sequence lookup by positive company_fiscal_years.id")
+    @DisplayName("nextNumber rejects null or non-positive branchId instead of writing 0L")
+    void nextNumberRejectsMissingOrZeroBranchId() {
+        FiscalSequenceService service = new FiscalSequenceService(repository);
+
+        assertThatThrownBy(() -> service.nextNumber(1L, 10L, null, 83L, "CREDIT_NOTE", "CN-083/84-"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.nextNumber(1L, 10L, 0L, 83L, "CREDIT_NOTE", "CN-083/84-"))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("nextNumber scopes sequence lookup by positive branchId and company_fiscal_years.id")
     void nextNumberUsesPositiveFiscalYearId() {
         FiscalSequenceService service = new FiscalSequenceService(repository);
         FiscalBillSequenceEntity entity = new FiscalBillSequenceEntity();
         entity.setCurrentValue(4L);
-        when(repository.findForUpdate(1L, 10L, 83L, "CREDIT_NOTE")).thenReturn(Optional.of(entity));
+        when(repository.findForUpdate(1L, 10L, 5L, 83L, "CREDIT_NOTE")).thenReturn(Optional.of(entity));
         when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        String number = service.nextNumber(1L, 10L, 83L, "CREDIT_NOTE", "CN-083/84-");
+        String number = service.nextNumber(1L, 10L, 5L, 83L, "CREDIT_NOTE", "CN-083/84-");
 
         assertThat(number).isEqualTo("CN-083/84-0000005");
-        verify(repository).findForUpdate(1L, 10L, 83L, "CREDIT_NOTE");
+        verify(repository).findForUpdate(1L, 10L, 5L, 83L, "CREDIT_NOTE");
     }
 }

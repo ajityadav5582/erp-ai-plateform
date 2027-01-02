@@ -78,6 +78,7 @@ class PurchaseReturnHardeningTest {
     @BeforeEach
     void setUp() {
         org.mockito.Mockito.lenient().when(context.findFiscalYearId()).thenReturn(100L);
+        org.mockito.Mockito.lenient().when(context.resolveSequenceBranchId(COMPANY_ID, 5L, false)).thenReturn(5L);
         service = new PurchaseReturnServiceImpl(
                 returnRepository,
                 returnLineRepository,

@@ -22,12 +22,13 @@ import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.CompanyFinanceConfigRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherLineRepository;
 import com.erp.business.finance.shared.security.FinancePermissions;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.identity.application.BranchScopeGuard;
 import com.erp.platform.identity.domain.exception.MissingBranchContextException;
-import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
@@ -88,24 +89,27 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     }
 
     @Autowired(required = false)
-    private BranchRepository branchRepository;
+    private BusinessContextAccessor context;
 
-    public void setBranchRepository(BranchRepository branchRepository) {
-        this.branchRepository = branchRepository;
+    public void setContext(BusinessContextAccessor context) {
+        this.context = context;
     }
 
     private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
-        if (branchRepository == null || tenantId == null || companyId == null || branchId == null) {
+        if (branchId == null || branchId <= 0) {
             return false;
         }
-        try {
-            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
-                    .map(b -> b.isHeadOffice()
-                            || "HO".equalsIgnoreCase(b.getBranchCode() != null ? b.getBranchCode().trim() : ""))
-                    .orElse(false);
-        } catch (Exception ignored) {
-            return false;
+        if (context != null) {
+            return context.isHeadOfficeBranch(tenantId, companyId, branchId);
         }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
+            }
+            return branchId.equals(snapshot.selectedBranchId()) && snapshot.selectedHeadOffice();
+        }
+        return false;
     }
 
     private Long resolveAuthorizedReportBranch(Long requestedBranchId, boolean consolidated) {
@@ -545,9 +549,18 @@ public class FinancialReportServiceImpl implements FinancialReportService {
         }
 
         // 3. Classify Cash Transactions into Activities (NAS 7 / NFRS)
-        List<Long> cashVoucherIds = fiscalYearId == null
-                ? voucherLineRepository.findVoucherIdsWithCashOrBank(tenantId, companyId, effectiveBranchId, start, end)
-                : voucherLineRepository.findVoucherIdsWithCashOrBankForFiscalYear(tenantId, companyId, effectiveBranchId, fiscalYearId, start, end);
+        boolean includeNullBranchForHo = effectiveBranchId != null
+                && isHeadOfficeBranch(tenantId, companyId, effectiveBranchId);
+        List<Long> cashVoucherIds;
+        if (fiscalYearId == null) {
+            cashVoucherIds = includeNullBranchForHo
+                    ? voucherLineRepository.findVoucherIdsWithCashOrBankForHeadOffice(tenantId, companyId, effectiveBranchId, start, end)
+                    : voucherLineRepository.findVoucherIdsWithCashOrBank(tenantId, companyId, effectiveBranchId, start, end);
+        } else {
+            cashVoucherIds = includeNullBranchForHo
+                    ? voucherLineRepository.findVoucherIdsWithCashOrBankForFiscalYearAndHeadOffice(tenantId, companyId, effectiveBranchId, fiscalYearId, start, end)
+                    : voucherLineRepository.findVoucherIdsWithCashOrBankForFiscalYear(tenantId, companyId, effectiveBranchId, fiscalYearId, start, end);
+        }
 
         Map<String, BigDecimal> operatingMap = new LinkedHashMap<>();
         Map<String, BigDecimal> investingMap = new LinkedHashMap<>();
@@ -774,8 +787,12 @@ public class FinancialReportServiceImpl implements FinancialReportService {
 
         Long controlAccountId = controlAccount != null ? controlAccount.getId() : null;
 
-        List<JournalVoucherLine> lines = voucherLineRepository.findLinesForAging(
-                tenantId, companyId, targetType, controlAccountId, branchId, targetDate);
+        boolean includeNullBranchForHo = branchId != null && isHeadOfficeBranch(tenantId, companyId, branchId);
+        List<JournalVoucherLine> lines = includeNullBranchForHo
+                ? voucherLineRepository.findLinesForAgingForHeadOffice(
+                        tenantId, companyId, targetType, controlAccountId, branchId, targetDate)
+                : voucherLineRepository.findLinesForAging(
+                        tenantId, companyId, targetType, controlAccountId, branchId, targetDate);
 
         Map<Long, List<JournalVoucherLine>> linesByParty = lines.stream()
                 .filter(l -> l.getSubledgerId() != null)
@@ -967,6 +984,16 @@ public class FinancialReportServiceImpl implements FinancialReportService {
     @RequiresPermission(FinancePermissions.FINANCE_REPORT)
     public ControlAccountReconciliationResponse reconcileControlAccount(
             Long tenantId, Long companyId, SubledgerType subledgerType, LocalDate asOfDate) {
+        return reconcileControlAccount(tenantId, companyId, subledgerType, null, asOfDate);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @RequiresPermission(FinancePermissions.FINANCE_REPORT)
+    public ControlAccountReconciliationResponse reconcileControlAccount(
+            Long tenantId, Long companyId, SubledgerType subledgerType, Long branchId, LocalDate asOfDate) {
+
+        Long effectiveBranchId = resolveAuthorizedReportBranch(branchId);
 
         if (tenantId == null || companyId == null) {
             throw new ValidationException("Tenant and company scope are required");
@@ -1003,8 +1030,19 @@ public class FinancialReportServiceImpl implements FinancialReportService {
 
         boolean isDebitNormal = controlAccount.getRootType().isDebitNormal();
 
-        List<JournalVoucherLine> lines = voucherLineRepository.findLinesForReconciliation(
-                tenantId, companyId, controlAccount.getId(), targetDate);
+        boolean includeNullBranchForHo = effectiveBranchId != null
+                && isHeadOfficeBranch(tenantId, companyId, effectiveBranchId);
+        List<JournalVoucherLine> lines;
+        if (effectiveBranchId == null) {
+            lines = voucherLineRepository.findLinesForReconciliation(
+                    tenantId, companyId, controlAccount.getId(), targetDate);
+        } else if (includeNullBranchForHo) {
+            lines = voucherLineRepository.findLinesForReconciliationForHeadOffice(
+                    tenantId, companyId, controlAccount.getId(), effectiveBranchId, targetDate);
+        } else {
+            lines = voucherLineRepository.findLinesForReconciliation(
+                    tenantId, companyId, controlAccount.getId(), effectiveBranchId, targetDate);
+        }
 
         BigDecimal glOpening = controlAccount.getOpeningBalance() != null ? controlAccount.getOpeningBalance() : ZERO;
         BigDecimal totalGlDr = ZERO;

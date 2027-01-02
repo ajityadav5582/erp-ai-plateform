@@ -2,10 +2,10 @@ package com.erp.business.sales.register;
 
 import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort;
 import com.erp.business.pos.interfaces.integration.PosSalesIntegrationPort.PosSalesRegisterTotals;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.BranchReadScope;
 import com.erp.platform.identity.application.BranchScopeGuard;
-import com.erp.platform.identity.application.BranchService;
-import com.erp.platform.identity.application.dto.BranchResponse;
 import com.erp.business.sales.invoice.domain.SalesInvoiceStatus;
 import com.erp.business.sales.invoice.infrastructure.persistence.SalesInvoiceRepository;
 import com.erp.business.sales.register.dto.SalesRegisterResponse;
@@ -37,7 +37,7 @@ public class SalesRegisterServiceImpl implements SalesRegisterService {
 
     private BranchScopeGuard branchScopeGuard;
     private PosSalesIntegrationPort posSalesIntegrationPort;
-    private BranchService branchService;
+    private BusinessContextAccessor context;
 
     @Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
@@ -50,8 +50,8 @@ public class SalesRegisterServiceImpl implements SalesRegisterService {
     }
 
     @Autowired(required = false)
-    public void setBranchService(BranchService branchService) {
-        this.branchService = branchService;
+    public void setContext(BusinessContextAccessor context) {
+        this.context = context;
     }
 
     public SalesRegisterServiceImpl(SalesInvoiceRepository invoiceRepository,
@@ -144,18 +144,20 @@ public class SalesRegisterServiceImpl implements SalesRegisterService {
     }
 
     private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
-        if (branchService == null || tenantId == null || companyId == null || branchId == null) {
+        if (branchId == null || branchId <= 0) {
             return false;
         }
-        try {
-            BranchResponse branch = branchService.getBranchById(tenantId, companyId, branchId);
-            if (branch == null) {
-                return false;
+        if (context != null) {
+            return context.isHeadOfficeBranch(tenantId, companyId, branchId);
+        }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
             }
-            return branch.isHeadOffice() || "HO".equalsIgnoreCase(branch.branchCode() != null ? branch.branchCode().trim() : "");
-        } catch (Exception ignored) {
-            return false;
+            return branchId.equals(snapshot.selectedBranchId()) && snapshot.selectedHeadOffice();
         }
+        return false;
     }
 
     private static BigDecimal nonNull(BigDecimal value) {

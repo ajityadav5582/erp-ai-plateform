@@ -189,6 +189,48 @@ class AgedReportServiceTest {
         verify(jdbc).queryForList(contains("branch_id"), any(Object[].class));
     }
 
+    @Test
+    @DisplayName("AR and AP aging include NULL/0 branch rows for Head Office and strictly filter non-HO branches")
+    void agedReceivablesAndPayables_headOfficeIncludesNullAndZeroWhileNonHoIsStrict() {
+        com.erp.platform.business.context.BusinessContextAccessor context =
+                org.mockito.Mockito.mock(com.erp.platform.business.context.BusinessContextAccessor.class);
+        agedReportService.setContext(context);
+
+        Long hoBranchId = 1L;
+        Long jnkBranchId = 2L;
+        when(context.isHeadOfficeBranch(tenantId, companyId, hoBranchId)).thenReturn(true);
+        when(context.isHeadOfficeBranch(tenantId, companyId, jnkBranchId)).thenReturn(false);
+
+        when(jdbc.queryForList(contains("FROM companies"), eq(companyId), eq(tenantId)))
+                .thenReturn(List.of(Map.of("company_name", "Himalayan Tech", "pan_number", "600123456")));
+        when(jdbc.queryForList(contains("FROM sales_invoices"), any(Object[].class)))
+                .thenReturn(List.of(createInvoiceRow(101L, "INV-NULL", "2024-07-01", "2024-07-15",
+                        1L, "C1", "Cust", "300111222", new BigDecimal("100.00"))));
+        when(jdbc.queryForList(contains("FROM purchase_invoices"), any(Object[].class)))
+                .thenReturn(List.of(createBillRow(201L, "PINV-NULL", "2024-07-01", "2024-07-15",
+                        2L, "S1", "Supp", "400111222", new BigDecimal("200.00"))));
+
+        AgedReceivablesResponse hoAr = agedReportService.generateAgedReceivables(tenantId, companyId, asOfDate, hoBranchId);
+        AgedPayablesResponse hoAp = agedReportService.generateAgedPayables(tenantId, companyId, asOfDate, hoBranchId);
+        assertEquals(0, hoAr.grandTotalOutstanding().compareTo(new BigDecimal("100.00")));
+        assertEquals(0, hoAp.grandTotalOutstanding().compareTo(new BigDecimal("200.00")));
+
+        verify(jdbc).queryForList(contains("(si.branch_id = ? OR si.branch_id IS NULL OR si.branch_id = 0)"),
+                eq(tenantId), eq(companyId), any(Date.class), eq(hoBranchId));
+        verify(jdbc).queryForList(contains("(pi.branch_id = ? OR pi.branch_id IS NULL OR pi.branch_id = 0)"),
+                eq(tenantId), eq(companyId), any(Date.class), eq(hoBranchId));
+
+        when(jdbc.queryForList(contains("FROM sales_invoices"), eq(tenantId), eq(companyId), any(Date.class), eq(jnkBranchId)))
+                .thenReturn(List.of());
+        when(jdbc.queryForList(contains("FROM purchase_invoices"), eq(tenantId), eq(companyId), any(Date.class), eq(jnkBranchId)))
+                .thenReturn(List.of());
+
+        AgedReceivablesResponse nonHoAr = agedReportService.generateAgedReceivables(tenantId, companyId, asOfDate, jnkBranchId);
+        AgedPayablesResponse nonHoAp = agedReportService.generateAgedPayables(tenantId, companyId, asOfDate, jnkBranchId);
+        assertEquals(0, nonHoAr.grandTotalOutstanding().compareTo(BigDecimal.ZERO));
+        assertEquals(0, nonHoAp.grandTotalOutstanding().compareTo(BigDecimal.ZERO));
+    }
+
     private Map<String, Object> createInvoiceRow(Long id, String invoiceNo, String invoiceDate, String dueDate,
                                                  Long customerId, String customerCode, String customerName,
                                                  String pan, BigDecimal balance) {

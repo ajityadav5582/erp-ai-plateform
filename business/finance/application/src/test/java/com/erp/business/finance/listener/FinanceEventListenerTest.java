@@ -836,21 +836,14 @@ class FinanceEventListenerTest {
     @Test
     @DisplayName("onSalesDeliveryCompleted resolves Head Office branch when branchId is missing or zero and preserves explicit branchId")
     void onSalesDeliveryCompleted_preservesAndResolvesHeadOfficeBranch() {
-        BranchRepository branchRepository = org.mockito.Mockito.mock(BranchRepository.class);
-        listener.setBranchRepository(branchRepository);
-
-        Branch hoBranch = Branch.builder()
-                .branchCode("HO")
-                .branchName("Head Office")
-                .isHeadOffice(true)
-                .status(BranchStatus.ACTIVE)
-                .build();
-        ReflectionTestUtils.setField(hoBranch, "id", 5L);
+        com.erp.platform.business.context.BusinessContextAccessor accessor =
+                org.mockito.Mockito.mock(com.erp.platform.business.context.BusinessContextAccessor.class);
+        listener.setBusinessContextAccessor(accessor);
 
         when(configRepository.findByTenantIdAndCompanyId(tenantId, companyId))
                 .thenReturn(Optional.of(config));
-        when(branchRepository.findByTenantIdAndCompanyIdAndIsHeadOfficeTrue(tenantId, companyId))
-                .thenReturn(Optional.of(hoBranch));
+        when(accessor.resolveHeadOfficeBranchId(tenantId, companyId))
+                .thenReturn(5L);
         when(documentNumberService.nextNumber(eq(tenantId), eq(companyId), anyString(), anyString(), anyString()))
                 .thenReturn("COG-2083-84-000003");
         when(fiscalYearRepository.findByTenantIdAndCompanyIdOrderByStartDateDesc(tenantId, companyId))

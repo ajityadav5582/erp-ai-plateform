@@ -18,10 +18,9 @@ import com.erp.business.sales.receipt.infrastructure.persistence.CustomerReceipt
 import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.domain.SalesReturn;
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ResourceNotFoundException;
 import com.erp.platform.identity.application.BranchScopeGuard;
-import com.erp.platform.identity.application.BranchService;
-import com.erp.platform.identity.application.dto.BranchResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -63,7 +62,7 @@ class CustomerStatementServiceTest {
     @Mock
     private BranchScopeGuard branchScopeGuard;
     @Mock
-    private BranchService branchService;
+    private BusinessContextAccessor context;
 
     @InjectMocks
     private CustomerStatementServiceImpl statementService;
@@ -457,14 +456,10 @@ class CustomerStatementServiceTest {
     @DisplayName("Head Office overview and statement include issued B2B invoice even when branchId is null")
     void getCustomerOverviewAndStatement_headOfficeIncludesNullBranchB2bInvoice() {
         Long hoBranchId = 10L;
-        statementService.setBranchService(branchService);
+        statementService.setContext(context);
         when(branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(null, false))
                 .thenReturn(hoBranchId);
-        when(branchService.getBranchById(TENANT_ID, COMPANY_ID, hoBranchId))
-                .thenReturn(new BranchResponse(
-                        hoBranchId, TENANT_ID, COMPANY_ID, "HO", "Head Office",
-                        null, null, true, null, null, null, null, null,
-                        null, null, null, null, null));
+        when(context.isHeadOfficeBranch(TENANT_ID, COMPANY_ID, hoBranchId)).thenReturn(true);
         when(customerRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(testCustomer));
 

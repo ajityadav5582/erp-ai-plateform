@@ -68,6 +68,7 @@ class GoodsReceiptFreeQtyAndFastMatchTest {
         service.setBatchSerialTrackingService(batchService);
 
         when(context.findFiscalYearId()).thenReturn(3L);
+        when(context.resolveSequenceBranchId(10L, 5L, false)).thenReturn(5L);
         com.erp.business.procurement.shared.domain.DocumentSequence seq =
                 com.erp.business.procurement.shared.domain.DocumentSequence.startAt(1L, 10L, 5L, "GOODS_RECEIPT", "2083/84", 0L);
         when(seqRepo.findForUpdate(eq(1L), eq(10L), eq(5L), eq("GOODS_RECEIPT"), any())).thenReturn(Optional.of(seq));
@@ -169,6 +170,7 @@ class GoodsReceiptFreeQtyAndFastMatchTest {
         GoodsReceiptService goodsReceiptService = mock(GoodsReceiptService.class);
         BusinessContextAccessor context = mock(BusinessContextAccessor.class);
         when(context.findFiscalYearId()).thenReturn(3L);
+        when(context.resolveSequenceBranchId(10L, 5L, false)).thenReturn(5L);
 
         PurchaseInvoiceServiceImpl service = new PurchaseInvoiceServiceImpl(
                 invoiceRepo, receiptRepo, itemService, supplierService, taxRateService, goodsReceiptService, context);

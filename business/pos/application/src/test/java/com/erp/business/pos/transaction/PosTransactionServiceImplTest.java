@@ -136,7 +136,7 @@ class PosTransactionServiceImplTest {
                 PosVatType.TAXABLE, new BigDecimal("13.00"), new BigDecimal("120.0000"), new BigDecimal("15.6000"));
         when(pricingService.priceLine(eq(samosa), any(), any(), eq(true))).thenReturn(priced);
 
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
                 .thenReturn("POS000001-HO-" + expectedFyCode);
         when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000001-HO-" + expectedFyCode))
                 .thenReturn(false);
@@ -152,7 +152,7 @@ class PosTransactionServiceImplTest {
         PosTransactionResponse response = service.checkout(tenantId, companyId, null, request);
 
         assertNotNull(response);
-        verify(documentNumberService).nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6);
+        verify(documentNumberService).nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6);
         verify(posTableService).closeTakeawayOrderOnCheckout(tenantId, companyId, "TK-004", 101L);
         verify(stockMovementService, never()).postIssue(any());
     }
@@ -174,7 +174,7 @@ class PosTransactionServiceImplTest {
                 PosVatType.TAXABLE, new BigDecimal("13.00"), new BigDecimal("150.0000"), new BigDecimal("19.5000"));
         when(pricingService.priceLine(eq(pakoda), any(), any(), eq(true))).thenReturn(priced);
 
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
                 .thenReturn("POS000001-HO-" + expectedFyCode, "POS000002-HO-" + expectedFyCode);
         when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000001-HO-" + expectedFyCode))
                 .thenReturn(true);
@@ -192,7 +192,7 @@ class PosTransactionServiceImplTest {
         PosTransactionResponse response = service.checkout(tenantId, companyId, null, request);
 
         assertNotNull(response);
-        verify(documentNumberService, times(2)).nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6);
+        verify(documentNumberService, times(2)).nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6);
         verify(posTableService).closeTakeawayOrderOnCheckout(tenantId, companyId, "TK-004", 101L);
     }
 
@@ -268,7 +268,7 @@ class PosTransactionServiceImplTest {
                 PosVatType.EXEMPT, BigDecimal.ZERO, new BigDecimal("10000.0000"), BigDecimal.ZERO);
         when(pricingService.priceLine(eq(item), any(), any(), eq(true))).thenReturn(priced);
 
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
                 .thenReturn("POS000003-HO-" + expectedFyCode);
         when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000003-HO-" + expectedFyCode))
                 .thenReturn(false);
@@ -320,7 +320,7 @@ class PosTransactionServiceImplTest {
                 () -> service.checkout(tenantId, companyId, null, request));
         assertTrue(ex.getMessage().contains("10,000 NPR"));
         assertTrue(ex.getMessage().contains("TAX_INVOICE"));
-        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -354,7 +354,7 @@ class PosTransactionServiceImplTest {
                 () -> service.checkout(tenantId, companyId, null, request));
         assertTrue(ex.getMessage().contains("excise duty"));
         assertTrue(ex.getMessage().contains("TAX_INVOICE"));
-        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -410,7 +410,7 @@ class PosTransactionServiceImplTest {
                 new com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse(
                         1L, tenantId, companyId, "CASH,CARD,DIGITAL_WALLET", true,
                         new BigDecimal("10.00"), "NONE", registerId, 10L, null, null));
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
                 .thenReturn("POS000010-HO-" + expectedFyCode);
         when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000010-HO-" + expectedFyCode))
                 .thenReturn(false);
@@ -463,7 +463,7 @@ class PosTransactionServiceImplTest {
                 new com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse(
                         1L, tenantId, companyId, "CASH,CARD,DIGITAL_WALLET", true,
                         new BigDecimal("10.00"), "NONE", registerId, 10L, null, null));
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
                 .thenReturn("POS000011-HO-" + expectedFyCode);
         when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000011-HO-" + expectedFyCode))
                 .thenReturn(false);
@@ -503,7 +503,7 @@ class PosTransactionServiceImplTest {
                 new com.erp.business.pos.poscompanyconfig.dto.PosCompanyConfigResponse(
                         1L, tenantId, companyId, "CASH,CARD,DIGITAL_WALLET", true,
                         BigDecimal.ZERO, "NONE", registerId, 10L, null, null));
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
                 .thenReturn("POS000012-HO-" + expectedFyCode);
         when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000012-HO-" + expectedFyCode))
                 .thenReturn(false);
@@ -564,7 +564,7 @@ class PosTransactionServiceImplTest {
         );
         assertThrows(IllegalArgumentException.class,
                 () -> service.checkout(tenantId, companyId, null, tamperedRounding));
-        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
 
         // Non-cash CARD with roundingAmount != 0 must be blocked
         CheckoutRequest cardWithRounding = new CheckoutRequest(
@@ -577,10 +577,10 @@ class PosTransactionServiceImplTest {
         );
         assertThrows(IllegalArgumentException.class,
                 () -> service.checkout(tenantId, companyId, null, cardWithRounding));
-        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
 
         // Non-cash CARD without roundingAmount still requires exact 2610.30
-        when(documentNumberService.nextFormattedNumber(tenantId, companyId, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
+        when(documentNumberService.nextFormattedNumber(tenantId, companyId, 1L, "POS_TRANSACTION", "FY3", "POS", "HO", expectedFyCode, 6))
                 .thenReturn("POS000013-HO-" + expectedFyCode);
         when(transactionRepository.existsByTenantIdAndCompanyIdAndTransactionNumber(tenantId, companyId, "POS000013-HO-" + expectedFyCode))
                 .thenReturn(false);
@@ -631,7 +631,7 @@ class PosTransactionServiceImplTest {
         );
         assertThrows(IllegalStateException.class,
                 () -> service.checkout(tenantId, companyId, null, creditReq));
-        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
 
         // SPLIT with 400 paid and 600 credit remainder validates only 600.0000
         doThrow(new IllegalStateException("Credit limit exceeded for split"))
@@ -648,7 +648,7 @@ class PosTransactionServiceImplTest {
         );
         assertThrows(IllegalStateException.class,
                 () -> service.checkout(tenantId, companyId, null, splitReq));
-        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), anyInt());
+        verify(documentNumberService, never()).nextFormattedNumber(any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test

@@ -35,7 +35,7 @@ public interface ItemBatchRepository extends JpaRepository<ItemBatch, Long> {
             SELECT b FROM ItemBatch b
             WHERE b.tenantId = :tenantId
               AND b.companyId = :companyId
-              AND b.branchId = :branchId
+              AND (b.branchId = :branchId OR (:includeZero = TRUE AND b.branchId = 0))
               AND b.itemId = :itemId
               AND b.quantityOnHand > 0
             ORDER BY b.expiryDate ASC NULLS LAST, b.id ASC
@@ -44,7 +44,13 @@ public interface ItemBatchRepository extends JpaRepository<ItemBatch, Long> {
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
             @Param("branchId") Long branchId,
-            @Param("itemId") Long itemId);
+            @Param("itemId") Long itemId,
+            @Param("includeZero") boolean includeZero);
+
+    default List<ItemBatch> findFefoForUpdateByBranch(
+            Long tenantId, Long companyId, Long branchId, Long itemId) {
+        return findFefoForUpdateByBranch(tenantId, companyId, branchId, itemId, false);
+    }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

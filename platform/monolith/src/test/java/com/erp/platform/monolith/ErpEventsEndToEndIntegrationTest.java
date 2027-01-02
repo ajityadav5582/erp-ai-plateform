@@ -17,11 +17,13 @@ import com.erp.business.inventory.unit.dto.UnitResponse;
 import com.erp.business.inventory.unit.service.UnitService;
 import com.erp.business.pos.restaurant.PosTableService;
 import com.erp.business.pos.restaurant.domain.PosTable;
+import com.erp.platform.identity.domain.Branch;
 import com.erp.platform.identity.domain.BusinessType;
 import com.erp.platform.identity.domain.Company;
 import com.erp.platform.identity.domain.CompanyFiscalYear;
 import com.erp.platform.identity.domain.CompanyType;
 import com.erp.platform.identity.domain.FiscalYearType;
+import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyFiscalYearRepository;
 import com.erp.platform.identity.infrastructure.persistence.CompanyRepository;
 import com.erp.platform.shared.event.CompanyCreatedEvent;
@@ -56,6 +58,9 @@ public class ErpEventsEndToEndIntegrationTest {
 
     @Autowired
     private CompanyRepository companyRepository;
+
+    @Autowired
+    private BranchRepository branchRepository;
 
     @Autowired
     private CompanyFiscalYearRepository fiscalYearRepository;
@@ -103,6 +108,10 @@ public class ErpEventsEndToEndIntegrationTest {
                 false
         );
         savedCompany = companyRepository.save(company);
+
+        Branch headOffice = Branch.create(TENANT_ID, savedCompany.getId(), "HO", "Head Office");
+        headOffice.markAsHeadOffice();
+        branchRepository.save(headOffice);
 
         // Seed Active Fiscal Year covering current date
         CompanyFiscalYear fy = CompanyFiscalYear.create(

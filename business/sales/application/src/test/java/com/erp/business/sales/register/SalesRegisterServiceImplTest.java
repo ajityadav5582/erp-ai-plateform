@@ -8,9 +8,6 @@ import com.erp.business.sales.register.dto.SalesRegisterResponse;
 import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.platform.identity.application.BranchScopeGuard;
-import com.erp.platform.identity.application.BranchService;
-import com.erp.platform.identity.application.dto.BranchResponse;
-import com.erp.platform.identity.domain.BranchStatus;
 import com.erp.platform.business.context.BusinessContextAccessor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,7 +34,6 @@ class SalesRegisterServiceImplTest {
     @Mock BranchScopeGuard branchScopeGuard;
     @Mock BusinessContextAccessor context;
     @Mock PosSalesIntegrationPort posSalesIntegrationPort;
-    @Mock BranchService branchService;
 
     @Test
     void registerForNonVatPosInvoicesHandlesNullTotalsAndKeepsBranchAndFiscalYearScope() {
@@ -105,10 +101,7 @@ class SalesRegisterServiceImplTest {
         LocalDate to = LocalDate.of(2027, 1, 2);
 
         when(branchScopeGuard.resolveAuthorizedReadBranchWithConsolidated(null, false)).thenReturn(hoBranchId);
-        when(branchService.getBranchById(tenantId, companyId, hoBranchId))
-                .thenReturn(new BranchResponse(hoBranchId, tenantId, companyId, "HO", "Head Office",
-                        null, null, true, null, null, null, null, BranchStatus.ACTIVE,
-                        null, null, null, null, 0));
+        when(context.isHeadOfficeBranch(tenantId, companyId, hoBranchId)).thenReturn(true);
 
         // Issued B2B invoice SL000001-HO-083/84: taxable 750.00, exempt 2400.00, VAT 97.50
         when(invoiceRepository.sumRegisterByHeadOfficeBranch(eq(tenantId), eq(companyId), anyList(),
@@ -127,7 +120,7 @@ class SalesRegisterServiceImplTest {
         SalesRegisterServiceImpl service = new SalesRegisterServiceImpl(invoiceRepository, returnRepository);
         service.setBranchScopeGuard(branchScopeGuard);
         service.setPosSalesIntegrationPort(posSalesIntegrationPort);
-        service.setBranchService(branchService);
+        service.setContext(context);
 
         SalesRegisterResponse res = service.getRegister(tenantId, companyId, fiscalYearId, from, to, null, false);
 

@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
  *   <li>Authorization / JWT Bearer token</li>
  *   <li>Selected company (X-Company-Id)</li>
  *   <li>Selected fiscal year (X-Fiscal-Year-Id)</li>
+ *   <li>Selected branch (X-Branch-Id)</li>
  *   <li>Correlation ID (X-Correlation-Id)</li>
  *   <li>Request ID (X-Request-Id)</li>
  *   <li>Trace context (traceparent)</li>
@@ -40,11 +41,15 @@ public class RequestContextPropagator extends AbstractGatewayFilterFactory<Reque
     /** Header carrying the fiscal year the user has selected. */
     public static final String HEADER_FISCAL_YEAR_ID = "X-Fiscal-Year-Id";
 
+    /** Header carrying the branch the user has selected. */
+    public static final String HEADER_BRANCH_ID = "X-Branch-Id";
+
     private static final List<String> PROPAGATED_HEADERS = List.of(
             "X-Tenant-Id",
             "Authorization",
             HEADER_COMPANY_ID,
             HEADER_FISCAL_YEAR_ID,
+            HEADER_BRANCH_ID,
             "X-Correlation-Id",
             "X-Request-Id",
             "traceparent",

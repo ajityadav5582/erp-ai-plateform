@@ -1,5 +1,6 @@
 package com.erp.business.reports.vat.annex5;
 
+import com.erp.platform.business.context.BusinessContextAccessor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,6 +18,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -199,6 +201,10 @@ class SalesBookServiceTest {
         posSale.put("status", "COMPLETED");
         posSale.put("branch_id", hoBranchId);
 
+        BusinessContextAccessor context = mock(BusinessContextAccessor.class);
+        when(context.isHeadOfficeBranch(tenantId, companyId, hoBranchId)).thenReturn(true);
+        service.setContext(context);
+
         when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> {
             String sql = invocation.getArgument(0, String.class);
             if (sql.contains("FROM companies")) {
@@ -206,9 +212,6 @@ class SalesBookServiceTest {
             }
             if (sql.contains("FROM company_fiscal_years")) {
                 return List.of(Map.of("code", "2083/84"));
-            }
-            if (sql.contains("FROM branches")) {
-                return List.of(Map.of("is_head_office", true, "branch_code", "HO"));
             }
             if (sql.contains("FROM pos_transactions")) {
                 return List.of(posSale);

@@ -162,11 +162,6 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
             context.assertFiscalYearWritable(fiscalYearId, request.deliveryDate());
         }
 
-        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
-                ? "FY" + fiscalYearId : "CY" + request.deliveryDate().getYear();
-        String deliveryNumber = documentNumberService.nextNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
-
         Long branchId = (order.branchId() != null && order.branchId() > 0) ? order.branchId() : null;
         if (branchId == null && request.warehouseId() != null && warehouseService != null) {
             branchId = warehouseService.findById(request.warehouseId())
@@ -183,6 +178,14 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
         } else if (branchId == null) {
             branchId = BranchContext.getBranchId();
         }
+        if ((branchId == null || branchId <= 0) && context != null) {
+            branchId = context.resolveWritableBranchId(companyId, null);
+        }
+
+        String periodKey = (fiscalYearId != null && fiscalYearId > 0)
+                ? "FY" + fiscalYearId : "CY" + request.deliveryDate().getYear();
+        String deliveryNumber = documentNumberService.nextNumber(
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
         SalesDelivery delivery = SalesDelivery.draft(
                 deliveryNumber, order.id(), order.soNumber(),

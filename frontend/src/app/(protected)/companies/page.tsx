@@ -12,6 +12,7 @@ import { ACTIVE_FISCAL_SELECTION_STORAGE_KEY } from "@/config/company-context";
 import { getApiErrorMessage } from "@/services/error-handler";
 import { useAppDispatch } from "@/store/hooks";
 import { setActiveCompanyContext } from "@/store/slices/auth.slice";
+import { resetBranchState } from "@/store/slices/branch.slice";
 import {
   useCreateCompanyMutation,
   useGetCompaniesQuery,
@@ -133,6 +134,7 @@ export default function CompaniesPage() {
       toast.success("Company created! Head office, warehouse & active fiscal year configured.");
 
       try {
+        dispatch(resetBranchState());
         const years = await fetchFiscalYears(createdCompany.id).unwrap();
         const activeYear = years.find((y) => y.active) || years[0];
         if (activeYear) {
@@ -176,6 +178,9 @@ export default function CompaniesPage() {
 
   const handleSelectCompany = async (targetCompany: Company, event?: React.MouseEvent<HTMLButtonElement>) => {
     if (event) event.preventDefault();
+    // Clear the previous company's branch state before loading the new company so
+    // no stale X-Branch-Id header is sent on company-switch requests.
+    dispatch(resetBranchState());
     let years;
     try {
       years = await fetchFiscalYears(targetCompany.id).unwrap();

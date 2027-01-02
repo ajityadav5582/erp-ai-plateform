@@ -17,6 +17,8 @@ import com.erp.business.inventory.interfaces.batch.BatchSerialTrackingService;
 import com.erp.business.inventory.interfaces.batch.InboundBatchSerialRequest;
 import com.erp.business.inventory.interfaces.batch.OutboundLotAllocation;
 import com.erp.business.inventory.interfaces.batch.OutboundLotRequest;
+import com.erp.platform.business.context.BusinessContextAccessor;
+import com.erp.platform.common.tenancy.BranchContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -53,11 +55,17 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
     private JdbcTemplate jdbcTemplate;
 
     private com.erp.business.inventory.infrastructure.persistence.WarehouseRepository warehouseRepository;
+    private BusinessContextAccessor context;
 
     @Autowired(required = false)
     public void setWarehouseRepository(
             com.erp.business.inventory.infrastructure.persistence.WarehouseRepository warehouseRepository) {
         this.warehouseRepository = warehouseRepository;
+    }
+
+    @Autowired(required = false)
+    public void setContext(BusinessContextAccessor context) {
+        this.context = context;
     }
 
     public BatchSerialTrackingServiceImpl(ItemRepository itemRepository,
@@ -150,8 +158,8 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
         if (tenantId == null || companyId == null || itemId == null) {
             return;
         }
-        long effectiveBranch = branchId != null ? branchId : 0L;
         if (batchNumber != null && !batchNumber.isBlank() && quantity != null && quantity.signum() > 0) {
+            long effectiveBranch = resolveBranchId(tenantId, companyId, branchId, null);
             batchRepository.findForUpdate(tenantId, companyId, effectiveBranch, itemId, batchNumber.trim())
                     .ifPresent(batch -> {
                         BigDecimal deduct = quantity.min(batch.getQuantityOnHand());
@@ -266,9 +274,18 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
             return new BatchPickResult(batch.getBatchNumber(), batch.getExpiryDate());
         }
 
-        List<ItemBatch> candidates = effectiveBranch > 0
-                ? batchRepository.findFefoForUpdateByBranch(request.tenantId(), request.companyId(), effectiveBranch, item.getId())
-                : batchRepository.findFefoForUpdateAnyBranch(request.tenantId(), request.companyId(), item.getId());
+        List<ItemBatch> candidates;
+        if (effectiveBranch > 0) {
+            boolean isHo = isHeadOfficeBranch(request.tenantId(), request.companyId(), effectiveBranch);
+            candidates = isHo
+                    ? batchRepository.findFefoForUpdateByBranch(
+                            request.tenantId(), request.companyId(), effectiveBranch, item.getId(), true)
+                    : batchRepository.findFefoForUpdateByBranch(
+                            request.tenantId(), request.companyId(), effectiveBranch, item.getId());
+        } else {
+            candidates = batchRepository.findFefoForUpdateAnyBranch(
+                    request.tenantId(), request.companyId(), item.getId());
+        }
 
         List<ItemBatch> sellable = new ArrayList<>();
         boolean hasExpiredStock = false;
@@ -621,20 +638,50 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
      * per-branch while the stock ledger is per-warehouse, so the warehouse is the
      * authoritative location. Falls back to {@code 0} when neither is available.
      */
+    private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchId == null || branchId <= 0) {
+            return false;
+        }
+        if (context != null) {
+            return context.isHeadOfficeBranch(tenantId, companyId, branchId);
+        }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
+            }
+            return branchId.equals(snapshot.selectedBranchId()) && snapshot.selectedHeadOffice();
+        }
+        return false;
+    }
+
     private long resolveBranchId(Long tenantId, Long companyId, Long branchId, Long warehouseId) {
-        if (branchId != null) {
+        if (branchId != null && branchId > 0) {
             return branchId;
         }
+        Long warehouseBranch = null;
         if (warehouseId != null && warehouseRepository != null) {
-            Long warehouseBranch = warehouseRepository
+            warehouseBranch = warehouseRepository
                     .findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
                     .map(com.erp.business.inventory.domain.Warehouse::getBranchId)
+                    .filter(id -> id != null && id > 0)
                     .orElse(null);
-            if (warehouseBranch != null) {
-                return warehouseBranch;
+        }
+        if (context != null) {
+            Long resolved = context.resolveWritableBranchId(companyId, warehouseBranch);
+            if (resolved != null && resolved > 0) {
+                return resolved;
             }
         }
-        return 0L;
+        if (warehouseBranch != null) {
+            return warehouseBranch;
+        }
+        Long active = BranchContext.getBranchId();
+        if (active != null && active > 0) {
+            return active;
+        }
+        throw new IllegalStateException(
+                "Branch context is missing; cannot resolve batch/serial tracking without a valid branch");
     }
 
     private static boolean isTrackingEligible(Item item) {

@@ -2,6 +2,8 @@ package com.erp.platform.business.context;
 
 import com.erp.platform.common.context.RequestContext;
 import com.erp.platform.common.exception.FiscalYearOperationException;
+import com.erp.platform.common.exception.ForbiddenException;
+import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.common.tenancy.FiscalYearContext;
 import com.erp.platform.common.tenancy.TenantContext;
 import com.erp.platform.security.authentication.AuthenticatedUser;
@@ -28,10 +30,16 @@ import java.util.Set;
 public class BusinessContextAccessor {
 
     private FiscalYearContextResolver fiscalYearContextResolver;
+    private BranchContextResolver branchContextResolver;
 
     @Autowired(required = false)
     public void setFiscalYearContextResolver(FiscalYearContextResolver fiscalYearContextResolver) {
         this.fiscalYearContextResolver = fiscalYearContextResolver;
+    }
+
+    @Autowired(required = false)
+    public void setBranchContextResolver(BranchContextResolver branchContextResolver) {
+        this.branchContextResolver = branchContextResolver;
     }
 
     public Long getTenantId() {
@@ -243,5 +251,171 @@ public class BusinessContextAccessor {
                 || roles.contains("TENANT_ADMIN")
                 || roles.contains("OWNER")
                 || roles.contains("ADMIN");
+    }
+
+    /**
+     * Resolves a writable branch ID for {@code companyId}, validating {@code candidateBranchId > 0}
+     * belongs to {@code companyId} or falling back to {@code selectedBranchId -> headOfficeBranchId}.
+     */
+    public Long resolveWritableBranchId(Long companyId, Long candidateBranchId) {
+        Long effectiveCompanyId = companyId != null ? companyId : findCompanyId();
+        if (branchContextResolver != null) {
+            return branchContextResolver.resolveWritableBranchId(effectiveCompanyId, candidateBranchId);
+        }
+        if (candidateBranchId != null) {
+            if (candidateBranchId <= 0) {
+                throw new IllegalArgumentException("Branch id must be a positive number: " + candidateBranchId);
+            }
+            return candidateBranchId;
+        }
+        Long tenantId = findTenantId();
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, effectiveCompanyId)) {
+            if (snapshot.selectedBranchId() != null) {
+                return snapshot.selectedBranchId();
+            }
+            if (snapshot.headOfficeBranchId() != null && snapshot.isAuthorizedFor(snapshot.headOfficeBranchId())) {
+                return snapshot.headOfficeBranchId();
+            }
+        }
+        Long branchId = BranchContext.getBranchId();
+        if (branchId != null && branchId > 0) {
+            return branchId;
+        }
+        throw new IllegalStateException("Branch context is missing; set X-Branch-Id header");
+    }
+
+    /**
+     * Resolves the Head Office branch ID for {@code (tenantId, companyId)}, reading the cached
+     * {@link BranchContext.BranchSnapshot} first when matching the active scope.
+     */
+    public Long resolveHeadOfficeBranchId(Long tenantId, Long companyId) {
+        Long effectiveTenantId = tenantId != null ? tenantId : findTenantId();
+        Long effectiveCompanyId = companyId != null ? companyId : findCompanyId();
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(effectiveTenantId, effectiveCompanyId)) {
+            return snapshot.headOfficeBranchId();
+        }
+        if (branchContextResolver != null) {
+            return branchContextResolver.resolveHeadOfficeBranchId(effectiveTenantId, effectiveCompanyId);
+        }
+        return null;
+    }
+
+    /**
+     * Returns {@code true} when {@code branchId} is the Head Office branch for {@code (tenantId, companyId)},
+     * using the cached {@link BranchContext.BranchSnapshot} when matching the active scope.
+     */
+    public boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchId == null || branchId <= 0) {
+            return false;
+        }
+        Long effectiveTenantId = tenantId != null ? tenantId : findTenantId();
+        Long effectiveCompanyId = companyId != null ? companyId : findCompanyId();
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(effectiveTenantId, effectiveCompanyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
+            }
+            if (branchId.equals(snapshot.selectedBranchId())) {
+                return snapshot.selectedHeadOffice();
+            }
+            return false;
+        }
+        if (branchContextResolver != null) {
+            return branchContextResolver.isHeadOfficeBranch(effectiveTenantId, effectiveCompanyId, branchId);
+        }
+        return false;
+    }
+
+    /**
+     * Resolves the branch ID for document sequence allocation without ever coercing
+     * branch-scoped sequences ({@code allowGlobal == false}) to {@code 0L}.
+     */
+    public Long resolveSequenceBranchId(Long companyId, Long candidateBranchId, boolean allowGlobal) {
+        Long effectiveCompanyId = companyId != null ? companyId : findCompanyId();
+        if (branchContextResolver != null) {
+            return branchContextResolver.resolveSequenceBranchId(effectiveCompanyId, candidateBranchId, allowGlobal);
+        }
+        if (candidateBranchId != null) {
+            if (candidateBranchId == 0L) {
+                if (allowGlobal) {
+                    return 0L;
+                }
+                throw new IllegalStateException("Branch-scoped sequence cannot use branchId 0");
+            }
+            if (candidateBranchId < 0) {
+                throw new IllegalArgumentException("Branch id must be a positive number: " + candidateBranchId);
+            }
+            return candidateBranchId;
+        }
+        Long tenantId = findTenantId();
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, effectiveCompanyId)) {
+            if (snapshot.selectedBranchId() != null) {
+                return snapshot.selectedBranchId();
+            }
+            if (snapshot.headOfficeBranchId() != null && snapshot.isAuthorizedFor(snapshot.headOfficeBranchId())) {
+                return snapshot.headOfficeBranchId();
+            }
+        }
+        Long branchId = BranchContext.getBranchId();
+        if (branchId != null && branchId > 0) {
+            return branchId;
+        }
+        if (allowGlobal) {
+            return 0L;
+        }
+        throw new IllegalStateException("Branch context is missing; cannot resolve branch-scoped sequence");
+    }
+
+    /**
+     * Resolves the explicit {@link BranchReadFilter} for queries and reports.
+     */
+    public BranchReadFilter resolveReadScope(Long requestedBranchId, boolean consolidated) {
+        if (branchContextResolver != null) {
+            return branchContextResolver.resolveReadScope(requestedBranchId, consolidated);
+        }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        BranchContext.BranchScope scope = BranchContext.getScope();
+        boolean allBranchesAllowed = snapshot != null
+                ? snapshot.allBranchesAllowed()
+                : (scope != null && scope.allBranchesAllowed());
+        if (consolidated) {
+            if (!allBranchesAllowed) {
+                throw new ForbiddenException(
+                        "Company-wide consolidated view requires Head Office / company-wide admin privileges");
+            }
+            return BranchReadFilter.allBranches(true);
+        }
+        Long selected = snapshot != null ? snapshot.selectedBranchId() : BranchContext.getBranchId();
+        if (requestedBranchId != null) {
+            if (requestedBranchId <= 0) {
+                throw new IllegalArgumentException("Branch id must be a positive number: " + requestedBranchId);
+            }
+            boolean explicitSelection = snapshot != null ? snapshot.requestedOwned() : selected != null;
+            if (explicitSelection && selected != null && !selected.equals(requestedBranchId)) {
+                throw new ForbiddenException(
+                        "Branch " + requestedBranchId + " does not match selected branch " + selected);
+            }
+            if (snapshot != null && !snapshot.isAuthorizedFor(requestedBranchId)) {
+                throw new ForbiddenException("User is not authorized to access branch " + requestedBranchId);
+            }
+            if (snapshot == null && scope != null && !scope.isAuthorizedFor(requestedBranchId)) {
+                throw new ForbiddenException("User is not authorized to access branch " + requestedBranchId);
+            }
+            boolean isHo = snapshot != null
+                    && snapshot.headOfficeBranchId() != null
+                    && requestedBranchId.equals(snapshot.headOfficeBranchId());
+            return BranchReadFilter.singleBranch(requestedBranchId, isHo);
+        }
+        if (selected != null) {
+            boolean isHo = snapshot != null && snapshot.selectedHeadOffice();
+            return BranchReadFilter.singleBranch(selected, isHo);
+        }
+        if (allBranchesAllowed) {
+            return BranchReadFilter.allBranches(true);
+        }
+        throw new IllegalStateException("Branch context is missing; set X-Branch-Id header");
     }
 }

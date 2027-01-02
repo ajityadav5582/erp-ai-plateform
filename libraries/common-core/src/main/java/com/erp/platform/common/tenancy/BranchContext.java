@@ -24,6 +24,7 @@ public final class BranchContext {
 
     private static final ThreadLocal<Long> CURRENT_BRANCH = new ThreadLocal<>();
     private static final ThreadLocal<BranchScope> CURRENT_SCOPE = new ThreadLocal<>();
+    private static final ThreadLocal<BranchSnapshot> CURRENT_SNAPSHOT = new ThreadLocal<>();
 
     /**
      * Immutable per-request branch authorization snapshot populated by {@code BranchFilter}.
@@ -46,6 +47,56 @@ public final class BranchContext {
                 return false;
             }
             return allBranchesAllowed || allowedBranchIds.contains(branchId);
+        }
+    }
+
+    /**
+     * Immutable per-request branch resolution snapshot populated once per HTTP request by
+     * {@code BranchFilter} and read by {@code IdentityBranchContextResolver} and
+     * {@code BusinessContextAccessor} without redundant repository queries.
+     *
+     * @param tenantId           the active tenant ID
+     * @param companyId          the active company ID, or {@code null} before company selection/creation
+     * @param headOfficeBranchId the company's Head Office branch ID ({@code is_head_office = true} / {@code branch_code = 'HO'})
+     * @param selectedBranchId   the effective branch ID for this request
+     * @param selectedHeadOffice {@code true} when {@code selectedBranchId} is the company's Head Office
+     * @param requestedOwned     {@code true} when the request carried a valid, accessible {@code X-Branch-Id} for this company
+     * @param allowedBranchIds   branch IDs accessible to the caller within {@code companyId}
+     * @param allBranchesAllowed {@code true} for {@code ROLE_OWNER}, {@code ROLE_TENANT_ADMIN}, or {@code ROLE_SUPER_ADMIN}
+     */
+    public record BranchSnapshot(
+            Long tenantId,
+            Long companyId,
+            Long headOfficeBranchId,
+            Long selectedBranchId,
+            boolean selectedHeadOffice,
+            boolean requestedOwned,
+            Set<Long> allowedBranchIds,
+            boolean allBranchesAllowed
+    ) {
+        public BranchSnapshot {
+            allowedBranchIds = allowedBranchIds == null ? Set.of() : Set.copyOf(allowedBranchIds);
+        }
+
+        public boolean matchesScope(Long tenantId, Long companyId) {
+            return tenantId != null && companyId != null
+                    && tenantId.equals(this.tenantId)
+                    && companyId.equals(this.companyId);
+        }
+
+        public boolean isAuthorizedFor(Long branchId) {
+            if (branchId == null) {
+                return false;
+            }
+            return allBranchesAllowed || allowedBranchIds.contains(branchId);
+        }
+
+        public boolean isEmpty() {
+            return companyId == null;
+        }
+
+        public static BranchSnapshot empty(Long tenantId) {
+            return new BranchSnapshot(tenantId, null, null, null, false, false, Set.of(), false);
         }
     }
 
@@ -89,6 +140,38 @@ public final class BranchContext {
     }
 
     /**
+     * Sets the evaluated per-request branch snapshot and keeps the legacy
+     * {@link BranchScope} and branch ID thread-locals synchronized.
+     *
+     * @param snapshot the evaluated branch snapshot, or {@code null} to clear the snapshot
+     */
+    public static void setSnapshot(BranchSnapshot snapshot) {
+        if (snapshot == null) {
+            CURRENT_SNAPSHOT.remove();
+            return;
+        }
+        CURRENT_SNAPSHOT.set(snapshot);
+        CURRENT_SCOPE.set(new BranchScope(
+                snapshot.selectedBranchId(),
+                snapshot.allowedBranchIds(),
+                snapshot.allBranchesAllowed()));
+        if (snapshot.selectedBranchId() != null) {
+            CURRENT_BRANCH.set(snapshot.selectedBranchId());
+        } else {
+            CURRENT_BRANCH.remove();
+        }
+    }
+
+    /**
+     * Gets the evaluated per-request branch snapshot, or {@code null} if not populated.
+     *
+     * @return the current branch snapshot, or {@code null}
+     */
+    public static BranchSnapshot getSnapshot() {
+        return CURRENT_SNAPSHOT.get();
+    }
+
+    /**
      * Gets the evaluated per-request branch scope, or {@code null} if not populated.
      *
      * @return the current branch scope, or {@code null}
@@ -103,6 +186,10 @@ public final class BranchContext {
      * @return the branch ID, or null if not set
      */
     public static Long getBranchId() {
+        BranchSnapshot snapshot = CURRENT_SNAPSHOT.get();
+        if (snapshot != null && snapshot.selectedBranchId() != null) {
+            return snapshot.selectedBranchId();
+        }
         BranchScope scope = CURRENT_SCOPE.get();
         if (scope != null && scope.selectedBranchId() != null) {
             return scope.selectedBranchId();
@@ -111,10 +198,11 @@ public final class BranchContext {
     }
 
     /**
-     * Clears the current branch ID and scope.
+     * Clears the current branch ID, scope, and snapshot.
      */
     public static void clear() {
         CURRENT_BRANCH.remove();
         CURRENT_SCOPE.remove();
+        CURRENT_SNAPSHOT.remove();
     }
 }

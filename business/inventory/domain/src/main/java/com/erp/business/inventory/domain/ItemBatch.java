@@ -78,8 +78,11 @@ public class ItemBatch extends TenantScopedEntity<Long> {
         if (batchNumber == null || batchNumber.isBlank()) {
             throw new IllegalArgumentException("Batch number is required");
         }
+        if (branchId == null || branchId <= 0) {
+            throw new IllegalArgumentException("Branch id must be a positive number for batch tracking");
+        }
         ItemBatch batch = ItemBatch.builder()
-                .branchId(branchId != null ? branchId : 0L)
+                .branchId(branchId)
                 .itemId(itemId)
                 .batchNumber(batchNumber.trim())
                 .manufacturedDate(manufacturedDate)

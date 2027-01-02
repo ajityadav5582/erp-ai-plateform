@@ -1,9 +1,12 @@
 package com.erp.business.reports.vat.annex5;
 
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.common.tenancy.BranchContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +26,13 @@ import java.util.Map;
 public class SalesBookServiceImpl implements SalesBookService {
 
     private final JdbcTemplate jdbc;
+
+    @Autowired(required = false)
+    private BusinessContextAccessor context;
+
+    public void setContext(BusinessContextAccessor context) {
+        this.context = context;
+    }
 
     private static final int MONEY_SCALE = 2;
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
@@ -66,7 +76,7 @@ public class SalesBookServiceImpl implements SalesBookService {
             }
         }
 
-        boolean includeNullBranch = isHeadOfficeBranch(branchId);
+        boolean includeNullBranch = isHeadOfficeBranch(tenantId, companyId, branchId);
 
         List<Annex5SalesBookResponse.SalesBookRow> entries = new ArrayList<>();
         BigDecimal totalTaxable = ZERO;
@@ -284,25 +294,21 @@ public class SalesBookServiceImpl implements SalesBookService {
         );
     }
 
-    private boolean isHeadOfficeBranch(Long branchId) {
-        if (branchId == null) {
+    private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchId == null || branchId <= 0) {
             return false;
         }
-        try {
-            List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT is_head_office, branch_code FROM branches WHERE id = ?",
-                    new Object[]{branchId});
-            if (rows.isEmpty()) {
-                return false;
+        if (context != null) {
+            return context.isHeadOfficeBranch(tenantId, companyId, branchId);
+        }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
             }
-            Map<String, Object> row = rows.get(0);
-            boolean isHo = Boolean.TRUE.equals(row.get("is_head_office"))
-                    || "true".equalsIgnoreCase(String.valueOf(row.get("is_head_office")));
-            String code = str(row.get("branch_code"));
-            return isHo || "HO".equalsIgnoreCase(code);
-        } catch (Exception ignored) {
-            return false;
+            return branchId.equals(snapshot.selectedBranchId()) && snapshot.selectedHeadOffice();
         }
+        return false;
     }
 
     private static String str(Object val) {

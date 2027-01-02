@@ -208,6 +208,25 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
             @Param("branchId") Long branchId,
             @Param("asOfDate") LocalDate asOfDate);
 
+    @Query("""
+        SELECT l FROM JournalVoucherLine l
+        JOIN FETCH l.journalVoucher v
+        JOIN FETCH l.account a
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND l.account.id = :accountId
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND v.status = 'POSTED'
+          AND v.voucherDate <= :asOfDate
+        ORDER BY v.voucherDate ASC, v.id ASC, l.lineNumber ASC
+    """)
+    List<JournalVoucherLine> findLinesForReconciliationForHeadOffice(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("accountId") Long accountId,
+            @Param("branchId") Long branchId,
+            @Param("asOfDate") LocalDate asOfDate);
+
     default List<JournalVoucherLine> findLinesForReconciliation(
             Long tenantId, Long companyId, Long accountId, LocalDate asOfDate) {
         return findLinesForReconciliation(tenantId, companyId, accountId, null, asOfDate);
@@ -330,6 +349,28 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
             @Param("asOfDate") LocalDate asOfDate);
 
     @Query("""
+        SELECT l FROM JournalVoucherLine l
+        JOIN FETCH l.journalVoucher v
+        JOIN FETCH l.account a
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND l.subledgerType = :subledgerType
+          AND l.subledgerId IS NOT NULL
+          AND (:accountId IS NULL OR l.account.id = :accountId)
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND v.status = 'POSTED'
+          AND v.voucherDate <= :asOfDate
+        ORDER BY l.subledgerId ASC, v.voucherDate ASC, v.id ASC, l.lineNumber ASC
+    """)
+    List<JournalVoucherLine> findLinesForAgingForHeadOffice(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("subledgerType") SubledgerType subledgerType,
+            @Param("accountId") Long accountId,
+            @Param("branchId") Long branchId,
+            @Param("asOfDate") LocalDate asOfDate);
+
+    @Query("""
         SELECT DISTINCT v.id FROM JournalVoucherLine l
         JOIN l.journalVoucher v
         WHERE l.tenantId = :tenantId
@@ -341,6 +382,24 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
           AND v.voucherDate <= :toDate
     """)
     List<Long> findVoucherIdsWithCashOrBank(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("branchId") Long branchId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
+    @Query("""
+        SELECT DISTINCT v.id FROM JournalVoucherLine l
+        JOIN l.journalVoucher v
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND l.account.isBankOrCash = true
+          AND v.status = 'POSTED'
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
+    """)
+    List<Long> findVoucherIdsWithCashOrBankForHeadOffice(
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
             @Param("branchId") Long branchId,
@@ -365,6 +424,26 @@ public interface JournalVoucherLineRepository extends JpaRepository<JournalVouch
           AND v.voucherDate <= :toDate
     """)
     List<Long> findVoucherIdsWithCashOrBankForFiscalYear(
+            @Param("tenantId") Long tenantId,
+            @Param("companyId") Long companyId,
+            @Param("branchId") Long branchId,
+            @Param("fiscalYearId") Long fiscalYearId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
+    @Query("""
+        SELECT DISTINCT v.id FROM JournalVoucherLine l
+        JOIN l.journalVoucher v
+        WHERE l.tenantId = :tenantId
+          AND l.companyId = :companyId
+          AND v.fiscalYearId = :fiscalYearId
+          AND (CAST(:branchId AS long) IS NULL OR v.branchId = :branchId OR v.branchId IS NULL OR v.branchId = 0)
+          AND l.account.isBankOrCash = true
+          AND v.status = 'POSTED'
+          AND v.voucherDate >= :fromDate
+          AND v.voucherDate <= :toDate
+    """)
+    List<Long> findVoucherIdsWithCashOrBankForFiscalYearAndHeadOffice(
             @Param("tenantId") Long tenantId,
             @Param("companyId") Long companyId,
             @Param("branchId") Long branchId,

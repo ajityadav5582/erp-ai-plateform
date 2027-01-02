@@ -33,7 +33,7 @@ public class FiscalBillSequenceEntity {
     private Long companyId;
 
     @Column(name = "branch_id", nullable = false)
-    private Long branchId = 0L;
+    private Long branchId;
 
     @Column(name = "fiscal_year_id", nullable = false)
     private Long fiscalYearId;

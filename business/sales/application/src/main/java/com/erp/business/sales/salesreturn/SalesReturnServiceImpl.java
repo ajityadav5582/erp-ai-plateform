@@ -4,6 +4,7 @@ import com.erp.business.inventory.interfaces.item.ItemService;
 import com.erp.business.inventory.interfaces.stock.StockMovementLineRequest;
 import com.erp.business.inventory.interfaces.stock.StockMovementService;
 import com.erp.business.inventory.interfaces.stock.StockReceiptRequest;
+import com.erp.business.inventory.interfaces.warehouse.WarehouseService;
 import com.erp.business.sales.invoice.domain.VatType;
 import com.erp.business.sales.invoice.dto.SalesInvoiceResponse;
 import com.erp.business.sales.invoice.dto.TaxInvoiceView;
@@ -84,10 +85,16 @@ public class SalesReturnServiceImpl implements SalesReturnService {
     private final BusinessContextAccessor context;
 
     private BranchScopeGuard branchScopeGuard;
+    private WarehouseService warehouseService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
         this.branchScopeGuard = branchScopeGuard;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWarehouseService(WarehouseService warehouseService) {
+        this.warehouseService = warehouseService;
     }
     private final com.erpai.integration.ird.outbox.service.IrdOutboxService irdOutboxService;
     private final SalesInvoiceRepository invoiceRepository;
@@ -225,10 +232,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             }
         }
 
-        Long branchId = invoice.branchId();
-        if (branchScopeGuard != null && branchId != null) {
-            branchScopeGuard.assertBranchAccess(branchId);
-        }
+        Long branchId = resolveWritableReturnBranchId(companyId, invoice.branchId(), request.warehouseId());
         Long activeFiscalYearId = context.findFiscalYearId();
         Long fiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
                 ? activeFiscalYearId
@@ -248,7 +252,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
                 invoice.salesOrderId(), invoice.soNumber(),
                 invoice.customerId(), invoice.customerCode(), invoice.customerName(),
                 invoice.customerPanNumber(), request.warehouseId(), request.returnDate(),
-                fiscalYearId, invoice.branchId(), request.reason());
+                fiscalYearId, branchId, request.reason());
         salesReturn.assignScope(tenantId, companyId);
 
         int lineNumber = 1;
@@ -624,9 +628,58 @@ public class SalesReturnServiceImpl implements SalesReturnService {
         }
     }
 
+    private Long resolveWritableReturnBranchId(Long companyId, Long invoiceBranchId, Long warehouseId) {
+        Long candidate = positiveOrNull(invoiceBranchId);
+        if (candidate != null) {
+            if (branchScopeGuard != null) {
+                branchScopeGuard.assertBranchAccess(candidate);
+            }
+            return candidate;
+        }
+        Long warehouseBranch = null;
+        if (warehouseId != null && warehouseService != null) {
+            warehouseBranch = warehouseService.findById(warehouseId)
+                    .map(WarehouseService.WarehouseResponse::getBranchId)
+                    .map(SalesReturnServiceImpl::positiveOrNull)
+                    .orElse(null);
+        }
+        if (branchScopeGuard != null) {
+            if (BranchContext.getBranchId() != null) {
+                return branchScopeGuard.resolveWritableBranch(warehouseBranch);
+            }
+            if (warehouseBranch != null) {
+                branchScopeGuard.assertBranchAccess(warehouseBranch);
+                return warehouseBranch;
+            }
+            if (context != null) {
+                Long resolved = positiveOrNull(context.resolveWritableBranchId(companyId, null));
+                if (resolved != null) {
+                    return resolved;
+                }
+            }
+            return branchScopeGuard.resolveWritableBranch(null);
+        }
+        if (warehouseBranch != null) {
+            return warehouseBranch;
+        }
+        Long resolved = context != null ? positiveOrNull(context.resolveWritableBranchId(companyId, null)) : null;
+        if (resolved != null) {
+            return resolved;
+        }
+        Long active = positiveOrNull(BranchContext.getBranchId());
+        if (active != null) {
+            return active;
+        }
+        throw new IllegalStateException("Branch context is missing; cannot create sales return without a valid branch");
+    }
+
+    private static Long positiveOrNull(Long value) {
+        return (value != null && value > 0) ? value : null;
+    }
+
     private String resolveBranchCode(Long tenantId, Long companyId, Long branchId) {
-        if (branchId == null || jdbcTemplate == null) {
-            return "HO";
+        if (branchId == null || branchId <= 0 || jdbcTemplate == null) {
+            return null;
         }
         try {
             List<String> codes = jdbcTemplate.query(
@@ -639,7 +692,7 @@ public class SalesReturnServiceImpl implements SalesReturnService {
             }
         } catch (Exception ignored) {
         }
-        return "HO";
+        return null;
     }
 
     private String resolveFiscalYearCode(Long companyId, Long fiscalYearId) {

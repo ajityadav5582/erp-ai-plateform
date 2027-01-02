@@ -53,11 +53,28 @@ function branch(
   assert(sel.branchId === 5, "single active branch should be auto-selected");
 }
 
-// 5. Multiple branches without primary require explicit selection.
+// 5. Multiple branches without primary or head office require explicit selection.
+{
+  const branches = [branch(2, "ACTIVE", false), branch(3, "ACTIVE", false)];
+  const sel = computeBranchAutoSelection(null, branches);
+  assert(sel.branchId === null, "multiple branches without primary or HO select nothing");
+}
+
+// 5b. Multiple branches without primary fall back to Head Office (Tenant Admin case).
 {
   const branches = [branch(1, "ACTIVE", false), branch(2, "ACTIVE", false)];
   const sel = computeBranchAutoSelection(null, branches);
-  assert(sel.branchId === null, "multiple branches without primary select nothing");
+  assert(sel.branchId === 1, "head office branch should be auto-selected when no primary exists");
+}
+
+// 5c. Retained branch from another company is discarded in favor of new company's Head Office.
+{
+  const companyBBranches: MyBranch[] = [
+    { ...branch(10, "ACTIVE", false), companyId: 200, isHeadOffice: true },
+    { ...branch(11, "ACTIVE", false), companyId: 200, isHeadOffice: false },
+  ];
+  const sel = computeBranchAutoSelection(1, companyBBranches, 200);
+  assert(sel.branchId === 10, "stale branch from another company should fall back to new company HO");
 }
 
 // 6. INACTIVE branches are never auto-selected.

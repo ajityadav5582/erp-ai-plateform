@@ -86,8 +86,9 @@ class ProcurementFiscalYearPropagationTest {
                 context);
 
         when(context.findFiscalYearId()).thenReturn(77L);
+        when(context.resolveSequenceBranchId(COMPANY_ID, 3L, false)).thenReturn(3L);
         when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq(3L), eq("PURCHASE_ORDER"), any()))
-                .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, "PURCHASE_ORDER", "2082/83", 0L)));
+                .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, 3L, "PURCHASE_ORDER", "2082/83", 0L)));
         when(unitService.findByCode("PCS")).thenReturn(Optional.of(mock(UnitService.UnitResponse.class)));
         when(orderRepository.saveAndFlush(any(PurchaseOrder.class))).thenAnswer(inv -> {
             PurchaseOrder po = inv.getArgument(0);
@@ -136,8 +137,9 @@ class ProcurementFiscalYearPropagationTest {
         when(pcsUnit.getIsActive()).thenReturn(true);
         when(unitService.findByCode("PCS")).thenReturn(Optional.of(pcsUnit));
         when(context.findFiscalYearId()).thenReturn(77L);
+        when(context.resolveSequenceBranchId(COMPANY_ID, 3L, false)).thenReturn(3L);
         when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq(3L), eq("PURCHASE_ORDER"), any()))
-                .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, "PURCHASE_ORDER", "2082/83", 0L)));
+                .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, 3L, "PURCHASE_ORDER", "2082/83", 0L)));
         when(orderRepository.saveAndFlush(any(PurchaseOrder.class))).thenAnswer(inv -> {
             PurchaseOrder po = inv.getArgument(0);
             ReflectionTestUtils.setField(po, "id", 503L);
@@ -181,8 +183,9 @@ class ProcurementFiscalYearPropagationTest {
         when(unitService.findByCode("PCS")).thenReturn(Optional.of(pcsUnit));
         when(warehouseService.validateWarehouse(9L)).thenReturn(true);
         when(context.findFiscalYearId()).thenReturn(77L);
-        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), anyLong(), eq("GOODS_RECEIPT"), any()))
-                .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, "GOODS_RECEIPT", "2082/83", 0L)));
+        when(context.resolveSequenceBranchId(COMPANY_ID, 3L, false)).thenReturn(3L);
+        when(sequenceRepository.findForUpdate(eq(TENANT_ID), eq(COMPANY_ID), eq(3L), eq("GOODS_RECEIPT"), any()))
+                .thenReturn(Optional.of(DocumentSequence.startAt(TENANT_ID, COMPANY_ID, 3L, "GOODS_RECEIPT", "2082/83", 0L)));
         when(receiptRepository.saveAndFlush(any(GoodsReceipt.class))).thenAnswer(inv -> {
             GoodsReceipt grn = inv.getArgument(0);
             ReflectionTestUtils.setField(grn, "id", 600L);

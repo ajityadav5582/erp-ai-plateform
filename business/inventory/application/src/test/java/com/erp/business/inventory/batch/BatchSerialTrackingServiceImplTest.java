@@ -58,12 +58,16 @@ class BatchSerialTrackingServiceImplTest {
     @Mock
     private com.erp.business.inventory.infrastructure.persistence.WarehouseRepository warehouseRepository;
 
+    @Mock
+    private com.erp.platform.business.context.BusinessContextAccessor context;
+
     private BatchSerialTrackingServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new BatchSerialTrackingServiceImpl(itemRepository, batchRepository, serialRepository);
         service.setWarehouseRepository(warehouseRepository);
+        service.setContext(context);
     }
 
     @Test
@@ -241,6 +245,7 @@ class BatchSerialTrackingServiceImplTest {
         when(warehouse.getBranchId()).thenReturn(BRANCH_ID);
         when(warehouseRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 99L))
                 .thenReturn(Optional.of(warehouse));
+        when(context.resolveWritableBranchId(COMPANY_ID, BRANCH_ID)).thenReturn(BRANCH_ID);
         when(itemRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 6286L))
                 .thenReturn(Optional.of(batchItem));
 
@@ -308,5 +313,78 @@ class BatchSerialTrackingServiceImplTest {
         assertThat(report.expiringSoonCount()).isEqualTo(1);
         assertThat(report.rows()).hasSize(2);
         assertThat(report.totalAtRiskValue()).isEqualByComparingTo("1000.00");
+    }
+
+    @Test
+    void factoriesRejectMissingOrZeroBranchId() {
+        assertThatIllegalArgumentException().isThrownBy(() ->
+                ItemBatch.create(TENANT_ID, COMPANY_ID, null, 200L, "B-NULL",
+                        null, null, BigDecimal.ONE, BigDecimal.TEN));
+        assertThatIllegalArgumentException().isThrownBy(() ->
+                ItemBatch.create(TENANT_ID, COMPANY_ID, 0L, 200L, "B-ZERO",
+                        null, null, BigDecimal.ONE, BigDecimal.TEN));
+        assertThatIllegalArgumentException().isThrownBy(() ->
+                ItemSerialNumber.receive(TENANT_ID, COMPANY_ID, null, 300L, "SN-NULL", BigDecimal.TEN, null));
+        assertThatIllegalArgumentException().isThrownBy(() ->
+                ItemSerialNumber.receive(TENANT_ID, COMPANY_ID, 0L, 300L, "SN-ZERO", BigDecimal.TEN, null));
+    }
+
+    @Test
+    void recordInboundResolvesBranchViaBusinessContextAccessorAndNeverWritesZero() {
+        Long resolvedBranchId = 42L;
+        Item serialItem = Item.create(TENANT_ID, COMPANY_ID, "LAP-9", "Laptop Pro", UOM, new BigDecimal("50000"),
+                Item.ItemChanges.builder().isInventoryTracked(true).isSerialTracked(true).warrantyMonths(12).build());
+        ReflectionTestUtils.setField(serialItem, "id", 309L);
+
+        when(itemRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 309L))
+                .thenReturn(Optional.of(serialItem));
+        when(serialRepository.findBySerialForUpdate(TENANT_ID, COMPANY_ID, 309L, "SN-42"))
+                .thenReturn(Optional.empty());
+        when(context.resolveWritableBranchId(COMPANY_ID, null)).thenReturn(resolvedBranchId);
+
+        service.recordInbound(new InboundBatchSerialRequest(
+                TENANT_ID, COMPANY_ID, null, 309L, BigDecimal.ONE, new BigDecimal("40000"),
+                null, null, null, List.of("SN-42"), null));
+
+        ArgumentCaptor<ItemSerialNumber> serialCaptor = ArgumentCaptor.forClass(ItemSerialNumber.class);
+        verify(serialRepository).saveAndFlush(serialCaptor.capture());
+        assertThat(serialCaptor.getValue().getBranchId()).isEqualTo(resolvedBranchId);
+    }
+
+    @Test
+    void fefoIncludesZeroBranchOnlyWhenQueryingHeadOffice() {
+        LocalDate today = LocalDate.now(BatchSerialTrackingServiceImpl.NEPAL_ZONE);
+        Item batchItem = Item.create(TENANT_ID, COMPANY_ID, "MED-HO", "Syrup", UOM, BigDecimal.TEN,
+                Item.ItemChanges.builder().isInventoryTracked(true).isBatchTracked(true).isExpiryTracked(true).build());
+        ReflectionTestUtils.setField(batchItem, "id", 210L);
+
+        ItemBatch legacyZeroBatch = ItemBatch.create(TENANT_ID, COMPANY_ID, 1L, 210L, "B-LEGACY-0",
+                today.minusMonths(1), today.plusDays(45), new BigDecimal("5"), new BigDecimal("5"));
+        ReflectionTestUtils.setField(legacyZeroBatch, "branchId", 0L);
+
+        when(itemRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 210L))
+                .thenReturn(Optional.of(batchItem));
+
+        Long hoBranchId = 1L;
+        Long nonHoBranchId = 2L;
+        when(context.isHeadOfficeBranch(TENANT_ID, COMPANY_ID, hoBranchId)).thenReturn(true);
+        when(context.isHeadOfficeBranch(TENANT_ID, COMPANY_ID, nonHoBranchId)).thenReturn(false);
+
+        when(batchRepository.findFefoForUpdateByBranch(TENANT_ID, COMPANY_ID, hoBranchId, 210L, true))
+                .thenReturn(List.of(legacyZeroBatch));
+        OutboundLotAllocation hoAlloc = service.allocateOutbound(new OutboundLotRequest(
+                TENANT_ID, COMPANY_ID, hoBranchId, 210L, new BigDecimal("2"), null, null, today, 801L));
+        assertThat(hoAlloc.batchNumber()).isEqualTo("B-LEGACY-0");
+        verify(batchRepository).findFefoForUpdateByBranch(TENANT_ID, COMPANY_ID, hoBranchId, 210L, true);
+
+        ItemBatch nonHoBatch = ItemBatch.create(TENANT_ID, COMPANY_ID, nonHoBranchId, 210L, "B-NON-HO",
+                today.minusMonths(1), today.plusDays(60), new BigDecimal("4"), new BigDecimal("5"));
+        when(batchRepository.findFefoForUpdateByBranch(TENANT_ID, COMPANY_ID, nonHoBranchId, 210L))
+                .thenReturn(List.of(nonHoBatch));
+        OutboundLotAllocation nonHoAlloc = service.allocateOutbound(new OutboundLotRequest(
+                TENANT_ID, COMPANY_ID, nonHoBranchId, 210L, new BigDecimal("2"), null, null, today, 802L));
+        assertThat(nonHoAlloc.batchNumber()).isEqualTo("B-NON-HO");
+        verify(batchRepository).findFefoForUpdateByBranch(TENANT_ID, COMPANY_ID, nonHoBranchId, 210L);
+        verify(batchRepository, never()).findFefoForUpdateByBranch(TENANT_ID, COMPANY_ID, nonHoBranchId, 210L, true);
     }
 }

@@ -45,7 +45,8 @@ class GatewayCorsConfigurationTest {
 
         assertThat(cors.getExposedHeaders())
                 .contains("Authorization", "Location", "X-Tenant-ID",
-                        "X-Correlation-Id", "X-Request-Id");
+                        "X-Correlation-Id", "X-Request-Id",
+                        "X-Company-Id", "X-Fiscal-Year-Id", "X-Branch-Id");
 
         assertThat(cors.getAllowCredentials()).isTrue();
         assertThat(cors.getMaxAge()).isEqualTo(3600L);

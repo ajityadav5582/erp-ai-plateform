@@ -10,10 +10,10 @@ import com.erp.business.finance.dto.SubledgerStatementResponse;
 import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherLineRepository;
 import com.erp.business.finance.shared.security.FinancePermissions;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ResourceNotFoundException;
+import com.erp.platform.common.tenancy.BranchContext;
 import com.erp.platform.identity.application.BranchScopeGuard;
-import com.erp.platform.identity.domain.Branch;
-import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import com.erp.platform.common.exception.ValidationException;
 import com.erp.platform.security.annotation.RequiresPermission;
 import lombok.RequiredArgsConstructor;
@@ -36,7 +36,7 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
     private final JournalVoucherLineRepository voucherLineRepository;
 
     private BranchScopeGuard branchScopeGuard;
-    private BranchRepository branchRepository;
+    private BusinessContextAccessor context;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBranchScopeGuard(BranchScopeGuard branchScopeGuard) {
@@ -44,22 +44,25 @@ public class GeneralLedgerServiceImpl implements GeneralLedgerService {
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setBranchRepository(BranchRepository branchRepository) {
-        this.branchRepository = branchRepository;
+    public void setContext(BusinessContextAccessor context) {
+        this.context = context;
     }
 
     private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
-        if (branchRepository == null || tenantId == null || companyId == null || branchId == null) {
+        if (branchId == null || branchId <= 0) {
             return false;
         }
-        try {
-            return branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, branchId)
-                    .map(b -> b.isHeadOffice()
-                            || "HO".equalsIgnoreCase(b.getBranchCode() != null ? b.getBranchCode().trim() : ""))
-                    .orElse(false);
-        } catch (Exception ignored) {
-            return false;
+        if (context != null) {
+            return context.isHeadOfficeBranch(tenantId, companyId, branchId);
         }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
+            }
+            return branchId.equals(snapshot.selectedBranchId()) && snapshot.selectedHeadOffice();
+        }
+        return false;
     }
 
     private static final int MONEY_SCALE = 4;

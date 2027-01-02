@@ -34,21 +34,26 @@ export interface BranchSelection {
 /**
  * Pure auto-selection rule applied after the user's branches load.
  *
- * Rules (only ACTIVE branches are considered):
- *  1. Retain the current selection if it is still an ACTIVE assigned branch.
+ * Rules (only ACTIVE branches for the active company are considered):
+ *  1. Retain the current selection if it is still an ACTIVE branch of the same company.
  *  2. Otherwise select the primary ACTIVE branch.
- *  3. Otherwise, if exactly one ACTIVE branch exists, select it.
- *  4. Otherwise (multiple ACTIVE branches, no primary) select nothing.
- *  5. No ACTIVE branches -> select nothing.
+ *  3. Otherwise select the Head Office ACTIVE branch.
+ *  4. Otherwise, if exactly one ACTIVE branch exists, select it.
+ *  5. Otherwise select nothing.
  *
  * Never returns a branch that is not in the supplied list, and never returns a
  * non-ACTIVE branch.
  */
 export function computeBranchAutoSelection(
   currentBranchId: number | null,
-  branches: MyBranch[]
+  branches: MyBranch[],
+  expectedCompanyId?: number | null
 ): BranchSelection {
-  const active = branches.filter((branch) => branch.status === "ACTIVE");
+  const active = branches.filter(
+    (branch) =>
+      branch.status === "ACTIVE" &&
+      (expectedCompanyId == null || branch.companyId === expectedCompanyId)
+  );
   if (active.length === 0) {
     return { branchId: null, branchName: null };
   }
@@ -63,6 +68,11 @@ export function computeBranchAutoSelection(
   const primary = active.find((branch) => branch.isPrimary);
   if (primary) {
     return { branchId: primary.id, branchName: primary.branchName };
+  }
+
+  const headOffice = active.find((branch) => branch.isHeadOffice);
+  if (headOffice) {
+    return { branchId: headOffice.id, branchName: headOffice.branchName };
   }
 
   if (active.length === 1) {
@@ -209,6 +219,9 @@ const branchSlice = createSlice({
       state.activeCompanyId = companyId ?? null;
       state.activeBranchId = action.payload.branchId;
       state.activeBranchName = action.payload.branchName;
+      if (companyId != null && action.payload.branchId != null) {
+        state.loaded = true;
+      }
       persistSelection(
         { branchId: action.payload.branchId, branchName: action.payload.branchName },
         companyId
@@ -272,6 +285,15 @@ const branchSlice = createSlice({
           String(state.activeCompanyId) === String(action.meta.arg);
         if (!sameCompanyAlreadyLoaded) {
           if (action.meta.arg !== undefined) {
+            if (
+              state.activeCompanyId != null &&
+              String(state.activeCompanyId) !== String(action.meta.arg)
+            ) {
+              state.activeBranchId = null;
+              state.activeBranchName = null;
+              state.availableBranches = [];
+              state.loaded = false;
+            }
             state.activeCompanyId = action.meta.arg;
           }
           state.loading = true;
@@ -295,7 +317,8 @@ const branchSlice = createSlice({
           state.activeBranchId ?? readPersistedBranchSelection(companyId)?.branchId ?? null;
         const selection = computeBranchAutoSelection(
           candidateId,
-          action.payload
+          action.payload,
+          companyId
         );
         state.activeBranchId = selection.branchId;
         state.activeBranchName = selection.branchName;

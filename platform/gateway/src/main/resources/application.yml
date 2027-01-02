@@ -37,6 +37,9 @@ spring:
               - "X-Tenant-ID"
               - "X-Correlation-Id"
               - "X-Request-Id"
+              - "X-Company-Id"
+              - "X-Fiscal-Year-Id"
+              - "X-Branch-Id"
             allow-credentials: true
             max-age: 3600
       routes:

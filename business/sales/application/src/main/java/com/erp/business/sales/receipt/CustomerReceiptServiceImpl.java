@@ -116,8 +116,6 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         Long fiscalYearId = resolveWritableFiscalYearId(null, request.receiptDate());
         String periodKey = fiscalYearId != null
                 ? "FY" + fiscalYearId : "CY" + request.receiptDate().getYear();
-        String receiptNumber = documentNumberService.nextNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
         if (request.paymentMethod() == PaymentMethod.CHEQUE && request.isPostDated() && request.chequeDate() == null) {
             throw new IllegalArgumentException("Cheque date is required for a post-dated cheque.");
@@ -132,26 +130,25 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
 
         // Case 1: Multi-invoice allocation provided
         if (request.allocations() != null && !request.allocations().isEmpty()) {
-            return processMultiInvoiceReceipt(tenantId, companyId, request, receiptNumber);
+            return processMultiInvoiceReceipt(tenantId, companyId, request, periodKey);
         }
 
         // Case 2: Pure advance payment (no invoiceId and no allocations)
         if (request.invoiceId() == null) {
-            return processPureAdvanceReceipt(tenantId, companyId, request, receiptNumber);
+            return processPureAdvanceReceipt(tenantId, companyId, request, periodKey);
         }
 
         // Case 3: Single invoice payment (legacy / shortcut)
-        return processSingleInvoiceReceipt(tenantId, companyId, request, receiptNumber);
+        return processSingleInvoiceReceipt(tenantId, companyId, request, periodKey);
     }
 
     private CustomerReceiptResponse processMultiInvoiceReceipt(Long tenantId, Long companyId,
                                                                CreateReceiptRequest request,
-                                                               String receiptNumber) {
+                                                               String periodKey) {
         Long customerId = request.customerId();
+        SalesInvoiceResponse firstInvoice = salesInvoiceService.getInvoiceById(
+                tenantId, companyId, request.allocations().get(0).invoiceId());
         if (customerId == null) {
-            // Infer customer from the first invoice
-            Long firstInvoiceId = request.allocations().get(0).invoiceId();
-            SalesInvoiceResponse firstInvoice = salesInvoiceService.getInvoiceById(tenantId, companyId, firstInvoiceId);
             customerId = firstInvoice.customerId();
         }
 
@@ -186,9 +183,9 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         BigDecimal unallocated = request.amount().subtract(totalAllocated)
                 .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
 
-        Long branchId = branchScopeGuard != null
-                ? branchScopeGuard.requireWritableBranch()
-                : BranchReadScope.resolveReadBranchId();
+        Long branchId = resolveWritableReceiptBranchId(companyId, firstInvoice.branchId());
+        String receiptNumber = documentNumberService.nextNumber(
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
         CustomerReceipt receipt = CustomerReceipt.multi(
                 receiptNumber, customer.getId(), customer.getCode(), customer.getName(),
@@ -222,16 +219,16 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
 
     private CustomerReceiptResponse processPureAdvanceReceipt(Long tenantId, Long companyId,
                                                              CreateReceiptRequest request,
-                                                             String receiptNumber) {
+                                                             String periodKey) {
         if (request.customerId() == null) {
             throw new IllegalArgumentException("Customer ID is required when recording an advance receipt.");
         }
         Customer customer = customerRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, request.customerId())
                 .orElseThrow(() -> new IllegalArgumentException("Customer not found with ID: " + request.customerId()));
 
-        Long branchId = branchScopeGuard != null
-                ? branchScopeGuard.requireWritableBranch()
-                : BranchReadScope.resolveReadBranchId();
+        Long branchId = resolveWritableReceiptBranchId(companyId, null);
+        String receiptNumber = documentNumberService.nextNumber(
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
         CustomerReceipt receipt = CustomerReceipt.multi(
                 receiptNumber, customer.getId(), customer.getCode(), customer.getName(),
@@ -252,12 +249,12 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
 
     private CustomerReceiptResponse processSingleInvoiceReceipt(Long tenantId, Long companyId,
                                                                CreateReceiptRequest request,
-                                                               String receiptNumber) {
+                                                               String periodKey) {
         SalesInvoiceResponse invoice = salesInvoiceService.getInvoiceById(tenantId, companyId, request.invoiceId());
         validateInvoiceForPayment(invoice);
-        if (branchScopeGuard != null && invoice.branchId() != null) {
-            branchScopeGuard.assertBranchAccess(invoice.branchId());
-        }
+        Long branchId = resolveWritableReceiptBranchId(companyId, invoice.branchId());
+        String receiptNumber = documentNumberService.nextNumber(
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
         BigDecimal allocatedAmount;
         BigDecimal unallocatedAmount;
@@ -277,7 +274,7 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
                 invoice.customerId(), invoice.customerCode(), invoice.customerName(),
                 request.amount(), request.paymentMethod(), request.receiptDate(),
                 resolveWritableFiscalYearId(invoice.fiscalYearId(), request.receiptDate()),
-                invoice.branchId(), request.reference(), request.notes(),
+                branchId, request.reference(), request.notes(),
                 currentUser());
         receipt.setUnallocatedAmount(unallocatedAmount);
         receipt.assignScope(tenantId, companyId);
@@ -735,6 +732,41 @@ public class CustomerReceiptServiceImpl implements CustomerReceiptService {
         }
 
         return receipt;
+    }
+
+    private Long resolveWritableReceiptBranchId(Long companyId, Long candidateBranchId) {
+        Long candidate = positiveOrNull(candidateBranchId);
+        if (candidate != null) {
+            if (branchScopeGuard != null) {
+                branchScopeGuard.assertBranchAccess(candidate);
+            }
+            return candidate;
+        }
+        if (branchScopeGuard != null) {
+            if (BranchContext.getBranchId() != null) {
+                return branchScopeGuard.requireWritableBranch();
+            }
+            if (context != null) {
+                Long resolved = positiveOrNull(context.resolveWritableBranchId(companyId, null));
+                if (resolved != null) {
+                    return resolved;
+                }
+            }
+            return branchScopeGuard.requireWritableBranch();
+        }
+        Long resolved = context != null ? positiveOrNull(context.resolveWritableBranchId(companyId, null)) : null;
+        if (resolved != null) {
+            return resolved;
+        }
+        Long active = positiveOrNull(BranchReadScope.resolveReadBranchId());
+        if (active != null) {
+            return active;
+        }
+        throw new IllegalStateException("Branch context is missing; cannot create customer receipt without a valid branch");
+    }
+
+    private static Long positiveOrNull(Long value) {
+        return (value != null && value > 0) ? value : null;
     }
 
     private String currentUser() {

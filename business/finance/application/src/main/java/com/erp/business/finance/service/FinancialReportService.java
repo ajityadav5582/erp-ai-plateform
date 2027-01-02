@@ -74,7 +74,16 @@ public interface FinancialReportService {
             Long tenantId,
             Long companyId,
             SubledgerType subledgerType,
+            Long branchId,
             LocalDate asOfDate
     );
+
+    default ControlAccountReconciliationResponse reconcileControlAccount(
+            Long tenantId,
+            Long companyId,
+            SubledgerType subledgerType,
+            LocalDate asOfDate) {
+        return reconcileControlAccount(tenantId, companyId, subledgerType, null, asOfDate);
+    }
 }
 

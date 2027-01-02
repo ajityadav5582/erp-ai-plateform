@@ -1443,12 +1443,22 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         if (branchId == null || branchId <= 0) {
             return false;
         }
-        return "HO".equals(resolveBranchCode(tenantId, companyId, branchId));
+        if (context != null) {
+            return context.isHeadOfficeBranch(tenantId, companyId, branchId);
+        }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
+            }
+            return branchId.equals(snapshot.selectedBranchId()) && snapshot.selectedHeadOffice();
+        }
+        return false;
     }
 
     private String resolveBranchCode(Long tenantId, Long companyId, Long branchId) {
-        if (branchId == null) {
-            return "HO";
+        if (branchId == null || branchId <= 0) {
+            return null;
         }
         if (branchService != null) {
             try {
@@ -1473,7 +1483,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
             } catch (Exception ignored) {
             }
         }
-        return "HO";
+        return null;
     }
 
     private String resolveFiscalYearCode(Long companyId, Long fiscalYearId) {

@@ -10,10 +10,8 @@ import com.erp.business.finance.domain.SubledgerType;
 import com.erp.business.finance.dto.SubledgerStatementResponse;
 import com.erp.business.finance.infrastructure.persistence.AccountRepository;
 import com.erp.business.finance.infrastructure.persistence.JournalVoucherLineRepository;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.ValidationException;
-import com.erp.platform.identity.domain.Branch;
-import com.erp.platform.identity.domain.BranchStatus;
-import com.erp.platform.identity.infrastructure.persistence.BranchRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,7 +42,7 @@ class GeneralLedgerServiceTest {
     @Mock
     private JournalVoucherLineRepository voucherLineRepository;
     @Mock
-    private BranchRepository branchRepository;
+    private BusinessContextAccessor context;
 
     @InjectMocks
     private GeneralLedgerServiceImpl ledgerService;
@@ -239,14 +237,7 @@ class GeneralLedgerServiceTest {
         LocalDate fromDate = LocalDate.of(2027, 1, 1);
         LocalDate toDate = LocalDate.of(2027, 1, 2);
 
-        ledgerService.setBranchRepository(branchRepository);
-        Branch hoBranch = Branch.builder()
-                .branchCode("HO")
-                .branchName("Head Office")
-                .isHeadOffice(true)
-                .status(BranchStatus.ACTIVE)
-                .build();
-        ReflectionTestUtils.setField(hoBranch, "id", hoBranchId);
+        ledgerService.setContext(context);
 
         AccountGroup liabGroup = AccountGroup.create(tenantId, companyId, "2000", "Liabilities", "दायित्व", AccountRootType.LIABILITY, null, 2);
         Account vatOutput = Account.create(tenantId, companyId, liabGroup, "2030", "VAT Output 13%", "बिक्री भ्याट", false, false, "NPR", true);
@@ -254,8 +245,8 @@ class GeneralLedgerServiceTest {
 
         when(accountRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, 2030L))
                 .thenReturn(Optional.of(vatOutput));
-        when(branchRepository.findByTenantIdAndCompanyIdAndId(tenantId, companyId, hoBranchId))
-                .thenReturn(Optional.of(hoBranch));
+        when(context.isHeadOfficeBranch(tenantId, companyId, hoBranchId))
+                .thenReturn(true);
         when(voucherLineRepository.sumTotalsBeforeDateForHeadOffice(tenantId, companyId, 2030L, hoBranchId, fromDate))
                 .thenReturn(List.of());
 

@@ -74,9 +74,9 @@ public class DocumentSequence {
     @Column(name = "company_id", nullable = false, updatable = false)
     private Long companyId;
 
-    @Builder.Default
+    /** Owning branch (must be a positive branch ID; never defaults to 0L). */
     @Column(name = "branch_id", nullable = false, updatable = false)
-    private Long branchId = 0L;
+    private Long branchId;
 
     /** Logical document family, for example {@code SALES_ORDER} or {@code SALES_INVOICE}. */
     @Column(name = "document_type", nullable = false, length = 40, updatable = false)
@@ -100,61 +100,46 @@ public class DocumentSequence {
     private Instant lastAllocatedAt;
 
     /**
-     * Creates a counter at zero for a scope and period.
+     * Creates a counter at zero for a branch-scoped scope and period.
      */
     public static DocumentSequence startAt(Long tenantId, Long companyId, Long branchId, String documentType, String periodKey) {
-        return DocumentSequence.builder()
-                .tenantId(tenantId)
-                .companyId(companyId)
-                .branchId(branchId != null && branchId > 0 ? branchId : 0L)
-                .documentType(documentType)
-                .periodKey(periodKey)
-                .currentValue(0L)
-                .build();
+        return startAt(tenantId, companyId, branchId, documentType, periodKey, 0L);
     }
 
     public static DocumentSequence startAt(Long tenantId, Long companyId, Long branchId, String documentType, String periodKey, long resumeAfter) {
+        if (branchId == null || branchId <= 0) {
+            throw new IllegalArgumentException("Branch ID must be a positive number for branch-scoped sales document sequence");
+        }
         if (resumeAfter < 0) {
             throw new IllegalArgumentException("Cannot resume a document counter below zero");
         }
         return DocumentSequence.builder()
                 .tenantId(tenantId)
                 .companyId(companyId)
-                .branchId(branchId != null && branchId > 0 ? branchId : 0L)
+                .branchId(branchId)
                 .documentType(documentType)
                 .periodKey(periodKey)
                 .currentValue(resumeAfter)
-                .build();
-    }
-
-    public static DocumentSequence startAt(
-            Long tenantId, Long companyId, String documentType, String periodKey) {
-        return DocumentSequence.builder()
-                .tenantId(tenantId)
-                .companyId(companyId)
-                .documentType(documentType)
-                .periodKey(periodKey)
-                .currentValue(0L)
                 .build();
     }
 
     /**
-     * Creates a counter that resumes above a number already in use, so a new
-     * period continues the series rather than reissuing an existing number.
+     * @deprecated Branch-scoped sales sequences require a positive {@code branchId}.
      */
+    @Deprecated
+    public static DocumentSequence startAt(
+            Long tenantId, Long companyId, String documentType, String periodKey) {
+        throw new IllegalArgumentException("Branch ID must be a positive number for branch-scoped sales document sequence");
+    }
+
+    /**
+     * @deprecated Branch-scoped sales sequences require a positive {@code branchId}.
+     */
+    @Deprecated
     public static DocumentSequence startAt(
             Long tenantId, Long companyId, String documentType, String periodKey,
             long resumeAfter) {
-        if (resumeAfter < 0) {
-            throw new IllegalArgumentException("Cannot resume a document counter below zero");
-        }
-        return DocumentSequence.builder()
-                .tenantId(tenantId)
-                .companyId(companyId)
-                .documentType(documentType)
-                .periodKey(periodKey)
-                .currentValue(resumeAfter)
-                .build();
+        throw new IllegalArgumentException("Branch ID must be a positive number for branch-scoped sales document sequence");
     }
 
     /**

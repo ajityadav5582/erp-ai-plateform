@@ -91,6 +91,14 @@ public class FinanceEventListener {
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.erp.platform.business.context.BusinessContextAccessor businessContextAccessor;
+
+    public void setBusinessContextAccessor(
+            com.erp.platform.business.context.BusinessContextAccessor businessContextAccessor) {
+        this.businessContextAccessor = businessContextAccessor;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.erp.platform.identity.infrastructure.persistence.BranchRepository branchRepository;
 
     public void setBranchRepository(com.erp.platform.identity.infrastructure.persistence.BranchRepository branchRepository) {
@@ -170,22 +178,22 @@ public class FinanceEventListener {
     }
 
     private Long resolveEventBranchId(Long tenantId, Long companyId, Long rawBranchId) {
-        if (rawBranchId != null && rawBranchId > 0) {
-            return rawBranchId;
+        if (businessContextAccessor != null) {
+            try {
+                if (rawBranchId != null && rawBranchId > 0) {
+                    return businessContextAccessor.resolveWritableBranchId(companyId, rawBranchId);
+                }
+                Long hoId = businessContextAccessor.resolveHeadOfficeBranchId(tenantId, companyId);
+                if (hoId != null && hoId > 0) {
+                    return hoId;
+                }
+                return businessContextAccessor.resolveWritableBranchId(companyId, null);
+            } catch (Exception ex) {
+                log.debug("Could not resolve branch for tenant {} company {} (rawBranchId={}): {}",
+                        tenantId, companyId, rawBranchId, ex.getMessage());
+            }
         }
-        if (branchRepository == null || tenantId == null || companyId == null) {
-            return null;
-        }
-        try {
-            return branchRepository.findByTenantIdAndCompanyIdAndIsHeadOfficeTrue(tenantId, companyId)
-                    .or(() -> branchRepository.findByTenantIdAndCompanyIdAndBranchCode(tenantId, companyId, "HO"))
-                    .map(com.erp.platform.identity.domain.Branch::getId)
-                    .orElse(null);
-        } catch (Exception ex) {
-            log.debug("Could not resolve Head Office branch for tenant {} company {}: {}",
-                    tenantId, companyId, ex.getMessage());
-            return null;
-        }
+        return (rawBranchId != null && rawBranchId > 0) ? rawBranchId : null;
     }
 
     private Long readLong(Object target, String methodName) {

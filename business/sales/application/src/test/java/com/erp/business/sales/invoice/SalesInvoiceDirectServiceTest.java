@@ -76,6 +76,7 @@ class SalesInvoiceDirectServiceTest {
     private SalesInvoiceServiceImpl service;
 
     @BeforeEach
+    @SuppressWarnings("deprecation")
     void setUp() {
         service = new SalesInvoiceServiceImpl(
                 invoiceRepository,

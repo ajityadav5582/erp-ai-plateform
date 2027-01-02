@@ -72,6 +72,11 @@ class SupplierPaymentMultiInvoiceTest {
     @BeforeEach
     void setUp() {
         org.mockito.Mockito.lenient().when(context.findFiscalYearId()).thenReturn(2026L);
+        org.mockito.Mockito.lenient().when(context.resolveSequenceBranchId(eq(companyId), any(), eq(false)))
+                .thenAnswer(inv -> {
+                    Long candidate = inv.getArgument(1);
+                    return candidate != null && candidate > 0 ? candidate : 10L;
+                });
         paymentService = new SupplierPaymentServiceImpl(
                 paymentRepository,
                 invoiceRepository,
@@ -83,7 +88,7 @@ class SupplierPaymentMultiInvoiceTest {
     }
 
     private void mockDocumentSequence() {
-        DocumentSequence sequence = DocumentSequence.startAt(tenantId, companyId, "SUPPLIER_PAYMENT", "2081/82", 0);
+        DocumentSequence sequence = DocumentSequence.startAt(tenantId, companyId, 10L, "SUPPLIER_PAYMENT", "2081/82", 0);
         org.mockito.Mockito.lenient()
                 .when(sequenceRepository.findForUpdate(eq(tenantId), eq(companyId), eq(10L), anyString(), anyString()))
                 .thenReturn(Optional.of(sequence));

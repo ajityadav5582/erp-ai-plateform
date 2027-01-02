@@ -559,5 +559,43 @@ class FinancialReportServiceTest {
         verify(voucherLineRepository).findVoucherIdsWithCashOrBank(tenantId, companyId, null, fromDate, toDate);
     }
 
+    @Test
+    @DisplayName("reconciliation, subledger aging, and cash flow use *ForHeadOffice under HO and strict queries under non-HO")
+    void reconciliationAgingAndCashFlow_routeToHeadOfficeVariantsOnlyForHo() {
+        com.erp.platform.business.context.BusinessContextAccessor context =
+                org.mockito.Mockito.mock(com.erp.platform.business.context.BusinessContextAccessor.class);
+        reportService.setContext(context);
+
+        Long hoBranchId = 1L;
+        Long nonHoBranchId = 2L;
+        LocalDate fromDate = LocalDate.of(2024, 8, 1);
+        LocalDate toDate = LocalDate.of(2024, 8, 31);
+
+        when(context.isHeadOfficeBranch(tenantId, companyId, hoBranchId)).thenReturn(true);
+        when(context.isHeadOfficeBranch(tenantId, companyId, nonHoBranchId)).thenReturn(false);
+        when(accountRepository.findByTenantIdAndCompanyIdOrderByCodeAsc(tenantId, companyId))
+                .thenReturn(List.of(cashAccount));
+        when(accountRepository.findFirstByTenantIdAndCompanyIdAndClassification(
+                tenantId, companyId, AccountClassification.ACCOUNTS_RECEIVABLE))
+                .thenReturn(Optional.of(receivableAccount));
+
+        // HO queries route to *ForHeadOffice
+        reportService.reconcileControlAccount(tenantId, companyId, SubledgerType.CUSTOMER, hoBranchId, toDate);
+        reportService.generateAgingReport(tenantId, companyId, SubledgerType.CUSTOMER, hoBranchId, toDate);
+        reportService.generateCashFlowStatement(tenantId, companyId, hoBranchId, null, fromDate, toDate, false);
+
+        verify(voucherLineRepository).findLinesForReconciliationForHeadOffice(tenantId, companyId, receivableAccount.getId(), hoBranchId, toDate);
+        verify(voucherLineRepository).findLinesForAgingForHeadOffice(tenantId, companyId, SubledgerType.CUSTOMER, receivableAccount.getId(), hoBranchId, toDate);
+        verify(voucherLineRepository).findVoucherIdsWithCashOrBankForHeadOffice(tenantId, companyId, hoBranchId, fromDate, toDate);
+
+        // Non-HO queries route to strict branch variants
+        reportService.reconcileControlAccount(tenantId, companyId, SubledgerType.CUSTOMER, nonHoBranchId, toDate);
+        reportService.generateAgingReport(tenantId, companyId, SubledgerType.CUSTOMER, nonHoBranchId, toDate);
+        reportService.generateCashFlowStatement(tenantId, companyId, nonHoBranchId, null, fromDate, toDate, false);
+
+        verify(voucherLineRepository).findLinesForReconciliation(tenantId, companyId, receivableAccount.getId(), nonHoBranchId, toDate);
+        verify(voucherLineRepository).findLinesForAging(tenantId, companyId, SubledgerType.CUSTOMER, receivableAccount.getId(), nonHoBranchId, toDate);
+        verify(voucherLineRepository).findVoucherIdsWithCashOrBank(tenantId, companyId, nonHoBranchId, fromDate, toDate);
+    }
 }
 

@@ -232,10 +232,11 @@ public class FinancialReportController {
     @GetMapping("/control-account-reconciliation")
     public ResponseEntity<ControlAccountReconciliationResponse> getControlAccountReconciliation(
             @RequestParam(required = false, defaultValue = "CUSTOMER") SubledgerType subledgerType,
+            @RequestParam(required = false) Long branchId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate
     ) {
         return ResponseEntity.ok(reportService.reconcileControlAccount(
-                context.getTenantId(), context.getCompanyId(), subledgerType, asOfDate));
+                context.getTenantId(), context.getCompanyId(), subledgerType, branchId, asOfDate));
     }
 }
 

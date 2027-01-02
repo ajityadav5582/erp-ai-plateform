@@ -2,9 +2,11 @@ package com.erp.business.pos.shared.numbering;
 
 import com.erp.business.pos.shared.domain.DocumentSequence;
 import com.erp.business.pos.shared.infrastructure.persistence.PosDocumentSequenceRepository;
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.tenancy.BranchContext;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,14 +16,33 @@ public class PosDocumentNumberService {
     private static final int DEFAULT_WIDTH = 6;
 
     private final PosDocumentSequenceRepository sequenceRepository;
+    private BusinessContextAccessor context;
 
     @PersistenceContext
     private EntityManager entityManager;
 
+    @Autowired
     public PosDocumentNumberService(PosDocumentSequenceRepository sequenceRepository) {
-        this.sequenceRepository = sequenceRepository;
+        this(sequenceRepository, null);
     }
 
+    public PosDocumentNumberService(
+            PosDocumentSequenceRepository sequenceRepository,
+            BusinessContextAccessor context) {
+        this.sequenceRepository = sequenceRepository;
+        this.context = context;
+    }
+
+    @Autowired(required = false)
+    public void setBusinessContextAccessor(BusinessContextAccessor context) {
+        this.context = context;
+    }
+
+    /**
+     * @deprecated Pass {@code branchId} explicitly via
+     * {@link #nextNumber(Long, Long, Long, String, String, String)}.
+     */
+    @Deprecated
     @Transactional
     public String nextNumber(Long tenantId, Long companyId, String documentType,
                              String periodKey, String prefix) {
@@ -34,6 +55,11 @@ public class PosDocumentNumberService {
         return nextNumber(tenantId, companyId, branchId, documentType, periodKey, prefix, DEFAULT_WIDTH);
     }
 
+    /**
+     * @deprecated Pass {@code branchId} explicitly via
+     * {@link #nextNumber(Long, Long, Long, String, String, String, int)}.
+     */
+    @Deprecated
     @Transactional
     public String nextNumber(Long tenantId, Long companyId, String documentType,
                              String periodKey, String prefix, int width) {
@@ -47,6 +73,11 @@ public class PosDocumentNumberService {
         return DocumentSequence.format(allocated, prefix, width);
     }
 
+    /**
+     * @deprecated Pass {@code branchId} explicitly via
+     * {@link #nextFormattedNumber(Long, Long, Long, String, String, String, String, String, int)}.
+     */
+    @Deprecated
     @Transactional
     public String nextFormattedNumber(Long tenantId, Long companyId, String documentType,
                                       String periodKey, String prefix, String branchCode,
@@ -68,7 +99,7 @@ public class PosDocumentNumberService {
     }
 
     private Long allocate(Long tenantId, Long companyId, Long branchId, String documentType, String periodKey) {
-        long effectiveBranch = (branchId != null && branchId > 0) ? branchId : 0L;
+        long effectiveBranch = resolveBranchId(companyId, branchId);
         Long allocated = null;
         if (isPostgreSQL()) {
             try {
@@ -87,6 +118,26 @@ public class PosDocumentNumberService {
             sequenceRepository.save(sequence);
         }
         return allocated;
+    }
+
+    private long resolveBranchId(Long companyId, Long branchId) {
+        if (context != null) {
+            Long resolved = context.resolveSequenceBranchId(companyId, branchId, false);
+            if (resolved != null && resolved > 0) {
+                return resolved;
+            }
+            throw new IllegalStateException(
+                    "Branch context is missing; cannot resolve POS document sequence without a valid branch");
+        }
+        if (branchId != null && branchId > 0) {
+            return branchId;
+        }
+        Long active = BranchContext.getBranchId();
+        if (active != null && active > 0) {
+            return active;
+        }
+        throw new IllegalStateException(
+                "Branch context is missing; cannot resolve POS document sequence without a valid branch");
     }
 
     private boolean isPostgreSQL() {

@@ -460,18 +460,25 @@ public class PurchaseOrderConversionServiceImpl implements PurchaseOrderConversi
      */
     private String allocateNumber(Long tenantId, Long companyId, Long branchId, LocalDate orderDate) {
         String periodKey = fiscalPeriodKey(orderDate);
-        long effectiveBranch = (branchId != null && branchId > 0) ? branchId : 0L;
-        DocumentSequence sequence = (effectiveBranch > 0
-                ? sequenceRepository.findForUpdate(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey)
-                : sequenceRepository.findForUpdate(tenantId, companyId, DOCUMENT_TYPE, periodKey))
+        long effectiveBranch = resolveSequenceBranchId(companyId, branchId);
+        DocumentSequence sequence = sequenceRepository
+                .findForUpdate(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey)
                 .orElseGet(() -> sequenceRepository.save(
                         DocumentSequence.startAt(tenantId, companyId, effectiveBranch, DOCUMENT_TYPE, periodKey,
                                 highestIssuedNumber(tenantId, companyId))));
 
         long allocated = sequence.allocate();
         String fyCode = com.erp.platform.shared.util.FiscalYearCodeFormatter.format(periodKey);
-        String branchCode = resolveBranchCodeForSequence(tenantId, companyId, branchId);
+        String branchCode = resolveBranchCodeForSequence(tenantId, companyId, effectiveBranch);
         return String.format("%s%0" + NUMBER_WIDTH + "d-%s-%s", PREFIX.replace("-", ""), allocated, branchCode, fyCode);
+    }
+
+    private long resolveSequenceBranchId(Long companyId, Long branchId) {
+        Long resolved = context != null ? context.resolveSequenceBranchId(companyId, branchId, false) : branchId;
+        if (resolved == null || resolved <= 0) {
+            throw new IllegalStateException("Branch context is missing; cannot allocate purchase order sequence");
+        }
+        return resolved;
     }
 
     private String resolveBranchCodeForSequence(Long tenantId, Long companyId, Long branchId) {

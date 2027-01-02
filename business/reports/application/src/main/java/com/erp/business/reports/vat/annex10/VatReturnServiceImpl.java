@@ -1,8 +1,11 @@
 package com.erp.business.reports.vat.annex10;
 
+import com.erp.platform.business.context.BusinessContextAccessor;
 import com.erp.platform.common.exception.FiscalYearOperationException;
 import com.erp.platform.common.nepali.date.NepaliDate;
 import com.erp.platform.common.nepali.date.NepaliDateConverter;
+import com.erp.platform.common.tenancy.BranchContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +23,13 @@ import java.util.Map;
 public class VatReturnServiceImpl implements VatReturnService {
 
     private final JdbcTemplate jdbc;
+
+    @Autowired(required = false)
+    private BusinessContextAccessor context;
+
+    public void setContext(BusinessContextAccessor context) {
+        this.context = context;
+    }
 
     public VatReturnServiceImpl(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -48,7 +58,7 @@ public class VatReturnServiceImpl implements VatReturnService {
             accumulators[m] = new MonthlyAccumulator();
         }
 
-        boolean includeNullBranch = branchId != null && isHeadOfficeBranch(branchId);
+        boolean includeNullBranch = branchId != null && isHeadOfficeBranch(tenantId, companyId, branchId);
 
         StringBuilder salesSql = new StringBuilder(
                 "SELECT total_amount, taxable_amount, exempt_amount, zero_rated_amount, vat_amount, invoice_date, status " +
@@ -351,24 +361,21 @@ public class VatReturnServiceImpl implements VatReturnService {
         return sb.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII);
     }
 
-    private boolean isHeadOfficeBranch(Long branchId) {
-        if (branchId == null) {
+    private boolean isHeadOfficeBranch(Long tenantId, Long companyId, Long branchId) {
+        if (branchId == null || branchId <= 0) {
             return false;
         }
-        try {
-            List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT is_head_office, branch_code FROM branches WHERE id = ?", branchId);
-            if (rows.isEmpty()) {
-                return false;
+        if (context != null) {
+            return context.isHeadOfficeBranch(tenantId, companyId, branchId);
+        }
+        BranchContext.BranchSnapshot snapshot = BranchContext.getSnapshot();
+        if (snapshot != null && snapshot.matchesScope(tenantId, companyId)) {
+            if (snapshot.headOfficeBranchId() != null) {
+                return branchId.equals(snapshot.headOfficeBranchId());
             }
-            Map<String, Object> row = rows.get(0);
-            boolean isHo = Boolean.TRUE.equals(row.get("is_head_office"))
-                    || "true".equalsIgnoreCase(String.valueOf(row.get("is_head_office")));
-            String code = str(row.get("branch_code"));
-            return isHo || "HO".equalsIgnoreCase(code != null ? code.trim() : "");
-        } catch (Exception ignored) {
-            return false;
+            return branchId.equals(snapshot.selectedBranchId()) && snapshot.selectedHeadOffice();
         }
+        return false;
     }
 
     private static BigDecimal bd(Object o) {

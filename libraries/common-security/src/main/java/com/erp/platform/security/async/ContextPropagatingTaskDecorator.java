@@ -22,6 +22,7 @@ public class ContextPropagatingTaskDecorator implements TaskDecorator {
     public Runnable decorate(Runnable runnable) {
         final String tenantId = TenantContext.getTenantId();
         final RequestContextSnapshot reqSnapshot = RequestContextSnapshot.capture();
+        final BranchContext.BranchSnapshot branchSnapshot = BranchContext.getSnapshot();
         final BranchContext.BranchScope branchScope = BranchContext.getScope();
         final Long branchId = BranchContext.getBranchId();
         final SecurityContext securityContext = SecurityContextHolder.getContext();
@@ -30,6 +31,7 @@ public class ContextPropagatingTaskDecorator implements TaskDecorator {
         return () -> {
             final String prevTenantId = TenantContext.getTenantId();
             final RequestContextSnapshot prevReq = RequestContextSnapshot.capture();
+            final BranchContext.BranchSnapshot prevBranchSnapshot = BranchContext.getSnapshot();
             final BranchContext.BranchScope prevBranchScope = BranchContext.getScope();
             final Long prevBranchId = BranchContext.getBranchId();
             final SecurityContext prevSecurity = SecurityContextHolder.getContext();
@@ -38,7 +40,7 @@ public class ContextPropagatingTaskDecorator implements TaskDecorator {
             try {
                 applyTenant(tenantId);
                 reqSnapshot.apply();
-                applyBranch(branchScope, branchId);
+                applyBranch(branchSnapshot, branchScope, branchId);
                 if (securityContext != null && securityContext.getAuthentication() != null) {
                     SecurityContextHolder.setContext(securityContext);
                 } else {
@@ -54,7 +56,7 @@ public class ContextPropagatingTaskDecorator implements TaskDecorator {
             } finally {
                 applyTenant(prevTenantId);
                 prevReq.apply();
-                applyBranch(prevBranchScope, prevBranchId);
+                applyBranch(prevBranchSnapshot, prevBranchScope, prevBranchId);
                 if (prevSecurity != null && prevSecurity.getAuthentication() != null) {
                     SecurityContextHolder.setContext(prevSecurity);
                 } else {
@@ -77,9 +79,14 @@ public class ContextPropagatingTaskDecorator implements TaskDecorator {
         }
     }
 
-    private static void applyBranch(BranchContext.BranchScope scope, Long branchId) {
+    private static void applyBranch(
+            BranchContext.BranchSnapshot snapshot,
+            BranchContext.BranchScope scope,
+            Long branchId) {
         BranchContext.clear();
-        if (scope != null) {
+        if (snapshot != null) {
+            BranchContext.setSnapshot(snapshot);
+        } else if (scope != null) {
             BranchContext.setScope(scope);
         } else if (branchId != null) {
             BranchContext.setBranchId(branchId);

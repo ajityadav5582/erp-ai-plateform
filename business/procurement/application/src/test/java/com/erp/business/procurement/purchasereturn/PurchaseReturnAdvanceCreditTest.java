@@ -193,13 +193,14 @@ class PurchaseReturnAdvanceCreditTest {
         when(invoiceRepository.findWithLinesByTenantIdAndCompanyIdAndId(tenantId, companyId, 200L))
                 .thenReturn(Optional.of(invoice));
         when(context.findFiscalYearId()).thenReturn(99L);
+        when(context.resolveSequenceBranchId(companyId, 7L, false)).thenReturn(7L);
         WarehouseService.WarehouseResponse wh = mock(WarehouseService.WarehouseResponse.class);
         when(wh.getCode()).thenReturn("WH-1");
         when(wh.getName()).thenReturn("Main WH");
         when(wh.getIsActive()).thenReturn(true);
         when(warehouseService.findById(11L)).thenReturn(Optional.of(wh));
         when(sequenceRepository.findForUpdate(eq(tenantId), eq(companyId), eq(7L), eq("PURCHASE_RETURN"), any()))
-                .thenReturn(Optional.of(DocumentSequence.startAt(tenantId, companyId, "PURCHASE_RETURN", "2082/83", 0L)));
+                .thenReturn(Optional.of(DocumentSequence.startAt(tenantId, companyId, 7L, "PURCHASE_RETURN", "2082/83", 0L)));
         when(returnLineRepository.sumReturnedQuantitiesByInvoiceId(tenantId, companyId, 200L))
                 .thenReturn(List.of());
         when(returnRepository.save(any(PurchaseReturn.class))).thenAnswer(inv -> inv.getArgument(0));

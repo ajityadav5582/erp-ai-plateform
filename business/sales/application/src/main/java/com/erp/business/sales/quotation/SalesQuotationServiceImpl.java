@@ -89,9 +89,7 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
             }
         }
 
-        Long branchId = branchScopeGuard != null
-                ? branchScopeGuard.resolveWritableBranch(request.branchId())
-                : request.branchId();
+        Long branchId = resolveWritableQuotationBranchId(companyId, request.branchId(), request.warehouseId());
 
         if (request.warehouseId() != null && warehouseService != null) {
             com.erp.business.inventory.interfaces.warehouse.WarehouseService.WarehouseResponse warehouse =
@@ -117,7 +115,7 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
         String periodKey = (fiscalYearId != null && fiscalYearId > 0)
                 ? "FY" + fiscalYearId : "CY" + request.quotationDate().getYear();
         String quotationNumber = documentNumberService.nextNumber(
-                tenantId, companyId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
+                tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, NUMBER_PREFIX);
 
         SalesQuotation quotation = SalesQuotation.draft(
                 quotationNumber,
@@ -319,11 +317,14 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
                 ))
                 .toList();
 
+        Long resolvedBranchId = resolveWritableQuotationBranchId(
+                companyId, quotation.getBranchId(), quotation.getWarehouseId());
+
         CreateSalesOrderRequest createOrderRequest = new CreateSalesOrderRequest(
                 quotation.getCustomerId(),
                 LocalDate.now(),
                 quotation.getValidUntilDate(),
-                quotation.getBranchId(),
+                resolvedBranchId,
                 quotation.getWarehouseId(),
                 null,
                 quotation.getQuotationNumber(),
@@ -359,6 +360,48 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
                 request.taxRate(),
                 request.description()
         );
+    }
+
+    private Long resolveWritableQuotationBranchId(Long companyId, Long requestedBranchId, Long requestedWarehouseId) {
+        Long candidate = positiveOrNull(requestedBranchId);
+        if (candidate == null && requestedWarehouseId != null && warehouseService != null) {
+            candidate = warehouseService.findById(requestedWarehouseId)
+                    .map(WarehouseService.WarehouseResponse::getBranchId)
+                    .map(SalesQuotationServiceImpl::positiveOrNull)
+                    .orElse(null);
+        }
+        if (branchScopeGuard != null) {
+            if (BranchContext.getBranchId() != null) {
+                return branchScopeGuard.resolveWritableBranch(candidate);
+            }
+            if (candidate != null) {
+                branchScopeGuard.assertBranchAccess(candidate);
+                return candidate;
+            }
+            if (context != null) {
+                Long resolved = positiveOrNull(context.resolveWritableBranchId(companyId, null));
+                if (resolved != null) {
+                    return resolved;
+                }
+            }
+            return branchScopeGuard.resolveWritableBranch(null);
+        }
+        if (candidate != null) {
+            return candidate;
+        }
+        Long resolved = context != null ? positiveOrNull(context.resolveWritableBranchId(companyId, null)) : null;
+        if (resolved != null) {
+            return resolved;
+        }
+        Long active = positiveOrNull(BranchContext.getBranchId());
+        if (active != null) {
+            return active;
+        }
+        throw new IllegalStateException("Branch context is missing; cannot resolve quotation branch");
+    }
+
+    private static Long positiveOrNull(Long value) {
+        return (value != null && value > 0) ? value : null;
     }
 
     private String resolvePeriodKey(LocalDate quotationDate) {

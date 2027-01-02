@@ -1063,6 +1063,9 @@ public class PosTransactionServiceImpl implements PosTransactionService {
     private String allocateNumber(Long tenantId, Long companyId, PosTransaction transaction) {
         Long fiscalYearId = transaction.getFiscalYearId();
         Long branchId = transaction.getBranchId();
+        if ((branchId == null || branchId <= 0) && context != null) {
+            branchId = context.resolveSequenceBranchId(companyId, branchId, false);
+        }
         String periodKey = fiscalYearId != null
                 ? "FY" + fiscalYearId : "CY" + transaction.getTransactionDate().getYear();
         String branchCode = resolvePosBranchCode(branchId);
@@ -1093,7 +1096,7 @@ public class PosTransactionServiceImpl implements PosTransactionService {
         int attempts = 0;
         do {
             candidate = documentNumberService.nextFormattedNumber(
-                    tenantId, companyId, DOCUMENT_TYPE, periodKey, prefix, branchCode, fiscalYearCode, width);
+                    tenantId, companyId, branchId, DOCUMENT_TYPE, periodKey, prefix, branchCode, fiscalYearCode, width);
             attempts++;
             if (attempts > maxAttempts) {
                 throw new IllegalStateException("Unable to allocate a unique transaction number after " + maxAttempts + " attempts");
