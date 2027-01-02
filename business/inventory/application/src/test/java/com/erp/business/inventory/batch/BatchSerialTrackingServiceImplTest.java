@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -54,11 +55,15 @@ class BatchSerialTrackingServiceImplTest {
     @Mock
     private ItemSerialNumberRepository serialRepository;
 
+    @Mock
+    private com.erp.business.inventory.infrastructure.persistence.WarehouseRepository warehouseRepository;
+
     private BatchSerialTrackingServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new BatchSerialTrackingServiceImpl(itemRepository, batchRepository, serialRepository);
+        service.setWarehouseRepository(warehouseRepository);
     }
 
     @Test
@@ -195,6 +200,91 @@ class BatchSerialTrackingServiceImplTest {
                 null, null, null, List.of("SN-DUP"), null)))
                 .isInstanceOf(BatchSerialConflictException.class)
                 .hasMessageContaining("Duplicate serial");
+    }
+
+    @Test
+    void fefoAllocatesAcrossBranchesWhenBatchWasStoredUnderAnotherBranch() {
+        LocalDate today = LocalDate.now(BatchSerialTrackingServiceImpl.NEPAL_ZONE);
+        Item batchItem = Item.create(TENANT_ID, COMPANY_ID, "MED-3", "Antibiotic", UOM, BigDecimal.TEN,
+                Item.ItemChanges.builder().isInventoryTracked(true).isBatchTracked(true).isExpiryTracked(true).build());
+        ReflectionTestUtils.setField(batchItem, "id", 203L);
+
+        // Batch row sits under a stale/other branch (e.g. legacy mismatch), while POS queries
+        // the register's branch. The ledger is per-warehouse, so the sellable stock is valid.
+        ItemBatch wrongBranch = ItemBatch.create(TENANT_ID, COMPANY_ID, BRANCH_ID + 1, 203L, "B-WRONG",
+                today.minusMonths(1), today.plusDays(60), new BigDecimal("6"), new BigDecimal("5"));
+
+        when(itemRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 203L))
+                .thenReturn(Optional.of(batchItem));
+        when(batchRepository.findFefoForUpdateByBranch(TENANT_ID, COMPANY_ID, BRANCH_ID, 203L))
+                .thenReturn(List.of());
+        when(batchRepository.findFefoForUpdateAnyBranch(TENANT_ID, COMPANY_ID, 203L))
+                .thenReturn(List.of(wrongBranch));
+
+        OutboundLotAllocation alloc = service.allocateOutbound(new OutboundLotRequest(
+                TENANT_ID, COMPANY_ID, BRANCH_ID, 203L, new BigDecimal("2"), null, null, today, 501L));
+
+        assertThat(alloc.batchNumber()).isEqualTo("B-WRONG");
+        assertThat(wrongBranch.getQuantityOnHand()).isEqualByComparingTo("4");
+    }
+
+    @Test
+    void grnWithNullBranchStoresBatchUnderWarehouseBranchAndPosCheckoutSucceeds() {
+        LocalDate today = LocalDate.now(BatchSerialTrackingServiceImpl.NEPAL_ZONE);
+        Item batchItem = Item.create(TENANT_ID, COMPANY_ID, "ITM-6286", "Sunflower Cooking Oil (1L)", UOM,
+                new BigDecimal("500"), Item.ItemChanges.builder().isInventoryTracked(true)
+                .isBatchTracked(true).isExpiryTracked(true).build());
+        ReflectionTestUtils.setField(batchItem, "id", 6286L);
+
+        com.erp.business.inventory.domain.Warehouse warehouse =
+                org.mockito.Mockito.mock(com.erp.business.inventory.domain.Warehouse.class);
+        when(warehouse.getBranchId()).thenReturn(BRANCH_ID);
+        when(warehouseRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 99L))
+                .thenReturn(Optional.of(warehouse));
+        when(itemRepository.findByTenantIdAndCompanyIdAndId(TENANT_ID, COMPANY_ID, 6286L))
+                .thenReturn(Optional.of(batchItem));
+
+        // The batch quantity is persisted in a tiny in-memory table so the full sequence runs.
+        List<ItemBatch> rows = new java.util.ArrayList<>();
+        lenient().when(batchRepository.findForUpdate(any(), any(), any(), any(), any())).thenAnswer(inv -> rows.stream()
+                .filter(b -> b.getBranchId().equals(inv.getArgument(2))
+                        && b.getBatchNumber().equals(inv.getArgument(4)))
+                .findFirst());
+        lenient().when(batchRepository.findFefoForUpdateByBranch(any(), any(), any(), any())).thenAnswer(inv -> rows.stream()
+                .filter(b -> b.getBranchId().equals(inv.getArgument(2))
+                        && b.getItemId().equals(inv.getArgument(3))
+                        && b.getQuantityOnHand().signum() > 0)
+                .toList());
+        lenient().when(batchRepository.findFefoForUpdateAnyBranch(any(), any(), any())).thenAnswer(inv -> rows.stream()
+                .filter(b -> b.getItemId().equals(inv.getArgument(2))
+                        && b.getQuantityOnHand().signum() > 0)
+                .toList());
+        when(batchRepository.save(any(ItemBatch.class))).thenAnswer(inv -> {
+            ItemBatch b = inv.getArgument(0);
+            rows.removeIf(x -> x == b);
+            rows.add(b);
+            return b;
+        });
+
+        // 1. GRN 10 + 2 free = 12, with no document branch but a known warehouse.
+        service.recordInbound(new InboundBatchSerialRequest(
+                TENANT_ID, COMPANY_ID, null, 6286L, new BigDecimal("12"), new BigDecimal("500"),
+                "B-001", null, LocalDate.of(2027, 12, 31), null, null, 99L));
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).getBranchId()).isEqualTo(BRANCH_ID);
+        assertThat(rows.get(0).getQuantityOnHand()).isEqualByComparingTo("12");
+
+        // 2. Delivery OUT 5 + 1 free = 6 (SO reserve of 5 stays a balance reservation).
+        OutboundLotAllocation delivery = service.allocateOutbound(new OutboundLotRequest(
+                TENANT_ID, COMPANY_ID, null, 6286L, new BigDecimal("6"), null, null, today, 1L, 99L));
+        assertThat(delivery.batchNumber()).isEqualTo("B-001");
+        assertThat(rows.get(0).getQuantityOnHand()).isEqualByComparingTo("6");
+
+        // 3. POS checkout for 2 on the register's branch must find the remaining 6.
+        OutboundLotAllocation pos = service.allocateOutbound(new OutboundLotRequest(
+                TENANT_ID, COMPANY_ID, BRANCH_ID, 6286L, new BigDecimal("2"), null, null, today, 2L, 99L));
+        assertThat(pos.batchNumber()).isEqualTo("B-001");
+        assertThat(rows.get(0).getQuantityOnHand()).isEqualByComparingTo("4");
     }
 
     @Test

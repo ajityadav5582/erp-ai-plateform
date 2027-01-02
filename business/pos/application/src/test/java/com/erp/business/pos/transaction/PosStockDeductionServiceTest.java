@@ -226,6 +226,9 @@ class PosStockDeductionServiceTest {
         verify(batchService, times(1)).allocateOutbound(lotCaptor.capture());
         assertThat(lotCaptor.getValue().itemId()).isEqualTo(12L);
         assertThat(lotCaptor.getValue().quantity()).isEqualByComparingTo("6.000000");
+        // The outbound request carries the register's warehouse so FEFO resolves the
+        // batch row's branch from the warehouse when the transaction branch is missing.
+        assertThat(lotCaptor.getValue().warehouseId()).isEqualTo(WAREHOUSE_ID);
 
         assertThat(l2.getBatchNumber()).isEqualTo("LOT-FEFO-1");
         assertThat(l2.getExpiryDate()).isEqualTo(LocalDate.of(2027, 5, 1));

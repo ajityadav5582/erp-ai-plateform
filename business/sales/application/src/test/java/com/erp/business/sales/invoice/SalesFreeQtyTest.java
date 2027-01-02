@@ -181,6 +181,8 @@ class SalesFreeQtyTest {
         ArgumentCaptor<OutboundLotRequest> lotCaptor = ArgumentCaptor.forClass(OutboundLotRequest.class);
         verify(batchService).allocateOutbound(lotCaptor.capture());
         assertThat(lotCaptor.getValue().quantity()).isEqualByComparingTo("12.000000");
+        // The delivery passes its warehouse so FEFO can resolve the batch row's branch.
+        assertThat(lotCaptor.getValue().warehouseId()).isEqualTo(20L);
 
         ArgumentCaptor<StockReceiptRequest> stockCaptor = ArgumentCaptor.forClass(StockReceiptRequest.class);
         verify(stockMovementService).postIssue(stockCaptor.capture());

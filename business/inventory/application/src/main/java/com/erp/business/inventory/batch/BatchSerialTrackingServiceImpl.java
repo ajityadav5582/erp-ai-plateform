@@ -52,6 +52,14 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
     @Autowired(required = false)
     private JdbcTemplate jdbcTemplate;
 
+    private com.erp.business.inventory.infrastructure.persistence.WarehouseRepository warehouseRepository;
+
+    @Autowired(required = false)
+    public void setWarehouseRepository(
+            com.erp.business.inventory.infrastructure.persistence.WarehouseRepository warehouseRepository) {
+        this.warehouseRepository = warehouseRepository;
+    }
+
     public BatchSerialTrackingServiceImpl(ItemRepository itemRepository,
                                           ItemBatchRepository batchRepository,
                                           ItemSerialNumberRepository serialRepository) {
@@ -74,7 +82,8 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
             return;
         }
 
-        long branchId = request.branchId() != null ? request.branchId() : 0L;
+        long branchId = resolveBranchId(request.tenantId(), request.companyId(),
+                request.branchId(), request.warehouseId());
         boolean batchTracked = Boolean.TRUE.equals(item.getIsBatchTracked()) || Boolean.TRUE.equals(item.getIsExpiryTracked());
         boolean expiryTracked = Boolean.TRUE.equals(item.getIsExpiryTracked());
         boolean serialTracked = Boolean.TRUE.equals(item.getIsSerialTracked());
@@ -190,7 +199,8 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
 
         LocalDate today = LocalDate.now(NEPAL_ZONE);
         LocalDate soldAt = request.documentDate() != null ? request.documentDate() : today;
-        long effectiveBranch = request.branchId() != null ? request.branchId() : 0L;
+        long effectiveBranch = resolveBranchId(request.tenantId(), request.companyId(),
+                request.branchId(), request.warehouseId());
 
         String allocatedBatch = null;
         LocalDate allocatedExpiry = null;
@@ -272,6 +282,29 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
             }
             sellable.add(candidate);
             totalSellable = totalSellable.add(candidate.getQuantityOnHand());
+        }
+
+        // A branch-scoped lookup can come up short against the stock ledger when a batch row
+        // was written under a different (or no) branch — e.g. a receipt whose document
+        // carried no branch stored the batch under branch 0, while POS queries its own
+        // branch. The ledger (per warehouse) is the source of truth for what is on hand, so
+        // fall back to all branches for the same item before reporting the stock as missing.
+        if (effectiveBranch > 0 && totalSellable.compareTo(needed) < 0) {
+            List<ItemBatch> anyBranch = batchRepository.findFefoForUpdateAnyBranch(
+                    request.tenantId(), request.companyId(), item.getId());
+            for (ItemBatch candidate : anyBranch) {
+                if (sellable.contains(candidate)) {
+                    continue;
+                }
+                if (candidate.isExpiredOn(today)) {
+                    if (candidate.getQuantityOnHand().signum() > 0) {
+                        hasExpiredStock = true;
+                    }
+                    continue;
+                }
+                sellable.add(candidate);
+                totalSellable = totalSellable.add(candidate.getQuantityOnHand());
+            }
         }
 
         if (totalSellable.compareTo(needed) < 0) {
@@ -578,6 +611,30 @@ public class BatchSerialTrackingServiceImpl implements BatchSerialTrackingServic
         itemRepository.findByTenantIdAndCompanyIdOrderBySkuAsc(tenantId, companyId)
                 .forEach(item -> map.put(item.getId(), item));
         return map;
+    }
+
+    /**
+     * Resolves the branch that owns the batch row for this movement.
+     *
+     * <p>The explicit document branch wins when present. When it is absent, the branch is
+     * resolved from the warehouse the stock physically sits in: {@code item_batches} rows are
+     * per-branch while the stock ledger is per-warehouse, so the warehouse is the
+     * authoritative location. Falls back to {@code 0} when neither is available.
+     */
+    private long resolveBranchId(Long tenantId, Long companyId, Long branchId, Long warehouseId) {
+        if (branchId != null) {
+            return branchId;
+        }
+        if (warehouseId != null && warehouseRepository != null) {
+            Long warehouseBranch = warehouseRepository
+                    .findByTenantIdAndCompanyIdAndId(tenantId, companyId, warehouseId)
+                    .map(com.erp.business.inventory.domain.Warehouse::getBranchId)
+                    .orElse(null);
+            if (warehouseBranch != null) {
+                return warehouseBranch;
+            }
+        }
+        return 0L;
     }
 
     private static boolean isTrackingEligible(Item item) {

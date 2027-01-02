@@ -143,6 +143,9 @@ class GoodsReceiptFreeQtyAndFastMatchTest {
         ArgumentCaptor<InboundBatchSerialRequest> batchCaptor = ArgumentCaptor.forClass(InboundBatchSerialRequest.class);
         verify(batchService).recordInbound(batchCaptor.capture());
         assertThat(batchCaptor.getValue().quantity()).isEqualByComparingTo("12.000000");
+        // The GRN passes its warehouse so the batch row's branch resolves from the warehouse
+        // when the receipt's own branch is absent.
+        assertThat(batchCaptor.getValue().warehouseId()).isEqualTo(10L);
         assertThat(batchCaptor.getValue().unitCost()).isEqualByComparingTo("83.3333");
         assertThat(batchCaptor.getValue().batchNumber()).isEqualTo("B-001");
 

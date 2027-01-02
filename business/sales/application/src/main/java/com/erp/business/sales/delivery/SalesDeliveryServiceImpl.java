@@ -312,7 +312,7 @@ public class SalesDeliveryServiceImpl implements SalesDeliveryService {
                                 new com.erp.business.inventory.interfaces.batch.OutboundLotRequest(
                                         tenantId, companyId, delivery.getBranchId(), line.getItemId(),
                                         line.totalPhysicalQuantity(), line.getBatchNumber(), null,
-                                        delivery.getDeliveryDate(), null));
+                                        delivery.getDeliveryDate(), null, delivery.getWarehouseId()));
                 if (alloc != null && (alloc.batchNumber() != null || alloc.expiryDate() != null)) {
                     line.assignBatch(alloc.batchNumber(), alloc.expiryDate());
                 }

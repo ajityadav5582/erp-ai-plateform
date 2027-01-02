@@ -190,7 +190,7 @@ public class PosStockDeductionService {
                                     new com.erp.business.inventory.interfaces.batch.OutboundLotRequest(
                                             tenantId, companyId, branchId, line.getItemId(),
                                             physicalQty, line.getBatchNumber(), null,
-                                            tx.getTransactionDate(), null));
+                                            tx.getTransactionDate(), null, warehouseId));
                     if (alloc != null && (alloc.batchNumber() != null || alloc.expiryDate() != null)) {
                         line.assignFreeAndBatch(freeQty, alloc.batchNumber(), alloc.expiryDate());
                     }

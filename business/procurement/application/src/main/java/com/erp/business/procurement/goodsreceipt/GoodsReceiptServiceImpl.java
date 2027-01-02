@@ -220,7 +220,8 @@ public class GoodsReceiptServiceImpl implements GoodsReceiptService {
                                 savedLine.getManufacturedDate(),
                                 savedLine.getExpiryDate(),
                                 serials,
-                                null));
+                                null,
+                                saved.getWarehouseId()));
             }
         }
 
