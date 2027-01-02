@@ -38,6 +38,9 @@ import com.erp.platform.identity.infrastructure.persistence.DistrictRepository;
 import com.erp.platform.identity.infrastructure.persistence.LocalLevelRepository;
 import com.erp.business.sales.salesorder.SalesOrderService;
 import com.erp.business.sales.salesorder.dto.SalesOrderResponse;
+import com.erp.business.sales.delivery.domain.DeliveryStatus;
+import com.erp.business.sales.delivery.domain.SalesDelivery;
+import com.erp.business.sales.delivery.domain.SalesDeliveryLine;
 import com.erp.business.sales.salesreturn.domain.ReturnStatus;
 import com.erp.business.sales.salesreturn.infrastructure.persistence.SalesReturnRepository;
 import com.erp.platform.business.context.BusinessContextAccessor;
@@ -141,6 +144,14 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                                         CompanyInvoiceSettingsRepository settingsRepository) {
         this.companyInvoiceSettingsService = settingsService;
         this.companyInvoiceSettingsRepository = settingsRepository;
+    }
+
+    private com.erp.business.sales.delivery.infrastructure.persistence.SalesDeliveryRepository salesDeliveryRepository;
+
+    @Autowired(required = false)
+    public void setSalesDeliveryRepository(
+            com.erp.business.sales.delivery.infrastructure.persistence.SalesDeliveryRepository salesDeliveryRepository) {
+        this.salesDeliveryRepository = salesDeliveryRepository;
     }
 
     public SalesInvoiceServiceImpl(SalesInvoiceRepository invoiceRepository,
@@ -770,10 +781,22 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 invoice.getFiscalYearId(), invoice.getInvoiceDate());
 
         if (batchSerialTrackingService != null) {
-            for (SalesInvoiceLine line : invoice.getLines()) {
-                allocateTrackingForLine(
-                        tenantId, companyId, invoice.getBranchId(), invoice.getId(), invoice.getInvoiceDate(),
-                        line, line.getBatchNumber(), null);
+            // Stock for a posted delivery has already left the warehouse: the delivery's
+            // postDelivery() consumed the FEFO batch quantity for the delivered (+ free) units.
+            // Re-running FEFO allocation here would deduct the same batch a second time
+            // (double deduction) and drive the batch to 0 while the ledger still shows stock.
+            // Only direct/cash invoices with no posted delivery deduct batches on issue.
+            SalesDelivery postedDelivery = resolvePostedDelivery(tenantId, companyId, invoice);
+            if (postedDelivery != null) {
+                // Preserve the delivery's batch/expiry on the invoice lines for the tax
+                // invoice display and the audit trail, without touching batch quantities.
+                copyDeliveryTrackingToInvoiceLines(postedDelivery, invoice);
+            } else {
+                for (SalesInvoiceLine line : invoice.getLines()) {
+                    allocateTrackingForLine(
+                            tenantId, companyId, invoice.getBranchId(), invoice.getId(), invoice.getInvoiceDate(),
+                            line, line.getBatchNumber(), null);
+                }
             }
         }
 
@@ -1179,6 +1202,75 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                     allocation.expiryDate(),
                     allocation.serialNumber(),
                     allocation.warrantyUntil());
+        }
+    }
+
+    /**
+     * Returns the posted {@link SalesDelivery} that already issued the stock for this invoice,
+     * or {@code null} when the invoice's stock has not been issued by a delivery (e.g. a
+     * direct/cash invoice).
+     *
+     * <p>A posted delivery has already consumed the FEFO batch quantity, so the invoice must
+     * not deduct it again. Lookups are tenant/company scoped. When the invoice names a
+     * delivery, only that delivery is consulted; otherwise any posted delivery for the
+     * invoice's sales order counts.
+     */
+    private SalesDelivery resolvePostedDelivery(Long tenantId, Long companyId, SalesInvoice invoice) {
+        if (salesDeliveryRepository == null || invoice == null) {
+            return null;
+        }
+        Long deliveryId = invoice.getDeliveryId();
+        if (deliveryId != null) {
+            return salesDeliveryRepository
+                    .findByTenantIdAndCompanyIdAndId(tenantId, companyId, deliveryId)
+                    .filter(d -> d.getStatus() == DeliveryStatus.POSTED)
+                    .orElse(null);
+        }
+        Long salesOrderId = invoice.getSalesOrderId();
+        if (salesOrderId == null) {
+            return null;
+        }
+        List<SalesDelivery> posted = salesDeliveryRepository
+                .findByTenantIdAndCompanyIdAndSalesOrderIdAndStatus(
+                        tenantId, companyId, salesOrderId, DeliveryStatus.POSTED);
+        return posted == null || posted.isEmpty() ? null : posted.get(0);
+    }
+
+    /**
+     * Copies batch number and expiry from the posted delivery's lines onto matching invoice
+     * lines, so a tax invoice created from a delivery still shows the batch/expiry that was
+     * actually issued - without deducting the batch again.
+     *
+     * <p>Lines are matched by item id, in line order, consuming each delivery line once.
+     * Values already present on the invoice line (e.g. entered by the user) are preserved.
+     */
+    private void copyDeliveryTrackingToInvoiceLines(SalesDelivery delivery, SalesInvoice invoice) {
+        if (delivery == null || delivery.getLines() == null || invoice.getLines() == null) {
+            return;
+        }
+        List<SalesDeliveryLine> remaining = new java.util.ArrayList<>(delivery.getLines());
+        for (SalesInvoiceLine line : invoice.getLines()) {
+            if (line.getItemId() == null) {
+                continue;
+            }
+            SalesDeliveryLine match = remaining.stream()
+                    .filter(d -> line.getItemId().equals(d.getItemId()))
+                    .findFirst()
+                    .orElse(null);
+            if (match == null) {
+                continue;
+            }
+            remaining.remove(match);
+            String batchNumber = line.getBatchNumber();
+            LocalDate expiryDate = line.getExpiryDate();
+            boolean batchMissing = batchNumber == null || batchNumber.isBlank();
+            if (batchMissing && match.getBatchNumber() != null && !match.getBatchNumber().isBlank()) {
+                batchNumber = match.getBatchNumber();
+            }
+            if (expiryDate == null && match.getExpiryDate() != null) {
+                expiryDate = match.getExpiryDate();
+            }
+            line.assignTrackingMetadata(batchNumber, expiryDate, null, null);
         }
     }
 
