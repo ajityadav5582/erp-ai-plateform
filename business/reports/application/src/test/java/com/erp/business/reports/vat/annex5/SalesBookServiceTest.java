@@ -157,4 +157,79 @@ class SalesBookServiceTest {
         assertThat(response.entries().get(0).invoiceNumber()).isEqualTo("INV-BHADRA-1");
         assertThat(response.totalTaxableAmount()).isEqualByComparingTo("20000.00");
     }
+
+    @Test
+    @DisplayName("Poush 2083 Annex 5 combines mixed B2B sales invoice and completed POS sale (including HO null-branch invoice)")
+    void generateReport_poush2083CombinesMixedB2bInvoiceAndPosSale() {
+        Long tenantId = 1L;
+        Long companyId = 10L;
+        Long fiscalYearId = 83L;
+        Long hoBranchId = 5L;
+
+        // B2B Sales Invoice: SL000001-HO-083/84 (BS 2083-09-17 / AD 2027-01-01)
+        Map<String, Object> b2bInv = new HashMap<>();
+        b2bInv.put("id", 301L);
+        b2bInv.put("invoice_number", "SL000001-HO-083/84");
+        b2bInv.put("invoice_date", LocalDate.of(2027, 1, 1));
+        b2bInv.put("invoice_date_np", "2083-09-17");
+        b2bInv.put("customer_name", "Sagarmatha Mart Pvt. Ltd.");
+        b2bInv.put("customer_pan_number", "600987654");
+        b2bInv.put("taxable_amount", new BigDecimal("750.00"));
+        b2bInv.put("exempt_amount", new BigDecimal("2400.00"));
+        b2bInv.put("zero_rated_amount", BigDecimal.ZERO);
+        b2bInv.put("vat_amount", new BigDecimal("97.50"));
+        b2bInv.put("total_amount", new BigDecimal("3247.50"));
+        b2bInv.put("status", "ISSUED");
+        b2bInv.put("branch_id", null);
+
+        // POS Sale: POS000001-HO-083/84 (BS 2083-09-18 / AD 2027-01-02)
+        Map<String, Object> posSale = new HashMap<>();
+        posSale.put("id", 401L);
+        posSale.put("tax_invoice_number", "POS000001-HO-083/84");
+        posSale.put("transaction_number", "POS000001-HO-083/84");
+        posSale.put("transaction_date", LocalDate.of(2027, 1, 2));
+        posSale.put("transaction_date_np", "2083-09-18");
+        posSale.put("customer_name", "Walk-in Customer");
+        posSale.put("customer_pan_number", null);
+        posSale.put("taxable_amount", new BigDecimal("300.00"));
+        posSale.put("exempt_amount", BigDecimal.ZERO);
+        posSale.put("zero_rated_amount", BigDecimal.ZERO);
+        posSale.put("vat_amount", new BigDecimal("39.00"));
+        posSale.put("total_amount", new BigDecimal("339.00"));
+        posSale.put("status", "COMPLETED");
+        posSale.put("branch_id", hoBranchId);
+
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0, String.class);
+            if (sql.contains("FROM companies")) {
+                return List.of(Map.of("company_name", "FMCG & Agro Traders Pvt. Ltd.", "pan_number", "600123456"));
+            }
+            if (sql.contains("FROM company_fiscal_years")) {
+                return List.of(Map.of("code", "2083/84"));
+            }
+            if (sql.contains("FROM branches")) {
+                return List.of(Map.of("is_head_office", true, "branch_code", "HO"));
+            }
+            if (sql.contains("FROM pos_transactions")) {
+                return List.of(posSale);
+            }
+            if (sql.contains("FROM sales_invoices")) {
+                assertThat(sql).contains("si.status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID')");
+                assertThat(sql).contains("(si.branch_id = ? OR si.branch_id IS NULL)");
+                return List.of(b2bInv);
+            }
+            return List.of();
+        });
+
+        Annex5SalesBookResponse response = service.generateReport(tenantId, companyId, fiscalYearId, 9, hoBranchId);
+
+        assertThat(response.totalRecords()).isEqualTo(2);
+        assertThat(response.grandTotalAmount()).isEqualByComparingTo("3586.50");
+        assertThat(response.totalTaxableAmount()).isEqualByComparingTo("1050.00");
+        assertThat(response.totalExemptAmount()).isEqualByComparingTo("2400.00");
+        assertThat(response.totalVatAmount()).isEqualByComparingTo("136.50");
+        assertThat(response.entries())
+                .extracting(Annex5SalesBookResponse.SalesBookRow::invoiceNumber)
+                .containsExactly("SL000001-HO-083/84", "POS000001-HO-083/84");
+    }
 }

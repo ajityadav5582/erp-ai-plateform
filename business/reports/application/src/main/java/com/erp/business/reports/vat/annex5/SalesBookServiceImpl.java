@@ -66,6 +66,8 @@ public class SalesBookServiceImpl implements SalesBookService {
             }
         }
 
+        boolean includeNullBranch = isHeadOfficeBranch(branchId);
+
         List<Annex5SalesBookResponse.SalesBookRow> entries = new ArrayList<>();
         BigDecimal totalTaxable = ZERO;
         BigDecimal totalExempt = ZERO;
@@ -83,7 +85,7 @@ public class SalesBookServiceImpl implements SalesBookService {
                        si.taxable_amount, si.exempt_amount, si.zero_rated_amount,
                        si.vat_amount, si.total_amount, si.status, si.branch_id
                 FROM sales_invoices si
-                WHERE si.tenant_id = ? AND si.company_id = ? AND si.status NOT IN ('CANCELLED', 'DRAFT')
+                WHERE si.tenant_id = ? AND si.company_id = ? AND si.status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID')
             """);
 
             List<Object> params = new ArrayList<>();
@@ -95,7 +97,9 @@ public class SalesBookServiceImpl implements SalesBookService {
                 params.add(fiscalYearId);
             }
             if (branchId != null) {
-                sql.append(" AND si.branch_id = ?");
+                sql.append(includeNullBranch
+                        ? " AND (si.branch_id = ? OR si.branch_id IS NULL)"
+                        : " AND si.branch_id = ?");
                 params.add(branchId);
             }
 
@@ -170,7 +174,7 @@ public class SalesBookServiceImpl implements SalesBookService {
         // 2. Fetch Retail POS Transactions (excluding those converted to sales_invoices)
         try {
             StringBuilder posSql = new StringBuilder("""
-                SELECT pt.id, pt.transaction_number, pt.tax_invoice_number, pt.transaction_date,
+                SELECT pt.id, pt.transaction_number, pt.transaction_date,
                        pt.transaction_date_np, pt.customer_name, pt.customer_pan_number,
                        pt.taxable_amount, pt.exempt_amount, pt.zero_rated_amount,
                        pt.vat_amount, pt.total_amount, pt.status, pt.branch_id
@@ -189,7 +193,9 @@ public class SalesBookServiceImpl implements SalesBookService {
                 posParams.add(fiscalYearId);
             }
             if (branchId != null) {
-                posSql.append(" AND pt.branch_id = ?");
+                posSql.append(includeNullBranch
+                        ? " AND (pt.branch_id = ? OR pt.branch_id IS NULL)"
+                        : " AND pt.branch_id = ?");
                 posParams.add(branchId);
             }
 
@@ -276,6 +282,27 @@ public class SalesBookServiceImpl implements SalesBookService {
                 grandTotal,
                 entries.size()
         );
+    }
+
+    private boolean isHeadOfficeBranch(Long branchId) {
+        if (branchId == null) {
+            return false;
+        }
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT is_head_office, branch_code FROM branches WHERE id = ?",
+                    new Object[]{branchId});
+            if (rows.isEmpty()) {
+                return false;
+            }
+            Map<String, Object> row = rows.get(0);
+            boolean isHo = Boolean.TRUE.equals(row.get("is_head_office"))
+                    || "true".equalsIgnoreCase(String.valueOf(row.get("is_head_office")));
+            String code = str(row.get("branch_code"));
+            return isHo || "HO".equalsIgnoreCase(code);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static String str(Object val) {

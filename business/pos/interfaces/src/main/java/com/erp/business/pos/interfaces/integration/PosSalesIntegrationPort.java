@@ -66,6 +66,37 @@ public interface PosSalesIntegrationPort {
     }
 
     /**
+     * Aggregated VAT-201 register figures for completed POS transactions that have not
+     * yet been materialized into {@code sales_invoices}.
+     */
+    record PosSalesRegisterTotals(
+            BigDecimal taxableSales,
+            BigDecimal exemptSales,
+            BigDecimal zeroRatedSales,
+            BigDecimal outputVat,
+            long transactionCount
+    ) {
+        public static final PosSalesRegisterTotals ZERO = new PosSalesRegisterTotals(
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0L);
+    }
+
+    /**
+     * Sums taxable, exempt, zero-rated, output VAT and count across completed
+     * {@code pos_transactions} in the requested date range and branch scope that are
+     * not already linked via {@code sales_invoices.pos_transaction_id}.
+     */
+    default PosSalesRegisterTotals sumUninvoicedCompletedRegister(
+            Long tenantId,
+            Long companyId,
+            Long fiscalYearId,
+            LocalDate from,
+            LocalDate to,
+            Long branchId,
+            boolean includeNullBranchForHeadOffice) {
+        return PosSalesRegisterTotals.ZERO;
+    }
+
+    /**
      * Leases up to a batch of pending integration jobs for asynchronous Sales processing.
      */
     List<Long> fetchAndLeasePendingJobs(int maxAttempts, Instant leaseExpiry);

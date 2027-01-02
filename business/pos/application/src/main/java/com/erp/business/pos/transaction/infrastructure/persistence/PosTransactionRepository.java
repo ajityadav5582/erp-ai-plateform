@@ -259,20 +259,45 @@ public interface PosTransactionRepository extends JpaRepository<PosTransaction, 
             "FROM pos_transactions pt WHERE (:tenantId IS NULL OR pt.tenant_id = :tenantId) " +
             "  AND pt.company_id = :companyId AND pt.status IN ('COMPLETED','CREDIT_NOTE') " +
             "  AND (:fiscalYearId IS NULL OR pt.fiscal_year_id = :fiscalYearId) " +
-            "  AND (:branchId IS NULL OR pt.branch_id = :branchId) " +
+            "  AND (:branchId IS NULL OR pt.branch_id = :branchId " +
+            "       OR (pt.branch_id IS NULL AND EXISTS (" +
+            "           SELECT 1 FROM branches b WHERE b.id = :branchId AND b.company_id = pt.company_id " +
+            "           AND (b.is_head_office = TRUE OR UPPER(b.branch_code) = 'HO')))) " +
             "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id) " +
             "UNION ALL " +
             "SELECT si.invoice_number AS transaction_number, si.invoice_date AS transaction_date, si.customer_name, si.customer_pan_number, " +
             "si.total_amount, si.exempt_amount, si.zero_rated_amount, si.taxable_amount, si.vat_amount, CAST(si.status AS VARCHAR(32)) AS status " +
             "FROM sales_invoices si WHERE (:tenantId IS NULL OR si.tenant_id = :tenantId) " +
-            "  AND si.company_id = :companyId AND si.status NOT IN ('CANCELLED','DRAFT') " +
+            "  AND si.company_id = :companyId AND si.status IN ('ISSUED','PARTIALLY_PAID','PAID') " +
             "  AND (:fiscalYearId IS NULL OR si.fiscal_year_id = :fiscalYearId) " +
-            "  AND (:branchId IS NULL OR si.branch_id = :branchId) " +
+            "  AND (:branchId IS NULL OR si.branch_id = :branchId " +
+            "       OR (si.branch_id IS NULL AND EXISTS (" +
+            "           SELECT 1 FROM branches b WHERE b.id = :branchId AND b.company_id = si.company_id " +
+            "           AND (b.is_head_office = TRUE OR UPPER(b.branch_code) = 'HO')))) " +
             "ORDER BY transaction_date DESC", nativeQuery = true)
     List<Object[]> findSalesBook(@Param("tenantId") Long tenantId,
                                  @Param("companyId") Long companyId,
                                  @Param("fiscalYearId") Long fiscalYearId,
                                  @Param("branchId") Long branchId);
+
+    @Query(value = "SELECT COALESCE(SUM(pt.taxable_amount), 0), COALESCE(SUM(pt.exempt_amount), 0), " +
+            "COALESCE(SUM(pt.zero_rated_amount), 0), COALESCE(SUM(pt.vat_amount), 0), COUNT(*) " +
+            "FROM pos_transactions pt " +
+            "WHERE pt.tenant_id = :tenantId AND pt.company_id = :companyId " +
+            "  AND pt.status = 'COMPLETED' " +
+            "  AND (:fiscalYearId IS NULL OR pt.fiscal_year_id = :fiscalYearId) " +
+            "  AND pt.transaction_date BETWEEN :from AND :to " +
+            "  AND (:branchId IS NULL OR pt.branch_id = :branchId " +
+            "       OR (:includeNullBranch = TRUE AND pt.branch_id IS NULL)) " +
+            "  AND NOT EXISTS (SELECT 1 FROM sales_invoices si WHERE si.pos_transaction_id = pt.id)",
+            nativeQuery = true)
+    Object[] sumUninvoicedCompletedRegister(@Param("tenantId") Long tenantId,
+                                            @Param("companyId") Long companyId,
+                                            @Param("fiscalYearId") Long fiscalYearId,
+                                            @Param("from") java.time.LocalDate from,
+                                            @Param("to") java.time.LocalDate to,
+                                            @Param("branchId") Long branchId,
+                                            @Param("includeNullBranch") boolean includeNullBranch);
 
     @Query(value = "SELECT pt.transaction_number, pt.transaction_date, pt.customer_name, pt.customer_pan_number, " +
             "pt.total_amount, pt.exempt_amount, 0, pt.taxable_amount, pt.vat_amount, CAST(pt.status AS VARCHAR(32)) AS status " +

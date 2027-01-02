@@ -48,21 +48,28 @@ public class VatReturnServiceImpl implements VatReturnService {
             accumulators[m] = new MonthlyAccumulator();
         }
 
+        boolean includeNullBranch = branchId != null && isHeadOfficeBranch(branchId);
+
         StringBuilder salesSql = new StringBuilder(
                 "SELECT total_amount, taxable_amount, exempt_amount, zero_rated_amount, vat_amount, invoice_date, status " +
-                        "FROM sales_invoices WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ?");
+                        "FROM sales_invoices WHERE tenant_id = ? AND company_id = ? AND fiscal_year_id = ? " +
+                        "AND status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID')");
         List<Object> salesParams = new ArrayList<>();
         salesParams.add(tenantId);
         salesParams.add(companyId);
         salesParams.add(fiscalYearId);
         if (branchId != null) {
-            salesSql.append(" AND branch_id = ?");
+            salesSql.append(includeNullBranch
+                    ? " AND (branch_id = ? OR branch_id IS NULL)"
+                    : " AND branch_id = ?");
             salesParams.add(branchId);
         }
         List<Map<String, Object>> sales = jdbc.queryForList(salesSql.toString(), salesParams.toArray());
         for (Map<String, Object> r : sales) {
             String status = str(r.get("status"));
-            if ("CANCELLED".equalsIgnoreCase(status) || "DRAFT".equalsIgnoreCase(status)) continue;
+            if (!"ISSUED".equalsIgnoreCase(status)
+                    && !"PARTIALLY_PAID".equalsIgnoreCase(status)
+                    && !"PAID".equalsIgnoreCase(status)) continue;
             LocalDate d = toLocalDate(r.get("invoice_date"));
             if (d == null) continue;
             NepaliDate nd;
@@ -88,7 +95,9 @@ public class VatReturnServiceImpl implements VatReturnService {
             posParams.add(companyId);
             posParams.add(fiscalYearId);
             if (branchId != null) {
-                posSql.append(" AND pt.branch_id = ?");
+                posSql.append(includeNullBranch
+                        ? " AND (pt.branch_id = ? OR pt.branch_id IS NULL)"
+                        : " AND pt.branch_id = ?");
                 posParams.add(branchId);
             }
             List<Map<String, Object>> posSales = jdbc.queryForList(posSql.toString(), posParams.toArray());
@@ -340,6 +349,26 @@ public class VatReturnServiceImpl implements VatReturnService {
         sb.append("xref\n0 6\n0000000000 65535 f \n");
         sb.append("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n");
         return sb.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+    private boolean isHeadOfficeBranch(Long branchId) {
+        if (branchId == null) {
+            return false;
+        }
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT is_head_office, branch_code FROM branches WHERE id = ?", branchId);
+            if (rows.isEmpty()) {
+                return false;
+            }
+            Map<String, Object> row = rows.get(0);
+            boolean isHo = Boolean.TRUE.equals(row.get("is_head_office"))
+                    || "true".equalsIgnoreCase(String.valueOf(row.get("is_head_office")));
+            String code = str(row.get("branch_code"));
+            return isHo || "HO".equalsIgnoreCase(code != null ? code.trim() : "");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static BigDecimal bd(Object o) {

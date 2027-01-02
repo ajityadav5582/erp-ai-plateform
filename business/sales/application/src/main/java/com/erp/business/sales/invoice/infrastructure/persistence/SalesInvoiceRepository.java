@@ -163,6 +163,20 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
                                      @Param("to") java.time.LocalDate to,
                                      @Param("branchId") Long branchId);
 
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT COALESCE(SUM(i.taxableAmount), 0), COALESCE(SUM(i.exemptAmount), 0), "
+            + "COALESCE(SUM(i.zeroRatedAmount), 0), COALESCE(SUM(i.vatAmount), 0), COUNT(i) "
+            + "FROM SalesInvoice i WHERE i.tenantId = :tenantId AND i.companyId = :companyId "
+            + "AND i.status IN :statuses AND (:fiscalYearId IS NULL OR i.fiscalYearId = :fiscalYearId) AND i.invoiceDate BETWEEN :from AND :to "
+            + "AND (i.branchId = :branchId OR i.branchId IS NULL)")
+    Object[] sumRegisterByHeadOfficeBranch(@Param("tenantId") Long tenantId,
+                                           @Param("companyId") Long companyId,
+                                           @Param("statuses") List<SalesInvoiceStatus> statuses,
+                                           @Param("fiscalYearId") Long fiscalYearId,
+                                           @Param("from") java.time.LocalDate from,
+                                           @Param("to") java.time.LocalDate to,
+                                           @Param("branchId") Long branchId);
+
     List<SalesInvoice> findByTenantIdAndCompanyIdAndCbmsSyncedFalse(Long tenantId, Long companyId);
 
     List<SalesInvoice> findByCbmsSyncedFalseAndStatusIn(List<SalesInvoiceStatus> statuses);

@@ -186,11 +186,15 @@ public class SalesOrderServiceImpl implements SalesOrderService {
         }
 
         boolean hasStockable = hasStockableItems(request.lines());
-        Long resolvedWarehouseId = resolveWarehouseId(request.branchId(), request.warehouseId(), hasStockable);
+        Long effectiveBranchInput = request.branchId() != null ? request.branchId() : order.getBranchId();
+        Long branchId = branchScopeGuard != null
+                ? branchScopeGuard.resolveWritableBranch(effectiveBranchInput)
+                : effectiveBranchInput;
+        Long resolvedWarehouseId = resolveWarehouseId(branchId, request.warehouseId(), hasStockable);
 
         order.updateDraft(
                 request.orderDate(), request.expectedDeliveryDate(),
-                request.branchId(), resolvedWarehouseId, null, null,
+                branchId, resolvedWarehouseId, null, null,
                 request.paymentTermsDays(), request.reference(), request.notes());
 
         order.updateCustomer(

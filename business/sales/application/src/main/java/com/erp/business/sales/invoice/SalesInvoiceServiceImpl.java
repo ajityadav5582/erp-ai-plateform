@@ -251,8 +251,12 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
         }
 
         Long branchId = order.branchId();
-        if (branchScopeGuard != null && branchId != null) {
-            branchScopeGuard.assertBranchAccess(branchId);
+        if (branchScopeGuard != null) {
+            if (branchId != null) {
+                branchScopeGuard.assertBranchAccess(branchId);
+            } else {
+                branchId = branchScopeGuard.resolveWritableBranch(null);
+            }
         }
         Long activeFiscalYearId = context.findFiscalYearId();
         Long fiscalYearId = (activeFiscalYearId != null && activeFiscalYearId > 0)
@@ -285,7 +289,7 @@ public class SalesInvoiceServiceImpl implements SalesInvoiceService {
                 request.deliveryId(), null,
                 order.customerId(), order.customerCode(), order.customerName(),
                 order.customerPanNumber(), request.invoiceDate(), request.transactionDate(), request.dueDate(),
-                isTaxInvoice, invoiceType, order.currency(), fiscalYearId, order.branchId(),
+                isTaxInvoice, invoiceType, order.currency(), fiscalYearId, branchId,
                 request.notes());
         invoice.assignScope(tenantId, companyId);
 

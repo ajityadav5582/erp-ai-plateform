@@ -14,7 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -197,5 +199,48 @@ public class PosSalesIntegrationAdapter implements PosSalesIntegrationPort {
                         tx.getNotes()
                 ))
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PosSalesRegisterTotals sumUninvoicedCompletedRegister(
+            Long tenantId,
+            Long companyId,
+            Long fiscalYearId,
+            LocalDate from,
+            LocalDate to,
+            Long branchId,
+            boolean includeNullBranchForHeadOffice) {
+        if (tenantId == null || companyId == null || from == null || to == null) {
+            return PosSalesRegisterTotals.ZERO;
+        }
+        Object[] row = transactionRepository.sumUninvoicedCompletedRegister(
+                tenantId, companyId, fiscalYearId, from, to, branchId, includeNullBranchForHeadOffice);
+        if (row != null && row.length == 1 && row[0] instanceof Object[] nested) {
+            row = nested;
+        }
+        if (row == null) {
+            return PosSalesRegisterTotals.ZERO;
+        }
+        return new PosSalesRegisterTotals(
+                decimalAt(row, 0),
+                decimalAt(row, 1),
+                decimalAt(row, 2),
+                decimalAt(row, 3),
+                countAt(row, 4)
+        );
+    }
+
+    private static BigDecimal decimalAt(Object[] row, int index) {
+        if (row == null || index >= row.length || row[index] == null) {
+            return BigDecimal.ZERO;
+        }
+        Object value = row[index];
+        return value instanceof BigDecimal bd ? bd
+                : value instanceof Number n ? new BigDecimal(n.toString()) : BigDecimal.ZERO;
+    }
+
+    private static long countAt(Object[] row, int index) {
+        return row == null || index >= row.length || !(row[index] instanceof Number n) ? 0L : n.longValue();
     }
 }
